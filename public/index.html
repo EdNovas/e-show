@@ -3549,7 +3549,10 @@
             overflow: hidden;
             background: linear-gradient(110deg, var(--surface-2) 8%, var(--surface-7) 18%, var(--surface-2) 33%);
             background-size: 200% 100%;
-            animation: skeleton-shimmer 1.5s infinite ease-in-out;
+            /* 不闪的时候(闪完 / 减少动态效果)停在没有亮带的那一段,是一块平的占位底色 */
+            background-position: 100% 0;
+            /* 只闪 8 轮(12 秒)就停:原来无限循环,永远加载不出来的海报(没图 / 图挂了)一直闪,首页上百个非合成动画常年跑着 */
+            animation: skeleton-shimmer 1.5s ease-in-out 8;
             position: relative;
             box-shadow: 0 4px 10px rgba(var(--shadow-rgb), 0.4);
             border: 1px solid var(--border);
@@ -3567,11 +3570,16 @@
             }
         }
 
-        /* 图片加载完成后停止动画 */
-        .poster-wrap:has(img.loaded),
+        /* 图片加载完成后停止动画:只认 @load 加的 .img-loaded。原来和 .poster-wrap:has(img.loaded) 写在一条里,
+           不认识 :has 的浏览器(Chrome 105 / Firefox 121 以前)会把整条规则丢掉,图出来了还一直闪 */
         .poster-wrap.img-loaded {
             animation: none;
             background: var(--surface-5);
+        }
+
+        /* ♿ 系统开了「减少动态效果」:占位不闪(桌面也一样;上面那条全局规则只管手机) */
+        @media (prefers-reduced-motion: reduce) {
+            .poster-wrap { animation: none; }
         }
 
         .poster-wrap img {
@@ -6818,7 +6826,7 @@
         }
         html[data-style="film"] .section-title { font-weight: 700; letter-spacing: 0.03em; }
         html[data-style="film"] .section-title i { color: var(--accent); opacity: 0.9; }
-        html[data-style="film"] .poster-wrap { border: 4px solid var(--print); border-bottom-width: 12px; background: var(--print); box-shadow: 0 6px 14px rgba(var(--shadow-rgb), 0.55); }
+        html[data-style="film"] .poster-wrap { border: 4px solid var(--print); border-bottom-width: 12px; background: var(--print); box-shadow: 0 6px 14px rgba(var(--shadow-rgb), 0.55); animation: none; }   /* 底色是纯色相纸,闪烁本来就看不见,不白跑 */
         html[data-style="film"] .poster-wrap img, html[data-style="film"] .hero-bg { filter: sepia(0.28) saturate(0.88) contrast(1.06); }
         html[data-style="film"] .hot-card:hover .poster-wrap, html[data-style="film"] .browse-card:hover .poster-wrap {
             border-color: var(--print); box-shadow: 0 14px 30px rgba(var(--shadow-rgb), 0.7), 0 0 0 2px var(--accent);
@@ -8965,12 +8973,10 @@
                     </div>
                 </div>
             </div>
-            <!-- 轮播指示条(小白条)：当前高亮、点击切换、hover变粗、手机端滑动由 Bootstrap 触摸支持 -->
-            <div class="hero-dots" v-if="heroList.length > 1">
-                <button v-for="(item, index) in heroList" :key="'dot' + index" class="hero-dot"
-                    :class="{ active: index === heroActiveIndex }" @click="goHero(index)"
-                    :aria-label="'切换到第 ' + (index + 1) + ' 张'"></button>
-            </div>
+            <!-- 轮播指示条(小白条)：当前高亮、点击切换、hover变粗、手机端滑动由 Bootstrap 触摸支持。
+                 拆成小组件 dg-hero-dots(定义在 createApp 前面):当前第几张只存在它自己身上,6 秒一切不再让整个首页重渲;
+                 轮播滚出屏幕 / 被藏起来时也由它暂停,回来再转 -->
+            <dg-hero-dots v-if="heroList.length > 1" :list="heroList"></dg-hero-dots>
         </div>
 
         <!-- 📰 杂志风首页(主题选「杂志风」时代替轮播 + 首页各行):同一份首页数据(轮播 heroList / 板块 homeBlocks / 榜单 rowLists /
@@ -9316,7 +9322,7 @@
                     <div class="section-title"><i class="fas fa-magic"></i> 为你推荐</div>
                     <span style="margin-left: 12px; color: var(--text-7); font-size: 12px;">根据你的观看记录</span>
                     <span class="expand-toggle" :class="{ expanded: recommendExpanded }"
-                        @click="recommendExpanded = !recommendExpanded" style="margin-left: auto;">
+                        @click="recommendExpanded = !recommendExpanded; recExpandedEver = true" style="margin-left: auto;">
                         {{ recommendExpanded ? '收起' : '展开' }}
                         <i class="fas fa-chevron-down"></i>
                     </span>
@@ -9344,8 +9350,8 @@
                     <button class="scroll-btn right" v-show="recommendCanScrollRight" @click="scrollRecommendRow(1)"
                         aria-label="向右滚动推荐"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
                 </div>
-                <!-- 展开：网格(全部一次看) -->
-                <div v-show="recommendExpanded">
+                <!-- 展开：网格(全部一次看)。第一次点「展开」才建(recExpandedEver),之后收起 / 展开只切显示,不反复重建 -->
+                <div v-if="recExpandedEver" v-show="recommendExpanded">
                     <div class="grid-expanded">
                         <div class="hot-card" v-for="item in recPaged()"
                             :key="'recg-' + (item.media_type || '') + '-' + item.id"
@@ -9618,8 +9624,9 @@
                         <button class="scroll-btn right" @click="scrollRow(key, 1)" aria-label="向右滚动"><i
                                 class="fas fa-chevron-right" aria-hidden="true"></i></button>
                     </div>
-                    <!-- 展开状态：分页网格布局 -->
-                    <div class="grid-expanded" v-show="expandedRows[key]">
+                    <!-- 展开状态：分页网格布局。第一次点「展开」才建(expandedEver):原来每行都藏着一份 20 张卡的网格,占首页四成元素;
+                         建过就留着,之后收起 / 展开只切显示(v-show),不反复重建 -->
+                    <div class="grid-expanded" v-if="expandedEver[key]" v-show="expandedRows[key]">
                         <div class="hot-card" v-for="item in getPagedItems(key)" :key="'grid-' + item.id"
                             @click="autoSearch(item.title || item.name, item.original_title || item.original_name)">
                             <div class="poster-wrap">
@@ -18117,6 +18124,89 @@
             } catch (e) { }
         }
 
+        // 🎠 首页轮播指示条(小白条)组件 <dg-hero-dots :list="heroList">,放在 #heroCarousel 里面:
+        //   ① 当前是第几张只存在这个小组件自己身上 —— 原来存在根组件(heroActiveIndex),轮播每 6 秒切一张就让整个首页重渲一次(4 倍降速下 25~34ms);
+        //      换了一批轮播(list 换了)回到第 1 张。样式 .hero-dots / .hero-dot / .active 和原来一模一样
+        //   ② 轮播滚出屏幕 / 被藏起来(搜索结果、分类浏览、杂志风 display:none)就暂停,回到屏幕里再接着转 ——
+        //      往下翻首页时不再每 6 秒淡入一次、逼浏览器重新排版
+        //   #heroCarousel 是 v-if="!searched",搜完回首页会重建一个新的:这个组件跟着重建、重新绑定;
+        //   Bootstrap 只在页面 load 时给 data-bs-ride 的轮播建实例,新建的那个原来就不会自己转 → 这里补建并开转,旧的那个停掉计时器
+        const DgHeroDots = {
+            props: { list: Array },
+            data() { return { active: 0 }; },
+            template: `<div class="hero-dots"><button v-for="(item, index) in list" :key="'dot' + index" class="hero-dot"
+                :class="{ active: index === active }" @click="go(index)"
+                :aria-label="'切换到第 ' + (index + 1) + ' 张'"></button></div>`,
+            watch: { list() { this.active = 0; } },
+            mounted() {
+                const el = this.$el && this.$el.closest ? this.$el.closest('#heroCarousel') : null;
+                if (!el) return;
+                this._car = el;
+                this._vis = null;      // 轮播在不在屏幕里(IntersectionObserver 第一次回调前不知道)
+                this._paused = false;  // 是不是我们因为看不见才停的(只把自己停的那次转回来)
+                // 用 slide(开始) 而非 slid(结束)——slide 携带正确 e.to 且即时触发(指示条随淡入立刻高亮),slid 依赖 transitionend 可能漏触发
+                this._onSlide = (e) => {
+                    if (this._vis === false) {   // 看不见还要切(页面 load 时 Bootstrap 才开转,可能晚于这里的暂停):这一张不切,停下
+                        try { e.preventDefault(); } catch (x) { }
+                        this.hold(false);
+                        return;
+                    }
+                    if (typeof e.to === 'number' && e.to >= 0) this.active = e.to;
+                };
+                el.addEventListener('slide.bs.carousel', this._onSlide);
+                const C = window.bootstrap && window.bootstrap.Carousel;
+                if (C && document.readyState === 'complete' && !C.getInstance(el)) {
+                    try { C.getOrCreateInstance(el).cycle(); } catch (x) { }   // 搜完回来新建的轮播:补上自动转
+                }
+                if ('IntersectionObserver' in window) {
+                    this._io = new IntersectionObserver((ents) => {
+                        const ent = ents[ents.length - 1];
+                        if (ent) this.hold(ent.isIntersecting);
+                    });
+                    this._io.observe(el);
+                }
+            },
+            beforeUnmount() {
+                if (this._io) { this._io.disconnect(); this._io = null; }
+                if (this._car && this._onSlide) this._car.removeEventListener('slide.bs.carousel', this._onSlide);
+            },
+            unmounted() {
+                // 整个轮播被拿掉了(不是只换指示条):停掉它的 Bootstrap 计时器(dispose 不清 setInterval,要先 pause)
+                const el = this._car, C = window.bootstrap && window.bootstrap.Carousel;
+                if (!el || el.isConnected || !C) return;
+                try { const inst = C.getInstance(el); if (inst) { inst.pause(); inst.dispose(); } } catch (x) { }
+            },
+            methods: {
+                // vis = 轮播在不在屏幕里:不在 → 暂停;回来 → 只把我们停的那次接着转(鼠标正停在轮播上就照 Bootstrap 的悬停规则先不转,移开再转)
+                hold(vis) {
+                    this._vis = !!vis;
+                    const el = this._car, C = window.bootstrap && window.bootstrap.Carousel;
+                    if (!el || !C) return;
+                    try {
+                        if (!vis) {
+                            const inst = C.getInstance(el);   // 还没建实例 = 还没开始转,不去建
+                            if (inst) { inst.pause(); this._paused = true; }
+                        } else if (this._paused) {
+                            this._paused = false;
+                            const inst = C.getOrCreateInstance(el);
+                            inst.cycle();
+                            if (el.matches(':hover')) inst.pause(true);   // 带参数 = 当成悬停暂停,mouseleave 时 Bootstrap 自己接着转
+                        }
+                    } catch (x) { }
+                },
+                // 点指示条切到第 i 张(用 Bootstrap Carousel API)
+                go(i) {
+                    try {
+                        const el = this._car, C = window.bootstrap && window.bootstrap.Carousel;
+                        if (el && C) {
+                            C.getOrCreateInstance(el).to(i);
+                            this.active = i;
+                        }
+                    } catch (err) { }
+                },
+            },
+        };
+
         createApp({
             data() {
                 return {
@@ -18147,7 +18237,7 @@
                     keyword: '', loading: false, searched: false, rawList: [],
                     showDetail: false, currentGroup: null, currentSource: null,
                     episodeList: [], currentUrl: '', loadingDetail: false,
-                    imageMap: {}, fallbackMap: {}, heroList: [], heroActiveIndex: 0,
+                    imageMap: {}, fallbackMap: {}, heroList: [],   // 轮播当前第几张不放这里(放这里 6 秒一切就整页重渲),在 <dg-hero-dots> 里
                     heroState: 'wait',   // 轮播:'wait' 等数据(占住高度,见 .hero-ph)/ 'ok' 有了 / 'none' 拿不到(撤掉占位)
                     infoBgSize: (window.devicePixelRatio || 1) >= 2 ? 'w1280' : 'w780',   // 「更多信息」弹窗顶部背景图(框最宽 800px、半透明),不用原图
                     pastCompactThreshold: false,  // 滚动越过 400px(用于搜索框 compact)；仅阈值翻转时更新，避免每帧重渲染
@@ -18174,6 +18264,7 @@
                     watchHistory: [],  // 用户观看历史记录
                     recommendList: [],  // ✨ 为你推荐(基于观看历史的 TMDB recommendations)
                     recommendExpanded: false,       // 为你推荐：展开为网格
+                    recExpandedEver: false,         // 为你推荐的网格展开过没有(第一次展开才建,之后不拆)
                     recommendPage: 1,               // 为你推荐：展开网格当前页(分页)
                     recommendCanScrollLeft: false,  // 为你推荐：左箭头显隐
                     recommendCanScrollRight: true,  // 为你推荐：右箭头显隐
@@ -18316,6 +18407,7 @@
                     // === 动态榜单配置 ===
                     rowLists: {}, // 存储各榜单数据 { movieRow: [...], ... }
                     expandedRows: {}, // 存储各榜单的展开状态 { movieRow: true, ... }
+                    expandedEver: {}, // 哪些榜单展开过(展开网格第一次展开才建,建了不再拆;整个对象替换才会触发更新)
                     viewPages: {}, // 存储各榜单展开时的查看页码 { movieRow: 1, ... }
                     pageLoadingKeys: {}, // 防止重复快速点击加载 { movieRow: true, ... }
                     rowConfigs: {
@@ -20749,6 +20841,8 @@
                     const isExpanding = !this.expandedRows[key];
                     console.log(`[DEBUG toggleRowExpand] key=${key}, isExpanding=${isExpanding}, viewPages[key] before=`, this.viewPages[key]);
                     this.expandedRows = { ...this.expandedRows, [key]: isExpanding };
+                    // 第一次展开才建网格;建过就不再置回 false(收起只是藏起来,免得反复重建 20 张卡)
+                    if (isExpanding && !this.expandedEver[key]) this.expandedEver = { ...this.expandedEver, [key]: true };
                     // 展开时初始化页码为 1（使用响应式方式）
                     if (isExpanding && this.viewPages[key] === undefined) {
                         this.viewPages = { ...this.viewPages, [key]: 1 };
@@ -25417,8 +25511,7 @@
                                     backdrop: String(TMDB_BACKDROP_URL).replace('/original', '/' + TMDB_HERO_SIZE) + item.backdrop_path,
                                     rawData: item
                                 }));
-                                this.heroActiveIndex = 0;
-                                this.$nextTick(() => this.setupHeroIndicators());
+                                // 指示条(<dg-hero-dots>)看到换了一批会自己回到第 1 张
                             }
                             this.heroState = this.heroList.length ? 'ok' : 'none';
                         })
@@ -25429,28 +25522,7 @@
                         })
                         .finally(() => clearTimeout(guard));
                 },
-
-                // 轮播：监听 Bootstrap 切换事件同步当前页(给指示条高亮);手机端左右滑动 Bootstrap 触摸已自带
-                // 用 slide(开始) 而非 slid(结束)——slide 携带正确 e.to 且即时触发(指示条随淡入立刻高亮),
-                // 而 slid 依赖 transitionend、在自定义 transition 下可能漏触发。
-                setupHeroIndicators() {
-                    const el = document.getElementById('heroCarousel');
-                    if (!el || el._dotsBound) return;
-                    el._dotsBound = true;
-                    el.addEventListener('slide.bs.carousel', (e) => {
-                        if (typeof e.to === 'number') this.heroActiveIndex = e.to;
-                    });
-                },
-                // 点指示条切到第 i 张(用 Bootstrap Carousel API)
-                goHero(i) {
-                    try {
-                        const el = document.getElementById('heroCarousel');
-                        if (el && window.bootstrap && bootstrap.Carousel) {
-                            bootstrap.Carousel.getOrCreateInstance(el).to(i);
-                            this.heroActiveIndex = i;
-                        }
-                    } catch (err) { }
-                },
+                // (轮播指示条的同步 / 点击切换 / 滚出屏幕暂停 都在 createApp 前面的 DgHeroDots 组件里)
 
                 finalPoster(item, isHot = false) {
                     const key = isHot ? item.vod_name : this.posterKey(item);
@@ -31530,7 +31602,7 @@
                     }
                 }
             }
-        }).component('dg-comments', window.DgComments).component('dg-shorts', window.DgShorts).component('dg-shorts-lib', window.DgShortsLib).mount('#app');   // 💬 评论区组件(定义在 #app 后面那段 <script>)
+        }).component('dg-comments', window.DgComments).component('dg-shorts', window.DgShorts).component('dg-shorts-lib', window.DgShortsLib).component('dg-hero-dots', DgHeroDots).mount('#app');   // 💬 评论区组件(定义在 #app 后面那段 <script>);🎠 轮播指示条组件在 createApp 前面
     </script>
 
     <!-- Register Service Worker with Auto-Update -->
