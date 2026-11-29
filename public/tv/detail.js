@@ -186,6 +186,7 @@
                 var sp = l.latency >= 9000 ? '<span class="lp-bad">连不上</span>' : l.test ? '<span class="lp-ms">' + (l.test === 'server' ? '可能放不了' : l.latency + 'ms') + '</span>' : '<span class="lp-ms dim">测速中</span>';
                 return '<div class="lp-i f' + (i === lineIdx ? ' on' : '') + '" data-l="' + i + '"><div class="lp-n">' + TV.esc(l.name) +
                     (l.tag ? '<span class="tg ' + (l.tagCls || '') + '">' + TV.esc(l.tag) + '</span>' : '') + (l.res ? '<span class="tg">' + TV.esc(l.res) + '</span>' : '') +
+                    (TV.api.hdLocked && TV.api.hdLocked(l) ? '<span class="tg vip">会员</span>' : '') +
                     '</div>' + sp + (i === lineIdx ? '<span class="lp-ck">正在用</span>' : '') + '</div>';
             }
             function fill() {
@@ -205,6 +206,11 @@
                 if (!x) return;
                 var i = +x.getAttribute('data-l');
                 L.close();
+                // 开放访问没登录:2K / 4K 线路是登录福利 —— 问要不要登录,留在现在的线路;登录好了再换过去
+                if (i !== lineIdx && TV.api.hdLocked && TV.api.hdLocked(work.lines[i])) {
+                    if (TV.hdAsk) TV.hdAsk(function () { if (dead || !work) return; if (TV.api.refreshTags) TV.api.refreshTags(work.lines); lineChosenByUser = true; switchLine(i); });
+                    return;
+                }
                 if (i !== lineIdx) { lineChosenByUser = true; switchLine(i); }
             });
         }
@@ -254,6 +260,10 @@
             var lw = TV.api.lastWatch(work);
             lineIdx = 0;
             if (lw && lw.lineKey) TV.each(work.lines, function (l, i) { if (l.key === lw.lineKey) lineIdx = i; });
+            // 开放访问没登录:起始线路是 2K / 4K(同组里分辨率高的排前面,历史里的也可能是)→ 换成第一条不是 2K/4K 的(没有就照旧)
+            if (TV.api.hdLocked && TV.api.hdLocked(work.lines[lineIdx])) {
+                for (var hk = 0; hk < work.lines.length; hk++) { if (!TV.api.hdLocked(work.lines[hk])) { lineIdx = hk; break; } }
+            }
             var fromHistory = !!(lw && lw.lineKey && work.lines[lineIdx] && work.lines[lineIdx].key === lw.lineKey);
             paintHead(work.title, work.poster || params.poster, metaOf(work), cleanDesc(work.desc) || descEl.textContent);
             stateEl.innerHTML = '';

@@ -4529,6 +4529,27 @@
             border-style: dashed;
         }
 
+        /* 🔓 开放访问没登录:2K / 4K 线路登录后才能看(srcHdLocked)—— 金色小角标「会员」,点这条线路出登录 */
+        .src-vip {
+            display: inline-flex;
+            align-items: center;
+            padding: 0 4px;
+            border-radius: calc(3px * var(--radius-k));
+            font-size: 9px;
+            line-height: 1.6;
+            white-space: nowrap;
+            font-weight: 700;
+            color: var(--gold);
+            background: rgba(var(--gold-rgb), 0.14);
+            border: 1px solid rgba(var(--gold-rgb), 0.55);
+        }
+
+        .source-pill.active .src-vip {
+            color: var(--on-accent);
+            background: rgba(0, 0, 0, 0.22);
+            border-color: rgba(var(--on-accent-rgb), 0.4);
+        }
+
         /* 选中态底色是品牌红:彩色标签在红底上看不清,统一改成白字半透明底 */
         .source-pill.active .src-tag,
         .source-pill.active .src-res,
@@ -5112,20 +5133,37 @@
             }
         }
 
-        /* Password Protection Screen */
+        /* 🔐 登录框(#password-screen,结构见 HTML 那段注释):整屏一层,卡片居中;卡片比屏幕高时整层滚动(卡片 margin:auto 居中,
+           不用 justify-content:center —— 那样超出的上半截滚不到) */
         .password-screen {
             position: fixed;
             top: 0;
             left: 0;
             width: 100%;
             height: 100%;
-            background: linear-gradient(135deg, var(--bg-deep) 0%, var(--login-mid) 50%, var(--bg-deep) 100%);
+            background: radial-gradient(ellipse 70% 55% at 50% 0%, rgba(var(--accent-rgb), 0.12), transparent 70%),
+                linear-gradient(135deg, var(--bg-deep) 0%, var(--login-mid) 50%, var(--bg-deep) 100%);
             z-index: 10000;
             display: flex;
             flex-direction: column;
-            justify-content: center;
             align-items: center;
+            box-sizing: border-box;
+            padding: 24px 16px;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            overscroll-behavior: contain;
+            color: var(--text-1);
             transition: opacity 0.5s ease-out, transform 0.5s ease-out;
+        }
+
+        /* 📱 让开刘海 / 状态栏 / 底部横条(同 .close-btn 的写法:不认 max() 的老 TV WebView 留在上面的 24px / 16px) */
+        @supports (top: max(1px, 2px)) {
+            .password-screen {
+                padding: max(24px, calc(var(--dg-sat, env(safe-area-inset-top, 0px)) + 12px), calc(var(--dg-sb-guard, 0px) + 12px))
+                    max(16px, calc(env(safe-area-inset-right, 0px) + 8px))
+                    max(24px, calc(env(safe-area-inset-bottom, 0px) + 12px))
+                    max(16px, calc(env(safe-area-inset-left, 0px) + 8px));
+            }
         }
 
         .password-screen.hidden {
@@ -5134,20 +5172,48 @@
             pointer-events: none;
         }
 
-        /* 🔗 深链未登录预览：登录框改半透明浮层，透出背景的播放框架(detail-overlay z-index:9999) */
+        /* 🔗 深链未登录预览 / 开放访问:登录框改半透明浮层，透出背景的播放框架 / 首页(detail-overlay z-index:9999) */
         .password-screen.deeplink-mode {
             background: rgba(8, 8, 12, 0.72);
             backdrop-filter: blur(6px);
         }
 
+        /* × 在卡片右上角(只有浮层能关) */
         #deeplink-login-close {
             display: none;
+            position: absolute;
+            top: 14px;
+            right: 14px;
+            z-index: 2;
+            width: 36px;
+            height: 36px;
+            padding: 0;
+            border: none;
+            border-radius: calc(999px * var(--radius-k));
+            background: rgba(var(--fg-rgb), 0.08);
+            color: var(--text-5);
+            font-size: 17px;
+            line-height: 1;
+            cursor: pointer;
+            transition: background 0.2s, color 0.2s;
+        }
+
+        #deeplink-login-close:hover {
+            background: rgba(var(--fg-rgb), 0.16);
+            color: var(--text-1);
         }
 
         .password-screen.deeplink-mode #deeplink-login-close {
             display: flex;
             align-items: center;
             justify-content: center;
+        }
+
+        /* 鼠标 / 手指点过的按钮不留全站 TV 焦点红框(键盘 / 遥控器焦点 :focus-visible 照常有;老 WebView 不认 :focus-visible 就整条不生效,退回红框) */
+        .password-screen button:focus:not(:focus-visible),
+        .password-screen a:focus:not(:focus-visible) {
+            outline: none !important;
+            box-shadow: none !important;
         }
 
         /* 🌐 开放访问(服务器开了 OPEN_ACCESS):没登录的访客 <html class="dg-anon">(登录门脚本按本机凭据设)→
@@ -5163,23 +5229,23 @@
             .nav-shorts.nav-login { padding: 0 12px; margin-right: 6px; }
             .nav-shorts.nav-login i { display: none; }
         }
-        /* 登录框购买引导:「买机场，送影视站」+ 一行「已有机场账号？直接登录」(切到机场账户表单) */
-        .login-register-title { font-size: 15px; font-weight: 700; color: var(--text-1); line-height: 1.4; }
-        .login-register-sub { font-size: 12px; color: var(--text-6); line-height: 1.5; margin: 3px 0 10px; }
-        .login-have-acct { background: none; border: 0; padding: 2px 4px; margin-top: 8px; color: var(--text-6); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-        .login-have-acct:hover { color: var(--accent); }
 
+        /* 卡片:宽屏两栏(左 = 卖点,右上 logo、右下登录),窄屏在下面 @media 里改一栏 */
         .password-container {
-            background: rgba(var(--login-card-rgb), 0.8);
-            backdrop-filter: blur(20px);
-            border: 1px solid rgba(var(--fg-rgb), 0.1);
-            border-radius: calc(24px * var(--radius-k));
-            padding: 50px 40px;
+            position: relative;
+            box-sizing: border-box;
             width: 100%;
-            max-width: 420px;
-            margin: 20px;
-            box-shadow: 0 25px 50px rgba(var(--shadow-rgb), 0.5), 0 0 100px rgba(var(--accent-rgb), 0.1);
-            animation: floatIn 0.8s ease-out;
+            max-width: 880px;
+            margin: auto;
+            display: grid;
+            grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+            grid-template-rows: 1fr auto auto 1fr;   /* 右栏(logo + 登录)在左栏的高度里上下居中 */
+            grid-template-areas: "value ." "value brand" "value auth" "value .";
+            background: rgba(var(--login-card-rgb), 0.97);
+            border: 1px solid rgba(var(--fg-rgb), 0.08);
+            border-radius: calc(28px * var(--radius-k));
+            box-shadow: 0 30px 80px rgba(var(--shadow-rgb), 0.45);
+            animation: floatIn 0.6s ease-out;
         }
 
         @keyframes floatIn {
@@ -5194,14 +5260,126 @@
             }
         }
 
+        /* 左栏:一句大标题 + 一行小字 + 会员专享 6 条 */
+        .login-value {
+            grid-area: value;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            padding: 52px 44px 48px 48px;
+            border-radius: calc(28px * var(--radius-k)) 0 0 calc(28px * var(--radius-k));
+            background: linear-gradient(160deg, rgba(var(--accent-rgb), 0.2) 0%, rgba(var(--accent-rgb), 0.07) 55%, rgba(var(--accent-rgb), 0.03) 100%);
+            border-right: 1px solid rgba(var(--fg-rgb), 0.06);
+        }
+
+        .login-headline {
+            margin: 0;
+            font-family: var(--font-display);
+            font-size: 34px;
+            font-weight: 800;
+            line-height: 1.2;
+            letter-spacing: 0.02em;
+            color: var(--text-1);
+        }
+
+        .login-tagline {
+            margin: 10px 0 0;
+            font-size: 15px;
+            line-height: 1.5;
+            color: var(--text-6);
+        }
+
+        .login-perks-h {
+            align-self: flex-start;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            margin-top: 34px;
+            padding: 5px 12px;
+            border-radius: calc(999px * var(--radius-k));
+            background: rgba(var(--accent-rgb), 0.13);
+            color: var(--accent-text);
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 0.12em;
+        }
+
+        .login-perks-h i {
+            font-size: 11px;
+        }
+
+        .login-perks {
+            list-style: none;
+            margin: 18px 0 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+
+        .login-perks li {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            min-width: 0;
+        }
+
+        .login-perks li > i {
+            flex: none;
+            width: 40px;
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: calc(12px * var(--radius-k));
+            background: rgba(var(--accent-rgb), 0.14);
+            color: var(--accent-text);
+            font-size: 16px;
+        }
+
+        .login-perks li > span {
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .login-perks b {
+            font-size: 15px;
+            font-weight: 600;
+            line-height: 1.35;
+            color: var(--text-1);
+        }
+
+        .login-perks small {
+            font-size: 12.5px;
+            line-height: 1.4;
+            color: var(--text-8);
+        }
+
+        /* 🎯 点了会员功能出的登录框:对应那一条高亮(圆角底 + 主色描边,宽屏窄屏都一样) */
+        .password-screen .login-perks li.hl {
+            border-radius: calc(12px * var(--radius-k));
+            background: rgba(var(--accent-rgb), 0.14);
+            box-shadow: 0 0 0 1.5px rgba(var(--accent-rgb), 0.75);
+        }
+
+        .password-screen .login-perks li.hl b { color: var(--accent-text); }
+
+        /* 右栏:logo + 登录 */
         .password-logo {
+            grid-area: brand;
+            padding: 36px 44px 0;
             text-align: center;
-            margin-bottom: 40px;
         }
 
         .password-logo-text {
-            font-size: 2.5rem;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
             font-weight: 800;
+            line-height: 1.2;
             background: linear-gradient(45deg, var(--accent), var(--accent-bright));
             -webkit-background-clip: text;
             background-clip: text;
@@ -5209,66 +5387,148 @@
             letter-spacing: 2px;
         }
 
+        .password-logo-text img {
+            height: 30px;
+            margin-right: 8px;
+            border-radius: calc(8px * var(--radius-k));
+        }
+
+        .login-brand-max {
+            margin-left: 4px;
+            font-size: 13px;
+            letter-spacing: 1px;
+            -webkit-text-fill-color: var(--text-1);
+            opacity: 0.75;
+        }
+
+        .login-auth {
+            grid-area: auth;
+            display: flex;
+            flex-direction: column;
+            padding: 14px 44px 34px;
+        }
+
+        /* 副标题:登录墙一行小字;扫电视二维码来的(.is-tv)= 表单顶上一条横幅;开放访问时 dgLoginSubtitle 把它藏起来 */
         .password-logo-subtitle {
-            color: rgba(var(--fg-rgb), 0.5);
+            margin: 0 0 18px;
+            text-align: center;
+            color: var(--text-7);
+            font-size: 13px;
+            line-height: 1.5;
+        }
+
+        .password-logo-subtitle .ic-tv {
+            display: none;
+        }
+
+        .password-logo-subtitle.is-tv {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 10px 14px;
+            border-radius: calc(12px * var(--radius-k));
+            background: rgba(var(--accent-rgb), 0.12);
+            border: 1px solid rgba(var(--accent-rgb), 0.3);
+            color: var(--text-2);
             font-size: 14px;
-            margin-top: 10px;
+            font-weight: 600;
+        }
+
+        .password-logo-subtitle.is-tv .ic-lock {
+            display: none;
+        }
+
+        .password-logo-subtitle.is-tv .ic-tv {
+            display: inline;
+            color: var(--accent-text);
         }
 
         .password-input-group {
             position: relative;
-            margin-bottom: 25px;
+            margin-bottom: 12px;
         }
 
         .password-input {
+            box-sizing: border-box;
             width: 100%;
-            padding: 18px 50px 18px 20px;
-            background: rgba(0, 0, 0, 0.4);
-            border: 2px solid rgba(var(--fg-rgb), 0.1);
-            border-radius: calc(12px * var(--radius-k));
+            height: 52px;
+            padding: 0 48px 0 46px;
+            background: rgba(var(--fg-rgb), 0.05);
+            border: 1.5px solid rgba(var(--fg-rgb), 0.12);
+            border-radius: calc(14px * var(--radius-k));
             color: var(--text-1);
             font-size: 16px;
-            transition: all 0.3s ease;
+            transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
             outline: none;
+        }
+
+        .password-input:hover {
+            border-color: rgba(var(--fg-rgb), 0.22);
         }
 
         .password-input:focus {
             border-color: var(--accent);
-            box-shadow: 0 0 20px rgba(var(--accent-rgb), 0.2);
+            background: rgba(var(--fg-rgb), 0.03);
+            box-shadow: 0 0 0 4px rgba(var(--accent-rgb), 0.16);
         }
 
         .password-input::placeholder {
-            color: rgba(var(--fg-rgb), 0.4);
+            color: var(--text-9);
+        }
+
+        /* 输入框左边的小图标(邮箱 / 锁),聚焦时跟着变主色 */
+        .password-input-icon {
+            position: absolute;
+            left: 17px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-9);
+            font-size: 15px;
+            pointer-events: none;
+            transition: color 0.2s;
+        }
+
+        .password-input-group:focus-within .password-input-icon {
+            color: var(--accent-text);
         }
 
         .password-toggle {
             position: absolute;
-            right: 15px;
+            right: 6px;
             top: 50%;
             transform: translateY(-50%);
+            width: 40px;
+            height: 40px;
+            padding: 0;
             background: none;
             border: none;
-            color: rgba(var(--fg-rgb), 0.5);
+            border-radius: calc(10px * var(--radius-k));
+            color: var(--text-8);
             cursor: pointer;
-            font-size: 18px;
-            transition: color 0.2s;
+            font-size: 16px;
+            transition: color 0.2s, background 0.2s;
         }
 
         .password-toggle:hover {
             color: var(--text-1);
+            background: rgba(var(--fg-rgb), 0.06);
         }
 
+        /* 主按钮:每个表单只有这一个 */
         .password-submit {
             width: 100%;
-            padding: 16px;
+            height: 52px;
+            padding: 0 16px;
             background: linear-gradient(135deg, var(--accent) 0%, var(--accent-deep) 100%);
             border: none;
-            border-radius: calc(12px * var(--radius-k));
+            border-radius: calc(14px * var(--radius-k));
             color: var(--on-accent);
             font-size: 16px;
-            font-weight: 600;
+            font-weight: 700;
+            letter-spacing: 0.08em;
             cursor: pointer;
-            transition: all 0.3s ease;
+            transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -5276,8 +5536,13 @@
         }
 
         .password-submit:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 10px 30px rgba(var(--accent-rgb), 0.4);
+            transform: translateY(-1px);
+            filter: brightness(1.06);
+            box-shadow: 0 10px 26px rgba(var(--accent-rgb), 0.32);
+        }
+
+        .password-submit:active {
+            transform: none;
         }
 
         .password-submit:disabled {
@@ -5287,13 +5552,14 @@
         }
 
         .password-error {
-            background: rgba(var(--accent-rgb), 0.2);
-            border: 1px solid rgba(var(--accent-rgb), 0.4);
-            border-radius: calc(8px * var(--radius-k));
-            padding: 12px 15px;
-            margin-bottom: 20px;
+            background: rgba(var(--accent-rgb), 0.12);
+            border: 1px solid rgba(var(--accent-rgb), 0.35);
+            border-radius: calc(12px * var(--radius-k));
+            padding: 11px 14px;
+            margin-bottom: 14px;
             color: var(--accent-text);
             font-size: 14px;
+            line-height: 1.5;
             display: flex;
             align-items: center;
             gap: 10px;
@@ -5321,39 +5587,66 @@
         .password-remember {
             display: flex;
             align-items: center;
-            gap: 10px;
-            color: rgba(var(--fg-rgb), 0.6);
-            font-size: 14px;
-            margin-bottom: 25px;
+            gap: 9px;
+            color: var(--text-7);
+            font-size: 13.5px;
+            margin: 4px 0 18px;
             cursor: pointer;
+            user-select: none;
         }
 
         .password-remember input[type="checkbox"] {
-            width: 18px;
-            height: 18px;
+            width: 17px;
+            height: 17px;
+            margin: 0;
             accent-color: var(--accent);
             cursor: pointer;
         }
 
-        /* 邮箱输入框图标 */
-        .password-input-icon {
-            position: absolute;
-            right: 15px;
-            top: 50%;
-            transform: translateY(-50%);
-            color: rgba(var(--fg-rgb), 0.35);
-            font-size: 16px;
-            pointer-events: none;
+        /* 登录方式:分段标签(本站有几种出几种,switchLoginMode 管显示和 .on 高亮) */
+        .login-mode-switch {
+            display: flex;
+            gap: 4px;
+            padding: 4px;
+            margin: 0 0 18px;
+            background: rgba(var(--fg-rgb), 0.06);
+            border-radius: calc(14px * var(--radius-k));
         }
 
-        /* 登录模式切换按钮 */
-        .login-mode-switch {
-            margin-top: 20px;
-            text-align: center;
-            display: flex;
-            flex-wrap: wrap;
+        .login-mode-switch .mode-switch-btn {
+            flex: 1 1 0;
+            min-width: 0;
+            height: 40px;
             justify-content: center;
-            gap: 10px;
+            gap: 7px;
+            padding: 0 10px;
+            background: transparent;
+            border: none;
+            border-radius: calc(10px * var(--radius-k));
+            color: var(--text-7);
+            font-size: 14px;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
+        .login-mode-switch .mode-switch-btn:hover {
+            color: var(--text-1);
+            background: rgba(var(--fg-rgb), 0.05);
+        }
+
+        .login-mode-switch .mode-switch-btn.on {
+            color: var(--text-1);
+            background: rgb(var(--login-card-rgb));
+            box-shadow: 0 1px 4px rgba(var(--shadow-rgb), 0.22);
+            cursor: default;
+        }
+
+        html[data-tone="dark"] .login-mode-switch .mode-switch-btn.on {
+            background: rgba(var(--fg-rgb), 0.13);
+        }
+
+        .login-mode-switch .mode-switch-btn.on:focus:not(:focus-visible) {
+            box-shadow: 0 1px 4px rgba(var(--shadow-rgb), 0.22) !important;
         }
 
         /* 📱 扫码登录(见 qrLoginStart):白底留静区,像素放大不糊,电视上隔几米也扫得出 */
@@ -5412,77 +5705,326 @@
             justify-content: flex-end;
         }
 
+        /* 小号描边按钮(扫码区的「重新生成二维码」;登录方式标签也是这个类,样式见上面 .login-mode-switch) */
         .mode-switch-btn {
             display: inline-flex;
             align-items: center;
             gap: 8px;
-            padding: 10px 22px;
-            background: linear-gradient(135deg, rgba(var(--fg-rgb), 0.05), rgba(var(--fg-rgb), 0.02));
-            border: 1px solid rgba(var(--fg-rgb), 0.15);
+            padding: 9px 20px;
+            background: transparent;
+            border: 1.5px solid rgba(var(--fg-rgb), 0.16);
             border-radius: calc(20px * var(--radius-k));
-            color: rgba(var(--fg-rgb), 0.7);
+            color: var(--text-5);
             font-size: 13px;
             cursor: pointer;
-            transition: all 0.3s ease;
-            position: relative;
-            overflow: hidden;
-        }
-
-        .mode-switch-btn::before {
-            content: '';
-            position: absolute;
-            inset: 0;
-            border-radius: calc(20px * var(--radius-k));
-            padding: 1px;
-            background: linear-gradient(135deg, var(--accent), var(--accent-text), var(--accent));
-            -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-            mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-            -webkit-mask-composite: xor;
-            mask-composite: exclude;
-            opacity: 0;
-            transition: opacity 0.3s ease;
+            transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease;
         }
 
         .mode-switch-btn:hover {
             color: var(--text-1);
-            background: rgba(var(--accent-rgb), 0.1);
-            border-color: rgba(var(--accent-rgb), 0.4);
-            transform: translateY(-1px);
-            box-shadow: 0 4px 15px rgba(var(--accent-rgb), 0.15);
-        }
-
-        .mode-switch-btn:hover::before {
-            opacity: 1;
+            background: rgba(var(--accent-rgb), 0.08);
+            border-color: rgba(var(--accent-rgb), 0.45);
         }
 
         .mode-switch-btn i {
             font-size: 14px;
         }
 
-        /* 注册引导链接 */
+        /* 唯一的次要按钮:「还没有机场？开通机场 · 送影视会员 →」 */
         .login-register-link {
-            margin-top: 18px;
+            margin-top: 12px;
+        }
+
+        .login-buy {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+            column-gap: 6px;
+            min-height: 50px;
+            padding: 8px 16px;
+            border: 1.5px solid rgba(var(--fg-rgb), 0.16);
+            border-radius: calc(14px * var(--radius-k));
+            font-size: 14px;
+            line-height: 1.4;
             text-align: center;
-            font-size: 13px;
-            color: rgba(var(--fg-rgb), 0.4);
-        }
-
-        .login-register-link a {
-            color: var(--accent);
             text-decoration: none;
-            font-weight: 500;
-            margin-left: 6px;
-            transition: all 0.25s ease;
+            transition: border-color 0.2s ease, background 0.2s ease;
         }
 
-        .login-register-link a:hover {
-            color: var(--accent-bright);
-            text-shadow: 0 0 8px rgba(var(--accent-rgb), 0.4);
+        .login-buy-q {
+            color: var(--text-7);
         }
 
-        .login-register-link a i {
-            font-size: 11px;
-            margin-right: 2px;
+        .login-buy-go {
+            color: var(--text-1);
+            font-weight: 700;
+        }
+
+        .login-buy i {
+            color: var(--accent-text);
+            font-size: 12px;
+            transition: transform 0.2s ease;
+        }
+
+        .login-buy:hover {
+            border-color: rgba(var(--accent-rgb), 0.55);
+            background: rgba(var(--accent-rgb), 0.06);
+            text-decoration: none;
+        }
+
+        .login-buy:hover i {
+            transform: translateX(3px);
+        }
+
+        /* 「先不登录，继续看」:只在开放访问的浮层里(.is-open,showLoginForDeepLink 加) */
+        .login-guest {
+            display: none;
+            align-self: center;
+            margin-top: 14px;
+            padding: 6px 10px;
+            background: none;
+            border: none;
+            color: var(--text-7);
+            font-size: 13.5px;
+            cursor: pointer;
+            text-decoration: underline;
+            text-decoration-color: rgba(var(--fg-rgb), 0.25);
+            text-underline-offset: 4px;
+        }
+
+        .login-guest:hover {
+            color: var(--text-1);
+            text-decoration-color: currentColor;
+        }
+
+        .password-screen.is-open .login-guest {
+            display: block;
+        }
+
+        /* 窄屏(手机 / 竖着的平板):一栏 —— logo → 标题 → 会员功能两列小方块(只有名字)→ 登录 */
+        @media (max-width: 859px) {
+            .password-container {
+                max-width: 460px;
+                grid-template-columns: minmax(0, 1fr);
+                grid-template-rows: auto;
+                grid-template-areas: "brand" "value" "auth";
+                border-radius: calc(24px * var(--radius-k));
+                background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.14) 0, rgba(var(--accent-rgb), 0.04) 220px, transparent 320px), rgba(var(--login-card-rgb), 0.97);
+            }
+
+            .password-logo {
+                padding: 26px 56px 0;
+            }
+
+            .password-logo-text {
+                font-size: 20px;
+            }
+
+            .password-logo-text img {
+                height: 26px;
+            }
+
+            .login-value {
+                padding: 16px 18px 0;
+                border-radius: 0;
+                background: none;
+                border-right: none;
+                text-align: center;
+            }
+
+            .login-headline {
+                font-size: 25px;
+            }
+
+            .login-tagline {
+                margin-top: 6px;
+                font-size: 14px;
+            }
+
+            .login-perks-h {
+                align-self: center;
+                margin-top: 18px;
+                padding: 4px 11px;
+                font-size: 11.5px;
+            }
+
+            .login-perks {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 8px;
+                margin-top: 12px;
+                text-align: left;
+            }
+
+            .login-perks li {
+                gap: 7px;
+                padding: 10px 8px;
+                border-radius: calc(12px * var(--radius-k));
+                background: rgba(var(--fg-rgb), 0.05);
+            }
+
+            .login-perks li > i {
+                width: 16px;
+                height: auto;
+                background: none;
+                font-size: 14px;
+                text-align: center;
+            }
+
+            /* 名字按 375px 宽排好(最长一条「AI 找片 · 离线缓存」约 102px);真放不下时只在空格处折行,没空格的才任意折 */
+            .login-perks b {
+                font-size: 12.5px;
+                line-height: 1.3;
+                word-break: keep-all;
+                overflow-wrap: anywhere;
+            }
+
+            .login-perks small {
+                display: none;
+            }
+
+            .login-auth {
+                padding: 22px 18px 24px;
+            }
+        }
+
+        @media (max-width: 389px) {
+            .login-perks b {
+                font-size: 12px;
+            }
+        }
+
+        /* 很窄的手机(≤ 359px,如 iPhone SE 一代):卡片贴近屏幕边,会员小方块字再小一点(太长的一条允许折成两行) */
+        @media (max-width: 359px) {
+            .password-screen {
+                padding-left: 8px;
+                padding-right: 8px;
+            }
+
+            .password-logo {
+                padding-left: 48px;
+                padding-right: 48px;
+            }
+
+            .login-value {
+                padding-left: 14px;
+                padding-right: 14px;
+            }
+
+            .login-headline {
+                font-size: 22px;
+            }
+
+            .login-perks {
+                gap: 6px;
+            }
+
+            .login-perks li {
+                gap: 5px;
+                padding: 9px 7px;
+            }
+
+            .login-perks li > i {
+                width: 15px;
+                font-size: 13px;
+            }
+
+            .login-auth {
+                padding-left: 14px;
+                padding-right: 14px;
+            }
+
+            .login-buy {
+                font-size: 13px;
+                padding: 8px 10px;
+            }
+        }
+
+        /* 矮屏手机(横屏 / 小屏):收紧上下留白,少滚一点 */
+        @media (max-width: 859px) and (max-height: 700px) {
+            .password-logo {
+                padding-top: 18px;
+            }
+
+            .login-value {
+                padding-top: 10px;
+            }
+
+            .login-perks-h {
+                margin-top: 12px;
+            }
+
+            .login-auth {
+                padding-top: 16px;
+                padding-bottom: 18px;
+            }
+
+            .password-logo-subtitle {
+                margin-bottom: 12px;
+            }
+
+            .login-mode-switch {
+                margin-bottom: 14px;
+            }
+        }
+
+        /* ── 各风格的登录框(颜色都来自主题变量,这里只换形状 / 线条 / 字体) ── */
+        /* 极简黑白:粗黑框、直角、不要渐变;选中的标签 / 「会员专享」反白 */
+        html[data-style="mono"] .password-screen:not(.deeplink-mode) { background: var(--bg); }
+        html[data-style="mono"] .password-container { background: var(--surface-1); border: 2px solid var(--text-1); }
+        html[data-style="mono"] .login-value { background: var(--surface-2); border-right: 2px solid var(--text-1); }
+        html[data-style="mono"] .login-headline { font-weight: 900; }
+        html[data-style="mono"] .login-perks-h { background: var(--text-1); color: var(--bg); }
+        html[data-style="mono"] .login-perks li > i { background: none; border: 1.5px solid var(--text-1); color: var(--text-1); }
+        html[data-style="mono"] .login-mode-switch { background: none; border: 2px solid var(--text-1); padding: 0; gap: 0; }
+        html[data-style="mono"] .login-mode-switch .mode-switch-btn { height: 42px; }
+        html[data-style="mono"] .login-mode-switch .mode-switch-btn.on { background: var(--text-1); color: var(--bg); }
+        html[data-style="mono"] .password-input { background: transparent; border: 2px solid var(--text-1); }
+        html[data-style="mono"] .password-input:focus { box-shadow: 0 0 0 3px rgba(var(--fg-rgb), 0.2); }
+        html[data-style="mono"] .password-submit { background: var(--text-1); color: var(--bg); letter-spacing: 0.16em; }
+        html[data-style="mono"] .login-buy, html[data-style="mono"] .qr-login .mode-switch-btn { border: 2px solid var(--text-1); }
+        html[data-style="mono"] .password-logo-subtitle.is-tv { background: none; border: 2px solid var(--text-1); }
+        /* 杂志风:纸色卡片、细线、衬线大标题上压一道杂志红;会员功能像目录一样一行一条细线 */
+        html[data-style="magazine"] .password-container { background: var(--surface-1); border: 1px solid var(--line-3); box-shadow: 0 24px 60px rgba(var(--shadow-rgb), 0.22); }
+        html[data-style="magazine"] .login-value { background: var(--bg); border-right: 1px solid var(--line-2); }
+        html[data-style="magazine"] .login-headline { font-weight: 700; padding-top: 14px; border-top: 4px solid var(--accent); }
+        html[data-style="magazine"] .login-tagline { font-family: var(--font-display); font-style: italic; }
+        html[data-style="magazine"] .login-perks-h { align-self: stretch; background: none; padding: 0 0 8px; border-bottom: 1px solid var(--line-3); letter-spacing: 0.3em; }
+        html[data-style="magazine"] .login-perks { gap: 0; margin-top: 4px; }
+        html[data-style="magazine"] .login-perks li { padding: 9px 0; background: none; border-radius: 0; border-bottom: 1px solid var(--line-1); }
+        html[data-style="magazine"] .login-perks li > i { width: 28px; height: 28px; background: none; color: var(--accent); }
+        html[data-style="magazine"] .login-perks b { font-family: var(--font-display); }
+        html[data-style="magazine"] .login-mode-switch { background: none; padding: 0; gap: 0; border-bottom: 1px solid var(--line-3); }
+        html[data-style="magazine"] .login-mode-switch .mode-switch-btn.on { background: none; box-shadow: inset 0 -3px 0 var(--accent); }
+        html[data-style="magazine"] .login-mode-switch .mode-switch-btn.on:focus:not(:focus-visible) { box-shadow: inset 0 -3px 0 var(--accent) !important; }
+        html[data-style="magazine"] .password-input { background: var(--surface-0); border: 1px solid var(--line-4); }
+        html[data-style="magazine"] .password-submit { background: var(--accent); letter-spacing: 0.2em; }
+        html[data-style="magazine"] .password-submit:hover { box-shadow: none; }
+        html[data-style="magazine"] .login-buy { border: 1px solid var(--line-4); }
+        html[data-style="magazine"] .login-buy-go { font-family: var(--font-display); }
+        /* 复古胶片:琥珀描边、打字机字体的小标签 */
+        html[data-style="film"] .password-container { border-color: rgba(var(--accent-rgb), 0.24); }
+        html[data-style="film"] .login-perks-h { font-family: var(--font-type); letter-spacing: 0.16em; }
+        html[data-style="film"] .login-tagline { font-family: var(--font-type); letter-spacing: 0.04em; }
+        html[data-style="film"] .password-submit { font-family: var(--font-type); letter-spacing: 0.14em; }
+        /* 赛博霓虹:青色描边 + 紫色外发光,图标青色,主按钮品红发光 */
+        html[data-style="neon"] .password-container { border-color: rgba(var(--neon-cyan-rgb), 0.28); box-shadow: 0 0 44px rgba(var(--accent-deep-rgb), 0.3), inset 0 0 26px rgba(var(--neon-cyan-rgb), 0.05); }
+        html[data-style="neon"] .login-headline { text-shadow: 0 0 18px rgba(var(--accent-rgb), 0.55), 2px 2px 0 rgba(var(--neon-cyan-rgb), 0.35); }
+        html[data-style="neon"] .login-perks li > i { background: rgba(var(--neon-cyan-rgb), 0.07); border: 1px solid rgba(var(--neon-cyan-rgb), 0.35); color: var(--neon-cyan); }
+        html[data-style="neon"] .login-mode-switch .mode-switch-btn.on { box-shadow: 0 0 0 1px rgba(var(--neon-cyan-rgb), 0.55), 0 0 14px rgba(var(--neon-cyan-rgb), 0.25); }
+        html[data-style="neon"] .password-input:focus { border-color: var(--neon-cyan); box-shadow: 0 0 0 1px var(--neon-cyan), 0 0 18px rgba(var(--neon-cyan-rgb), 0.35); }
+        html[data-style="neon"] .password-submit { font-family: var(--font-display); box-shadow: 0 0 18px rgba(var(--accent-rgb), 0.45); }
+        html[data-style="neon"] .login-buy:hover { border-color: var(--neon-cyan); }
+        @media (max-width: 859px) {
+            html[data-style="mono"] .password-container, html[data-style="magazine"] .password-container { background: var(--surface-1); }
+            html[data-style="mono"] .login-value, html[data-style="magazine"] .login-value { background: none; border-right: none; }
+            html[data-style="mono"] .login-perks li { background: none; border: 1.5px solid var(--text-1); }
+            html[data-style="mono"] .login-perks li > i { border: none; }
+            html[data-style="magazine"] .login-headline { display: inline-block; align-self: center; }
+            html[data-style="magazine"] .login-perks { gap: 0 14px; }
+            html[data-style="magazine"] .login-perks li > i { width: auto; height: auto; }
+            html[data-style="neon"] .login-perks li > i { background: none; border: none; }
         }
 
         /* ========== Firefox Android 闪烁修复 ========== */
@@ -8012,112 +8554,135 @@
         })();
     </script>
 
-    <!-- Login Screen (V2Board + Standalone Password) -->
-    <div id="password-screen" class="password-screen" style="display: none;">
-        <!-- 🔗 深链预览模式下可关闭登录框，回看背景框架(仅 deeplink-mode 显示) -->
-        <button type="button" id="deeplink-login-close" onclick="dismissDeepLinkLogin()" aria-label="关闭"
-            style="position:absolute; top:18px; right:20px; background:rgba(var(--fg-rgb), 0.12); border:none; color:var(--text-1); width:40px; height:40px; border-radius:50%; font-size:22px; line-height:1; cursor:pointer; z-index:2;">&times;</button>
+    <!-- Login Screen (V2Board + Standalone Password)
+         🔐 登录框(Vue 外面的纯 DOM,显示 / 切换都归下面的登录门脚本):宽屏(≥860px)一张两栏卡片 ——
+           左「买机场，送影视站」+ 会员专享 6 条,右 logo + 登录方式标签 + 表单 + 一个「开通机场」次要按钮;窄屏一栏(标题 → 会员小方块 → 表单)。
+         开放访问:可关掉的半透明浮层(× / Esc / 「先不登录，继续看」,.is-open);不开放:关不掉的登录墙(分享链接的锁定框架照旧有 ×)。
+         卖点只在左栏写一次:副标题 / 购买按钮都不再重复这些字 -->
+    <div id="password-screen" class="password-screen" style="display: none;" role="dialog" aria-modal="true" aria-label="登录" onkeydown="loginScreenKey(event)">
         <div class="password-container">
-            <div class="password-logo">
-                <div class="password-logo-text" style="display: flex; align-items: center; justify-content: center;">
-                    <img src="icon.png" style="height: 32px; margin-right: 8px; border-radius: calc(8px * var(--radius-k));">视界 <span
-                        style="font-size:1rem; -webkit-text-fill-color: var(--text-1); opacity:0.8;">MAX</span>
-                </div>
-                <div class="password-logo-subtitle"><i class="fas fa-shield-alt"></i> <span id="login-subtitle-text">请登录以继续</span></div>
+            <!-- 🔗 深链 / 开放访问的浮层可关(仅 deeplink-mode 显示) -->
+            <button type="button" id="deeplink-login-close" onclick="dismissDeepLinkLogin()" aria-label="关闭"><i class="fas fa-xmark" aria-hidden="true"></i></button>
+
+            <div class="password-logo login-brand">
+                <div class="password-logo-text"><img src="icon.png" alt="">视界 <span class="login-brand-max">MAX</span></div>
             </div>
 
-            <div id="password-error" class="password-error" style="display: none;">
-                <i class="fas fa-exclamation-circle"></i>
-                <span id="password-error-text">登录失败</span>
-            </div>
+            <!-- 左栏:卖点 + 会员专享(窄屏 = 标题 + 两列小方块,不带小字说明) -->
+            <section class="login-value">
+                <h2 class="login-headline">买机场，送影视站</h2>
+                <p class="login-tagline">翻墙、回国节点都有</p>
+                <div class="login-perks-h"><i class="fas fa-crown" aria-hidden="true"></i>会员专享</div>
+                <ul class="login-perks">
+                    <!-- data-perk:点了哪个会员功能出的登录框,就高亮哪一条(dgOpenLoginFor / DG_PERK_OF) -->
+                    <li data-perk="ads"><i class="fas fa-forward" aria-hidden="true"></i><span><b>跳过广告 · 片头片尾</b><small>看剧不被打断</small></span></li>
+                    <li data-perk="hd"><i class="fas fa-gem" aria-hidden="true"></i><span><b>2K · 4K 高清线路</b><small>没登录最高 1080P</small></span></li>
+                    <li data-perk="play"><i class="fas fa-comment-dots" aria-hidden="true"></i><span><b>弹幕 · 倍速 · 投屏</b><small>边看边聊，投上大屏</small></span></li>
+                    <li data-perk="sync"><i class="fas fa-computer" aria-hidden="true"></i><span><b>换设备接着看</b><small>历史和进度多端同步</small></span></li>
+                    <li data-perk="follow"><i class="fas fa-bell" aria-hidden="true"></i><span><b>追剧更新提醒</b><small>收藏的剧上新就通知</small></span></li>
+                    <li data-perk="ai"><i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i><span><b>AI 找片 · 离线缓存</b><small>剧情找片，没网也能看</small></span></li>
+                </ul>
+            </section>
 
-            <!-- V2Board 登录模式 (默认) -->
-            <form id="v2board-form" onsubmit="return handleV2boardLogin(event);">
-                <div class="password-input-group">
-                    <input type="email" id="v2board-email" class="password-input" placeholder="请输入邮箱地址"
-                        autocomplete="email" required>
-                    <span class="password-input-icon"><i class="fas fa-envelope"></i></span>
-                </div>
+            <!-- 右栏:登录 -->
+            <section class="login-auth">
+                <!-- 副标题(dgLoginSubtitle):登录墙「请登录以继续」/ 扫电视二维码来的 = 一条横幅 / 开放访问不显示 -->
+                <div id="login-subtitle" class="password-logo-subtitle"><i class="fas fa-shield-alt ic-lock" aria-hidden="true"></i><i class="fas fa-tv ic-tv" aria-hidden="true"></i> <span id="login-subtitle-text">请登录以继续</span></div>
 
-                <div class="password-input-group">
-                    <input type="password" id="v2board-password" class="password-input" placeholder="请输入密码"
-                        autocomplete="current-password" required>
-                    <button type="button" class="password-toggle" onclick="toggleV2boardPasswordVisibility()">
-                        <i id="v2board-eye" class="fas fa-eye"></i>
+                <!-- 登录方式:分段标签(本站有的方式才出,只有一种时整排藏起来;见 switchLoginMode) -->
+                <div id="login-tabs" class="login-mode-switch" role="tablist" aria-label="登录方式" onkeydown="loginTabsKey(event)">
+                    <button type="button" id="switch-to-v2board" class="mode-switch-btn on"
+                        onclick="switchLoginMode('v2board')">
+                        <i class="fas fa-user-circle" aria-hidden="true"></i>
+                        <span>机场账号</span>
+                    </button>
+                    <button type="button" id="switch-to-qr" class="mode-switch-btn" style="display: none;"
+                        onclick="switchLoginMode('qr')">
+                        <i class="fas fa-qrcode" aria-hidden="true"></i>
+                        <span>扫码登录</span>
+                    </button>
+                    <button type="button" id="switch-to-password" class="mode-switch-btn" style="display: none;"
+                        onclick="switchLoginMode('password')">
+                        <i class="fas fa-key" aria-hidden="true"></i>
+                        <span>访问密码</span>
                     </button>
                 </div>
 
-                <label class="password-remember">
-                    <input type="checkbox" id="v2board-remember" checked>
-                    <span>记住登录状态 (1年)</span>
-                </label>
+                <div id="password-error" class="password-error" style="display: none;" role="alert">
+                    <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
+                    <span id="password-error-text">登录失败</span>
+                </div>
 
-                <button type="submit" class="password-submit" id="v2board-submit-btn">
-                    <i class="fas fa-sign-in-alt"></i>
-                    <span>登录</span>
-                </button>
-            </form>
+                <!-- V2Board 登录模式 (默认) -->
+                <form id="v2board-form" onsubmit="return handleV2boardLogin(event);">
+                    <div class="password-input-group">
+                        <span class="password-input-icon" aria-hidden="true"><i class="fas fa-envelope"></i></span>
+                        <input type="email" id="v2board-email" class="password-input" placeholder="邮箱" aria-label="机场账号邮箱"
+                            autocomplete="email" required>
+                    </div>
 
-            <!-- 独立密码登录模式 -->
-            <form id="password-form" style="display: none;" onsubmit="return handlePasswordSubmit(event);">
-                <div class="password-input-group">
-                    <input type="password" id="password-input" class="password-input" placeholder="请输入访问密码"
-                        autocomplete="current-password" required>
-                    <button type="button" class="password-toggle" onclick="togglePasswordVisibility()">
-                        <i id="password-eye" class="fas fa-eye"></i>
+                    <div class="password-input-group">
+                        <span class="password-input-icon" aria-hidden="true"><i class="fas fa-lock"></i></span>
+                        <input type="password" id="v2board-password" class="password-input" placeholder="密码" aria-label="机场账号密码"
+                            autocomplete="current-password" required>
+                        <button type="button" class="password-toggle" onclick="toggleV2boardPasswordVisibility()" aria-label="显示 / 隐藏密码">
+                            <i id="v2board-eye" class="fas fa-eye"></i>
+                        </button>
+                    </div>
+
+                    <label class="password-remember">
+                        <input type="checkbox" id="v2board-remember" checked>
+                        <span>记住登录状态 (1年)</span>
+                    </label>
+
+                    <button type="submit" class="password-submit" id="v2board-submit-btn">
+                        <i class="fas fa-sign-in-alt"></i>
+                        <span>登录</span>
+                    </button>
+                </form>
+
+                <!-- 独立密码登录模式 -->
+                <form id="password-form" style="display: none;" onsubmit="return handlePasswordSubmit(event);">
+                    <div class="password-input-group">
+                        <span class="password-input-icon" aria-hidden="true"><i class="fas fa-key"></i></span>
+                        <input type="password" id="password-input" class="password-input" placeholder="访问密码" aria-label="访问密码"
+                            autocomplete="current-password" required>
+                        <button type="button" class="password-toggle" onclick="togglePasswordVisibility()" aria-label="显示 / 隐藏密码">
+                            <i id="password-eye" class="fas fa-eye"></i>
+                        </button>
+                    </div>
+
+                    <label class="password-remember">
+                        <input type="checkbox" id="remember-password" checked>
+                        <span>记住登录状态 (1年)</span>
+                    </label>
+
+                    <button type="submit" class="password-submit" id="password-submit-btn">
+                        <i class="fas fa-unlock"></i>
+                        <span>验证密码</span>
+                    </button>
+                </form>
+
+                <!-- 📱 扫码登录:电视等不方便打字的设备默认显示;已登录的手机扫码、确认后这里自动登录 -->
+                <div id="qr-login" class="qr-login" style="display: none;">
+                    <div class="qr-login-code"><img id="qr-login-img" alt="扫码登录二维码"></div>
+                    <div id="qr-login-tip" class="qr-login-tip">正在生成二维码…</div>
+                    <button type="button" id="qr-login-again" class="mode-switch-btn" style="display: none;" onclick="qrLoginStart(true)">
+                        <i class="fas fa-redo"></i>
+                        <span>重新生成二维码</span>
                     </button>
                 </div>
 
-                <label class="password-remember">
-                    <input type="checkbox" id="remember-password" checked>
-                    <span>记住登录状态 (1年)</span>
-                </label>
+                <!-- 唯一的次要按钮:还没有机场 → 去开通(独立密码表单不显示) -->
+                <div id="register-link" class="login-register-link">
+                    <a class="login-buy" href="https://ednovas.me" target="_blank" rel="noopener noreferrer">
+                        <span class="login-buy-q">还没有机场？</span><span class="login-buy-go">开通机场 · 送影视会员</span><i class="fas fa-arrow-right" aria-hidden="true"></i>
+                    </a>
+                </div>
 
-                <button type="submit" class="password-submit" id="password-submit-btn">
-                    <i class="fas fa-unlock"></i>
-                    <span>验证密码</span>
-                </button>
-            </form>
-
-            <!-- 📱 扫码登录:电视等不方便打字的设备默认显示;已登录的手机扫码、确认后这里自动登录 -->
-            <div id="qr-login" class="qr-login" style="display: none;">
-                <div class="qr-login-code"><img id="qr-login-img" alt="扫码登录二维码"></div>
-                <div id="qr-login-tip" class="qr-login-tip">正在生成二维码…</div>
-                <button type="button" id="qr-login-again" class="mode-switch-btn" style="display: none;" onclick="qrLoginStart(true)">
-                    <i class="fas fa-redo"></i>
-                    <span>重新生成二维码</span>
-                </button>
-            </div>
-
-            <!-- 模式切换按钮 -->
-            <div class="login-mode-switch">
-                <button type="button" id="switch-to-password" class="mode-switch-btn"
-                    onclick="switchLoginMode('password')">
-                    <i class="fas fa-key"></i>
-                    <span>使用独立密码登录</span>
-                </button>
-                <button type="button" id="switch-to-v2board" class="mode-switch-btn" style="display: none;"
-                    onclick="switchLoginMode('v2board')">
-                    <i class="fas fa-user-circle"></i>
-                    <span>使用机场账户登录</span>
-                </button>
-                <button type="button" id="switch-to-qr" class="mode-switch-btn" style="display: none;"
-                    onclick="switchLoginMode('qr')">
-                    <i class="fas fa-qrcode"></i>
-                    <span>手机扫码登录</span>
-                </button>
-            </div>
-
-            <!-- 购买引导（精简版） -->
-            <div id="register-link" class="login-register-link" style="text-align:center;">
-                <div class="login-register-title">买机场，送影视站</div>
-                <div class="login-register-sub">翻墙、回国节点都有 · 追剧自动去广告</div>
-                <a href="https://ednovas.me" target="_blank" rel="noopener noreferrer"
-                    style="display:inline-flex; align-items:center; gap:6px; background:linear-gradient(135deg,var(--accent),var(--accent-deep)); color:var(--on-accent); padding:8px 18px; border-radius:calc(18px * var(--radius-k)); font-size:13px; font-weight:600; text-decoration:none; box-shadow:0 3px 10px rgba(var(--accent-rgb), .3);">
-                    <i class="fas fa-ticket-alt"></i> 开通机场 · 送影视会员
-                </a>
-                <div><button type="button" class="login-have-acct" onclick="loginUseV2board()">已有机场账号？直接登录</button></div>
-            </div>
+                <!-- 🌐 开放访问才有(.is-open):登录是可选的 -->
+                <button type="button" class="login-guest" onclick="dismissDeepLinkLogin()">先不登录，继续看</button>
+            </section>
         </div>
     </div>
 
@@ -10077,6 +10642,7 @@
                                     <span class="latency-dot" :class="getLatencyClass(source.latency)"></span>
                                     <span style="font-size:10px; opacity:0.6;">{{ source.latency }}ms</span>
                                     <span v-if="srcResLabel(source)" class="src-res" :class="{ hd: srcResRank(source) >= 2, uhd: srcResRank(source) >= 3 }">{{ srcResLabel(source) }}</span>
+                                    <span v-if="srcHdLocked(source)" class="src-vip" title="2K / 4K 线路登录后才能看">会员</span>
                                     <span class="src-tag" :class="'t-' + srcGroupOf(source)">{{ srcTierLabel(source) }}</span>
                                     <span v-if="g.tier === 'unreach' && srcProfile(source).geo" class="src-geo">海外受限</span>
                                     <span v-if="srcLongSec(source)" class="src-geo">可能有广告</span>
@@ -10600,6 +11166,7 @@
         let v2boardExpiryTimer = null;
         let SHARE_TRIAL_SEC = 0;   // 🎟️ 分享链接没登录可试看的秒数(/api/auth/check 的 shareTrial;0 = 不试看)
         let QR_LOGIN = false;      // 📱 本站开了扫码登录(/api/auth/check 的 qrLogin:server.js 部署 + 配了访问密码;Vercel 没有)
+        let PWD_LOGIN = true;      // 🔑 本站有独立访问密码可登(/api/auth/check 的 passwordLogin;只有开放访问的回包带它 —— 不开放的站出登录墙就说明配了密码)
 
         // 🌐 开放访问(服务器 OPEN_ACCESS):不登录也能搜、能播,登录只是解锁账号功能(去广告 / 收藏追剧 / 多端同步……)
         //   window.dgIsLoggedIn():本机有没有没过期的登录(本站令牌 / 密码哈希,和 isAuthenticated 同一口径)。只读 localStorage、同步返回 ——
@@ -10727,22 +11294,55 @@
             }
         }
 
-        // 切换登录方式:v2board(机场账户)/ password(独立密码)/ qr(手机扫码,本站开了才有;手机上不给"手机扫码登录"入口)
-        function switchLoginMode(mode) {
+        // 切换登录方式:v2board(机场账户)/ password(独立密码,本站配了访问密码才有)/ qr(手机扫码,本站开了才有;手机上不给"手机扫码登录")。
+        //   三种方式是登录框里的一排分段标签(#login-tabs):本站有的都摆出来、当前这个高亮(.on + aria-selected),只剩一种时整排不显示。
+        //   keepFocus:方向键切标签时焦点留在标签上,不把光标放进输入框(电视上一聚焦输入框就弹键盘)
+        function switchLoginMode(mode, keepFocus) {
             if (mode === 'qr' && !QR_LOGIN) mode = 'v2board';
+            const pwdOk = PWD_LOGIN && !LOGIN_NO_PWD;   // 视频页上打开的(开放访问)不出「访问密码」,见 showLoginForDeepLink
+            if (mode === 'password' && !pwdOk) mode = 'v2board';
             const show = (id, on, how) => { document.getElementById(id).style.display = on ? (how || 'block') : 'none'; };
             show('password-error', false);
             show('v2board-form', mode === 'v2board');
             show('password-form', mode === 'password');
             show('qr-login', mode === 'qr');
-            show('switch-to-v2board', mode !== 'v2board', 'inline-flex');
-            show('switch-to-password', mode !== 'password', 'inline-flex');
-            show('switch-to-qr', mode !== 'qr' && QR_LOGIN && !isPhoneUA(), 'inline-flex');
+            const has = { v2board: true, qr: QR_LOGIN && !isPhoneUA(), password: pwdOk };
+            let tabs = 0;
+            for (const k of ['v2board', 'qr', 'password']) {
+                const b = document.getElementById('switch-to-' + k), on = k === mode;
+                show('switch-to-' + k, has[k], 'inline-flex');
+                if (has[k]) tabs++;
+                if (on) b.classList.add('on'); else b.classList.remove('on');
+                // 标签语义(静态的 role 也在这里写:模板测试按原样匹配这几个按钮的标签,不在 HTML 里加属性)
+                try { b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', on ? 'true' : 'false'); b.setAttribute('aria-controls', k === 'qr' ? 'qr-login' : k + '-form'); } catch (e) { }
+            }
+            show('login-tabs', tabs > 1, 'flex');
             show('register-link', mode !== 'password');
             if (mode === 'qr') qrLoginStart(true);
             else qrLoginStop();
+            if (keepFocus) return;
             if (mode === 'password') setTimeout(() => document.getElementById('password-input').focus(), 100);
             else if (mode === 'v2board') setTimeout(() => document.getElementById('v2board-email').focus(), 100);
+        }
+
+        // 登录方式标签上按 ← / →:切到上一个 / 下一个(键盘、遥控器),焦点跟到新标签上
+        function loginTabsKey(e) {
+            const key = e && e.key;
+            if (key !== 'ArrowLeft' && key !== 'ArrowRight') return;
+            const tabs = ['v2board', 'qr', 'password'].map(k => document.getElementById('switch-to-' + k)).filter(b => b && b.style.display !== 'none');
+            const i = tabs.indexOf(document.activeElement);
+            if (i < 0 || tabs.length < 2) return;
+            e.preventDefault();
+            const next = tabs[(i + (key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+            switchLoginMode(next.id.slice('switch-to-'.length), true);
+            next.focus();
+        }
+
+        // 登录浮层上按 Esc = 点 ×(只有能关的浮层:开放访问 / 分享链接的锁定框架;登录墙关不掉)
+        function loginScreenKey(e) {
+            if (!e || e.key !== 'Escape') return;
+            const screen = document.getElementById('password-screen');
+            if (screen && screen.classList.contains('deeplink-mode')) { e.preventDefault(); window.dismissDeepLinkLogin(); }
         }
 
         // 📺 电视 / 遥控器设备(播放页的 TV 模式、登录框默认出二维码共用):?tv=1 / ?tv=0 手动指定(会记住)> 本机记住的开关
@@ -11137,6 +11737,7 @@
                 try { localStorage.setItem('donggua_auth_required', data.requirePassword ? '1' : '0'); } catch (e) { }
                 SHARE_TRIAL_SEC = Math.max(0, Number(data.shareTrial) || 0);
                 QR_LOGIN = data.qrLogin === true;
+                PWD_LOGIN = data.passwordLogin !== false;   // 没配访问密码的开放站不给「访问密码」标签
                 // 🌐 开放访问(OPEN_ACCESS):不出登录墙。有本机凭据照下面同样的规则核实,核实不过就当没登录的访客(见 dgOpenAccessBoot)
                 try { localStorage.setItem('donggua_open_access', data.openAccess === true ? '1' : '0'); } catch (e) { }
                 if (data.openAccess === true) { await dgOpenAccessBoot(); return; }
@@ -11345,20 +11946,18 @@
             } catch (e) { }
         }
 
-        // 登录框购买引导里的「已有机场账号？直接登录」:不在机场账户表单(扫码 / 独立密码)就切过去,已经在就把光标放进邮箱框
-        function loginUseV2board() {
-            const f = document.getElementById('v2board-form');
-            if (f && f.style.display === 'none') { switchLoginMode('v2board'); return; }
-            const e = document.getElementById('v2board-email');
-            if (e) e.focus();
-        }
-
-        // 开放访问的登录浮层副标题:登录是可选的,说登录多了什么(扫电视二维码来的照旧说"先登录再确认")
-        function dgLoginSubtitle() {
+        // 登录框副标题(#login-subtitle):扫电视二维码来的 → 表单顶上一条横幅「先登录，再确认让电视登录」;
+        //   不开放访问的登录墙 → 一行「请登录以继续」;开放访问(open,登录是可选的,左边已经列了会员功能)→ 不显示,免得重复
+        function dgLoginSubtitle(open) {
             let tv = false;
             try { tv = !!new URLSearchParams(location.search).get('tvlogin'); } catch (e) { }
-            const el = document.getElementById('login-subtitle-text');
-            if (el) el.textContent = tv ? '先登录，再确认让电视登录' : '登录后自动去广告 · 收藏追剧 · 多端同步';
+            const text = tv ? '先登录，再确认让电视登录' : (open ? '' : '请登录以继续');
+            const el = document.getElementById('login-subtitle-text'), box = document.getElementById('login-subtitle');
+            if (el) el.textContent = text;
+            if (box) {
+                box.style.display = text ? '' : 'none';
+                if (tv) box.classList.add('is-tv'); else box.classList.remove('is-tv');
+            }
         }
 
         // 机场面板连不上、按上次的登录状态放行后的提示:不挡操作(pointer-events:none,几秒后自己消失),每个会话最多一次
@@ -11466,10 +12065,10 @@
                 screen.classList.remove('deeplink-mode');
             }
 
-            // 📱 手机扫了电视上的二维码、但这台手机还没登录:先登录,登录后再确认(见 Vue 的 _tvLoginOpen)
-            let tvLoginLink = false;
-            try { tvLoginLink = !!new URLSearchParams(location.search).get('tvlogin'); } catch (e) { }
-            document.getElementById('login-subtitle-text').textContent = tvLoginLink ? '先登录，再确认让电视登录' : '请登录以继续';
+            // 登录墙:没有「先不登录，继续看」;副标题「请登录以继续」,手机扫了电视上的二维码、但这台手机还没登录 → 横幅「先登录，再确认让电视登录」
+            //   (登录后再确认,见 Vue 的 _tvLoginOpen;副标题见 dgLoginSubtitle)
+            screen.classList.remove('is-open');
+            dgLoginSubtitle(false);
 
             screen.classList.remove('hidden');
             screen.style.display = 'flex';
@@ -11511,16 +12110,35 @@
         }
 
         // 🔗 唤起半透明登录浮层(深链锁定框架里的"立即登录"按钮调用)
+        // 🎯 点了会员功能(没登录)→ 直接出这个登录框,「会员专享」里对应那一条高亮(_dgNeedLogin 调;kind 同它的文案表)
+        let LOGIN_NO_PWD = false;   // true = 这次是在视频页上打开的(开放访问):不出「访问密码」标签(独立密码一般在首页登)
+        const DG_PERK_OF = { ads: 'ads', adfilter: 'ads', skip: 'ads', hd: 'hd', danmaku: 'play', speed: 'play', cast: 'play',
+            ended: 'sync', playlist: 'sync', fav: 'follow', push: 'follow', ai: 'ai', voice: 'ai', offline: 'ai' };
+        window.dgOpenLoginFor = function (kind) {
+            const screen = document.getElementById('password-screen');
+            if (!screen) return;
+            screen._dgPerk = Object.prototype.hasOwnProperty.call(DG_PERK_OF, kind) ? DG_PERK_OF[kind] : '';
+            window.showLoginForDeepLink();
+        };
+
         window.showLoginForDeepLink = function () {
             const screen = document.getElementById('password-screen');
             if (!screen) return;
+            // 高亮哪一条:dgOpenLoginFor 刚设的(用一次就清);普通「登录」按钮打开的不高亮
+            const perk = screen._dgPerk || '';
+            screen._dgPerk = '';
+            try { screen.querySelectorAll('.login-perks li').forEach(li => { if (perk && li.getAttribute('data-perk') === perk) li.classList.add('hl'); else li.classList.remove('hl'); }); } catch (e) { }
+            // 开放访问 + 播放页开着 = 视频页上:不出「访问密码」(不开放的站照旧给,分享链接的锁定框架也要能用独立密码登)
+            try { LOGIN_NO_PWD = window.dgOpenAccess === true && !!(window.vueApp && window.vueApp.showDetail); } catch (e) { LOGIN_NO_PWD = false; }
             // 取消可能正在进行的关闭动画定时器，避免"刚点开又被旧定时器隐藏"
             if (screen._dismissTimer) { clearTimeout(screen._dismissTimer); screen._dismissTimer = null; }
             screen.classList.add('deeplink-mode');
             screen.classList.remove('hidden');
             screen.style.display = 'flex';
             switchLoginMode(loginDefaultMode());
-            if (window.dgOpenAccess === true) dgLoginSubtitle();
+            // 🌐 开放访问:登录可选 → 出「先不登录，继续看」(.is-open)、不出「请登录以继续」;不开放的站(分享链接的锁定框架)副标题照 showLoginScreen 设的
+            if (window.dgOpenAccess === true) { screen.classList.add('is-open'); dgLoginSubtitle(true); }
+            else screen.classList.remove('is-open');
         };
 
         // 🔗 关闭深链登录浮层(回看背景框架；仅隐藏浮层，不改变登录状态)
@@ -11921,6 +12539,7 @@
                         // 重试次数调低:刷短剧时一条线路打不开要几秒内就知道(默认分片重试 6 次、指数退避,要一分钟)
                         const hls = new Hls(Object.assign({}, buildOfflineHlsConfig(), { fragLoadingMaxRetry: 2, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 2 }, sess ? { _dgCut: sess } : {}));
                         S.hls = hls;
+                        try { if (window.dgHdCap) window.dgHdCap(hls); } catch (e) { }   // 🔓 没登录:多码率封到 ≤1080P
                         hls.on(Hls.Events.MANIFEST_PARSED, () => { if (S.cur && S.cur.tok === tok) S.cur.manifestOk = true; });
                         hls.on(Hls.Events.ERROR, (e, d) => {
                             if (S.hls !== hls || !d) return;
@@ -14336,6 +14955,41 @@
             return { EHZ, SIL, HIT_CONF, MARK_V, BUMP_V, BUMP_HEAD, BUMP_MIN, ENV_DV, MAX_OP, MISS_TTL, LEARN_BLOCK, OUTRO_AUTO, VAR_WORDS, pearson, coverage, levelWalk, locate, bumpLocate, bumpLearn, tailCut, silenceExt, introNeed, learnMissCount, parseEpName, epInfos, epInfoOf, pickPair, opAuto, bumpAuto, bumpShow, outroAuto, curOf, newPid, epScheme, pairWitness };
         })();
         // </dg-intro-core>
+        // 🔓 开放访问(OPEN_ACCESS)没登录:2K / 4K 是登录福利(站长:「2k及以上的资源站也可以添加这个会员限制，只能看标清 1080p的」)。
+        //   多码率主清单 → hls.js 只在 ≤1080P 的档里挑:从最低档往上数到第一个 2K/4K 档之前(_resTagOf 同一条线,没写宽高的档算 ≤1080P);
+        //   autoLevelCapping 封住自动码率,起播档(默认 = 清单里第一档,常常就是最高的那档)比上限高也压下来;hls.js 出错兜底(最低档加载失败会
+        //   "从最高档往下找")切到上限之上就拉回来,每个实例最多拉 3 次(只剩上面那档能播时不拦)。最低一档就是 2K/4K、或根本没有 2K/4K 档:不封。
+        //   网页没有手动清晰度菜单。单码率 / 浏览器原生 HLS 封不了,播出来由 _hdGuardTick 按画面尺寸换线。登录用户 / 关闭模式什么都不做。
+        //   要在 loadSource 前挂(hls.js 收完 MANIFEST_PARSED 才开始拉分片):播放页 _dgHlsCustomType(首建 / 切集 / 切源 / 分诊换代理都经过它)和短剧竖屏刷都调
+        window.dgHdCap = function (hls) {
+            try {
+                const vm = window.vueApp;
+                if (!hls || hls._dgHdCap || !window.Hls || !Hls.Events || !vm || !vm.dgAnon) return;
+                const st = hls._dgHdCap = { cap: -1, fix: 0 };
+                hls.on(Hls.Events.MANIFEST_PARSED, (ev, d) => {
+                    try {
+                        const lv = (d && d.levels) || hls.levels || [];
+                        let cap = -1;
+                        for (let i = 0; i < lv.length; i++) {
+                            const t = vm._resTagOf(lv[i] && lv[i].width, lv[i] && lv[i].height);
+                            if (t === '2k' || t === '4k') break;
+                            cap = i;
+                        }
+                        if (cap < 0 || cap >= lv.length - 1) return;
+                        st.cap = cap;
+                        hls.autoLevelCapping = cap;
+                        if (hls.startLevel > cap) hls.startLevel = cap;
+                        console.log('[播放器] 🔓 没登录:多码率封到 ≤1080P(' + lv.length + ' 档里只用前 ' + (cap + 1) + ' 档)');
+                    } catch (e) { }
+                });
+                if (Hls.Events.LEVEL_SWITCHING) hls.on(Hls.Events.LEVEL_SWITCHING, (ev, d) => {
+                    if (st.cap < 0 || !d || !(d.level > st.cap) || st.fix >= 3) return;
+                    st.fix++;
+                    const cap = st.cap;
+                    setTimeout(() => { try { if (hls.loadLevel > cap) hls.nextLoadLevel = cap; } catch (e) { } }, 0);
+                });
+            } catch (e) { }
+        };
         window._dgHlsCustomType = function (video, player) {
             try {
                 if (window._dgPreferNativeHls || !window.Hls || !Hls.isSupported()) {   // 原生通道(DPlayer 已设好 video.src)
@@ -14352,6 +15006,7 @@
                 try { if (cutSess) window.adCut.hook(hls, cutSess); } catch (e) { }
                 try { if (window.adClipSkip) window.adClipSkip.attach(hls, video); } catch (e) { }   // 🛡️ 去插播:必须在 loadSource 前挂(要收 MANIFEST_PARSED)
                 try { hls.on(Hls.Events.MANIFEST_PARSED, (ev, d) => { try { if (window.vueApp && window.vueApp._srcNoteLevels) window.vueApp._srcNoteLevels(hls.url, d && d.levels); } catch (e) { } }); } catch (e) { }   // 📐 真实分辨率
+                try { if (window.dgHdCap) window.dgHdCap(hls); } catch (e) { }   // 🔓 没登录:多码率封到 ≤1080P(要收 MANIFEST_PARSED,必须在 loadSource 前)
                 // 🖼️ 进度条缩略图预览:记下这次的清单地址(必须在 attachMedia 把 src 换成 blob: 之前),自己另开实例,不碰这个 hls
                 try { if (window.dgSeekPreview) window.dgSeekPreview.bind(player, video, video.src); } catch (e) { }
                 hls.loadSource(video.src);
@@ -19858,6 +20513,8 @@
                         let bestSource = null;
                         if (item.lastSourceKey) {
                             bestSource = sourcesWithKey.find(s => s.site_key === item.lastSourceKey);
+                            // 🔓 没登录:上次那条是 2K/4K、又有 ≤1080P 的线路 → 不恢复它,按下面的分档规则挑(_autoPick 会剔掉 2K/4K)
+                            if (bestSource && this.srcHdLocked(bestSource) && sourcesWithKey.some(s => !this.srcHdLocked(s))) bestSource = null;
                             if (bestSource) {
                                 console.log('[观看历史] 恢复上次资源站:', bestSource.site_name);
                             }
@@ -20683,6 +21340,25 @@
                         r.indexOf('1080') >= 0 ? 2 : r.indexOf('720') >= 0 ? 1 : 0;
                 },
                 srcResRank(s) { return this._srcResRankOf(this._srcResOf(s)); },
+                // 🔓 开放访问(OPEN_ACCESS)没登录:2K / 4K 线路只给登录用户(站长:「2k及以上的资源站也可以添加这个会员限制，只能看标清 1080p的」)。
+                //   分辨率与角标同一套(这部剧实测的宽高 > 站点档案);线路列表标「会员」、点了出登录不换线(pickSourceManual / 网页 TV 模式「切换线路」);
+                //   自动选源(_earlyPick / _autoPick / _pickPreferred:深链、历史回放、刷新线路都走它们)有 ≤1080P 的线路就不选 2K/4K,失败换源把它们排到最后(_failoverNext);
+                //   全是 2K/4K 才照播 —— 多码率主清单由 dgHdCap 封到 1080P,单码率的只能照原样播(唯一能播的线路不拦)。
+                //   播出来才发现是 2K/4K 的(主清单没写分辨率 / 原生 HLS 封不了)→ _hdGuardTick 记下分辨率、换到 ≤1080P 线路。登录用户 / 关闭模式恒为 false
+                srcHdLocked(s) { return !!this.dgAnon && !!s && this.srcResRank(s) >= 3; },
+                // 自动选源用:剔掉 2K/4K —— 只在剔完还剩能选的 ≤1080P 线路、而且它不比 2K/4K 难连太多时才剔
+                //   (2K/4K 直连 / 代理能通、≤1080P 只有服务器测得通 → 不剔:后者用户端多半播不了,换过去只会再失败换源一轮)
+                _srcHdPrune(list, maxClass) {
+                    if (!this.dgAnon || !list || list.length < 2) return list;
+                    let sd = 99, hd = 99;
+                    list.forEach(s => {
+                        const c = this._srcReachClass(s);
+                        if (c < 0 || c > maxClass) return;
+                        if (this.srcHdLocked(s)) { if (c < hd) hd = c; } else if (c < sd) sd = c;
+                    });
+                    if (hd === 99 || sd === 99 || sd > Math.max(hd, 1)) return list;
+                    return list.filter(s => !this.srcHdLocked(s));
+                },
                 srcResLabel(s) {
                     const r = String(this._srcResOf(s) || '').toLowerCase();
                     if (!r) return '';
@@ -20787,12 +21463,61 @@
                         await Promise.all([worker(), worker()]);
                     }, 8000);
                 },
+                // 🔓 没登录播到 2K/4K 画面(主清单没写分辨率 / 浏览器原生 HLS 封不了码率 / 当时只有它可选):按画面尺寸记下分辨率(_srcSetRes,
+                //   和补测同一份记录,列表马上标「会员」)→ 暂停 → 出「登录看 2K / 4K 高清线路」→ 换到最好的 ≤1080P 线路(有这一集的;换线照常按记下的进度接着播)。
+                //   没有别的 ≤1080P 线路可换(或只剩比它难连的)→ 什么都不做,接着播(唯一能播的线路不拦)。
+                //   画面必须是这条线路这一集的:hls.url / video 地址对得上 currentUrl(换源途中旧画面不算);每条线路每集只判一次;提示每部剧只出一次。
+                //   返回 true = 已换线。_srcResSniffPlay 每个 timeupdate 都调(直播 / 投屏它已经挡掉)
+                _hdGuardTick(v, s) {
+                    const w = v.videoWidth, h = v.videoHeight, cur = this.currentUrl;
+                    if (!w || !h || !cur || v.readyState < 2 || this.isAutoRetrying || this.loadingDetail) return false;
+                    const tag = this._resTagOf(w, h);
+                    if (tag !== '2k' && tag !== '4k') return false;
+                    const hl = (typeof dp !== 'undefined' && dp && dp.plugins) ? dp.plugins.hls : null;
+                    const src = String((hl && hl.url) || v.currentSrc || v.src || '');
+                    if (src !== cur && src.indexOf(encodeURIComponent(cur)) < 0) return false;
+                    const key = (s.site_key || '') + '|' + (s.vod_id == null ? '' : s.vod_id) + '|' + cur;
+                    const done = this._hdGuardDone || (this._hdGuardDone = new Set());
+                    if (done.has(key)) return false;
+                    done.add(key);
+                    this._srcSetRes(s, w, h, 'play');
+                    const epName = ((this.episodeList || []).find(e => e.url === cur) || {}).name;
+                    const alts = (this.availableSources || []).filter(x => x && x !== s && !(x.site_key === s.site_key && x.vod_id === s.vod_id) &&
+                        !this.srcHdLocked(x) && x._failNav !== _navSeq && !x._kzMismatch && this._sourceHasEpisode(x, epName) !== false);
+                    const next = this._autoPick(alts, Math.max(1, this._srcReachClass(s)));
+                    if (!next) { console.log('[分辨率] 🔓 没登录播到 ' + w + '×' + h + ',没有别的 ≤1080P 线路,接着播'); return false; }
+                    console.log('[分辨率] 🔓 没登录播到 ' + w + '×' + h + '(' + (s.site_name || s.site_key) + '),换到 ≤1080P 的 ' + next.site_name);
+                    try { if (typeof dp !== 'undefined' && dp) dp.pause(); } catch (e) { }
+                    if (this._hdAskNav !== _navSeq) { this._hdAskNav = _navSeq; this._dgNeedLogin('hd'); }
+                    this.switchSource(next);
+                    return true;
+                },
+                // 🔓 没登录 + 多码率主清单:预载下一集也挑 dgHdCap 封顶后会播的那档 —— 清单第一档(hls.js 默认起播档)不超 1080P 就用它,
+                //   否则用 ≤1080P 里码率最高的;没写 RESOLUTION 的档算 ≤1080P;全是 2K/4K 返回 ''(照旧取第一档)
+                _hdMasterChild(text) {
+                    try {
+                        const rows = String(text || '').split('\n').map(x => x.trim()), out = [];
+                        for (let i = 0; i < rows.length; i++) {
+                            if (!/^#EXT-X-STREAM-INF:/i.test(rows[i])) continue;
+                            const uri = rows.slice(i + 1).find(x => x && x[0] !== '#');
+                            if (!uri) continue;
+                            const rm = /RESOLUTION=(\d+)x(\d+)/i.exec(rows[i]), bm = /(?:^|[:,])BANDWIDTH=(\d+)/i.exec(rows[i]);
+                            const t = rm ? this._resTagOf(+rm[1], +rm[2]) : '';
+                            out.push({ uri, ok: t !== '2k' && t !== '4k', bw: bm ? +bm[1] : 0 });
+                        }
+                        if (!out.length) return '';
+                        if (out[0].ok) return out[0].uri;
+                        const ok = out.filter(x => x.ok).sort((a, b) => b.bw - a.bw);
+                        return ok.length ? ok[0].uri : '';
+                    } catch (e) { return ''; }
+                },
                 // 播放中补测(主清单没写分辨率的线路):播过 2 分钟后取画面尺寸,隔 1 分钟再看一次一样才记(避开片头插播/中插)
                 _srcResSniffPlay() {
                     try {
                         const v = (typeof dp !== 'undefined' && dp) ? dp.video : null;
                         const s = this.currentSource;
                         if (!v || !s || this._liveActive || (this._isCasting && this._isCasting())) return;
+                        if (this.dgAnon && this._hdGuardTick(v, s)) return;   // 🔓 没登录播到 2K/4K 画面 → 换 ≤1080P 线路
                         const t = v.currentTime || 0;
                         if (t < 120 || !v.videoWidth || !v.videoHeight) return;
                         const known = this._srcRealRes(s);
@@ -21070,6 +21795,8 @@
                 //   cands 由调用方按可达档过滤好;这里绝不从 cands 之外选,所以分级永远推翻不了可达性。
                 _pickPreferred(cands) {
                     if (!cands || !cands.length) return null;
+                    // 🔓 没登录:档内有 ≤1080P 的就不挑 2K/4K(_autoPick / _earlyPick 已先按全体剔过,这里兜底)
+                    if (this.dgAnon) { const sd = cands.filter(s => !this.srcHdLocked(s)); if (sd.length) cands = sd; }
                     let fastest = Infinity;
                     cands.forEach(s => { if (s.latency < fastest) fastest = s.latency; });
                     const lim = Math.max(fastest + 800, fastest * 2);
@@ -21095,7 +21822,8 @@
                 // 按可达档从 0 往 maxClass 找第一个非空档,档内 _pickPreferred。maxLatency:历史回放只认 <3000ms 的旧测速
                 _autoPick(sources, maxClass, maxLatency) {
                     const lim = maxLatency || 9000;
-                    const list = (sources || []).filter(s => typeof s.latency === 'number' && s.latency < lim);
+                    let list = (sources || []).filter(s => typeof s.latency === 'number' && s.latency < lim);
+                    if (this.dgAnon) list = this._srcHdPrune(list, maxClass);   // 🔓 没登录:有 ≤1080P 的线路就不选 2K/4K(见 _srcHdPrune)
                     for (let c = 0; c <= maxClass; c++) {
                         const cands = list.filter(s => this._srcReachClass(s) === c);
                         if (cands.length) return this._pickPreferred(cands);
@@ -21111,7 +21839,9 @@
                 _earlyPick(sources, elapsedMs, fastMs, needFast) {
                     const FAST = fastMs || 600;
                     const c0 = [], c1 = [];
-                    (sources || []).forEach(s => { const c = this._srcReachClass(s); if (c === 0) c0.push(s); else if (c === 1) c1.push(s); });
+                    // 🔓 没登录:还有 ≤1080P 的线路(直连 / 代理测通的,或还在测的)就先不选 2K/4K;在测的最后不通也不怕:3s / 6.5s 定时器和测速完成走 _autoPick 兜底
+                    const hdOut = !!this.dgAnon && (sources || []).some(s => !this.srcHdLocked(s) && (s.latency === '...' || this._srcReachClass(s) === 0 || this._srcReachClass(s) === 1));
+                    (sources || []).forEach(s => { if (hdOut && this.srcHdLocked(s)) return; const c = this._srcReachClass(s); if (c === 0) c0.push(s); else if (c === 1) c1.push(s); });
                     const fast = s => s.latency < FAST;
                     const good = s => fast(s) && this.srcTierRank(s) <= SRC_TIER_RANK.noburn;
                     if (c0.some(good)) return { src: this._pickPreferred(c0), why: '已测出无广告快线' };
@@ -21147,7 +21877,9 @@
                     let i = all.indexOf(failingSource);
                     if (i < 0 && failingSource) i = all.findIndex(s => s.site_key === failingSource.site_key);
                     const order = i >= 0 ? all.slice(i + 1).concat(all.slice(0, i)) : all.slice();
-                    const cands = order.filter(s => s !== failingSource && s._failNav !== _navSeq && !s._kzMismatch);
+                    let cands = order.filter(s => s !== failingSource && s._failNav !== _navSeq && !s._kzMismatch);
+                    // 🔓 没登录:≤1080P 的线路先试,2K/4K 排到最后(都试过了才轮到它们,不拦唯一能播的)
+                    if (this.dgAnon) cands = cands.filter(s => !this.srcHdLocked(s)).concat(cands.filter(s => this.srcHdLocked(s)));
                     return cands.find(s => this._sourceHasEpisode(s, curEpName) !== false) || cands[0] || null;
                 },
                 // 投屏功能：纯粹的原生实现
@@ -21698,6 +22430,7 @@
                             playlist: '登录后才能建片单，换设备也在',
                             offline: '登录后才能离线缓存',
                             ai: '登录后才能用 AI 找片',
+                            hd: '登录看 2K / 4K 高清线路',   // 2K / 4K 线路:点了线路列表里标「会员」的线路 / 没登录播到 2K/4K 画面自动换线时
                             voice: '登录后才能用语音搜索',
                             push: '登录后才能开更新提醒',
                             speed: '登录后可以倍速播放',   // 倍速:播放页齿轮「速度」/ 网页 TV 模式倍速钮 / 竖屏刷(按住两侧、倍速按钮)
@@ -21722,10 +22455,13 @@
                             seen[kind] = true;
                             try { sessionStorage.setItem('donggua_nl_' + kind, '1'); } catch (e) { }
                         } else {
-                            // 浏览器真全屏时 body 上的提示看不见:用播放器自己的提示说一句
-                            if (fs) { try { if (dp && dp.notice) dp.notice(msg, 3000); } catch (e) { } return true; }
-                            // 📺 TV 模式:遥控器够不着底部那条 → 先用 toast 说一句为什么,直接出登录框
-                            if (this.isTVMode) { this.showMiniToast(msg); this.promptLogin(); return true; }
+                            // 👉 点了会员功能:直接出登录框,「会员专享」里对应那条高亮。全屏(浏览器全屏 / 网页全屏)先退出来,不然登录框被视频盖住
+                            try { if (dp && dp.fullScreen) { if (dp.fullScreen.isFullScreen('browser')) dp.fullScreen.cancel('browser'); if (dp.fullScreen.isFullScreen('web')) dp.fullScreen.cancel('web'); } } catch (e) { }
+                            if (fs) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) { } }
+                            if (this.isTVMode) this.showMiniToast(msg);   // 📺 TV 模式:先用 toast 说一句为什么
+                            this.dgNlClose();
+                            if (typeof window.dgOpenLoginFor === 'function') window.dgOpenLoginFor(kind); else this.promptLogin();
+                            return true;
                         }
                         this.dgNl = { show: true, kind, msg };
                         clearTimeout(this._dgNlTimer);
@@ -21738,8 +22474,9 @@
                     if (this.dgNl.show) this.dgNl = { show: false, kind: '', msg: '' };
                 },
                 dgNlLogin() {
+                    const k = this.dgNl.kind;
                     this.dgNlClose();
-                    this.promptLogin();
+                    if (typeof window.dgOpenLoginFor === 'function') window.dgOpenLoginFor(k); else this.promptLogin();
                 },
                 // 📈 开放访问没登录:同一集真播满 30 秒 → 记一次「没登录播放」(站长后台「开放 / SEO」看搜索引擎带来的人看没看)。
                 //   每页每 (剧, 集) 只发一次(Set 挂在非响应式的 _dgAnonPing 上);直播 / 离线缓存播放不算;
@@ -26230,6 +26967,7 @@
                 },
                 // 用户在线路列表里手点/遥控确认的线路:本次导航内自动选源(提前起播/3s/6.5s/测速完成)不再顶掉它
                 pickSourceManual(source) {
+                    if (this.dgAnon && this.srcHdLocked(source)) { this._dgNeedLogin('hd'); return; }   // 🔓 没登录:2K/4K 线路点了出登录,不换线
                     this._manualPickNav = _navSeq;
                     this.switchSource(source);
                 },
@@ -29539,7 +30277,12 @@
                                         const sources = window.vueApp.availableSources;
                                         const current = window.vueApp.currentSource;
                                         const idx = sources.findIndex(s => s.site_key === current?.site_key);
-                                        const next = sources[(idx + 1) % sources.length];
+                                        let next = sources[(idx + 1) % sources.length];
+                                        // 🔓 开放访问没登录:轮到 2K/4K 线路就往后绕一圈找 ≤1080P 的;只剩 2K/4K 可换 → 出登录提示,不换
+                                        if (next && window.vueApp.srcHdLocked(next)) {
+                                            next = sources.slice(idx + 1).concat(sources.slice(0, Math.max(0, idx))).find(s => !window.vueApp.srcHdLocked(s)) || null;
+                                            if (!next) { window.vueApp._dgNeedLogin('hd'); return; }
+                                        }
                                         if (next) {
                                             window.vueApp.switchSource(next);
                                             dp.notice('切换到: ' + next.site_name);
@@ -30623,8 +31366,8 @@
                         let lines = text.split('\n').map(s => s.trim()).filter(s => s && !s.startsWith('#'));
                         if (lines.length && /\.m3u8/i.test(lines[0])) {
                             masterText = text;
-                            // master playlist → 取第一个子清单
-                            baseUrl = new URL(lines[0], baseUrl).href;
+                            // master playlist → 取第一个子清单(🔓 没登录:取 dgHdCap 封顶后会播的那档,不去暖 2K/4K 的分片)
+                            baseUrl = new URL((this.dgAnon && this._hdMasterChild(text)) || lines[0], baseUrl).href;
                             res = await fetch(baseUrl);
                             if (!res.ok || mySeq !== _navSeq) return;
                             text = await res.text();

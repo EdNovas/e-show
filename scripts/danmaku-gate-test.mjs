@@ -307,17 +307,18 @@ console.log('④ 前端');
     const bodyN = mb('_dgNeedLogin(kind)');
     ok(!!bodyN, '找到 _dgNeedLogin');
     if (bodyN) {
-        const ss = {};
+        const ss = {}, opened = [];
         const fn = vm.runInNewContext('(function (kind) {' + bodyN + '\n})', {
+            window: { dgOpenLoginFor: (k) => opened.push(k) },
             document: { getElementById: () => null, fullscreenElement: null, webkitFullscreenElement: null, hidden: false },
             sessionStorage: { getItem: k => ss[k] || null, setItem: (k, v) => { ss[k] = v; } }, setTimeout: () => 1, clearTimeout: () => { }, dp: null
         });
         const me = (anon) => ({ dgAnon: anon, dgNl: { show: false, kind: '', msg: '' }, isTVMode: false, dgNlClose() { }, showMiniToast() { }, promptLogin() { } });
         const x = me(true);
-        ok(fn.call(x, 'danmaku') === true && x.dgNl.show && x.dgNl.kind === 'danmaku' && x.dgNl.msg === '登录后看弹幕，和大家一起追剧', "_dgNeedLogin('danmaku'):出提示条,文案「登录后看弹幕，和大家一起追剧」", x.dgNl);
+        ok(fn.call(x, 'danmaku') === true && opened[0] === 'danmaku' && /danmaku: '登录后看弹幕，和大家一起追剧'/.test(bodyN), "_dgNeedLogin('danmaku'):直接出登录框(高亮「弹幕 · 倍速 · 投屏」),文案表里有「登录后看弹幕，和大家一起追剧」", opened);
         const y = me(true);
-        fn.call(y, 'danmaku'); y.dgNl = { show: false };
-        ok(fn.call(y, 'danmaku') === true, '…是用户点的那种:每次点都出(不按会话只出一次)');
+        fn.call(y, 'danmaku');
+        ok(fn.call(y, 'danmaku') === true && opened.length === 3, '…是用户点的那种:每次点都出登录框(不按会话只出一次)');
         ok(fn.call(me(false), 'danmaku') === false, '…登录了什么都不做');
     }
     // 入口:桌面弹幕设置按钮 / 手机齿轮菜单

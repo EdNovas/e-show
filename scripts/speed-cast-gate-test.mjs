@@ -86,21 +86,22 @@ console.log('② 主应用沙箱');
     // ---- _dgNeedLogin ----
     const nl = member('_dgNeedLogin', 'createApp({');
     const mkVm = (o = {}) => {
-        const doc = { getElementById: () => null, fullscreenElement: o.fs ? {} : null, webkitFullscreenElement: null, hidden: false };
-        const notices = [];
-        const ctx = vm.createContext({ document: doc, sessionStorage: mkStore(), setTimeout: () => 0, clearTimeout: () => { }, dp: { notice: (m) => notices.push(m) }, Object });
+        const notices = [], opened = [], exits = [];
+        const doc = { getElementById: () => null, fullscreenElement: o.fs ? {} : null, webkitFullscreenElement: null, hidden: false, exitFullscreen: () => { exits.push(1); } };
+        const win = { dgOpenLoginFor: (k) => opened.push(k) };
+        const ctx = vm.createContext({ document: doc, window: win, sessionStorage: mkStore(), setTimeout: () => 0, clearTimeout: () => { }, dp: { notice: (m) => notices.push(m) }, Object });
         const fn = vm.runInContext('(function (' + nl.params + ') ' + nl.body + ')', ctx);
         const self = { dgAnon: o.anon !== false, dgNl: { show: false, kind: '', msg: '' }, isTVMode: !!o.tv, toasts: [], logins: 0, dgNlClose() { this.dgNl = { show: false }; } };
         self.showMiniToast = (m) => self.toasts.push(m); self.promptLogin = () => { self.logins++; };
-        return { call: (k) => fn.call(self, k), self, notices };
+        return { call: (k) => fn.call(self, k), self, notices, opened, exits };
     };
     let w = mkVm();
-    ok(w.call('speed') === true && w.self.dgNl.show && w.self.dgNl.msg === '登录后可以倍速播放' && w.self.dgNl.kind === 'speed', "_dgNeedLogin('speed'):底部小提示「登录后可以倍速播放」", w.self.dgNl);
+    ok(w.call('speed') === true && w.opened[0] === 'speed' && !w.self.dgNl.show, "_dgNeedLogin('speed'):直接出登录框(高亮「弹幕 · 倍速 · 投屏」),不再是底部小提示", w.opened);
     w = mkVm();
-    ok(w.call('cast') === true && w.self.dgNl.msg === '登录后一键投屏到电视', "_dgNeedLogin('cast'):「登录后一键投屏到电视」", w.self.dgNl);
-    w = mkVm(); w.call('speed'); w.self.dgNl = { show: false }; ok(w.call('speed') === true && w.self.dgNl.show, 'speed 是用户点的:每次都出(不是本会话一次)');
-    w = mkVm({ fs: true }); ok(w.call('speed') === true && w.notices[0] === '登录后可以倍速播放' && !w.self.dgNl.show, '浏览器全屏:用播放器自己的提示');
-    w = mkVm({ tv: true }); ok(w.call('cast') === true && w.self.toasts[0] === '登录后一键投屏到电视' && w.self.logins === 1, '网页 TV 模式:toast + 直接出登录框');
+    ok(w.call('cast') === true && w.opened.indexOf('cast') >= 0, "_dgNeedLogin('cast'):直接出登录框", w.opened);
+    w = mkVm(); w.call('speed'); ok(w.call('speed') === true && w.opened.length === 2, 'speed 是用户点的:每次都出登录框(不是本会话一次)');
+    w = mkVm({ fs: true }); ok(w.call('speed') === true && w.exits.length === 1 && w.opened[0] === 'speed', '浏览器全屏:先退出全屏再出登录框(不然被视频盖住)');
+    w = mkVm({ tv: true }); ok(w.call('cast') === true && w.self.toasts[0] === '登录后一键投屏到电视' && w.opened[0] === 'cast', '网页 TV 模式:toast + 直接出登录框');
     w = mkVm({ anon: false }); ok(w.call('speed') === false && !w.self.dgNl.show, '登录用户 / 关闭模式:什么都不做');
 
     // ---- castVideo ----

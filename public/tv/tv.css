@@ -101,6 +101,7 @@ img { border: 0; }
 .chip .tg { font-size: 1rem; margin-left: .5rem; padding: .05rem .4rem; border-radius: .3rem; background: rgba(255,255,255,.12); }
 .chip .tg.ok { background: #14532d; color: #86efac; }
 .chip .tg.warn { background: #5b2a06; color: #fdba74; }
+.chip .tg.vip { background: #4a3a06; color: #fcd34d; }
 .chip.fo .tg { background: rgba(0,0,0,.1); color: #333; }
 
 .btn { display: inline-block; vertical-align: top; font-size: 1.8rem; padding: .85rem 2.2rem; margin-right: 1.2rem; border-radius: 1rem; background: #26262e; color: #e8e8ec; white-space: nowrap;
@@ -263,6 +264,7 @@ img { border: 0; }
 .lp-n .tg { font-size: 1.05rem; margin-left: .6rem; padding: .05rem .45rem; border-radius: .3rem; background: rgba(255,255,255,.12); vertical-align: middle; }
 .lp-n .tg.ok { background: #14532d; color: #86efac; }
 .lp-n .tg.warn { background: #5b2a06; color: #fdba74; }
+.lp-n .tg.vip { background: #4a3a06; color: #fcd34d; }
 .lp-ms { font-size: 1.25rem; color: #86efac; margin-left: 1rem; white-space: nowrap; }
 .lp-ms.dim { color: #74747e; }
 .lp-bad { font-size: 1.25rem; color: #f87171; margin-left: 1rem; white-space: nowrap; }

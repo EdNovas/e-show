@@ -137,7 +137,7 @@
         }
         function failBox(why) {
             var items = [];
-            TV.each(work.lines, function (l, i) { if (i !== lineIdx) items.push({ label: '换线路:' + l.name, sub: [l.tag, l.res].filter(Boolean).join(' · '), line: i }); });
+            TV.each(work.lines, function (l, i) { if (i !== lineIdx) items.push({ label: '换线路:' + l.name, sub: [l.tag, l.res, hdLocked(l) ? '会员' : ''].filter(Boolean).join(' · '), line: i }); });
             items.unshift({ label: '重试这条线路', retry: true });
             items.push({ label: '退出播放', quit: true });
             TV.menu('播放失败' + (why ? ':' + why : ''), items, function (it) {
@@ -146,7 +146,11 @@
                 else switchLine(it.line);
             }, { wide: true });
         }
+        // 开放访问没登录:2K / 4K 线路是登录福利(TV.api.hdLocked)
+        function hdLocked(l) { return !!(TV.api && TV.api.hdLocked && TV.api.hdLocked(l)); }
         function switchLine(i) {
+            // 2K / 4K 线路:问要不要登录,留在现在的线路;登录好了再换过去
+            if (hdLocked(work.lines[i])) { if (TV.hdAsk) TV.hdAsk(function () { if (!destroyed) switchLine(i); }); return; }
             var oldName = eps()[epIdx] ? eps()[epIdx].name : '';
             var at = v.currentTime || 0;
             save(false);
@@ -256,7 +260,8 @@
                 if (t === 'eps') TV.each(eps(), function (e, i) { b += '<div class="chip f' + (i === epIdx ? ' on' : '') + '" data-ep="' + i + '">' + TV.esc(e.name) + '</div>'; });
                 else if (t === 'lines') TV.each(work.lines, function (l, i) {
                     b += '<div class="chip f' + (i === lineIdx ? ' on' : '') + '" data-line="' + i + '">' + TV.esc(l.name) +
-                        (l.tag ? '<span class="tg ' + (l.tagCls || '') + '">' + TV.esc(l.tag) + '</span>' : '') + (l.res ? '<small>' + TV.esc(l.res) + '</small>' : '') + '</div>';
+                        (l.tag ? '<span class="tg ' + (l.tagCls || '') + '">' + TV.esc(l.tag) + '</span>' : '') + (l.res ? '<small>' + TV.esc(l.res) + '</small>' : '') +
+                        (hdLocked(l) ? '<span class="tg vip">会员</span>' : '') + '</div>';
                 });
                 else if (t === 'speed' && isGuest()) b += '<div class="chip f" data-ratelogin="1">倍速播放:登录后可用</div>';   // 开放访问没登录:倍速是登录福利(OK = 问要不要登录)
                 else if (t === 'speed') TV.each(SPEEDS, function (s) { b += '<div class="chip f' + (s === rate ? ' on' : '') + '" data-rate="' + s + '">' + (s === 1 ? '正常' : s + 'x') + '</div>'; });

@@ -281,6 +281,50 @@
         epLabel: epLabel, liveTarget: liveTarget
     };
 
+    // ---------- 开放访问没登录:2K / 4K 是登录福利(网页版 srcHdLocked / dgHdCap 的 ES5 版) ----------
+    // 2K 及以上:长边 ≥2400 或短边 ≥1400(与 api.js resTagOf 同一条线);没写宽高的档算 ≤1080P
+    function hdLevel(l) {
+        var w = +(l && l.width) || 0, h = +(l && l.height) || 0;
+        if (!w || !h) return false;
+        return Math.max(w, h) >= 2400 || Math.min(w, h) >= 1400;
+    }
+    // 多码率能封到第几档(levels 按码率升序):从最低档往上数到第一个 2K/4K 档之前;最低档就是 2K/4K、或没有 2K/4K 档 → -1 不封
+    function hdCapLevel(levels) {
+        var lv = levels || [], cap = -1;
+        for (var i = 0; i < lv.length; i++) { if (hdLevel(lv[i])) break; cap = i; }
+        return cap < lv.length - 1 ? cap : -1;
+    }
+    P._pure.hdCapLevel = hdCapLevel;
+    // hls.js 只在 ≤1080P 的档里挑(autoLevelCapping;起播档比上限高也压下来);出错兜底切到上限之上就拉回来,每个实例最多 3 次。要在 loadSource 前挂
+    function hdCap(hls, Hl) {
+        var st = { cap: -1, fix: 0 };
+        hls.on(Hl.Events.MANIFEST_PARSED, function (ev, d) {
+            try {
+                var cap = hdCapLevel((d && d.levels) || hls.levels);
+                if (cap < 0) return;
+                st.cap = cap;
+                hls.autoLevelCapping = cap;
+                if (hls.startLevel > cap) hls.startLevel = cap;
+                log('没登录:多码率封到 ≤1080P(只用前 ' + (cap + 1) + ' 档)');
+            } catch (e) { }
+        });
+        if (Hl.Events.LEVEL_SWITCHING) hls.on(Hl.Events.LEVEL_SWITCHING, function (ev, d) {
+            if (st.cap < 0 || !d || !(d.level > st.cap) || st.fix >= 3) return;
+            st.fix++;
+            var cap = st.cap;
+            setTimeout(function () { try { if (hls.loadLevel > cap) hls.nextLoadLevel = cap; } catch (e) { } }, 0);
+        });
+    }
+    // 出错换线:≤1080P 的线路先试,2K / 4K 排到最后(都试过了才轮到它们,不拦唯一能播的)
+    function hdLast(lines, order) {
+        var a = api();
+        if (!guest() || !has(a, 'hdLocked')) return order;
+        var lo = [], hi = [];
+        TV.each(order, function (i) { (a.hdLocked(lines[i]) ? hi : lo).push(i); });
+        return lo.concat(hi);
+    }
+    P._pure.hdLast = hdLast;
+
     // ---------- 环境 ----------
     var preferNative = (function () {
         // iOS / Safari 用浏览器自己的 HLS(和播放页 _dgPreferNativeHls 一样);电视盒子都是安卓,走 hls.js
@@ -941,6 +985,7 @@
             S.hls = hls;
             if (!kzType || kzType === 'hls') { try { if (clipEnabled()) c.clip = clipAttach(hls, v, tok); } catch (e) { } }   // 要赶在 loadSource 之前(它要 MANIFEST_PARSED)
             hls.on(Hl.Events.MANIFEST_PARSED, function () { if (S.cur && S.cur.tok === tok) S.cur.manifestOk = true; });
+            if (guest()) { try { hdCap(hls, Hl); } catch (e) { } }   // 开放访问没登录:多码率封到 ≤1080P(要收 MANIFEST_PARSED,在 loadSource 前)
             hls.on(Hl.Events.ERROR, function (e, d) {
                 if (S.hls !== hls || !d) return;
                 if (d.fatal) onErr(S, tok, 'hls:' + d.type + '/' + d.details);
@@ -1076,6 +1121,7 @@
             var l = S.lines[i];
             return l && !(l.latency >= 9998) && !l.kzMismatch && !(l.raw && l.raw._kzMismatch);
         });
+        order = hdLast(S.lines, order);   // 开放访问没登录:2K / 4K 线路排到最后
         var tok = ++S.tok;
         stopMedia(S);
         status(S, '正在换线路');

@@ -300,7 +300,7 @@ function tvEnv(o) {
         Capacitor: o.native ? { isNativePlatform: () => true } : undefined,
     };
     const ctx = sandbox(obj);
-    vm.runInNewContext(AUTH + '\n;globalThis.__qr = { set: v => { QR_LOGIN = v; }, get: () => QR_LOGIN, qrl };', ctx, { timeout: 5000 });
+    vm.runInNewContext(AUTH + '\n;globalThis.__qr = { set: v => { QR_LOGIN = v; }, get: () => QR_LOGIN, pwd: v => { PWD_LOGIN = v; }, qrl };', ctx, { timeout: 5000 });
     const polls = () => timers.filter(t => t.live && t.ms === 2000).length;
     const advance = async (ms) => {
         const end = clock.now + ms;
@@ -330,9 +330,13 @@ const newOk = () => ({ ok: true, code: CODE, secret: SECRET, ttl: 300 });
     ok(!E.vis('qr-login') && E.vis('v2board-form') && !E.vis('switch-to-qr'), '本站没开扫码登录:要 qr 也退回机场账户表单,不给扫码入口');
     E.o.__qr.set(true);
     E.o.switchLoginMode('v2board');
-    ok(E.vis('switch-to-qr') && E.vis('switch-to-password') && !E.vis('switch-to-v2board') && E.vis('register-link') && !E.vis('qr-login'), '电脑上的机场账户表单:多一个"手机扫码登录"入口');
+    // 登录方式是一排分段标签:本站有的方式都摆出来,当前这个高亮(.on)
+    const on = id => E.el(id).cls.has('on');
+    ok(E.vis('switch-to-qr') && E.vis('switch-to-password') && E.vis('switch-to-v2board') && on('switch-to-v2board') && !on('switch-to-qr') && !on('switch-to-password')
+        && E.vis('login-tabs') && E.vis('register-link') && !E.vis('qr-login'), '电脑上的机场账户表单:标签多一个「扫码登录」,高亮「机场账号」');
     E.o.switchLoginMode('password');
-    ok(E.vis('switch-to-qr') && E.vis('switch-to-v2board') && !E.vis('switch-to-password') && !E.vis('register-link') && E.vis('password-form'), '独立密码表单(和以前一样不显示购买引导)');
+    ok(E.vis('switch-to-qr') && E.vis('switch-to-v2board') && E.vis('switch-to-password') && on('switch-to-password') && !on('switch-to-v2board')
+        && !E.vis('register-link') && E.vis('password-form'), '独立密码表单:高亮「访问密码」(和以前一样不显示购买引导)');
     ok(E.n('/api/auth/qr/new') === 0, '没切到扫码就不建码');
 }
 {
@@ -340,6 +344,11 @@ const newOk = () => ({ ok: true, code: CODE, secret: SECRET, ttl: 300 });
     E.o.__qr.set(true);
     E.o.switchLoginMode('v2board');
     ok(!E.vis('switch-to-qr'), '手机上不给"手机扫码登录"(本来就是手机)');
+    ok(E.vis('switch-to-v2board') && E.vis('switch-to-password') && E.vis('login-tabs'), '手机上:「机场账号」「访问密码」两个标签');
+    E.o.__qr.pwd(false);
+    E.o.switchLoginMode('password');
+    ok(E.vis('v2board-form') && !E.vis('password-form') && !E.vis('switch-to-password') && !E.vis('login-tabs') && E.vis('register-link'),
+        '开放站没配访问密码(passwordLogin:false):要 password 也退回机场账户表单;只剩一种方式 → 整排标签不显示');
 }
 for (const [o, want, msg] of [[{ tv: true }, 'qr', '记住的 TV 模式'], [{ search: '?tv=1' }, 'qr', '?tv=1'], [{ native: true }, 'qr', '原生 App'],
     [{ ua: 'Mozilla/5.0 (Linux; Android 12; BRAVIA 4K) AppleWebKit Chrome Safari SmartTV' }, 'qr', '电视浏览器 UA'],
@@ -484,15 +493,25 @@ const v2bRun = async (checkResp) => {
     E.o.__qr.set(true);
     E.o.showLoginScreen();
     ok(E.el('login-subtitle-text').textContent === '先登录，再确认让电视登录' && E.vis('v2board-form'), '手机扫码打开、但这台手机没登录:先登录,副标题说明为什么');
+    ok(E.el('login-subtitle').cls.has('is-tv') && E.vis('login-subtitle') && !E.el('password-screen').cls.has('is-open'), '…副标题是表单顶上的横幅;登录墙没有「先不登录，继续看」');
     const F = tvEnv();
     F.o.showLoginScreen();
-    ok(F.el('login-subtitle-text').textContent === '请登录以继续', '平常打开:副标题照旧');
+    ok(F.el('login-subtitle-text').textContent === '请登录以继续' && !F.el('login-subtitle').cls.has('is-tv') && F.vis('login-subtitle'), '平常打开:副标题照旧');
     const G = tvEnv({ tv: true });
     G.o.__qr.set(true);
     G.routes['/api/auth/qr/new'] = newOk;
     G.o.showLoginForDeepLink();
     await flush();
     ok(G.vis('qr-login') && G.n('/api/auth/qr/new') === 1, '电视上从分享链接唤起登录浮层:也直接出二维码');
+    // 🌐 开放访问的浮层:登录可选 → 「先不登录，继续看」(.is-open),副标题不显示(左边已经列了会员功能);扫电视二维码来的照旧出横幅
+    const H = tvEnv();
+    H.o.dgOpenAccess = true;
+    H.o.showLoginForDeepLink();
+    ok(H.el('password-screen').cls.has('is-open') && !H.vis('login-subtitle') && H.el('login-subtitle-text').textContent === '' && H.vis('v2board-form'), '开放访问的登录浮层:出「先不登录，继续看」,不出副标题');
+    const K = tvEnv({ search: '?tvlogin=' + CODE });
+    K.o.dgOpenAccess = true;
+    K.o.showLoginForDeepLink();
+    ok(K.el('login-subtitle-text').textContent === '先登录，再确认让电视登录' && K.el('login-subtitle').cls.has('is-tv') && K.vis('login-subtitle'), '开放访问 + 扫电视二维码来的:副标题是横幅');
 }
 
 console.log('⑥ 手机这一侧(Vue)');
@@ -654,8 +673,10 @@ console.log('⑦ 模板 / 样式接线');
     ok(/\.qr-login-code \{[^}]*background: #fff;/.test(HTML) && /\.qr-login-code img \{[^}]*image-rendering: pixelated;/.test(HTML), '二维码白底留静区、像素放大不糊');
     const AUTHS = AUTH || '';
     ok(/QR_LOGIN = data\.qrLogin === true;/.test(AUTHS) && /function hideLoginScreen\(\) \{\s*qrLoginStop\(\);/.test(AUTHS)
-        && /window\.dismissDeepLinkLogin = function \(\) \{[\s\S]{0,160}qrLoginStop\(\);/.test(AUTHS) && /window\.showLoginForDeepLink = function \(\) \{[\s\S]{0,500}switchLoginMode\(loginDefaultMode\(\)\);/.test(AUTHS),
+        && /window\.dismissDeepLinkLogin = function \(\) \{[\s\S]{0,160}qrLoginStop\(\);/.test(AUTHS) && /window\.showLoginForDeepLink = function \(\) \{[\s\S]{0,1400}switchLoginMode\(loginDefaultMode\(\)\);/.test(AUTHS),
         '登录门:读 qrLogin;收起 / 关掉浮层时停止轮询;深链浮层也按设备选默认方式');
+    ok(/PWD_LOGIN = data\.passwordLogin !== false;/.test(AUTHS) && /<div id="login-tabs" class="login-mode-switch" role="tablist"/.test(HTML) && !/loginUseV2board|已有机场账号/.test(HTML),
+        '登录门:读 passwordLogin(没配访问密码不给「访问密码」标签);登录方式是 tablist;「已有机场账号？直接登录」已去掉');
     ok(/isTVMode: detectTVMode\(\),/.test(HTML) && !/isTVMode: \(function \(\)/.test(HTML), '播放页的 TV 模式和登录框共用 detectTVMode(电视关键词只有一份)');
     const tvList = /const tvKeywords = \[([\s\S]*?)\];/.exec(AUTHS);
     ok(!!tvList && ['android tv', 'googletv', 'aftt', 'aftm', 'aftb', 'firetv', 'chromecast', 'sabrina', 'boreal', 'roku', 'smarttv', 'smart-tv', 'tizen', 'webos', 'web0s', 'leanback'].every(k => tvList[1].includes("'" + k + "'")),

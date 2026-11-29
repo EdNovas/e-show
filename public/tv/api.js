@@ -1101,6 +1101,24 @@
     P.orderList = orderList;
     // 开放访问没登录:这条线路的插播是登录后能去掉的(档案是 noburn,只因为去广告不在链路里才降成「有插播」)
     api.adNeedsLogin = function (l) { return !!(l && isGuest() && api.proxy() && profileOf(l).downgraded); };
+    // 开放访问没登录:2K / 4K 线路是登录福利(站长:只能看 1080P 及以下)。分辨率与角标同一套(实测 > 档案,和网页版 srcHdLocked 一样)。
+    //   线路面板 / 播放器换线标「会员」、选了出登录提示(TV.hdAsk);自动选线(bestLine)/ 出错换线(play.js hdLast)有 ≤1080P 的就不选它们;
+    //   全是 2K/4K 才照播(多码率由 play.js hdCap 封到 1080P)
+    function hdLocked(l) { return !!(l && isGuest() && resRankOf(resOf(l)) >= 3); }
+    api.hdLocked = hdLocked;
+    // 自动选线用:剔掉 2K/4K —— 剔完还剩能选的 ≤1080P 线路、而且它不比 2K/4K 难连太多才剔(网页版 _srcHdPrune 同规则)
+    function hdPrune(lines, maxClass, env) {
+        if (!isGuest() || !lines || lines.length < 2) return lines;
+        var sd = 99, hd = 99;
+        TV.each(lines, function (l) {
+            var c = reachClass(l, env);
+            if (c < 0 || c > maxClass) return;
+            if (hdLocked(l)) { if (c < hd) hd = c; } else if (c < sd) sd = c;
+        });
+        if (hd === 99 || sd === 99 || sd > Math.max(hd, 1)) return lines;
+        return lines.filter(function (l) { return !hdLocked(l); });
+    }
+    P.hdPrune = hdPrune;
     // 登录 / 退出后重算线路的档位标签(不改顺序:详情页、播放器拿着线路下标)
     api.refreshTags = function (lines) { TV.each(lines || [], applyMeta); };
     // 会改 work.lines 的顺序:播放器拿着线路下标时别调
@@ -1115,7 +1133,8 @@
     api.bestLine = function (work, maxLatency) {
         var lines = (work && work.lines) || [];
         if (!lines.length) return -1;
-        var pick = autoPick(lines, 2, maxLatency) || find(lines, function (l) { return typeof l.latency === 'number' && l.latency < 9000; }) || lines[0];
+        var pool_ = hdPrune(lines, 2);   // 开放访问没登录:有 ≤1080P 的线路就不选 2K/4K
+        var pick = autoPick(pool_, 2, maxLatency) || find(pool_, function (l) { return typeof l.latency === 'number' && l.latency < 9000; }) || lines[0];
         return lines.indexOf(pick);
     };
 
