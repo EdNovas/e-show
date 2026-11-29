@@ -210,17 +210,123 @@ const SLOW_THRESHOLD_MS = 1500; // 直连延迟超过此值视为慢速，尝试
 const ipLocationCache = new Map();
 const IP_CACHE_TTL = 3600 * 1000; // 缓存1小时
 
-/**
- * 获取请求者的真实 IP 地址
- * 支持 Cloudflare, Nginx 等反向代理
- */
-function getClientIP(req) {
-    return req.headers['cf-connecting-ip'] ||  // Cloudflare
-        req.headers['x-real-ip'] ||          // Nginx
-        (req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
-        req.socket?.remoteAddress ||
-        '';
+// ========== 🛡️ 请求者的真实 IP(限流 / 统计 / 地区判断共用) ==========
+// 线上链路:Cloudflare → 本机 nginx(aaPanel,proxy_set_header X-Real-IP $remote_addr,没配 real_ip 模块)→ node。
+//   源站 IP 不经 Cloudflare 也能直连,客户端自己填的 CF-Connecting-IP / X-Real-IP / X-Forwarded-For 都不能直接信
+//   (以前 CF 头排第一:随便带个假头就能绕过所有按 IP 的限流,还能把别人的 IP 刷进限流表)。现在按"这一跳是谁"逐层认:
+//   ① 对端(socket)是本机 / 内网反代(nginx、docker 网桥,或 TRUSTED_PROXY_CIDRS 里的)→ 换成它写的 X-Real-IP;
+//      没写 / 也是内网地址(多层反代)→ 沿 X-Forwarded-For 从右往左跳过内网地址(最右边那段是反代自己追加的)
+//   ② 认到的这一跳在 Cloudflare 公布的出口网段里 → 才信 CF-Connecting-IP
+//   ③ 其余就是对端自己。取到的值都要是合法 IP(去端口 / 方括号,::ffff:a.b.c.d → a.b.c.d),否则当没有
+// 每个请求都要跑(限流的 keyGenerator):只有字符串解析 + 几十个网段比对,网段启动时解析好。
+// scripts/ip-trust-test.mjs 按下面这对标记把整段抽出来跑
+// <dg-client-ip>
+const netIsIP = require('net').isIP;
+// Cloudflare 边缘出口网段(https://www.cloudflare.com/ips/ ,2026-11-28 取)。CF 加了新网段要来这里补,
+//   否则从新网段回源的请求会按边缘 IP 计数(很多人共用一个限流额度)
+const CF_IP_CIDRS = [
+    '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18', '108.162.192.0/18',
+    '190.93.240.0/20', '188.114.96.0/20', '197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13',
+    '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
+    '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32', '2405:8100::/32', '2a06:98c0::/29', '2c0f:f248::/32'
+];
+// 本机 / 内网地址:只有从这些地址连进来的请求,才读它带的 X-Real-IP / X-Forwarded-For
+const LOCAL_PROXY_CIDRS = ['127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16', '::1/128', 'fc00::/7', 'fe80::/10'];
+// 规范化:去端口 / 方括号 / 网卡后缀(%eth0),::ffff:a.b.c.d → a.b.c.d,转小写;不是合法 IP → ''
+function ipNorm(v) {
+    let s = String(v == null ? '' : v).trim();
+    if (!s || s.length > 64) return '';
+    if (s[0] === '[') { const k = s.indexOf(']'); if (k < 0) return ''; s = s.slice(1, k); }
+    else if (/^\d{1,3}(\.\d{1,3}){3}:\d{1,5}$/.test(s)) s = s.slice(0, s.lastIndexOf(':'));
+    const z = s.indexOf('%');
+    if (z > 0) s = s.slice(0, z);
+    s = s.toLowerCase();
+    if (s.startsWith('::ffff:') && s.indexOf('.') > 0) s = s.slice(7);
+    return netIsIP(s) ? s : '';
 }
+// 合法 IP 字符串 → { v: 4, n: 32 位无符号 } / { v: 6, w: [8 个 16 位] };IPv4 映射地址(::ffff:a29e:101 这种写法)按 v4 算
+function ipParse(s) {
+    const k = netIsIP(s);
+    if (k === 4) { const p = s.split('.'); return { v: 4, n: ((+p[0] << 24) >>> 0) + (+p[1] << 16) + (+p[2] << 8) + (+p[3]) }; }
+    if (k !== 6) return null;
+    let tail = [];
+    if (s.indexOf('.') > 0) {   // 结尾嵌着 IPv4(::ffff:1.2.3.4、64:ff9b::1.2.3.4)
+        const c = s.lastIndexOf(':'), q = ipParse(s.slice(c + 1));
+        if (!q || q.v !== 4) return null;
+        tail = [q.n >>> 16, q.n & 0xffff];
+        s = s.slice(0, c + 1);
+        if (!s.endsWith('::')) s = s.slice(0, -1);
+    }
+    const d = s.indexOf('::');
+    const head = d >= 0 ? s.slice(0, d) : s, rest = d >= 0 ? s.slice(d + 2) : '';
+    const a = head ? head.split(':') : [], b = rest ? rest.split(':') : [];
+    const fill = 8 - tail.length - a.length - b.length;
+    if (fill < 0 || (d < 0 && fill !== 0)) return null;
+    const w = a.map(x => parseInt(x, 16)).concat(new Array(fill).fill(0), b.map(x => parseInt(x, 16)), tail);
+    if (w.length !== 8 || w.some(x => !(x >= 0 && x <= 0xffff))) return null;
+    if (!w[0] && !w[1] && !w[2] && !w[3] && !w[4] && w[5] === 0xffff) return { v: 4, n: ((w[6] << 16) >>> 0) + w[7] };
+    return { v: 6, w };
+}
+// 网段表 → { v4: [[网络号, 掩码]], v6: [[8 个 16 位, 前缀长]] };写错的条目跳过并在日志里说一声
+function ipCidrSet(list) {
+    const set = { v4: [], v6: [] };
+    for (const raw of list) {
+        const str = String(raw == null ? '' : raw).trim();
+        if (!str) continue;
+        const k = str.indexOf('/'), ipPart = k >= 0 ? str.slice(0, k) : str;
+        const p = ipParse(ipNorm(ipPart));
+        const mapped = !!p && p.v === 4 && ipPart.indexOf(':') >= 0;   // ::ffff:a.b.c.d/104 这种映射写法 → 换算成 v4 前缀
+        let bits = k >= 0 ? (/^\d{1,3}$/.test(str.slice(k + 1)) ? Number(str.slice(k + 1)) : NaN) : (p && p.v === 4 && !mapped ? 32 : 128);
+        if (mapped) bits -= 96;
+        if (!p || !(bits >= 0 && bits <= (p.v === 4 ? 32 : 128))) { console.warn('[IP] 网段写法不对,跳过:', str); continue; }
+        if (p.v === 4) { const m = bits ? (0xffffffff << (32 - bits)) >>> 0 : 0; set.v4.push([(p.n & m) >>> 0, m]); }
+        else set.v6.push([p.w, bits]);
+    }
+    return set;
+}
+function ipInSet(set, p) {
+    if (!p) return false;
+    if (p.v === 4) { for (const c of set.v4) if (((p.n & c[1]) >>> 0) === c[0]) return true; return false; }
+    for (const c of set.v6) {
+        let hit = true;
+        for (let i = 0, left = c[1]; left > 0; i++, left -= 16) {
+            const m = left >= 16 ? 0xffff : (0xffff << (16 - left)) & 0xffff;
+            if ((p.w[i] & m) !== (c[0][i] & m)) { hit = false; break; }
+        }
+        if (hit) return true;
+    }
+    return false;
+}
+const CF_IP_SET = ipCidrSet(CF_IP_CIDRS);
+// TRUSTED_PROXY_CIDRS(可选,逗号分隔的网段或单个 IP):额外当成"自家反代"的地址 —— 比如前面不是 Cloudflare 而是别家 CDN / 负载均衡
+//   直连 node 时填它的回源网段,就像本机 nginx 一样读它写的 X-Real-IP / X-Forwarded-For。不填 = 只认本机 / 内网
+const PROXY_IP_SET = ipCidrSet(LOCAL_PROXY_CIDRS.concat(String(process.env.TRUSTED_PROXY_CIDRS || '').split(',')));
+const ipIsProxyHop = (ip) => !!ip && ipInSet(PROXY_IP_SET, ipParse(ip));
+const ipIsCloudflare = (ip) => !!ip && ipInSet(CF_IP_SET, ipParse(ip));
+function getClientIP(req) {
+    const h = (req && req.headers) || {};
+    const sock = req && (req.socket || req.connection);
+    let ip = ipNorm(sock && sock.remoteAddress);   // 拿不到对端(连接已断)→ '',不去读任何头
+    if (ipIsProxyHop(ip)) {
+        let next = ipNorm(h['x-real-ip']);
+        if (!next || ipIsProxyHop(next)) {
+            const xff = String(h['x-forwarded-for'] || '').split(',');
+            for (let i = xff.length - 1; i >= 0 && i >= xff.length - 20; i--) {
+                const x = ipNorm(xff[i]);
+                if (!x) break;
+                next = x;
+                if (!ipIsProxyHop(x)) break;
+            }
+        }
+        if (next) ip = next;
+    }
+    if (ipIsCloudflare(ip)) {
+        const cf = ipNorm(h['cf-connecting-ip']);
+        if (cf) return cf;
+    }
+    return ip;
+}
+// </dg-client-ip>
 
 /**
  * HTML 转义：用于把不可信数据(如 TMDB 标题/简介)安全地插入服务端渲染的 HTML/属性，
@@ -932,14 +1038,15 @@ const apiLimiter = rateLimit({
     keyGenerator: ipKey,
     message: { error: '请求过于频繁，请稍后再试 (Rate limit exceeded)' },
     skip: (req) => {
+        // Express 路由不分大小写(/API/SEARCH 照样进 /api/search):先转小写再判,否则大写路径整个绕过通用限流
+        const p = String(req.path || '').toLowerCase();
         // 跳过静态资源请求
-        if (!req.path.startsWith('/api/')) return true;
+        if (!p.startsWith('/api/')) return true;
         // 配置、认证、站点列表请求不限流（页面加载必需）
-        if (req.path === '/api/config' || req.path.startsWith('/api/auth/') || req.path === '/api/sites') return true;
-        // 图片代理请求不限流（前端有大量图片）
-        if (req.path.startsWith('/api/tmdb-image/')) return true;
-        // TMDB 代理请求不限流
-        if (req.path === '/api/tmdb-proxy') return true;
+        if (p === '/api/config' || p.startsWith('/api/auth/') || p === '/api/sites') return true;
+        // 海报代理 / TMDB 代理不占通用额度(首页一屏几十个榜单、几百张海报),各自另有每 IP 限流(见下面 tmdbImageLimiter / tmdbProxyLimiter)
+        if (p.startsWith('/api/tmdb-image/')) return true;
+        if (p === '/api/tmdb-proxy' || p === '/api/tmdb-proxy/') return true;
         return false;
     }
 });
@@ -965,6 +1072,18 @@ app.use(apiLimiter);
 
 // 对搜索 API 应用更严格的限流
 app.use('/api/search', searchLimiter);
+// 🎬 TMDB 代理 / 海报代理:不占通用额度,各自单独按 IP 限流 —— 以前完全不限,一个 IP 换着参数刷 /api/tmdb-proxy(绕过服务器缓存)
+//    就能把全站共用的 TMDB 配额(按本机出口 IP 算)打满,所有人首页一起空。额度按"机场出口 IP 常是很多人共用"放宽:
+//    一个人开一次首页约 25 次 TMDB 请求、上百张海报。超了回 429 + no-store(不让 CDN / 浏览器把限流响应记住)
+const rateLimitedNoStore = (body) => (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.status(429);
+    if (typeof body === 'string') res.type('text/plain').send(body); else res.json(body);
+};
+const tmdbProxyLimiter = rateLimit({ windowMs: 60 * 1000, max: 240, legacyHeaders: false, keyGenerator: ipKey, handler: rateLimitedNoStore({ error: 'TMDB 请求过于频繁，请稍后再试' }) });
+const tmdbImageLimiter = rateLimit({ windowMs: 60 * 1000, max: 1200, legacyHeaders: false, keyGenerator: ipKey, handler: rateLimitedNoStore('Too many requests') });
+app.use('/api/tmdb-proxy', tmdbProxyLimiter);
+app.use('/api/tmdb-image', tmdbImageLimiter);
 // 🎌 Kazumi 规则源的播放端点:/api/kz/ep(解析成 {type,url})、/api/kz/m3u8(同源清单)、/api/kz/mp4(302 签名直链)
 if (kazumi) { try { kazumi.registerRoutes(app); } catch (e) { console.warn('[Kazumi] 路由注册失败:', e.message); } }
 // ✂️ 剪掉插播后的清单托管(Safari 原生 HLS / AirPlay / 投屏用,见 lib/hls-cut):服务器只存客户端交上来的清单,自己不拉任何 m3u8。
@@ -1260,9 +1379,49 @@ app.post('/api/voice/transcribe', voiceLimiter, async (req, res) => {
 //    AI_FIND_DISABLE=1 关;CF_AI_FIND_MODEL 换默认文字主模型(默认 glm-5.3;截图用 deepseek-v4.1-flash;主模型不可用时按顺序换备用)。
 //    站长后台选了模型就按后台的(每次请求现取,改了不用重启)
 const AI_FIND_ENABLED = cfAi.enabled() && !envFlag('AI_FIND_DISABLE');
+// 🎫 全站 TMDB 出网预算(令牌桶):/api/tmdb-proxy 的缓存未命中 + 服务器自己查 TMDB(tmdbGetServer:追剧日历排期 / AI 找片核实)共用一个桶。
+//   开放访问后有人换着参数刷代理(每次都是缓存未命中),出网也只到这个速度,不会把 TMDB key 刷到被限流 / 封掉。
+//   每秒补 TMDB_RPS 个(默认 30,1~200)、最多攒同样多;拿不到的排短队(最多 3 秒的量),队满 / 等超时 = 拿不到:
+//   代理回 429(前端照「这次没拉到」处理,不写缓存),tmdbGetServer 抛错(调用方各自有失败分支)
+const TMDB_BUDGET_RATE = Math.max(1, Math.min(200, parseInt(process.env.TMDB_RPS, 10) || 30));
+const TMDB_BUDGET_QUEUE = TMDB_BUDGET_RATE * 3;
+const _tmdbBudget = { tokens: TMDB_BUDGET_RATE, at: Date.now(), queue: [], timer: null };
+function _tmdbBudgetRefill() {
+    const b = _tmdbBudget, now = Date.now();
+    b.tokens = Math.min(TMDB_BUDGET_RATE, b.tokens + Math.max(0, now - b.at) * TMDB_BUDGET_RATE / 1000);
+    b.at = now;
+}
+function _tmdbBudgetDrain() {
+    const b = _tmdbBudget;
+    b.timer = null;
+    _tmdbBudgetRefill();
+    const now = Date.now();
+    // 等超时的先放走(拿不到),剩下的按先来后到发名额
+    if (b.queue.some(w => w.until <= now)) {
+        const keep = [];
+        for (const w of b.queue) { if (w.until > now) keep.push(w); else w.resolve(false); }
+        b.queue = keep;
+    }
+    while (b.queue.length && b.tokens >= 1) { b.tokens -= 1; b.queue.shift().resolve(true); }
+    // 下一次醒:攒够一个名额时(最多隔 100ms,好按时放走等超时的)
+    if (b.queue.length) b.timer = setTimeout(_tmdbBudgetDrain, Math.max(5, Math.min(100, Math.ceil((1 - b.tokens) * 1000 / TMDB_BUDGET_RATE))));
+}
+// → Promise<boolean>:true = 拿到一个出网名额;maxWaitMs = 最多排队等多久(默认 3 秒)
+function tmdbBudgetTake(maxWaitMs) {
+    const b = _tmdbBudget;
+    _tmdbBudgetRefill();
+    if (!b.queue.length && b.tokens >= 1) { b.tokens -= 1; return Promise.resolve(true); }
+    if (b.queue.length >= TMDB_BUDGET_QUEUE) return Promise.resolve(false);
+    return new Promise((resolve) => {
+        b.queue.push({ resolve, until: Date.now() + (maxWaitMs > 0 ? maxWaitMs : 3000) });
+        if (!b.timer) _tmdbBudgetDrain();
+    });
+}
 async function tmdbGetServer(p, params) {
     const key = process.env.TMDB_API_KEY;
     if (!key) return null;
+    // 和 /api/tmdb-proxy 共用出网预算;后台任务不急,可以多排一会儿
+    if (!(await tmdbBudgetTake(8000))) throw new Error('TMDB 出网预算用完,稍后再试');
     const proxy = process.env['TMDB_PROXY_URL'];
     const base = proxy ? `${proxy.replace(/\/$/, '')}/api/3` : 'https://api.themoviedb.org/3';
     const r = await axios.get(base + p, { params: Object.assign({ api_key: key }, params), timeout: 6000 });
@@ -1421,6 +1580,115 @@ async function siteSearchFetch(site, kw) {
         return fetchWithProxyFallback(`${site.api}?ac=detail&ids=${ids.map(encodeURIComponent).join(',')}`, { timeout: 8000 }, site.key);
     }
     return fetchWithProxyFallback(`${site.api}?ac=detail&wd=${encodeURIComponent(kw)}`, { timeout: 8000 }, site.key);
+}
+
+// 站点表读不出来(db.json 正在改 / 写坏了)时 allSites() 会抛:async 路由里抛出去 = 没人接的 rejection,Node 直接退出整个进程。
+//   搜索 / 详情路由改用它,读不出来回 503
+function sitesSafe() {
+    try { return allSites(); } catch (e) { console.error('[Sites] 站点表读取失败:', e.message); return null; }
+}
+
+// 🔎 搜索关键词归一化。回源词 searchKwUpstream 只做肯定无害的:去首尾空白、内部连续空白并成一个、最多 40 个字
+//    (资源站是 LIKE '%wd%' 子串匹配,截短只会多搜到、不会漏);全角→半角、大小写【不改】—— 全角「：」改成半角就搜不到片名里带全角冒号的片。
+//    缓存键 searchKwKey 在回源词上再做 NFKC(全角→半角等)+ ASCII 字母转小写:同一个词换个写法共用一条缓存
+const SEARCH_KW_MAX = 40;
+function searchKwUpstream(kw) {
+    const s = String(kw == null ? '' : kw).replace(/\s+/g, ' ').trim();
+    const cp = Array.from(s);   // 按码点截,不切坏代理对
+    return cp.length > SEARCH_KW_MAX ? cp.slice(0, SEARCH_KW_MAX).join('').trim() : s;
+}
+function searchKwKey(kw) {
+    let s = searchKwUpstream(kw);
+    try { s = s.normalize('NFKC'); } catch (e) { }
+    return s.replace(/\s+/g, ' ').trim().replace(/[A-Z]+/g, (m) => m.toLowerCase());
+}
+// 搜索缓存里存完整字段(流式要的那一套);GET JSON 原样带出,POST 只挑简要字段
+function searchItemOf(item) {
+    return {
+        vod_id: item.vod_id,
+        vod_name: item.vod_name,
+        vod_pic: item.vod_pic,
+        vod_remarks: item.vod_remarks,
+        vod_year: item.vod_year,
+        type_name: item.type_name,
+        vod_content: item.vod_content,
+        vod_play_from: item.vod_play_from,
+        vod_play_url: item.vod_play_url
+    };
+}
+const SEARCH_OK_TTL = 3 * 3600, SEARCH_EMPTY_TTL = 30 * 60;      // 秒:有结果的存 3 小时,空结果 30 分钟
+const SEARCH_SOFT_MS = 3600e3, SEARCH_SOFT_RETRY_MS = 5 * 60e3;  // 有结果的缓存过了 1 小时:先照发旧的、后台换新(同一个词失败后 5 分钟内不再试)
+const searchInflight = new Map();   // 站 + 回源词 → Promise<{ list, usedProxy }>
+const searchSoftAt = new Map();     // 站 + 回源词 → 上次后台换新的时间
+// 回源一次并写缓存:同一个站同一个回源词同时只回源一次,后来的等同一个结果。失败照旧抛错、不缓存
+function siteSearchUpstream(site, q, ck) {
+    const fk = site.key + '|' + q;
+    let p = searchInflight.get(fk);
+    if (p) return { p, mine: false };
+    p = siteSearchFetch(site, q).then(({ data, usedProxy }) => {
+        const list = data.list ? data.list.map(searchItemOf) : [];
+        if (list.length) cacheManager.set('search', ck, { list, q: [q], at: Date.now() }, SEARCH_OK_TTL);
+        else {
+            // 空结果:缓存里记下「哪些写法搜过是空的」(q 列表);别的写法刚刚搜到了结果 → 留着它的,不拿空的盖掉
+            const cur = cacheManager.get('search', ck);
+            const curOk = !!(cur && Array.isArray(cur.list) && cur.list.length);
+            if (!(curOk && !(Array.isArray(cur.q) && cur.q.includes(q)))) {
+                const qs = (!curOk && cur && Array.isArray(cur.q)) ? cur.q.filter((x) => x !== q).slice(-7) : [];
+                qs.push(q);
+                cacheManager.set('search', ck, { list, q: qs, at: Date.now() }, SEARCH_EMPTY_TTL);
+            }
+        }
+        return { list, usedProxy };
+    }).finally(() => searchInflight.delete(fk));
+    searchInflight.set(fk, p);
+    return { p, mine: true };
+}
+// 一个站 × 一个关键词的搜索:GET 流式 / GET JSON / POST 三条路共用这一份缓存和同一次回源(爬虫 / 匿名流量同时打同一部剧时不再 N 倍回源)。
+//   缓存键 = 站 + searchKwKey;换了写法(大小写 / 全半角)的请求直接用别人【有结果】的缓存,别人是空的就按自己的写法再搜一次
+//   (全角「：」和半角「:」在资源站是两回事,不能让一个写法的空结果把另一个写法挡 30 分钟)。
+//   返回 { list, cached, usedProxy };onMiss:这次请求真要回源时先调一下(调用方打日志用)
+async function siteSearchCached(site, kw, onMiss) {
+    const q = searchKwUpstream(kw);
+    if (!q) return { list: [], cached: false, usedProxy: false };   // 只剩空白:不回源
+    const ck = `${site.key}_${searchKwKey(q)}`;
+    const hit = cacheManager.get('search', ck);
+    if (hit && Array.isArray(hit.list) && (hit.list.length || !Array.isArray(hit.q) || hit.q.includes(q))) {
+        const now = Date.now();
+        if (hit.list.length && hit.at && now - hit.at > SEARCH_SOFT_MS) {
+            const rq = (Array.isArray(hit.q) && typeof hit.q[0] === 'string' && hit.q[0]) || q;   // 用当初搜到这批结果的写法换新
+            const fk = site.key + '|' + rq;
+            if (!(now - (searchSoftAt.get(fk) || 0) < SEARCH_SOFT_RETRY_MS)) {
+                if (searchSoftAt.size >= 5000) searchSoftAt.clear();
+                searchSoftAt.set(fk, now);
+                siteSearchUpstream(site, rq, ck).p.catch(() => { });   // 后台换新:失败就继续用旧的,到 3 小时自然过期
+            }
+        }
+        return { list: hit.list, cached: true, usedProxy: false };
+    }
+    const r = siteSearchUpstream(site, q, ck);
+    if (r.mine && onMiss) onMiss();
+    const out = await r.p;
+    return { list: out.list, cached: false, usedProxy: out.usedProxy };
+}
+// 🌐 英文关键词 → TMDB 中文名(每次 2~3 个 TMDB 请求):按归一化关键词记 6 小时(没查到 / 出错 10 分钟),同一个词同时只查一次
+const zhTitleCache = new Map(), zhTitleInflight = new Map();
+function chineseTitlesCached(keyword) {
+    const k = searchKwKey(keyword);
+    if (!k) return Promise.resolve([]);
+    const hit = zhTitleCache.get(k);
+    if (hit && hit.exp > Date.now()) return Promise.resolve(hit.titles);
+    let p = zhTitleInflight.get(k);
+    if (!p) {
+        p = fetchChineseTitleFromTMDB(keyword).catch(() => []).then((titles) => {
+            const t = Array.isArray(titles) ? titles : [];
+            zhTitleCache.delete(k);
+            if (zhTitleCache.size >= 2000) zhTitleCache.delete(zhTitleCache.keys().next().value);
+            zhTitleCache.set(k, { titles: t, exp: Date.now() + (t.length ? 6 * 3600e3 : 10 * 60e3) });
+            return t;
+        }).finally(() => zhTitleInflight.delete(k));
+        zhTitleInflight.set(k, p);
+    }
+    return p;
 }
 
 // 对分享预览 API 应用更严格的限流
@@ -2065,7 +2333,10 @@ app.get('/api/config', (req, res) => {
     const syncEnabled = userInfo ? userInfo.syncEnabled : false;
 
     res.json({
-        tmdb_api_key: process.env.TMDB_API_KEY,
+        // 🔑 TMDB key 不再下发(以前原样发给任何打开页面的人):前端只拿它当「配没配 TMDB」的开关,真正的请求全走 /api/tmdb-proxy。
+        //   tmdb_api_key 留给还开着旧页面的浏览器(只看真假),新页面看 tmdb_enabled
+        tmdb_api_key: process.env.TMDB_API_KEY ? 'proxy' : '',
+        tmdb_enabled: !!process.env.TMDB_API_KEY,
         tmdb_proxy_url: process.env['TMDB_PROXY_URL'],
         // CORS 代理 URL（用于中转无法直接访问的资源站 API）。cors_proxy_url=主代理(向后兼容);
         // cors_proxy_urls=全部代理(前端故障时轮换到备用 worker)
@@ -2746,16 +3017,60 @@ const TMDB_CACHE_TTL = 3600 * 10; // 缓存 10 小时
 function tmdbCacheTtl(p, params) {
     return /^\/tv\/\d+(\/season\/\d+(\/episode\/\d+)?)?$/.test(String(p || '')) && !(params && params.append_to_response) ? 3600 : TMDB_CACHE_TTL;
 }
+// 🔒 /api/tmdb-proxy 只转发前端 / 电视版真在用的东西(以前任意路径 + 任意参数都原样带着 key 转发 = 一个公开的 TMDB 代理)。
+//   路径:首页榜单 /trending/{all|movie|tv}/{day|week}、首页行 / 分类浏览 / 推荐 /discover/{movie|tv}、搜索 /search/{multi|tv}、
+//        追更日历 /tv/{id}、/tv/{id}/season/{n}/episode/{e}(连同 /season/{n})。别的路径 → 400。
+//   参数:下表里的才转发,值按格式校验(不对 → 400);表外的参数(包括客户端自己带的 api_key)直接丢掉。
+//        language 上游固定 zh-CN,只认 zh-CN(换着值刷不出新的缓存键)。
+//   ⚠️ 前端要用新的 TMDB 路径 / 参数,先加到这里
+const TMDB_PROXY_PATH_RE = /^\/(?:trending\/(?:all|movie|tv)\/(?:day|week)|discover\/(?:movie|tv)|search\/(?:multi|tv)|tv\/\d{1,9}(?:\/season\/\d{1,4}(?:\/episode\/\d{1,5})?)?)$/;
+const TMDB_P_IDS = /^\d{1,9}(?:[,|]\d{1,9}){0,60}$/;   // 类型 / 关键词 / 电视台 id 列表(逗号 = 且,竖线 = 或)
+const TMDB_P_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const TMDB_PROXY_PARAMS = {
+    page: /^\d{1,3}$/,
+    query: /^[\s\S]{0,200}$/,
+    sort_by: /^[a-z_]{1,40}\.(?:asc|desc)$/,
+    include_adult: /^(?:true|false)$/,
+    with_genres: TMDB_P_IDS, without_genres: TMDB_P_IDS, with_keywords: TMDB_P_IDS, without_keywords: TMDB_P_IDS,
+    with_networks: TMDB_P_IDS, with_companies: TMDB_P_IDS,
+    with_origin_country: /^[A-Z]{2}(?:[,|][A-Z]{2}){0,60}$/,
+    with_original_language: /^[a-z]{2}(?:[,|][a-z]{2}){0,30}$/,
+    'vote_count.gte': /^\d{1,7}$/,
+    'first_air_date.gte': TMDB_P_DAY, 'first_air_date.lte': TMDB_P_DAY,
+    'primary_release_date.gte': TMDB_P_DAY, 'primary_release_date.lte': TMDB_P_DAY,
+    'air_date.gte': TMDB_P_DAY, 'air_date.lte': TMDB_P_DAY,
+    first_air_date_year: /^\d{4}$/, year: /^\d{4}$/,
+    certification_country: /^[A-Z]{2}$/, 'certification.lte': /^[A-Za-z0-9-]{1,10}$/,
+    region: /^[A-Z]{2}$/,
+    timezone: /^[A-Za-z_]{1,32}\/[A-Za-z_]{1,32}$/,
+};
+// 缓存键里的值:带 & = % 的转义(否则 query=「a&page=2」能拼出别的请求的键,把那条缓存换成自己要的结果);普通值原样,已有的缓存键不变
+const tmdbKeyPart = (v) => (/[&=%]/.test(v) ? encodeURIComponent(v) : v);
+// 同一个缓存键正在向 TMDB 要:后来的跟着等这一个,不重复出网(冷缓存时一批人同时打开首页)
+const _tmdbProxyInflight = new Map();
 app.get('/api/tmdb-proxy', async (req, res) => {
-    const { path: tmdbPath, ...params } = req.query;
+    const q = req.query;
+    const tmdbPath = typeof q.path === 'string' ? q.path : '';
 
     if (!tmdbPath) return res.status(400).json({ error: 'Missing path' });
+    // 只放行白名单路径(见 TMDB_PROXY_PATH_RE)
+    if (!TMDB_PROXY_PATH_RE.test(tmdbPath)) return res.status(400).json({ error: 'Path not allowed' });
 
     const TMDB_API_KEY = process.env.TMDB_API_KEY;
     if (!TMDB_API_KEY) return res.status(500).json({ error: 'API Key not configured' });
 
+    // 只留白名单里的参数(值格式不对 → 400,表外的丢掉);重复的参数(数组)/ 嵌套对象一律不认
+    const params = {};
+    for (const k of Object.keys(TMDB_PROXY_PARAMS)) {
+        if (!Object.prototype.hasOwnProperty.call(q, k)) continue;
+        const v = q[k];
+        if (typeof v !== 'string' || !TMDB_PROXY_PARAMS[k].test(v)) return res.status(400).json({ error: 'Bad param: ' + k });
+        params[k] = v;
+    }
+    if (q.language === 'zh-CN') params.language = 'zh-CN';
+
     // 构建唯一的缓存 Key (排序参数以确保 Key 稳定)
-    const sortedParams = Object.keys(params).sort().map(k => `${k}=${params[k]}`).join('&');
+    const sortedParams = Object.keys(params).sort().map(k => `${k}=${tmdbKeyPart(params[k])}`).join('&');
     const cacheKey = `tmdb_proxy_${tmdbPath}_${sortedParams}`;
 
     const cached = cacheManager.get('detail', cacheKey);
@@ -2764,36 +3079,51 @@ app.get('/api/tmdb-proxy', async (req, res) => {
         return res.json(cached);
     }
 
+    // 同一个键已经在向 TMDB 要了 → 跟着等那一个(不重复出网,也不重复占预算)
+    let job = _tmdbProxyInflight.get(cacheKey);
+    if (!job) {
+        job = (async () => {
+            // 🎫 全站出网预算(见 tmdbBudgetTake):排不上 → 429
+            if (!(await tmdbBudgetTake())) { const e = new Error('TMDB budget exhausted'); e.busy = true; throw e; }
+
+            // 判断是否来自中国大陆（支持 X-Client-Public-IP 头和私有 IP 检测）
+            const TMDB_PROXY_URL = process.env['TMDB_PROXY_URL'];
+
+            // 只有配置了代理 URL 且用户来自中国大陆时，才使用代理
+            let useProxy = false;
+            if (TMDB_PROXY_URL) {
+                useProxy = await isChineseIP(req);
+            }
+
+            const TMDB_BASE = useProxy
+                ? `${TMDB_PROXY_URL.replace(/\/$/, '')}/api/3`  // 代理需要 /api/3 前缀
+                : 'https://api.themoviedb.org/3';  // 海外用户直连官方 API
+
+            // tmdbPath 格式如 /trending/all/week, /discover/movie 等
+            const finalUrl = `${TMDB_BASE}${tmdbPath}`;
+
+            const response = await axios.get(finalUrl, {
+                params: {
+                    ...params,
+                    api_key: TMDB_API_KEY,
+                    language: 'zh-CN'
+                },
+                timeout: 15000  // 增加超时时间到 15 秒（代理可能较慢）
+            });
+
+            // 缓存结果
+            cacheManager.set('detail', cacheKey, response.data, tmdbCacheTtl(tmdbPath, params));
+            return response.data;
+        })();
+        _tmdbProxyInflight.set(cacheKey, job);
+        const done = () => { if (_tmdbProxyInflight.get(cacheKey) === job) _tmdbProxyInflight.delete(cacheKey); };
+        job.then(done, done);
+    }
+
     try {
-        // 判断是否来自中国大陆（支持 X-Client-Public-IP 头和私有 IP 检测）
-        const TMDB_PROXY_URL = process.env['TMDB_PROXY_URL'];
-
-        // 只有配置了代理 URL 且用户来自中国大陆时，才使用代理
-        let useProxy = false;
-        if (TMDB_PROXY_URL) {
-            useProxy = await isChineseIP(req);
-        }
-
-        const TMDB_BASE = useProxy
-            ? `${TMDB_PROXY_URL.replace(/\/$/, '')}/api/3`  // 代理需要 /api/3 前缀
-            : 'https://api.themoviedb.org/3';  // 海外用户直连官方 API
-
-        // tmdbPath 格式如 /trending/all/week, /discover/movie 等
-        const finalUrl = `${TMDB_BASE}${tmdbPath}`;
-
-        const response = await axios.get(finalUrl, {
-            params: {
-                ...params,
-                api_key: TMDB_API_KEY,
-                language: 'zh-CN'
-            },
-            timeout: 15000  // 增加超时时间到 15 秒（代理可能较慢）
-        });
-
-        // 缓存结果
-        cacheManager.set('detail', cacheKey, response.data, tmdbCacheTtl(tmdbPath, params));
-        res.json(response.data);
+        res.json(await job);
     } catch (error) {
+        if (error && error.busy) return res.status(429).set('Retry-After', '2').json({ error: 'TMDB busy, retry later' });
         console.error(`[TMDB Proxy Error] ${tmdbPath}:`, error.message);
         res.status(error.response?.status || 500).json({ error: 'Proxy request failed' });
     }
@@ -2841,14 +3171,37 @@ app.get('/api/sites', async (req, res) => {
 // 🗄️ 内存缓存 + 同站并发合并:海外用户每开一部剧,所有"海外受限"站都会走到这里(实测每次 p50 245ms、最慢 1.6s,
 //    且每次 1-2 个上游请求)。通的缓存 5 分钟、不通的 90 秒;上游【超时】得出的 9999 带 transient:true 且不缓存
 //    ——前端据此不写 12h 死亡缓存(超时是瞬态,不能把站封半天)。只用内存(不进 detail 缓存:json 模式每写一次整文件重写)。
+// 🔄 nocache=1(「刷新选集」「刷新线路」的强制真测)以前谁带都照办 —— 匿名流量一多,每个请求都能变成回源。
+//    现在:带有效登录令牌(?token= / body.token,只认 PASSWORD_HASH_MAP 自有键,被封禁的不算)照办;
+//    没登录的每个 IP 每分钟每种接口最多 10 次,超了当普通请求(照样走缓存,不报错)。/api/check、/api/detail 共用
+const NOCACHE_IP_MAX = 10, NOCACHE_WIN_MS = 60 * 1000, NOCACHE_TRACK_MAX = 20000;
+const nocacheHits = new Map();   // 接口|IP → { start, n }
+function nocacheAllowed(req, kind) {
+    const t = (req.query && req.query.token) || (req.body && req.body.token);
+    if (ownToken(t) && !isBanned(t)) return true;
+    const k = kind + '|' + ipKey(req), now = Date.now();
+    let w = nocacheHits.get(k);
+    if (!w || now - w.start >= NOCACHE_WIN_MS) {
+        if (!w && nocacheHits.size >= NOCACHE_TRACK_MAX) {
+            for (const [x, v] of nocacheHits) if (now - v.start >= NOCACHE_WIN_MS) nocacheHits.delete(x);
+            if (nocacheHits.size >= NOCACHE_TRACK_MAX) nocacheHits.clear();
+        }
+        w = { start: now, n: 0 };
+        nocacheHits.set(k, w);
+    }
+    if (w.n >= NOCACHE_IP_MAX) return false;
+    w.n++;
+    return true;
+}
+const CHECK_NO_SITE = Object.freeze({ latency: 9999 });   // 站点表里没有这个 key:照旧回 9999,但不进缓存(乱填的 key 挤不掉真站的测速结果)
 const checkCache = new Map();      // key -> { data, expiry }
 const checkInflight = new Map();   // key -> Promise<data>
 const CHECK_OK_TTL = 5 * 60 * 1000, CHECK_FAIL_TTL = 90 * 1000, CHECK_CACHE_MAX = 1000;
 const isTimeoutErr = (e) => !!e && (e.code === 'ECONNABORTED' || e.code === 'ETIMEDOUT' || /timeout/i.test(String(e.message || '')));
 app.get('/api/check', async (req, res) => {
     const key = String(req.query.key || '');
-    // 「刷新线路」带 nocache=1:跳过读缓存强制真测(结果照样写回、照样并发合并)
-    const hit = req.query.nocache === '1' ? null : checkCache.get(key);
+    // 「刷新线路」带 nocache=1:跳过读缓存强制真测(结果照样写回、照样并发合并)。没登录的每 IP 每分钟 10 次,超了照常读缓存(nocacheAllowed)
+    const hit = (req.query.nocache === '1' && nocacheAllowed(req, 'check')) ? null : checkCache.get(key);
     // 缓存里的失败只当【瞬态】发给别的用户:一次上游抖动(502/连接重置)不能经 90s 缓存扩散成每个人本地 12h 的死亡记录;
     //   只有亲自跑了这次探测的那个请求拿到非 transient 的失败
     if (hit && hit.expiry > Date.now()) return res.json(hit.data.latency >= 9000 ? Object.assign({}, hit.data, { transient: true }) : hit.data);
@@ -2856,7 +3209,7 @@ app.get('/api/check', async (req, res) => {
     const mine = !p;   // 这次请求亲自跑探测;并发合并进来的请求拿到失败时一律按瞬态(同缓存命中的规则)
     if (!p) {
         p = runSiteCheck(key).then((data) => {
-            if (!data.transient) {
+            if (!data.transient && data !== CHECK_NO_SITE) {
                 if (checkCache.size >= CHECK_CACHE_MAX) checkCache.delete(checkCache.keys().next().value);
                 checkCache.set(key, { data, expiry: Date.now() + (data.latency < 9000 ? CHECK_OK_TTL : CHECK_FAIL_TTL) });
             }
@@ -2873,7 +3226,8 @@ async function runSiteCheck(key) {
         const site = sites.find(s => s.key === key);
         // 🎌 规则站没有 maccms API:只测站点首页可达(绝不拉媒体,同下方铁律)
         if (site && kazumi && kazumi.isKzSite(site)) return await kazumi.check(site.key);
-        if (!site || !site.api) return { latency: 9999 };
+        if (!site) return CHECK_NO_SITE;
+        if (!site.api) return { latency: 9999 };
         const start = Date.now();
         try {
             // 必须返回【有效 videolist JSON 且有 http 播放地址】才算通——挡掉返回 200 的死站
@@ -2994,11 +3348,20 @@ const danmakuStore = require('./lib/danmaku-store').createStore({
 const DANMAKU_MAX = 12000; // 单集弹幕上限(超出按时间均匀采样)。提到 1.2w 让峰值更密、"海量弹幕"开关效果明显；unlimited 关时 DPlayer 仍按轨道限并发渲染，不会卡
 const DANMAKU_SEARCH_TTL = 3 * 60 * 1000; // danmu_api 的 episodeId 会过期(实测<10min)，搜索结果只短存，防复用过期id取到空弹幕
 let danmakuWinStart = 0, danmakuWinCount = 0;
-function danmakuBudgetOk() { // 全站每分钟最多 300 次上游弹幕查询，防刷
+// 每 IP 每分钟最多占 DANMAKU_IP_PER_MIN 次(和全站 300 次同一个窗口清零):一个 IP 换着集名刷,吃不光全站配额。
+//   只在真要回源时才数(命中服务器缓存的请求走不到这里)—— 机场出口 IP 常是很多人共用,不按请求数一刀切。
+//   超了与全站配额用完一样回 why:'busy'(前端提示"弹幕服务繁忙"),不回 429(DPlayer 会报"弹幕加载失败")
+const DANMAKU_IP_PER_MIN = 30;
+let danmakuIpCount = new Map();   // ipKey → 本窗口已占次数;只在占到全站配额时才记,条数 ≤ 300
+function danmakuBudgetOk(req) { // 全站每分钟最多 300 次上游弹幕查询，防刷；带 req 时再按 IP 封顶
     const now = Date.now();
-    if (now - danmakuWinStart > 60000) { danmakuWinStart = now; danmakuWinCount = 0; }
+    if (now - danmakuWinStart > 60000) { danmakuWinStart = now; danmakuWinCount = 0; danmakuIpCount = new Map(); }
+    const ip = req ? ipKey(req) : '';
+    const used = ip ? (danmakuIpCount.get(ip) || 0) : 0;
+    if (ip && used >= DANMAKU_IP_PER_MIN) return false;
     if (danmakuWinCount >= 300) return false;
     danmakuWinCount++;
+    if (ip) danmakuIpCount.set(ip, used + 1);
     return true;
 }
 // danmu_api 这边的配置问题(版本太旧、开着限流)在前台只表现为"没弹幕":每类每实例 10 分钟在日志里提醒一次怎么改
@@ -4031,7 +4394,7 @@ app.get('/api/danmaku/v3/', async (req, res) => {
         // 🏷️ 老条目(加来源字段之前存的,没有 src):弹幕照常回,前端按未知来源、不校正。不作废,只是把下一次后台重抓提前,抓到才替换,抓不到还用旧的;
         //    这期间只给 10 分钟缓存头,免得 CDN / 浏览器把"没来源"的版本再钉 7 天。提前重抓限速,不挤占前台回源配额(见 danmakuUpgradeOk)
         const upgrade = hit.fresh && !hit.hasSrc;
-        if ((!hit.fresh || upgrade) && danmakuStore.refreshAllowed(storeKey) && (!upgrade || danmakuUpgradeOk()) && danmakuBudgetOk()) {
+        if ((!hit.fresh || upgrade) && danmakuStore.refreshAllowed(storeKey) && (!upgrade || danmakuUpgradeOk()) && danmakuBudgetOk(req)) {
             danmakuStore.once('bg|' + storeKey, async () => {
                 const r = await fetchDanmakuFresh(title, ep, hints);
                 if (r.data.length && !r.lowConf && !r.viaId) danmakuStore.put(storeKey, r.data, r.src);
@@ -4048,7 +4411,7 @@ app.get('/api/danmaku/v3/', async (req, res) => {
         if (cached.data.length && !cached.viaId) res.set('Cache-Control', 'public, max-age=600, s-maxage=600');
         return res.json(Object.assign({ code: 0, version: 3, src: cached.src || '', data: cached.data, msg: '' }, cached.fail && !cached.data.length ? { why: 'fail' } : {}));
     }
-    if (!danmakuBudgetOk()) return res.json(Object.assign({}, empty, { why: 'busy' }));
+    if (!danmakuBudgetOk(req)) return res.json(Object.assign({}, empty, { why: 'busy' }));
 
     try {
         // ③ 回源:同一集同时只打一次 danmu_api(热剧新集刚出,几十人同时点开也只抓一次)
@@ -4147,8 +4510,9 @@ app.post('/api/danmaku/v3/', (req, res) => res.json({ code: 0, msg: '' }));
 // 2. 搜索 API - SSE 流式版本 (GET, 用于实时搜索)
 // 支持智能多关键词搜索：自动生成关键词变体提高搜索命中率
 app.get('/api/search', async (req, res) => {
-    const keyword = req.query.wd;
-    const originalTitle = req.query.original || '';  // 可选：原始标题（如英文名）
+    // 只认字符串:?wd[]=x / ?original[]=x 会被解析成数组,下面 .trim() 一抛就是没人接的 rejection(整个进程退出)
+    const keyword = typeof req.query.wd === 'string' ? req.query.wd : '';
+    const originalTitle = typeof req.query.original === 'string' ? req.query.original : '';  // 可选：原始标题（如英文名）
     const stream = req.query.stream === 'true';
     const smartSearch = req.query.smart !== 'false';  // 默认启用智能搜索
 
@@ -4156,7 +4520,8 @@ app.get('/api/search', async (req, res) => {
         return res.status(400).json({ error: 'Missing keyword' });
     }
 
-    const sites = allSites();
+    const sites = sitesSafe();
+    if (!sites) return res.status(503).json({ error: 'Sites unavailable' });
 
     if (!stream) {
         // 非流式模式：返回聚合的 JSON 结果（用于 refreshEpisodes 查找 vod_id）
@@ -4165,7 +4530,7 @@ app.get('/api/search', async (req, res) => {
 
         const allResults = [];
         const searchPromises = targetSites.map(async (site) => {
-            const site_profile = profOf(site);   // 🏷️ 发出时才附加:不进 1 小时搜索缓存,改 db.json 覆盖/档案表立即生效
+            const site_profile = profOf(site);   // 🏷️ 发出时才附加:不进搜索缓存,改 db.json 覆盖/档案表立即生效
             if (kazumi && kazumi.isKzSite(site)) {   // 🎌 规则站:模块自带关键词策略与缓存
                 try {
                     const r = await kazumi.search(site.key, keyword, originalTitle);
@@ -4173,28 +4538,12 @@ app.get('/api/search', async (req, res) => {
                 } catch (err) { console.error(`[Search JSON] ${site.name}:`, err.message); }
                 return;
             }
-            const cacheKey = `${site.key}_${keyword}`;
-            const cached = cacheManager.get('search', cacheKey);
-            if (cached && cached.list) {
-                cached.list.forEach(item => {
-                    allResults.push({ ...item, site_key: site.key, site_name: site.name, site_profile });
-                });
-                return;
-            }
             try {
-                const { data } = await siteSearchFetch(site, keyword);   // 关了搜索的站走本地片名索引
-                const list = data.list ? data.list.map(item => ({
-                    vod_id: item.vod_id,
-                    vod_name: item.vod_name,
-                    vod_pic: item.vod_pic,
-                    vod_year: item.vod_year,   // 刷新线路后 Kazumi 源的年份校验要用
-                    type_name: item.type_name, // 刷新线路后弹幕匹配提示(分类)要用
-                    vod_play_url: item.vod_play_url,
-                    site_key: site.key,
-                    site_name: site.name
-                })) : [];
-                cacheManager.set('search', cacheKey, { list }, 3600);
-                allResults.push(...list.map(item => ({ ...item, site_profile })));   // 缓存里的 list 保持不带档案
+                // 与流式共用一份缓存(完整字段,含刷新线路要的 vod_year / type_name / vod_play_url)和同一次回源;关了搜索的站走本地片名索引
+                const { list } = await siteSearchCached(site, keyword);
+                list.forEach(item => {
+                    allResults.push({ ...item, site_key: site.key, site_name: site.name, site_profile });   // 缓存里的 list 保持不带档案
+                });
             } catch (err) {
                 console.error(`[Search JSON] ${site.name}:`, err.message);
             }
@@ -4217,7 +4566,7 @@ app.get('/api/search', async (req, res) => {
     // 智能翻译：如果关键词是英文，尝试通过 TMDB 获取中文名
     if (smartSearch && isMainlyEnglish(keyword)) {
         console.log(`[Smart Search] 检测到英文关键词，尝试获取中文翻译: ${keyword}`);
-        const chineseTitles = await fetchChineseTitleFromTMDB(keyword);
+        const chineseTitles = await chineseTitlesCached(keyword);   // 同一个英文词 6 小时内不再重复问 TMDB
         if (chineseTitles.length > 0) {
             // 将中文标题加入搜索列表，并对中文标题也生成变体
             for (const cn of chineseTitles) {
@@ -4230,6 +4579,9 @@ app.get('/api/search', async (req, res) => {
             }
         }
     }
+
+    // 回源词归一(去首尾 / 多余空白、最多 40 字)后相同的变体只搜一次;只剩空白的不搜
+    searchKeywords = [...new Set(searchKeywords.map(searchKwUpstream).filter(Boolean))];
 
     if (searchKeywords.length > 1) {
         console.log(`[Smart Search] 生成关键词变体: ${searchKeywords.join(' | ')}`);
@@ -4260,47 +4612,22 @@ app.get('/api/search', async (req, res) => {
         const allResults = [];
 
         for (const kw of searchKeywords) {
-            const cacheKey = `${site.key}_${kw}`;
-            const cached = cacheManager.get('search', cacheKey);
+            const first = kw === searchKeywords[0];   // 只在第一个关键词时打印日志，避免日志刷屏
+            try {
+                // 先读缓存,没有才回源(带代理回退;关了搜索的站走本地片名索引;同站同词并发合并;有结果 3 小时、空 30 分钟)
+                const { list, usedProxy } = await siteSearchCached(site, kw, first ? () => {
+                    console.log(`[SSE Search] ${site.name} -> ${searchKeywords.length > 1 ? searchKeywords.join(' | ') : kw}`);
+                } : null);
 
-            if (cached && cached.list) {
-                // 命中缓存
-                allResults.push(...cached.list);
-            } else {
-                try {
-                    // 只在第一个关键词时打印日志，避免日志刷屏
-                    if (kw === searchKeywords[0]) {
-                        console.log(`[SSE Search] ${site.name} -> ${searchKeywords.length > 1 ? searchKeywords.join(' | ') : kw}`);
-                    }
+                if (usedProxy && first) {
+                    console.log(`[SSE Search] ${site.name} 通过代理获取结果`);
+                }
 
-                    // 使用带代理回退的请求(关了搜索的站走本地片名索引)
-                    const { data, usedProxy } = await siteSearchFetch(site, kw);
-
-                    if (usedProxy && kw === searchKeywords[0]) {
-                        console.log(`[SSE Search] ${site.name} 通过代理获取结果`);
-                    }
-
-                    const list = data.list ? data.list.map(item => ({
-                        vod_id: item.vod_id,
-                        vod_name: item.vod_name,
-                        vod_pic: item.vod_pic,
-                        vod_remarks: item.vod_remarks,
-                        vod_year: item.vod_year,
-                        type_name: item.type_name,
-                        vod_content: item.vod_content,
-                        vod_play_from: item.vod_play_from,
-                        vod_play_url: item.vod_play_url
-                    })) : [];
-
-                    // 缓存结果 (1小时)
-                    cacheManager.set('search', cacheKey, { list }, 3600);
-
-                    allResults.push(...list);
-                } catch (error) {
-                    // 单个关键词失败不影响其他
-                    if (kw === searchKeywords[0]) {
-                        console.error(`[SSE Search Error] ${site.name}:`, error.message);
-                    }
+                allResults.push(...list);
+            } catch (error) {
+                // 单个关键词失败不影响其他
+                if (first) {
+                    console.error(`[SSE Search Error] ${site.name}:`, error.message);
                 }
             }
         }
@@ -4350,7 +4677,8 @@ app.get('/api/search', async (req, res) => {
 // 2b. 搜索 API - POST 版本 (用于单站点搜索)
 app.post('/api/search', async (req, res) => {
     const { keyword, siteKey } = req.body;
-    const sites = allSites();
+    const sites = sitesSafe();
+    if (!sites) return res.status(503).json({ error: 'Sites unavailable' });
     const site = sites.find(s => s.key === siteKey);
 
     if (!site) return res.status(404).json({ error: 'Site not found' });
@@ -4359,47 +4687,62 @@ app.post('/api/search', async (req, res) => {
         catch (error) { console.error(`[Search Error] ${site.name}:`, error.message); return res.status(500).json({ error: 'Search failed' }); }
     }
 
-    const cacheKey = `${siteKey}_${keyword}`;
-    const cached = cacheManager.get('search', cacheKey);
-    if (cached) {
-        console.log(`[Cache] Hit search: ${cacheKey}`);
-        return res.json(cached);
-    }
-
     try {
-        console.log(`[Search] ${site.name} -> ${keyword}`);
-
-        const { data } = await siteSearchFetch(site, keyword);   // 关了搜索的站走本地片名索引
+        // 与 GET 共用一份缓存和同一次回源(缓存里是完整字段,这里只发简要字段);关了搜索的站走本地片名索引
+        const kw = typeof keyword === 'string' ? keyword : '';
+        const r = await siteSearchCached(site, kw, () => console.log(`[Search] ${site.name} -> ${kw}`));
+        if (r.cached) console.log(`[Cache] Hit search: ${siteKey}_${kw}`);
 
         // 简单的数据清洗
-        const result = {
-            list: data.list ? data.list.map(item => ({
+        res.json({
+            list: r.list.map(item => ({
                 vod_id: item.vod_id,
                 vod_name: item.vod_name,
                 vod_pic: item.vod_pic,
                 vod_remarks: item.vod_remarks,
                 vod_year: item.vod_year,
                 type_name: item.type_name
-            })) : []
-        };
-
-        cacheManager.set('search', cacheKey, result, 3600); // 缓存1小时
-        res.json(result);
+            }))
+        });
     } catch (error) {
         console.error(`[Search Error] ${site.name}:`, error.message);
         res.status(500).json({ error: 'Search failed' });
     }
 });
 
+// 详情 id:maccms 是数字,规则站(kz)也是数字;放宽到字母数字和 _ . -(最多 64 个),挡掉逗号(一次拉多部)、空白和乱七八糟的东西
+const DETAIL_ID_RE = /^[0-9A-Za-z_.-]{1,64}$/;
+function detailIdOk(id) {
+    return (typeof id === 'string' || (typeof id === 'number' && Number.isFinite(id))) && DETAIL_ID_RE.test(String(id));
+}
+// 详情回源:同一个站同一个 id 同时只回源一次(GET / POST、刷新与普通请求都合并),拿到就写 1 小时缓存。没有这部 → null;失败抛错、不缓存
+const detailInflight = new Map();   // 站 + id → Promise<detail | null>
+function siteDetailFetch(site, id) {
+    const fk = site.key + '|' + id;
+    let p = detailInflight.get(fk);
+    if (!p) {
+        p = fetchWithProxyFallback(`${site.api}?ac=detail&ids=${encodeURIComponent(id)}`, { timeout: 8000 }, site.key).then(({ data }) => {
+            const detail = (data.list && data.list.length > 0) ? data.list[0] : null;
+            if (detail) cacheManager.set('detail', `${site.key}_detail_${id}`, detail, 3600); // 缓存1小时
+            return detail;
+        }).finally(() => detailInflight.delete(fk));
+        detailInflight.set(fk, p);
+    }
+    return p;
+}
+
 // 3. 详情 API (带缓存) - GET 版本
 app.get('/api/detail', async (req, res) => {
     const id = req.query.id;
     const siteKey = req.query.site_key;
-    const nocache = req.query.nocache === '1';
-    const sites = allSites();
+    const sites = sitesSafe();
+    if (!sites) return res.status(503).json({ error: 'Sites unavailable', list: [] });
     const site = sites.find(s => s.key === siteKey);
 
     if (!site) return res.status(404).json({ error: 'Site not found' });
+    if (!detailIdOk(id)) return res.status(400).json({ error: 'Bad id', list: [] });
+    // 🔄 nocache=1(刷新选集 / 刷新线路):登录用户照办;没登录的每 IP 每分钟 10 次,超了当普通请求(照样读缓存,不报错)
+    const nocache = req.query.nocache === '1' && nocacheAllowed(req, 'detail');
     if (kazumi && kazumi.isKzSite(site)) {   // 🎌 规则站:模块抓详情页、拼 maccms 形状的 vod_play_url(选集=/api/kz/ep/…)
         try {
             const r = await kazumi.detail(site.key, id, { fresh: nocache });
@@ -4426,13 +4769,10 @@ app.get('/api/detail', async (req, res) => {
     try {
         console.log(`[Detail] ${site.name} -> ID: ${id}`);
 
-        // 构建请求 URL
-        const detailUrl = `${site.api}?ac=detail&ids=${encodeURIComponent(id)}`;
-        const { data } = await fetchWithProxyFallback(detailUrl, { timeout: 8000 }, site.key);
+        // 回源(同站同 id 并发合并),拿到就写 1 小时缓存
+        const detail = await siteDetailFetch(site, id);
 
-        if (data.list && data.list.length > 0) {
-            const detail = data.list[0];
-            cacheManager.set('detail', cacheKey, detail, 3600); // 缓存1小时
+        if (detail) {
             // 返回格式：{ list: [detail] }，与前端期望一致
             res.json({ list: [detail] });
         } else {
@@ -4447,10 +4787,12 @@ app.get('/api/detail', async (req, res) => {
 // 3b. 详情 API (带缓存) - POST 版本
 app.post('/api/detail', async (req, res) => {
     const { id, siteKey } = req.body;
-    const sites = allSites();
+    const sites = sitesSafe();
+    if (!sites) return res.status(503).json({ error: 'Sites unavailable' });
     const site = sites.find(s => s.key === siteKey);
 
     if (!site) return res.status(404).json({ error: 'Site not found' });
+    if (!detailIdOk(id)) return res.status(400).json({ error: 'Bad id' });
     if (kazumi && kazumi.isKzSite(site)) {
         try {
             const r = await kazumi.detail(site.key, id);
@@ -4469,13 +4811,10 @@ app.post('/api/detail', async (req, res) => {
     try {
         console.log(`[Detail] ${site.name} -> ID: ${id}`);
 
-        // 构建请求 URL
-        const detailUrl = `${site.api}?ac=detail&ids=${encodeURIComponent(id)}`;
-        const { data } = await fetchWithProxyFallback(detailUrl, { timeout: 8000 }, siteKey);
+        // 回源(与 GET 同站同 id 并发合并),拿到就写 1 小时缓存
+        const detail = await siteDetailFetch(site, id);
 
-        if (data.list && data.list.length > 0) {
-            const detail = data.list[0];
-            cacheManager.set('detail', cacheKey, detail, 3600); // 缓存1小时
+        if (detail) {
             res.json(detail);
         } else {
             res.status(404).json({ error: 'Not found' });
@@ -4494,7 +4833,7 @@ app.get('/api/tmdb-image/:size/:filename', async (req, res) => {
     // 安全检查：size 走白名单；filename 只允许 TMDB 实际格式 <字母数字>.<jpg/png/webp>，
     // 收紧后不再放过 '..' 或多段点，杜绝任何路径穿越尝试
     if (!allowSizes.includes(size) || !/^[A-Za-z0-9]+\.(jpg|jpeg|png|webp)$/i.test(filename)) {
-        return res.status(400).send('Invalid parameters');
+        return res.status(400).set('Cache-Control', 'no-store').send('Invalid parameters');
     }
 
     const tmdbUrl = `https://image.tmdb.org/t/p/${size}/${filename}`;
@@ -4521,7 +4860,7 @@ app.get('/api/tmdb-image/:size/:filename', async (req, res) => {
             response.data.pipe(res);
         } catch (error) {
             console.error(`[Vercel Image Error] ${tmdbUrl}:`, error.message);
-            res.status(404).send('Image not found');
+            res.status(404).set('Cache-Control', 'no-store').send('Image not found');
         }
         return;
     }
@@ -4530,14 +4869,16 @@ app.get('/api/tmdb-image/:size/:filename', async (req, res) => {
     const localPath = path.join(IMAGE_CACHE_DIR, size, filename);
     const localDir = path.dirname(localPath);
 
-    // 1. 如果本地存在且文件大小 > 0，更新访问时间并返回
-    if (fs.existsSync(localPath) && fs.statSync(localPath).size > 0) {
-        // 更新文件的访问时间 (atime) 和修改时间 (mtime)，用于 LRU 清理
-        try {
-            const now = new Date();
-            fs.utimesSync(localPath, now, now);
-        } catch (e) { } // 忽略权限错误
-        return res.sendFile(localPath);
+    // 1. 如果本地存在且文件大小 > 0，更新访问时间并返回。
+    //    地址里有尺寸、文件名是 TMDB 的内容哈希,同一个地址的图永远不变 → 缓存一年 + immutable(以前 sendFile 默认 max-age=0,
+    //    Cloudflare 每次都回源到 VPS)。缓存头交给 sendFile 的 maxAge/immutable:只在真把文件发出去时才写,发送出错的错误页不带长缓存
+    let st = null;
+    try { st = await fs.promises.stat(localPath); } catch (e) { }
+    if (st && st.isFile() && st.size > 0) {
+        // 更新文件的访问时间 (atime) 和修改时间 (mtime)，用于 LRU 清理(异步,不卡请求;忽略权限错误)
+        const now = new Date();
+        fs.utimes(localPath, now, now, () => { });
+        return res.sendFile(localPath, TMDB_IMG_SEND_OPTS);
     }
 
     // 2. 下载并缓存（支持 TMDB_PROXY_URL 代理）
@@ -4556,95 +4897,127 @@ app.get('/api/tmdb-image/:size/:filename', async (req, res) => {
             try {
                 const response = await axios({ url: fetchUrl, method: 'GET', responseType: 'stream' });
                 return response.data.pipe(res);
-            } catch (err) { return res.status(404).send('Image not found'); }
+            } catch (err) { return res.status(404).set('Cache-Control', 'no-store').send('Image not found'); }
         }
     }
 
     try {
-        console.log(`[Image Proxy] Fetching: ${fetchUrl}`);
-        const response = await axios({
-            url: fetchUrl,
-            method: 'GET',
-            responseType: 'stream',
-            timeout: 10000
-        });
-
-        const writer = fs.createWriteStream(localPath);
-
-        // 使用 pipeline 处理流
-        await pipeline(response.data, writer);
-
-        // 下载完成后，检查缓存总大小并清理
-        cleanCacheIfNeeded();
+        // 同一张图同时只下一次;先写临时文件、下完整再改名(见 tmdbImageToDisk)
+        await tmdbImageToDisk(fetchUrl, localPath);
 
         // 发送文件
-        res.sendFile(localPath);
+        res.sendFile(localPath, TMDB_IMG_SEND_OPTS);
     } catch (error) {
         console.error(`[Image Proxy Error] ${fetchUrl}:`, error.message);
-        if (fs.existsSync(localPath)) {
-            try { fs.unlinkSync(localPath); } catch (e) { }
-        }
-        res.status(404).send('Image not found');
+        // 出错不缓存(Cloudflare 对 .jpg 默认连没写缓存头的 404 也会存几分钟)
+        res.status(404).set('Cache-Control', 'no-store').send('Image not found');
     }
 });
+
+// 🖼️ 图片落盘:同一张图同时只下一次(后来的跟着等);先写临时文件、下完整(且不是空文件)再改名成正式文件名 ——
+//   别的请求只可能看到完整的图。现在图片缓存一年,半截文件一旦发出去 Cloudflare / 浏览器会存一年。
+//   整次下载最多 30 秒(axios 的 timeout 是空闲超时:一直慢慢往外滴数据的下载不会超时,后来的请求会一直跟着等)
+const TMDB_IMG_SEND_OPTS = { maxAge: 365 * 24 * 3600 * 1000, immutable: true };   // → Cache-Control: public, max-age=31536000, immutable
+const _tmdbImgInflight = new Map();
+function tmdbImageToDisk(fetchUrl, localPath) {
+    let job = _tmdbImgInflight.get(localPath);
+    if (job) return job;
+    job = (async () => {
+        const tmp = `${localPath}.${process.pid}.${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}.tmp`;
+        let killer = null;
+        try {
+            console.log(`[Image Proxy] Fetching: ${fetchUrl}`);
+            const response = await axios({
+                url: fetchUrl,
+                method: 'GET',
+                responseType: 'stream',
+                timeout: 10000
+            });
+            killer = setTimeout(() => { try { response.data.destroy(new Error('image download timeout')); } catch (e) { } }, 30000);
+            // 使用 pipeline 处理流
+            await pipeline(response.data, fs.createWriteStream(tmp));
+            const st = await fs.promises.stat(tmp);
+            if (!(st.size > 0)) throw new Error('empty image');
+            await fs.promises.rename(tmp, localPath);
+        } catch (e) {
+            fs.promises.unlink(tmp).catch(() => { });
+            throw e;
+        } finally {
+            if (killer) clearTimeout(killer);
+        }
+        // 下载完成后，检查缓存总大小并清理
+        cleanCacheIfNeeded();
+    })();
+    _tmdbImgInflight.set(localPath, job);
+    const done = () => { if (_tmdbImgInflight.get(localPath) === job) _tmdbImgInflight.delete(localPath); };
+    job.then(done, done);
+    return job;
+}
 
 // ========== 缓存清理逻辑 ==========
 const MAX_CACHE_SIZE_MB = 1024; // 1GB 缓存上限
 const CLEAN_TRIGGER_THRESHOLD = 50; // 每添加50张新图检查一次 (减少IO压力)
-let newItemCount = 0;
+const CLEAN_MIN_INTERVAL_MS = 3 * 60 * 1000; // 两轮清理至少隔 3 分钟
+let newItemCount = 0, cleanRunning = false, lastCleanAt = 0;
 
+// 以前是 readdirSync/statSync 把整个缓存目录(上万张图)一口气同步走完 —— 套了 setTimeout 也还是在主线程上跑,期间所有请求都卡住。
+//   现在全走 fs.promises、一个文件一个文件 await(不占满 libuv 线程池),同一时间只跑一轮,两轮至少隔 CLEAN_MIN_INTERVAL_MS
 function cleanCacheIfNeeded() {
     newItemCount++;
-    if (newItemCount < CLEAN_TRIGGER_THRESHOLD) return;
+    if (newItemCount < CLEAN_TRIGGER_THRESHOLD || cleanRunning || Date.now() - lastCleanAt < CLEAN_MIN_INTERVAL_MS) return;
     newItemCount = 0;
+    cleanRunning = true;
+    lastCleanAt = Date.now();
+    trimImageCache()
+        .catch(err => console.error('[Cache Trim Error]', err))
+        .then(() => { cleanRunning = false; });
+}
 
-    // 异步执行清理，不阻塞主线程
-    setTimeout(() => {
-        try {
-            let totalSize = 0;
-            let files = [];
+async function trimImageCache() {
+    const fsp = fs.promises, files = [], now = Date.now();
+    let totalSize = 0;
 
-            // 递归遍历缓存目录
-            function traverseDir(dir) {
-                if (!fs.existsSync(dir)) return;
-                const items = fs.readdirSync(dir);
-                items.forEach(item => {
-                    const fullPath = path.join(dir, item);
-                    const stats = fs.statSync(fullPath);
-                    if (stats.isDirectory()) {
-                        traverseDir(fullPath);
-                    } else {
-                        totalSize += stats.size;
-                        files.push({ path: fullPath, size: stats.size, time: stats.mtime.getTime() });
-                    }
-                });
+    // 递归遍历缓存目录
+    async function traverseDir(dir) {
+        let items;
+        try { items = await fsp.readdir(dir, { withFileTypes: true }); } catch (e) { return; }
+        for (const item of items) {
+            const fullPath = path.join(dir, item.name);
+            if (item.isDirectory()) { await traverseDir(fullPath); continue; }
+            if (!item.isFile()) continue;
+            let stats;
+            try { stats = await fsp.stat(fullPath); } catch (e) { continue; }
+            // 下载到一半进程就退出了留下的临时文件:一小时以前的直接删
+            if (item.name.endsWith('.tmp') && now - stats.mtimeMs > 3600 * 1000) {
+                try { await fsp.unlink(fullPath); } catch (e) { }
+                continue;
             }
-
-            traverseDir(IMAGE_CACHE_DIR);
-
-            const maxBytes = MAX_CACHE_SIZE_MB * 1024 * 1024;
-            console.log(`[Cache Trim] Current size: ${(totalSize / 1024 / 1024).toFixed(2)} MB`);
-
-            if (totalSize > maxBytes) {
-                // 按时间排序，最旧的在前
-                files.sort((a, b) => a.time - b.time);
-
-                let deletedSize = 0;
-                let targetDelete = totalSize - (maxBytes * 0.9); // 清理到 90%
-
-                for (const file of files) {
-                    if (deletedSize >= targetDelete) break;
-                    try {
-                        fs.unlinkSync(file.path);
-                        deletedSize += file.size;
-                    } catch (e) { console.error('Delete failed:', e); }
-                }
-                console.log(`[Cache Trim] Cleaned ${(deletedSize / 1024 / 1024).toFixed(2)} MB`);
-            }
-        } catch (err) {
-            console.error('[Cache Trim Error]', err);
+            totalSize += stats.size;
+            files.push({ path: fullPath, size: stats.size, time: stats.mtimeMs });
         }
-    }, 100);
+    }
+
+    await traverseDir(IMAGE_CACHE_DIR);
+
+    const maxBytes = MAX_CACHE_SIZE_MB * 1024 * 1024;
+    console.log(`[Cache Trim] Current size: ${(totalSize / 1024 / 1024).toFixed(2)} MB`);
+
+    if (totalSize > maxBytes) {
+        // 按时间排序，最旧的在前
+        files.sort((a, b) => a.time - b.time);
+
+        let deletedSize = 0;
+        const targetDelete = totalSize - (maxBytes * 0.9); // 清理到 90%
+
+        for (const file of files) {
+            if (deletedSize >= targetDelete) break;
+            try {
+                await fsp.unlink(file.path);
+                deletedSize += file.size;
+            } catch (e) { console.error('Delete failed:', e.message); }
+        }
+        console.log(`[Cache Trim] Cleaned ${(deletedSize / 1024 / 1024).toFixed(2)} MB`);
+    }
 }
 
 // ========== V2Board 机场登录集成 ==========

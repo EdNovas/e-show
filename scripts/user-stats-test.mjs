@@ -679,6 +679,9 @@ const base = () => `http://127.0.0.1:${port}`;
 async function api(method, p, o) {
     o = o || {};
     const headers = Object.assign({ 'user-agent': UA.winChrome }, o.headers || {});
+    // 带 cf-connecting-ip 的请求模拟线上链路(Cloudflare → 本机 nginx → node):nginx 把 CF 边缘地址写进 X-Real-IP,
+    //   server.js 的 getClientIP 只在这一跳是 Cloudflare 时才信 CF-Connecting-IP(见 scripts/ip-trust-test.mjs)
+    if (headers['cf-connecting-ip'] && !headers['x-real-ip']) headers['x-real-ip'] = '162.158.1.1';
     let body;
     if (o.text !== undefined) { body = o.text; headers['content-type'] = 'text/plain;charset=UTF-8'; }
     else if (o.json !== undefined) { body = JSON.stringify(o.json); headers['content-type'] = 'application/json'; }

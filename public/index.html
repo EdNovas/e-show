@@ -18343,7 +18343,7 @@
                             config = cached.config;
                             console.warn('[Config] 服务器不可达,使用本地缓存配置(离线/弱网模式)');
                         }
-                        TMDB_API_KEY = config.tmdb_api_key;
+                        TMDB_API_KEY = typeof config.tmdb_enabled === 'boolean' ? config.tmdb_enabled : !!config.tmdb_api_key;   // 🔑 服务器不再下发 TMDB key,只说配没配;旧服务器 / 离线用的旧缓存配置照旧看 tmdb_api_key 真假
 
                         // 保存 CORS 代理 URL（用于资源站 API 中转）。支持多代理:cors_proxy_urls 数组做冗余,
                         //   corsProxyUrl 取第一个作【当前主代理】(所有既有 `${corsProxyUrl}/?url=` 照常);

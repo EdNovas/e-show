@@ -110,11 +110,21 @@ console.log(`[Vercel API] ACCESS_PASSWORD: ${ACCESS_PASSWORDS.length} password(s
 const ipLocationCache = new Map();
 const IP_CACHE_TTL = 3600 * 1000; // 缓存1小时
 
+// Vercel 边缘会覆盖 X-Forwarded-For / X-Real-IP(客户端伪造的进不来),所以照旧 XFF 优先;CF-Connecting-IP 只在前两个头都没有时才用
+//   (Vercel 上不会出现,只给不经 Vercel 边缘直接跑本文件的场景兜底;server.js 那边按对端逐层认,见它的 getClientIP)。
+//   取到的值要是合法 IP(::ffff:a.b.c.d → a.b.c.d),不是就往下找 —— 垃圾头不会变成限流表里的超长键
+const netIsIP = require('net').isIP;
 function getClientIP(req) {
-    return req.headers['x-forwarded-for']?.split(',')[0]?.trim() ||
-        req.headers['x-real-ip'] ||
-        req.headers['cf-connecting-ip'] ||
-        req.socket?.remoteAddress ||
+    const h = req.headers || {};
+    const pick = (v) => {
+        let s = String(v == null ? '' : v).split(',')[0].trim().toLowerCase();
+        if (s.startsWith('::ffff:') && s.indexOf('.') > 0) s = s.slice(7);
+        return s.length <= 64 && netIsIP(s) ? s : '';
+    };
+    const proxied = h['x-forwarded-for'] !== undefined || h['x-real-ip'] !== undefined;
+    return pick(h['x-forwarded-for']) || pick(h['x-real-ip']) ||
+        (proxied ? '' : pick(h['cf-connecting-ip'])) ||
+        pick(req.socket?.remoteAddress) ||
         '';
 }
 
@@ -220,14 +230,36 @@ app.get('/api/sites', async (req, res) => {
 // 注：此接口在早期重构中丢失，前端一直调用导致 404 → 服务器测速这条兜底失效，已恢复。
 // 🗄️ 内存缓存 + 同站并发合并(同 server.js;serverless 实例内 best-effort):通的 5 分钟、不通的 90 秒;
 //    上游【超时】得出的 9999 带 transient:true 且不缓存,前端据此不写 12h 死亡缓存。
+// 🔄 nocache=1 只对带有效登录令牌(?token= / body.token,只认 PASSWORD_HASH_MAP 自有键)的请求照办;
+//    没登录的每个 IP 每分钟每种接口最多 10 次,超了当普通请求(同 server.js;serverless 实例内 best-effort)
+const NOCACHE_IP_MAX = 10, NOCACHE_WIN_MS = 60 * 1000, NOCACHE_TRACK_MAX = 20000;
+const nocacheHits = new Map();   // 接口|IP → { start, n }
+function nocacheAllowed(req, kind) {
+    const t = (req.query && req.query.token) || (req.body && req.body.token);
+    if (typeof t === 'string' && Object.prototype.hasOwnProperty.call(PASSWORD_HASH_MAP, t)) return true;
+    const k = kind + '|' + (getClientIP(req) || req.ip || '0.0.0.0'), now = Date.now();
+    let w = nocacheHits.get(k);
+    if (!w || now - w.start >= NOCACHE_WIN_MS) {
+        if (!w && nocacheHits.size >= NOCACHE_TRACK_MAX) {
+            for (const [x, v] of nocacheHits) if (now - v.start >= NOCACHE_WIN_MS) nocacheHits.delete(x);
+            if (nocacheHits.size >= NOCACHE_TRACK_MAX) nocacheHits.clear();
+        }
+        w = { start: now, n: 0 };
+        nocacheHits.set(k, w);
+    }
+    if (w.n >= NOCACHE_IP_MAX) return false;
+    w.n++;
+    return true;
+}
+const CHECK_NO_SITE = Object.freeze({ latency: 9999 });   // 站点表里没有这个 key:照旧回 9999,但不进缓存(乱填的 key 挤不掉真站的测速结果)
 const checkCache = new Map();      // key -> { data, expiry }
 const checkInflight = new Map();   // key -> Promise<data>
 const CHECK_OK_TTL = 5 * 60 * 1000, CHECK_FAIL_TTL = 90 * 1000, CHECK_CACHE_MAX = 1000;
 const isTimeoutErr = (e) => !!e && (e.code === 'ECONNABORTED' || e.code === 'ETIMEDOUT' || /timeout/i.test(String(e.message || '')));
 app.get('/api/check', async (req, res) => {
     const key = String(req.query.key || '');
-    // 「刷新线路」带 nocache=1:跳过读缓存强制真测(结果照样写回、照样并发合并)
-    const hit = req.query.nocache === '1' ? null : checkCache.get(key);
+    // 「刷新线路」带 nocache=1:跳过读缓存强制真测(结果照样写回、照样并发合并)。没登录的每 IP 每分钟 10 次,超了照常读缓存(nocacheAllowed)
+    const hit = (req.query.nocache === '1' && nocacheAllowed(req, 'check')) ? null : checkCache.get(key);
     // 缓存里的失败只当【瞬态】发给别的用户:一次上游抖动(502/连接重置)不能经 90s 缓存扩散成每个人本地 12h 的死亡记录;
     //   只有亲自跑了这次探测的那个请求拿到非 transient 的失败
     if (hit && hit.expiry > Date.now()) return res.json(hit.data.latency >= 9000 ? Object.assign({}, hit.data, { transient: true }) : hit.data);
@@ -235,7 +267,7 @@ app.get('/api/check', async (req, res) => {
     const mine = !p;   // 这次请求亲自跑探测;并发合并进来的请求拿到失败时一律按瞬态(同缓存命中的规则)
     if (!p) {
         p = runSiteCheck(key).then((data) => {
-            if (!data.transient) {
+            if (!data.transient && data !== CHECK_NO_SITE) {
                 if (checkCache.size >= CHECK_CACHE_MAX) checkCache.delete(checkCache.keys().next().value);
                 checkCache.set(key, { data, expiry: Date.now() + (data.latency < 9000 ? CHECK_OK_TTL : CHECK_FAIL_TTL) });
             }
@@ -265,7 +297,8 @@ async function runSiteCheck(key) {
         const sites = withKzSites((sitesData && sitesData.sites) || []);
         const site = sites.find(s => s.key === key);
         if (site && kazumi && kazumi.isKzSite(site)) return await kazumi.check(site.key);   // 🎌 只测首页可达,不拉媒体
-        if (!site || !site.api) return { latency: 9999 };
+        if (!site) return CHECK_NO_SITE;
+        if (!site.api) return { latency: 9999 };
         const start = Date.now();
         try {
             await axios.get(`${site.api}?ac=list&pg=1`, { timeout: 3000 });
@@ -371,11 +404,18 @@ const DANMAKU_CACHE_MAX = 1000;
 const DANMAKU_MAX = 12000; // 单集弹幕上限(超出按时间均匀采样)。提到 1.2w 让峰值更密、"海量弹幕"开关效果明显
 const DANMAKU_SEARCH_TTL = 3 * 60 * 1000; // danmu_api 的 episodeId 会过期(实测<10min)，搜索结果只短存，防复用过期id取到空弹幕
 let danmakuWinStart = 0, danmakuWinCount = 0;
-function danmakuBudgetOk() {
+// 每 IP 每分钟最多占 30 次回源(与 server.js 同口径,只数真要回源的;serverless 各实例各自计,尽力而为)
+const DANMAKU_IP_PER_MIN = 30;
+let danmakuIpCount = new Map();
+function danmakuBudgetOk(req) {
     const now = Date.now();
-    if (now - danmakuWinStart > 60000) { danmakuWinStart = now; danmakuWinCount = 0; }
+    if (now - danmakuWinStart > 60000) { danmakuWinStart = now; danmakuWinCount = 0; danmakuIpCount = new Map(); }
+    const ip = req ? (getClientIP(req) || '0.0.0.0') : '';
+    const used = ip ? (danmakuIpCount.get(ip) || 0) : 0;
+    if (ip && used >= DANMAKU_IP_PER_MIN) return false;
     if (danmakuWinCount >= 300) return false;
     danmakuWinCount++;
+    if (ip) danmakuIpCount.set(ip, used + 1);
     return true;
 }
 // danmu_api 这边的配置问题(版本太旧、开着限流)在前台只表现为"没弹幕":每类每实例 10 分钟在日志里提醒一次怎么改
@@ -1402,7 +1442,7 @@ app.get('/api/danmaku/v3/', async (req, res) => {
     // 低置信结果命中短缓存时也只给 10 分钟(旧版这里一律给 7 天,包含档的错弹幕会被 CDN/浏览器固化)
     // 空结果带上原因(why),前端据此提示:fail = 弹幕源出错 / 超时,busy = 回源配额用完;没有 why = 真没有(与 server.js 同口径)
     if (cached && cached.expiry > Date.now()) { if (cached.data.length && !cached.viaId) res.set('Cache-Control', cached.lowConf ? 'public, max-age=600, s-maxage=600' : LONG_CACHE); return res.json(Object.assign({ code: 0, version: 3, src: cached.src || '', data: cached.data, msg: '' }, cached.fail && !cached.data.length ? { why: 'fail' } : {})); }
-    if (!danmakuBudgetOk()) return res.json(Object.assign({}, empty, { why: 'busy' }));
+    if (!danmakuBudgetOk(req)) return res.json(Object.assign({}, empty, { why: 'busy' }));
 
     try {
         // 多源回退：DANMU_API_URL 逗号分隔多个实例(不同出口IP绕开限流)；DANMU_API_TOKEN 逗号分隔配对或单 token 共用
@@ -1485,7 +1525,9 @@ app.get('/api/config', (req, res) => {
     const syncEnabled = userInfo ? userInfo.syncEnabled : false;
 
     res.json({
-        tmdb_api_key: TMDB_API_KEY,
+        // 🔑 不再下发 TMDB key:前端只看真假(真正的请求都走 /api/tmdb-proxy),新页面看 tmdb_enabled
+        tmdb_api_key: TMDB_API_KEY ? 'proxy' : '',
+        tmdb_enabled: !!TMDB_API_KEY,
         tmdb_proxy_url: TMDB_PROXY_URL,
         enable_local_image_cache: false, // Vercel 不支持本地缓存
         sync_enabled: syncEnabled,
@@ -1816,9 +1858,13 @@ app.get('/api/detail', async (req, res) => {
     if (!site) {
         return res.status(404).json({ error: 'Site not found' });
     }
+    // 详情 id 同 server.js:字母数字和 _ . -(最多 64 个),挡掉逗号(一次拉多部)、空白和数组
+    if (typeof id !== 'string' || !/^[0-9A-Za-z_.-]{1,64}$/.test(id)) {
+        return res.status(400).json({ error: 'Bad id', list: [] });
+    }
     if (kazumi && kazumi.isKzSite(site)) {
         try {
-            const r = await kazumi.detail(site.key, id, { fresh: req.query.nocache === '1' });
+            const r = await kazumi.detail(site.key, id, { fresh: req.query.nocache === '1' && nocacheAllowed(req, 'detail') });
             if (r && r.list && r.list.length) return res.json({ list: [r.list[0]] });
             return res.status(404).json({ error: 'Not found', list: [] });
         } catch (err) { console.error('[Detail Error]', err.message); return res.status(500).json({ error: 'Detail fetch failed', list: [] }); }
