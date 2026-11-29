@@ -13,7 +13,10 @@
 //  ⑤½ 片库里没有的 id 现查(能播 → 200 + 进下一次站点地图;不能播 → 404 且再来不花 TMDB;额度用完 / TMDB 出错 → 503;同名别的版本 / 类型对不上不认);
 //  ⑥ canonicalForPlaySync(冷缓存也当场查)/ footerHtml / homeHtml;⑥½ onUrls(新页面 / 集数变了 / 新分集页,一批去重、每批上限);
 //  ⑥¾ 下架 block / unblock / blocked(410、哪儿都不列、现查不认回来、持久化);⑦ 过期的详情先用着、TMDB 出错 6 小时后重试;⑧ 没有 sqlite / TMDB 时退化
-// 改 lib/seo 后必跑。
+//  ⑨ 入口页接线(lib/seo/hubs 经 createSeo):trimDetail 留演员 id / 热度;/list /top /genre /person 经 seo.install 能打开;站点地图索引列出 lists / persons 分片;
+//     落地页信息行 / 演员表链到入口 / 演员页、面包屑多一级「国产剧」(季页 / 分集页也是)、JSON-LD 演员带 url;相关推荐先同产地同类型;
+//     首页目录 / 页脚带热播榜 + 地区入口;下架马上从入口页消失;新变成能被收录的入口 / 演员页走 onUrls;入口页模块坏了别的照常
+// 改 lib/seo 后必跑(入口页本身另有 scripts/seo-hubs-test.mjs)。
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -181,8 +184,8 @@ const DETAIL = {
         id: 101, name: '繁花', original_name: '繁花', overview: '九十年代初的上海,阿宝靠着爷叔的指点在黄河路上闯出一片天地。免费 无广告 </script><script>alert(1)</script>',
         first_air_date: '2023-12-27', poster_path: '/fanhua.jpg', genres: [{ id: 18, name: '剧情' }], episode_run_time: [45], number_of_seasons: 1, number_of_episodes: 30,
         seasons: [{ season_number: 0, episode_count: 2 }, { season_number: 1, episode_count: 30, air_date: '2023-12-27' }], origin_country: ['CN'], original_language: 'zh',
-        created_by: [{ name: '王家卫' }], credits: { cast: [{ name: '胡歌', character: '阿宝' }, { name: '马伊琍', character: '玲子' }], crew: [] },
-        recommendations: { results: [{ id: 102, media_type: 'tv' }, { id: 999, media_type: 'tv' }] }, status: 'Ended', vote_average: 8.1, vote_count: 900,
+        created_by: [{ name: '王家卫' }], credits: { cast: [{ id: 81001, name: '胡歌', character: '阿宝' }, { name: '马伊琍', character: '玲子' }], crew: [] },
+        recommendations: { results: [{ id: 102, media_type: 'tv' }, { id: 999, media_type: 'tv' }] }, status: 'Ended', vote_average: 8.1, vote_count: 900, popularity: 33.5,
         last_episode_to_air: { season_number: 1, episode_number: 30, air_date: '2024-01-09' },
         alternative_titles: { results: [{ iso_3166_1: 'TW', title: '繁花', type: '' }, { iso_3166_1: 'US', title: 'Blossoms Shanghai', type: '' }] },
         translations: { translations: [{ iso_639_1: 'zh', iso_3166_1: 'TW', data: { name: '繁花' } }, { iso_639_1: 'zh', iso_3166_1: 'HK', data: { name: '繁花（港版）' } }, { iso_639_1: 'en', iso_3166_1: 'US', data: { name: 'Blossoms Shanghai' } }] },
@@ -823,6 +826,153 @@ try {
         const x1 = await fetch('http://127.0.0.1:' + sv1.address().port + '/tv/101');
         ok(x1.status === 200 && titleOf(await x1.text()).startsWith('繁花'), '没 sqlite 有 TMDB(Vercel):落地页照样出(内存缓存)');
         sv1.close(); s1.stop();
+    }
+
+    console.log('⑨ 入口页接线(lib/seo/hubs 经 createSeo):路由 / 站点地图分片 / 落地页链接 / 面包屑 / 相关推荐 / 首页页脚 / onUrls / 下架 / 退化');
+    {
+        now = NOW;
+        // trimDetail 留演员的 TMDB 人物 id(没有的记 0)和热度 / 评分(主实例拉过的 tv:101)
+        const v101 = JSON.parse(db.prepare("SELECT v FROM seo_tmdb WHERE k = 'tv:101'").get().v);
+        ok(v101.cast[0].id === 81001 && v101.cast[1].id === 0 && v101.pop === 33.5 && v101.vote === 8.1 && v101.votes === 900, 'trimDetail:演员带人物 id、留热度 / 评分', [v101.cast, v101.pop, v101.vote, v101.votes]);
+        ok(seo.hubs && typeof seo.hubs.linksForTitle === 'function' && seo.status().hubs && seo.status().hubs.enabled === true, 'createSeo 里建好了入口页模块(seo.hubs / status().hubs)', seo.status().hubs);
+
+        // 单独一个库:15 部国产剧(12 部悬疑)+ 3 部韩剧(不够 12 部 → 韩剧入口 noindex、不链)
+        const db9 = new Database(':memory:');
+        const s9 = createSeo({ db: () => db9, tmdbGet: null, getSiteUrl: () => SITE, escapeHtml, now: () => now, opts: OPTS });
+        s9.status();   // 建表
+        const insT = db9.prepare("INSERT INTO seo_title (type, id, nk, name, year, cat, play, poster, t, gone, ns, lines, area, g, mh, mt) VALUES ('tv', ?, ?, ?, 2025, 'tv', ?, ?, ?, 0, ?, 2, ?, ?, 'x', ?)");
+        const insD = db9.prepare('INSERT OR REPLACE INTO seo_tmdb (k, v, at) VALUES (?, ?, ?)');
+        const G = { 18: '剧情', 9648: '悬疑', 35: '喜剧' };
+        const T9 = (id, name, cc, gids, t, x) => {
+            x = x || {};
+            const seasons = x.seasons || [{ n: 1, count: 10, air: '2025-03-01' }];
+            insT.run(id, tiNorm(name), name, x.play || name, '/p' + id + '.jpg', t, seasons.length, cc, gids.join(','), NOW);
+            insD.run('tv:' + id, JSON.stringify({ type: 'tv', id, name, orig: name, overview: name + '讲的是一座老城里几户人家的故事。', date: '2025-03-01', poster: '/p' + id + '.jpg',
+                genres: gids.map((g) => ({ id: g, name: G[g] })), runtime: 45, nSeasons: seasons.length, nEpisodes: 10 * seasons.length, seasons, countries: [cc], lang: cc === 'KR' ? 'ko' : 'zh',
+                cast: x.cast || [], directors: [], recs: x.recs || [], status: 'Ended', last: x.last || null, next: null, alt: [], imdb: '', wikidata: '', pop: 10, vote: 7, votes: 100 }), NOW);
+        };
+        for (let i = 0; i < 15; i++) {
+            const cast = i < 3 ? [{ id: 7001, name: '主演甲', role: '林夕' }] : [];
+            if (i === 0) cast.push({ id: 7002, name: '配角乙', role: '' });
+            const x = { cast };
+            if (i === 0) x.recs = [{ type: 'tv', id: 3100 }, { type: 'tv', id: 9999 }];
+            if (i === 1) Object.assign(x, { seasons: [{ n: 1, count: 10, air: '2024-03-01' }, { n: 2, count: 10, air: '2025-03-01' }], last: { s: 2, e: 10, air: '2025-05-01' }, play: '城南旧事1第二季' });
+            T9(3000 + i, '城南旧事' + i, 'CN', i < 12 ? [18, 9648] : i < 14 ? [18] : [35], NOW - (i + 1) * 3600e3, x);
+        }
+        for (let i = 0; i < 3; i++) T9(3100 + i, '首尔故事' + i, 'KR', [18, 9648], NOW - 60e3 * (i + 1));
+        db9.prepare("INSERT INTO seo_cand (nk, name, cat, year, t, n, src, play, st, mtype, mid, season) VALUES (?, ?, 'tv', 2025, ?, 2, 'cal', 1, 'ok', 'tv', 3001, 2)").run(tiNorm('城南旧事1第二季'), '城南旧事1第二季', NOW - 2 * 3600e3);
+        insD.run('tv:3001:s2', JSON.stringify({ n: 2, name: '', overview: '', air: '2025-03-01', poster: '', eps: [{ e: 1, name: '', overview: '第二季开头，主角回到了阔别多年的老城区，一切都变了样。', air: '2025-03-01', runtime: 45 }] }), NOW);
+        s9._clearCaches();
+        const U9 = [];
+        s9.onUrls((l) => U9.push(...l));
+        const a9 = express(); s9.install(a9);
+        const sv9 = await listen(a9);
+        const g9 = async (p) => { const x = await fetch('http://127.0.0.1:' + sv9.address().port + p, { redirect: 'manual' }); return { status: x.status, headers: x.headers, body: await x.text() }; };
+        const relOf = (h) => { const m = /<h2>和《[^》]*》类似的电视剧<\/h2><ul class="grid">([\s\S]*?)<\/ul>/.exec(h); return m ? [...m[1].matchAll(/href="\/tv\/(\d+)"/g)].map((x) => +x[1]) : []; };
+        const crumbNames = (h) => (ldOf(h)[0]['@graph'].find((x) => x['@type'] === 'BreadcrumbList') || { itemListElement: [] }).itemListElement;
+        try {
+            // 入口页第一次整理完之前:入口页 503、落地页照常(不链入口)、站点地图没有入口分片
+            const pre = await g9('/list/cn-tv'), preL = await g9('/tv/3000'), preI = await g9('/sitemap.xml');
+            ok(pre.status === 503 && pre.headers.get('retry-after') === '120', '经 seo.install 注册了 /list:整理完之前 503 + Retry-After', pre.status);
+            ok(preL.status === 200 && !preL.body.includes('href="/list/') && !preL.body.includes('href="/person/') && crumbNames(preL.body).length === 3, '整理完之前:落地页照常出、不链入口 / 演员页、面包屑三级');
+            ok(preI.status === 200 && !preI.body.includes('lists-') && !preI.body.includes('persons-'), '整理完之前:站点地图索引里没有 lists / persons 分片');
+            ok(await s9.hubs.rebuild() === true, '入口页整理一轮');
+            s9._clearCaches();
+
+            // 路由
+            const lc = await g9('/list/cn-tv'), lkr = await g9('/list/kr-tv'), tp = await g9('/top'), gx = await g9('/genre/xuanyi-tv'), pp = await g9('/person/7001'), p2 = await g9('/person/7002'), bad = await g9('/list/zz-tv');
+            ok(lc.status === 200 && canonOf(lc.body) === SITE + '/list/cn-tv' && robotsOf(lc.body).startsWith('index') && lc.body.includes('href="/tv/3000"') && !lc.body.includes('href="/tv/3100"'), '/list/cn-tv:200、canonical、只列国产剧', [lc.status, canonOf(lc.body)]);
+            ok(lkr.status === 200 && robotsOf(lkr.body) === 'noindex,follow' && tp.status === 200 && gx.status === 200 && bad.status === 404, '韩剧不够 12 部 → noindex;/top、/genre 200;不认得的 404', [lkr.status, robotsOf(lkr.body), tp.status, gx.status, bad.status]);
+            ok(pp.status === 200 && pp.body.includes('主演甲') && pp.body.includes('href="/tv/3000"') && p2.status === 404, '演员页:≥ 3 部 200,不够 404', [pp.status, p2.status]);
+
+            // 站点地图:索引列出 lists / persons 分片,地址是 SITE_URL 主机的绝对地址
+            now = NOW + 61e3;   // 整理完之前的站点地图只放 1 分钟
+            const ix = await g9('/sitemap.xml');
+            const locs = [...ix.body.matchAll(/<loc>([^<]+)<\/loc>/g)].map((x) => x[1]);
+            ok(wellFormed(ix.body) && locs.includes(SITE + '/sitemaps/lists-1.xml') && locs.includes(SITE + '/sitemaps/persons-1.xml') && locs.includes(SITE + '/sitemaps/titles-1.xml'), '站点地图索引列出 lists-1 / persons-1(1 分钟内补上)', locs);
+            const lx = await g9('/sitemaps/lists-1.xml'), px = await g9('/sitemaps/persons-1.xml');
+            const lu = [...lx.body.matchAll(/<url><loc>([^<]+)<\/loc>/g)].map((x) => x[1]), pu = [...px.body.matchAll(/<url><loc>([^<]+)<\/loc>/g)].map((x) => x[1]);
+            ok(lx.status === 200 && wellFormed(lx.body) && ['/list/cn-tv', '/list/2025-cn-tv', '/genre/juqing-tv', '/genre/xuanyi-tv', '/top', '/top/tv', '/top/cn-tv'].every((p) => lu.includes(SITE + p))
+                && !lu.some((x) => /kr-tv|xiju-tv|\/person\//.test(x)) && lu.every((x) => x.startsWith(SITE + '/')), 'lists-1.xml:只有能被收录的入口(绝对地址)', lu);
+            ok(lx.body.includes('<loc>' + SITE + '/list/cn-tv</loc><lastmod>2026-11-28T03:00:00+00:00</lastmod>'), 'lists-1.xml 的 lastmod = 列表里最近一次更新', lx.body.slice(0, 400));
+            ok(px.status === 200 && wellFormed(px.body) && pu.length === 1 && pu[0] === SITE + '/person/7001', 'persons-1.xml:够格的演员页', pu);
+            ok((await g9('/sitemaps/lists-2.xml')).status === 404 && (await g9('/sitemaps/persons-2.xml')).status === 404 && (await g9('/sitemaps/lists-0.xml')).status === 404, '没有的分片 404');
+            now = NOW;
+
+            // 落地页:信息行 / 演员表链到入口 / 演员页,面包屑多一级「国产剧」,JSON-LD 演员带 url
+            const L0 = (await g9('/tv/3000')).body;
+            ok(L0.includes('<p class="meta"><a href="/list/2025-cn-tv">2025</a> · <a href="/list/cn-tv">中国大陆</a> · <a href="/genre/juqing-tv">剧情</a> / <a href="/genre/xuanyi-tv">悬疑</a> · 共10集'),
+                '信息行:年份 / 地区 / 类型链到入口页', (/<p class="meta">[\s\S]*?<\/p>/.exec(L0) || [])[0]);
+            ok(L0.includes('<p class="ppl">主演：<a href="/person/7001">主演甲</a><small style="color:#8c8c8c">（饰 林夕）</small>、配角乙</p>'), '演员表:够格的演员链到演员页,不够格的只写字', (/<p class="ppl">[\s\S]*?<\/p>/.exec(L0) || [])[0]);
+            const g0 = ldOf(L0)[0]['@graph'][0];
+            ok(g0.actor[0].url === SITE + '/person/7001' && g0.actor[1].url === undefined, 'JSON-LD 演员:有演员页的带 url', g0.actor);
+            const cr = crumbNames(L0);
+            ok(cr.map((x) => x.name).join('›') === '首页›电视剧›国产剧›城南旧事0' && cr[2].item === SITE + '/list/cn-tv' && L0.includes('<a href="/list/cn-tv">国产剧</a> › <span>城南旧事0</span>'), '面包屑 首页 › 电视剧 › 国产剧 › 片名', cr);
+            const K0 = (await g9('/tv/3100')).body;
+            ok(!K0.includes('href="/list/kr-tv"') && !K0.includes('href="/list/2025-kr-tv"') && K0.includes('韩国') && crumbNames(K0).length === 3 && K0.includes('<a href="/genre/xuanyi-tv">悬疑</a>'), '不够格的入口(韩剧)不链、面包屑不加那一级;类型入口照链', crumbNames(K0));
+            const S2 = await g9('/tv/3001/season/2'), E1 = await g9('/tv/3001/2/1');
+            ok(S2.status === 200 && crumbNames(S2.body).map((x) => x.name).join('›') === '首页›电视剧›国产剧›城南旧事1›第二季', '季页面包屑带地区入口', [S2.status, crumbNames(S2.body)]);
+            ok(E1.status === 200 && crumbNames(E1.body).map((x) => x.name).join('›') === '首页›电视剧›国产剧›城南旧事1›第二季›第1集', '分集页面包屑带地区入口', [E1.status, E1.status === 200 && crumbNames(E1.body)]);
+
+            // 相关推荐:同分类同产地类型重合的先(哪怕韩剧更新得更近)→ TMDB 推荐(韩剧)→ 剩下的同产地;不重复、不链自己、片库没有的不要
+            const rel = relOf(L0);
+            ok(rel.length === 14 && new Set(rel).size === rel.length && rel.slice(0, 12).every((x) => x > 3000 && x <= 3013) && rel[12] === 3100
+                && !rel.includes(3000) && !rel.includes(3014) && !rel.includes(3101) && !rel.includes(9999), '相关推荐:先同产地同类型,再 TMDB 推荐,不重复', rel);
+            ok(rel.slice(0, 11).every((x) => x <= 3011), '类型重合多的(剧情 + 悬疑)排在只重合一个的前面', rel);
+
+            // 首页目录 / 页脚:热播榜 + 能被收录的地区入口
+            const hm = s9.homeHtml(SITE), ft = s9.footerHtml(SITE);
+            ok(hm.includes('<p class="nav"><a href="/top">热播榜</a><a href="/list/cn-tv">国产剧</a></p>') && !hm.includes('/list/kr-tv'), '首页目录:热播榜 + 国产剧(韩剧不够格不链)', hm.slice(0, 900));
+            ok(ft.includes('<a href="/category/tv">最新电视剧</a><a href="/top">热播榜</a><a href="/list/cn-tv">国产剧</a></p>') && !ft.includes('/list/kr-tv'), '页脚:热播榜 + 国产剧', ft);
+            const st9 = s9.status().hubs;
+            ok(st9 && st9.ready === true && st9.hubsIndexable >= 7 && st9.persons === 1 && st9.castIds === true, 'status().hubs', st9);
+
+            // 下架:入口页 / 演员页马上不列(不等入口页重算)
+            s9._flushUrls(); U9.length = 0;
+            s9.block({ type: 'tv', id: 3002, reason: 'test' });
+            const lb = await g9('/list/cn-tv'), pb = await g9('/person/7001'), rb = relOf((await g9('/tv/3000')).body);
+            ok(!lb.body.includes('href="/tv/3002"') && lb.body.includes('href="/tv/3001"') && pb.status === 404 && !rb.includes(3002) && rb.length >= 12, '下架:入口页 / 相关推荐马上没有它,演员作品不够 3 部 → 演员页 404', [pb.status, rb]);
+            s9.unblock({ type: 'tv', id: 3002 });
+            ok((await g9('/list/cn-tv')).body.includes('href="/tv/3002"') && (await g9('/person/7001')).status === 200, '恢复:又列出来了');
+
+            // onUrls:第一次看到的入口只记下来;后来新变成能被收录的入口 / 演员页才通知
+            await s9.tick();
+            s9._flushUrls();
+            ok(!U9.some((x) => /\/(?:list|genre|top|person)\b/.test(x)), '第一次看到的入口页 / 演员页不通知(存量靠站点地图)', U9);
+            U9.length = 0;
+            for (let i = 3; i < 15; i++) T9(3100 + i, '首尔故事' + i, 'KR', [18], NOW - 60e3 * (i + 1), { cast: i < 6 ? [{ id: 7003, name: '韩演员', role: '' }] : [] });
+            ok(await s9.hubs.rebuild() === true, '片库多了 12 部韩剧,入口页重算');
+            await s9.tick();
+            s9._flushUrls();
+            ok(['/list/kr-tv', '/list/2025-kr-tv', '/top/kr-tv', '/person/7003'].every((p) => U9.includes(SITE + p)) && !U9.includes(SITE + '/list/cn-tv') && !U9.includes(SITE + '/top') && !U9.includes(SITE + '/person/7001'),
+                '新变成能被收录的入口 / 演员页 → onUrls(绝对地址);早就有的不再发', U9);
+            U9.length = 0;
+            await s9.tick();
+            s9._flushUrls();
+            ok(!U9.length, '入口页没重算:不再发', U9);
+
+            // 入口页方法抛错:落地页照常(只是不链)
+            const keep = s9.hubs.linksForTitle;
+            s9.hubs.linksForTitle = () => { throw new Error('boom'); };
+            s9._clearCaches();
+            const LE = await g9('/tv/3000');
+            s9.hubs.linksForTitle = keep;
+            ok(LE.status === 200 && !LE.body.includes('href="/list/cn-tv"') && crumbNames(LE.body).length === 3, 'linksForTitle 抛错:落地页 200、不链入口');
+        } finally { sv9.close(); s9.stop(); }
+
+        // 入口页模块建不起来:hubs = null,别的照常
+        const logX = [];
+        const sX = createSeo({ db: () => db9, tmdbGet: null, getSiteUrl: () => SITE, escapeHtml, log: (...a) => logX.push(a.join(' ')), now: () => now, opts: OPTS, hubsOpts: { get brand() { throw new Error('boom'); } } });
+        const aX = express(); sX.install(aX);
+        const svX = await listen(aX);
+        try {
+            const gX = async (p) => { const x = await fetch('http://127.0.0.1:' + svX.address().port + p); return { status: x.status, body: await x.text() }; };
+            const lX = await gX('/tv/3000'), iX = await gX('/sitemap.xml'), hX = await gX('/list/cn-tv');
+            ok(sX.hubs === null && sX.status().hubs === null && logX.some((x) => /入口页模块加载失败/.test(x)), '入口页模块建不起来:seo.hubs = null、status().hubs = null、日志里写明', logX);
+            ok(lX.status === 200 && !lX.body.includes('href="/list/') && iX.status === 200 && !iX.body.includes('lists-') && hX.status === 404 && sX.homeHtml(SITE).includes('dg-seo-home') && !sX.homeHtml(SITE).includes('/top'),
+                '…落地页 / 站点地图 / 首页目录照常,只是没有入口页', [lX.status, iX.status, hX.status]);
+        } finally { svX.close(); sX.stop(); }
+        now = NOW;
     }
 } finally {
     server.close();
