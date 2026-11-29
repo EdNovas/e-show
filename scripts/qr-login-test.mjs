@@ -4,7 +4,7 @@
 //  ① lib/qr-login 状态机(假时钟):code / secret 格式、扫码 → 确认 → 电视取走(只能取一次)、取消、5 分钟过期、
 //     secret 不对 / 格式怪一律只说"过期"、确认了没人取也会清掉、全站上限、随机数撞车不死循环
 //  ② lib/qr-login 路由(进程内 express):各接口回包;凭据不合格不收(请求还开着);限流按 LIMITS 挂上;站点没开 → 404
-//  ③ server.js 接线:qrLoginAuth 只收配置里的独立密码(机场动态令牌 / 封禁 / 格式不对都不收)和带面板令牌的VPN 账户;
+//  ③ server.js 接线:qrLoginAuth 只收配置里的独立密码(机场动态令牌 / 封禁 / 格式不对都不收)和带面板令牌的 VPN 账户;
 //     /api/auth/check 报 qrLogin;Vercel 那份(api/index.js)没有
 //  ④ 真服务器端到端:电视建码 → 手机扫码 → 手机确认 → 电视取到凭据 → 用它过 /api/auth/verify;凭据不进日志;建码限流;没配密码的站不开
 //  ⑤ 登录门(电视这一侧)在沙箱里真跑:三种登录方式的切换、电视上默认出二维码、二维码内容、轮询各状态、
@@ -327,13 +327,13 @@ const newOk = () => ({ ok: true, code: CODE, secret: SECRET, ttl: 300 });
     const E = tvEnv();
     E.o.__qr.set(false);
     E.o.switchLoginMode('qr');
-    ok(!E.vis('qr-login') && E.vis('v2board-form') && !E.vis('switch-to-qr'), '本站没开扫码登录:要 qr 也退回VPN 账户表单,不给扫码入口');
+    ok(!E.vis('qr-login') && E.vis('v2board-form') && !E.vis('switch-to-qr'), '本站没开扫码登录:要 qr 也退回 VPN 账户表单,不给扫码入口');
     E.o.__qr.set(true);
     E.o.switchLoginMode('v2board');
     // 登录方式是一排分段标签:本站有的方式都摆出来,当前这个高亮(.on)
     const on = id => E.el(id).cls.has('on');
     ok(E.vis('switch-to-qr') && E.vis('switch-to-password') && E.vis('switch-to-v2board') && on('switch-to-v2board') && !on('switch-to-qr') && !on('switch-to-password')
-        && E.vis('login-tabs') && E.vis('register-link') && !E.vis('qr-login'), '电脑上的VPN 账户表单:标签多一个「扫码登录」,高亮「VPN 账号」');
+        && E.vis('login-tabs') && E.vis('register-link') && !E.vis('qr-login'), '电脑上的 VPN 账户表单:标签多一个「扫码登录」,高亮「VPN 账号」');
     E.o.switchLoginMode('password');
     ok(E.vis('switch-to-qr') && E.vis('switch-to-v2board') && E.vis('switch-to-password') && on('switch-to-password') && !on('switch-to-v2board')
         && !E.vis('register-link') && E.vis('password-form'), '独立密码表单:高亮「访问密码」(和以前一样不显示购买引导)');
@@ -348,7 +348,7 @@ const newOk = () => ({ ok: true, code: CODE, secret: SECRET, ttl: 300 });
     E.o.__qr.pwd(false);
     E.o.switchLoginMode('password');
     ok(E.vis('v2board-form') && !E.vis('password-form') && !E.vis('switch-to-password') && !E.vis('login-tabs') && E.vis('register-link'),
-        '开放站没配访问密码(passwordLogin:false):要 password 也退回VPN 账户表单;只剩一种方式 → 整排标签不显示');
+        '开放站没配访问密码(passwordLogin:false):要 password 也退回 VPN 账户表单;只剩一种方式 → 整排标签不显示');
 }
 for (const [o, want, msg] of [[{ tv: true }, 'qr', '记住的 TV 模式'], [{ search: '?tv=1' }, 'qr', '?tv=1'], [{ native: true }, 'qr', '原生 App'],
     [{ ua: 'Mozilla/5.0 (Linux; Android 12; BRAVIA 4K) AppleWebKit Chrome Safari SmartTV' }, 'qr', '电视浏览器 UA'],

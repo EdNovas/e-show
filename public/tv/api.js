@@ -235,7 +235,7 @@
             if (!(exp > 0 && now() > exp) || !isV2b() || !lsRaw(K_V2T)) return;
             revalidate().then(function (r) {
                 if (r === true || (r && r.unreachable === true)) return;
-                hardLogout('您的VPN 套餐已到期，请续费后重新登录', true);
+                hardLogout('您的 VPN 套餐已到期，请续费后重新登录', true);
             });
         }, 2 * 3600 * 1000);
     }

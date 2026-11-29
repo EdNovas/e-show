@@ -261,7 +261,7 @@ try {
         ok(h.includes('href="/?play=' + enc('繁花') + '&amp;ep=' + enc('第2集') + '"'), '没分集页的集 → /?play=片名&ep=第N集');
         ok(!h.includes('&amp;ep=' + enc('第31集')), '集数不超过 TMDB 已播的');
         ok(h.includes('href="/tv/102"') && !h.includes('/tv/999'), '相关推荐只留片库里有的');
-        ok(h.includes('登录VPN 账号后自动跳过插播广告、换设备接着看'), '正文有登录提示');
+        ok(h.includes('登录 VPN 账号后自动跳过插播广告、换设备接着看'), '正文有登录提示');
         ok(h.includes('<html lang="zh-CN">') && !/<script(?! type="application\/ld\+json")/.test(h), '简体中文、没有外部 / 内联 JS');
         ok(T.calls.length === 0, '热的时候 0 次 TMDB', T.calls);
     }

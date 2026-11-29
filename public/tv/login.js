@@ -1,7 +1,7 @@
 /* E视界 电视版 · 登录
  * 电视上敲邮箱密码太难:优先扫码(手机上已登录的 E视界 扫一下就行,同 index.html 的扫码登录);
  * 扫码不可用 / 想自己输 → 右边账号密码(用盒子自带输入法)。
- * params: { qr: 服务器开了扫码登录, v2b: 服务器有VPN 账号登录(false = 只有访问密码,main 分支), onDone: 登录成功回调,
+ * params: { qr: 服务器开了扫码登录, v2b: 服务器有 VPN 账号登录(false = 只有访问密码,main 分支), onDone: 登录成功回调,
  *           open: 开放访问下从「我的」/ 追剧叠上来的(带卖点文案和「开通 VPN · 送影视会员」二维码,返回键回原处) }
  */
 (function () {
@@ -96,13 +96,13 @@
             else if (act === 'buy') buyQr();
         });
 
-        // 开放访问:电视上点不了链接 —— 出购买页的二维码,手机扫了去开通,开通后回来用VPN 账号登录
+        // 开放访问:电视上点不了链接 —— 出购买页的二维码,手机扫了去开通,开通后回来用 VPN 账号登录
         function buyQr() {
             var url = 'https://ednovas.me', img = '';
             try { var q = window.qrcode(0, 'M'); q.addData(url); q.make(); img = '<img alt="" src="' + q.createDataURL(8, 0) + '">'; } catch (e) { }
             var box = TV.el('<div class="mnu"><div class="mnu-box cfm appq"><div class="mnu-t">开通 VPN · 送影视会员</div>' +
-                '<div class="appq-r"><div class="lg-qrbox appq-qr">' + img + '</div><div class="cfm-x">手机扫码打开 <b>ednovas.me</b> 开通VPN 套餐。<br>' +
-                '翻墙、回国节点都有;套餐有效期内送影视会员:自动去广告、跳过片头、追剧提醒、多设备同步。<br>开通后回到这里,用VPN 账号登录。</div></div>' +
+                '<div class="appq-r"><div class="lg-qrbox appq-qr">' + img + '</div><div class="cfm-x">手机扫码打开 <b>ednovas.me</b> 开通 VPN 套餐。<br>' +
+                '翻墙、回国节点都有;套餐有效期内送影视会员:自动去广告、跳过片头、追剧提醒、多设备同步。<br>开通后回到这里,用 VPN 账号登录。</div></div>' +
                 '<div class="cfm-b"><div class="btn f" data-first>知道了</div></div></div></div>');
             var L = TV.layer(box);
             TV.on(box, 'tvok', function () { L.close(); });

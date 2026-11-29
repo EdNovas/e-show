@@ -1581,7 +1581,7 @@ try {
         for (const t of [gone, V2B, V2BBAN]) validTokens.add(t);
         for (const t of [TK.a, gone, V2B, V2BBAN]) await call(st.app, 'POST', '/api/favorites/add', { body: { token: t, item: item('七剧', 's1', 'v7', { addedEpCount: 3 }) } });
         await st.fav.runRound();
-        // 改了密码(独立密码令牌失效);服务器重启(机场令牌都不在内存表);其中一个VPN 用户被封禁
+        // 改了密码(独立密码令牌失效);服务器重启(机场令牌都不在内存表);其中一个 VPN 用户被封禁
         for (const t of [gone, V2B, V2BBAN]) validTokens.delete(t);
         banned.add(V2BBAN);
         eps = 4; NOW += 5 * HOUR;

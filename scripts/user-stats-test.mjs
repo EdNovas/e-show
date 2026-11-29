@@ -492,10 +492,10 @@ console.log('②b 审查修复回归(机场重启/主密码分享登录/搜狗/�
     ok((await W(tk.airNew, 'air-batch-04', [{ k: 'vod', t: '剧A', e: '第1集', s: 60 }])).body.error === 'auth', '库里没有的机场 token 仍拒');
     ok((await W(tk.gone, 'gone-batch-1', [{ k: 'vod', t: '剧A', e: '第1集', s: 60 }])).body.error === 'auth', '非机场的未知 token 不放宽');
     ok((await W('v2board_' + 'x'.repeat(300), 'air-batch-05', [{ k: 'vod', t: '剧A', e: '第1集', s: 60 }])).body.error === 'auth', '超长的伪机场 token 直接拒');
-    ok((await SH(tk.air, 'AirCode001')).body.ok === true, '重启后VPN 用户分享照登记');
+    ok((await SH(tk.air, 'AirCode001')).body.ok === true, '重启后 VPN 用户分享照登记');
     ok((await SH(tk.alice, 'AliCode001')).body.ok === true, 'alice 分享');
     r = await SO(tk.air, 'AliCode001');
-    ok(r.body.ok === true && !r.body.dup && (await SO(tk.air, 'AliCode001')).body.dup === true, '重启后VPN 用户 share-open 照记(仍只记一次)', r.body);
+    ok(r.body.ok === true && !r.body.dup && (await SO(tk.air, 'AliCode001')).body.dup === true, '重启后 VPN 用户 share-open 照记(仍只记一次)', r.body);
     ok(st.touchVisit(tk.air, { headers: {} }) === false, '其它路径(会话恢复 touchVisit)的鉴权不变:只认内存表');
     ok(st.userType(tk.air) === 'airport', '机场类型不变');
 

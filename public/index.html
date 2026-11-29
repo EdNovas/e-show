@@ -11380,7 +11380,7 @@
             return isTVUA;
         }
         function isPhoneUA() { return /iphone|ipod|android.*mobile|windows phone/i.test(navigator.userAgent || ''); }
-        // 登录框默认的方式:电视上直接出二维码(拿遥控器敲邮箱密码太难),其它设备先给VPN 账户表单
+        // 登录框默认的方式:电视上直接出二维码(拿遥控器敲邮箱密码太难),其它设备先给 VPN 账户表单
         function loginDefaultMode() { return QR_LOGIN && detectTVMode() ? 'qr' : 'v2board'; }
 
         // ========== 📱 扫码登录(电视这一侧;手机那一侧见 Vue 的 _tvLoginOpen,服务器见 lib/qr-login) ==========
