@@ -1605,7 +1605,7 @@ app.get('/api/tmdb-proxy', async (req, res) => {
 // ========== API: /api/tmdb-image (图片代理 - 仅流式转发) ==========
 app.get('/api/tmdb-image/:size/:filename', async (req, res) => {
     const { size, filename } = req.params;
-    const allowSizes = ['w300', 'w342', 'w500', 'w780', 'w1280', 'original'];
+    const allowSizes = ['w185', 'w300', 'w342', 'w500', 'w780', 'w1280', 'original'];
 
     // 安全检查：size 走白名单；filename 只允许 TMDB 实际格式 <字母数字>.<jpg/png/webp>，杜绝 '..' 路径穿越
     if (!allowSizes.includes(size) || !/^[A-Za-z0-9]+\.(jpg|jpeg|png|webp)$/i.test(filename)) {

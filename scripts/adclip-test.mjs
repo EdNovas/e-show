@@ -691,8 +691,8 @@ console.log('[5] 接线');
 {
     const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8').split('\r\n').join('\n');
     const sw = fs.readFileSync(path.join(ROOT, 'public/sw.js'), 'utf8');
-    const tag = html.match(/<script[^>]+src="libs\/js\/ad-clip-core\.js\?v=([^"]+)"[^>]*defer><\/script>/);
-    ok(!!tag, 'index.html 以 defer 引入 ad-clip-core.js?v=');
+    const tag = html.match(/\{ src: 'libs\/js\/ad-clip-core\.js\?v=([^']+)', ok: function \(\) \{ return !!window\.AdClipCore; \} \}/);   // 🧩 按需加载(window.dgLoadPlayerLibs)
+    ok(!!tag, 'index.html 由 dgLoadPlayerLibs 按需引入 ad-clip-core.js?v=');
     ok(tag && sw.indexOf("'./libs/js/ad-clip-core.js?v=" + tag[1] + "'") > 0, 'sw.js 预缓存同一个 ?v=(改库必须同步升版)');
     const ct = html.slice(html.indexOf('window._dgHlsCustomType = function'), html.indexOf('function buildOfflineHlsConfig()'));
     ok(/adClipSkip\.attach\(hls, video\)[\s\S]*hls\.loadSource\(video\.src\)/.test(ct), '唯一的 new Hls 处在 loadSource 之前挂 attach(要收 MANIFEST_PARSED)');

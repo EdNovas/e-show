@@ -356,25 +356,27 @@
 
     <!-- 关键 CSS (优先加载) -->
     <link href="libs/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="libs/css/fontawesome.min.css">
+    <!-- Font Awesome 只引主站用到的子集(完整版 147KB 字体 + 100KB 样式表太大);页面加了新图标要跑 node scripts/build-fa-subset.mjs,它会一起改这里和 sw.js 的 ?v= -->
+    <!-- 图标字体跟 HTML 一起开始下,不用等样式表到了、Vue 挂载后才发现要它;href 要和 fa-sub.css 里 @font-face 的地址一字不差(含 ?v=),不然会下两遍 -->
+    <link rel="preload" href="libs/webfonts/fa-solid-sub.woff2?v=c49cb72f" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="libs/css/fa-sub.css?v=744fb4b6">
 
     <!-- 非关键 CSS (延迟加载) -->
     <link href="libs/css/animate.min.css" rel="stylesheet" media="print" onload="this.media='all'">
 
-    <!-- 关键脚本 (立即加载) -->
-    <script data-cfasync="false" src="libs/js/vue.global.prod.min.js"></script>
+    <!-- Vue 挪到了页面主体里(评论区组件脚本前面),不在页头挡首屏绘制 -->
 
     <!-- 非关键脚本 (延迟加载) -->
-    <script data-cfasync="false" src="libs/js/hls.min.js?v=1.1.5-lc1" defer></script>   <!-- ?v= 必带:/libs 有 30 天 HTTP 缓存,补丁版(AAC-LC 信令,见 _dgHlsCustomType 注释)靠换 URL 才能到达老用户浏览器 -->
+    <!-- 🧩 hls.js(补丁版)/ DPlayer / ad-clip-core / seek-preview 不在这里引:改成按需加载,见 <body> 开头的 window.dgLoadPlayerLibs -->
     <script data-cfasync="false" src="libs/js/ucomm-key.js?v=1" defer></script>   <!-- 💬 评论 / 用户弹幕的剧集键(window.DgUcomm;服务端 lib/comments 共用同一文件) -->
     <script data-cfasync="false" src="libs/js/kz-titlematch.js?v=1" defer></script>   <!-- 🎌 Kazumi 源片名归一化/并组(服务端 lib/kazumi 共用同一文件) -->
-    <script data-cfasync="false" src="libs/js/ad-clip-core.js?v=7" defer></script>   <!-- 🛡️ 插播广告"分辨率突变/时间戳重启"判定 + 原生 HLS 分片头解析(window.adClipSkip 用;改了要升 ?v= 和 sw.js 版本) -->
     <script data-cfasync="false" src="libs/js/ad-filter.js?v=4.0" defer></script>
-    <script data-cfasync="false" src="libs/js/DPlayer.min.js" defer></script>
-    <script data-cfasync="false" src="libs/js/seek-preview.js?v=1" defer></script>   <!-- 🖼️ 进度条缩略图预览(window.dgSeekPreview;改了要升 ?v= 和 sw.js 版本,回归 scripts/seek-preview-test.mjs) -->
     <script data-cfasync="false" src="libs/js/bootstrap.bundle.min.js" defer></script>
 
-    <style>
+    <!-- 带 data-dg-ext="名字" 的几段大样式 / 脚本(下面这段主样式,和页面最后的评论区 / 登录 / 短剧 / 主脚本):server.js 出首页时抽成
+         带指纹的外部文件 /assets/名字.指纹.css|js(见 lib/spa-assets.js),原位换成同步的外部样式表 / 外部脚本,顺序不变。
+         这几段里不要写站点地址(server.js 的 DEFAULT_SITE_URL,服务器按站点换地址,有它的块不抽);静态部署(Vercel)照旧整段内联 -->
+    <style data-dg-ext="main">
         /* 🎨 主题色板(design tokens)—— 全站颜色 / 圆角 / 字体都从这里取,主题 = <html data-theme="…"> 上换一套值。
            默认值 = 原来的暗色外观(逐个颜色对过,一模一样)。主题列表、各主题的值和额外样式在本 <style> 最后的「🎨 主题」段。
 
@@ -3068,6 +3070,11 @@
            榜单行(下 40)怎么挨着,外边距合并后都是 40~48;排第一的块离搜索框 60 */
         .home-flow > .home-sec { margin-top: 48px; margin-bottom: 44px; }
         .home-flow > .home-first { margin-top: 60px; }
+        /* 🧱 晚到板块(追剧日历 / 为你推荐 / 大家都在看 / 直播)数据回来前的骨架:用和真卡片同一套类名(.hot-card / .poster-wrap /
+           .movie-name / .cal-day / .live-card …)画,高度在各个断点、--ui-scale、各主题下都和真内容一样;只是点不了、字看不见 */
+        .home-skel-card { pointer-events: none; cursor: default; }
+        .cal-day.home-skel-card, .cal-cat.home-skel-card { color: transparent !important; }
+        .home-wait > .section-header { pointer-events: none; }
 
         /* 分类标题与排序切换 */
         .section-title i.sort-toggle-icon {
@@ -3417,6 +3424,10 @@
             border-radius: calc(8px * var(--radius-k));
         }
         .live-cctv-hint b { color: var(--gold-2); font-weight: 600; }
+        /* 首页直播行最后一张「全部频道」(进播放页的频道网格) */
+        .live-all-logo { flex-direction: column; gap: 4px; border-style: dashed; color: var(--text-5); font-size: calc(12px * var(--ui-scale, 1)); }
+        .live-all-logo i { font-size: calc(20px * var(--ui-scale, 1)); color: var(--accent); }
+        .live-all-card:hover .live-all-logo { color: var(--text-1); }
         .live-sub-label {
             font-size: calc(14px * var(--ui-scale, 1));
             color: var(--text-7);
@@ -3539,7 +3550,10 @@
             overflow: hidden;
             background: linear-gradient(110deg, var(--surface-2) 8%, var(--surface-7) 18%, var(--surface-2) 33%);
             background-size: 200% 100%;
-            animation: skeleton-shimmer 1.5s infinite ease-in-out;
+            /* 不闪的时候(闪完 / 减少动态效果)停在没有亮带的那一段,是一块平的占位底色 */
+            background-position: 100% 0;
+            /* 只闪 8 轮(12 秒)就停:原来无限循环,永远加载不出来的海报(没图 / 图挂了)一直闪,首页上百个非合成动画常年跑着 */
+            animation: skeleton-shimmer 1.5s ease-in-out 8;
             position: relative;
             box-shadow: 0 4px 10px rgba(var(--shadow-rgb), 0.4);
             border: 1px solid var(--border);
@@ -3557,11 +3571,16 @@
             }
         }
 
-        /* 图片加载完成后停止动画 */
-        .poster-wrap:has(img.loaded),
+        /* 图片加载完成后停止动画:只认 @load 加的 .img-loaded。原来和 .poster-wrap:has(img.loaded) 写在一条里,
+           不认识 :has 的浏览器(Chrome 105 / Firefox 121 以前)会把整条规则丢掉,图出来了还一直闪 */
         .poster-wrap.img-loaded {
             animation: none;
             background: var(--surface-5);
+        }
+
+        /* ♿ 系统开了「减少动态效果」:占位不闪(桌面也一样;上面那条全局规则只管手机) */
+        @media (prefers-reduced-motion: reduce) {
+            .poster-wrap { animation: none; }
         }
 
         .poster-wrap img {
@@ -6210,7 +6229,7 @@
         }
         html[data-style="film"] .section-title { font-weight: 700; letter-spacing: 0.03em; }
         html[data-style="film"] .section-title i { color: var(--accent); opacity: 0.9; }
-        html[data-style="film"] .poster-wrap { border: 4px solid var(--print); border-bottom-width: 12px; background: var(--print); box-shadow: 0 6px 14px rgba(var(--shadow-rgb), 0.55); }
+        html[data-style="film"] .poster-wrap { border: 4px solid var(--print); border-bottom-width: 12px; background: var(--print); box-shadow: 0 6px 14px rgba(var(--shadow-rgb), 0.55); animation: none; }   /* 底色是纯色相纸,闪烁本来就看不见,不白跑 */
         html[data-style="film"] .poster-wrap img, html[data-style="film"] .hero-bg { filter: sepia(0.28) saturate(0.88) contrast(1.06); }
         html[data-style="film"] .hot-card:hover .poster-wrap, html[data-style="film"] .browse-card:hover .poster-wrap {
             border-color: var(--print); box-shadow: 0 14px 30px rgba(var(--shadow-rgb), 0.7), 0 0 0 2px var(--accent);
@@ -7978,6 +7997,81 @@
             }, 20000);
         })();
     </script>
+    <!-- 🧩 播放器相关库按需加载(hls.js 补丁版 / DPlayer / 插播判定 ad-clip-core / 进度条预览 seek-preview,传输约 164KB):首页不再一打开就下。
+         window.dgLoadPlayerLibs():按 hls → DPlayer → ad-clip-core → seek-preview 的顺序插脚本(下载并行、执行按插入顺序),四个都到了才 resolve,
+         全站共用同一个 Promise;有没到的隔 1.5s 再补一次,还不行(或 25s 没下完)就 reject,下次调用重新来。
+         用到 Hls / DPlayer / AdClipCore / dgSeekPreview 的入口都先等它:play()(点播 / 直播 / 离线 / 历史续播都走这里)、短剧竖屏刷的 _play。
+         库没到绝不往下走:没有 Hls 时 DPlayer 会退到浏览器原生 HLS,全站播不了过一次。
+         什么时候开始下:地址带 ?play= / ?live=(分享深链、直播深链、试看)→ 现在就下;打开详情页 / 继续观看 / 直播 / 离线 / 短剧 → 当场下;
+         其余情况页面 load 之后 6 秒趁空闲预取(省流量模式不预取),平常第一次点播不会变慢。sw.js 预缓存列表不变,回访照样秒开。
+         ⚠️ 地址(含 ?v=)必须和 sw.js 的 STATIC_URLS 一字不差;改了库要升 ?v= 和 sw.js 版本。
+         放在 <body> 开头而不是 <head>:DPlayer 一执行就往 <head> 末尾插它自己的样式,head 解析完再插,层叠顺序和以前 defer 时一样(排在主样式后面) -->
+    <script data-cfasync="false">
+        (function () {
+            var BASE = document.baseURI;   // 记下打开时的地址:之后 pushState / replaceState 改了路径,相对地址也不跑偏
+            var LIBS = [
+                { src: 'libs/js/hls.min.js?v=1.1.5-lc1', ok: function () { return !!window.Hls; } },   // ?v= 必带:/libs 有 30 天 HTTP 缓存,补丁版(AAC-LC 信令,见 _dgHlsCustomType 注释)靠换 URL 才能到达老用户浏览器
+                { src: 'libs/js/DPlayer.min.js', ok: function () { return !!window.DPlayer; } },
+                { src: 'libs/js/ad-clip-core.js?v=7', ok: function () { return !!window.AdClipCore; } },   // 🛡️ 插播广告"分辨率突变/时间戳重启"判定 + 原生 HLS 分片头解析(window.adClipSkip 用;改了要升 ?v= 和 sw.js 版本)
+                { src: 'libs/js/seek-preview.js?v=1', ok: function () { return !!window.DgSeekPreviewCore; } }   // 🖼️ 进度条缩略图预览(window.dgSeekPreview;改了要升 ?v= 和 sw.js 版本,回归 scripts/seek-preview-test.mjs)
+            ];
+            var L = window.dgPlayerLibs = { state: 'idle', urls: LIBS.map(function (l) { return l.src; }) };   // state:idle 没开始 / loading 在下 / ok 到齐 / fail 这次没下来
+            var P = null;
+            L.ready = function () { for (var i = 0; i < LIBS.length; i++) if (!LIBS[i].ok()) return false; return true; };
+            // 一个文件:还在路上就等同一个,不重复插
+            function add(l) {
+                if (l.p) return l.p;
+                l.p = new Promise(function (res, rej) {
+                    var s = document.createElement('script');
+                    s.src = new URL(l.src, BASE).href;
+                    s.async = false;   // 动态插的脚本默认谁先到谁先跑;关掉 = 按插入顺序执行(和以前 defer 一样 hls 在 DPlayer 前),下载照样并行
+                    s.setAttribute('data-cfasync', 'false');
+                    s.onload = function () { l.p = null; if (l.ok()) res(); else rej(new Error(l.src + ' 没有就绪')); };
+                    s.onerror = function () { l.p = null; try { s.parentNode.removeChild(s); } catch (e) { } rej(new Error(l.src + ' 加载失败')); };
+                    document.head.appendChild(s);
+                });
+                return l.p;
+            }
+            function round() { return Promise.all(LIBS.map(function (l) { return l.ok() ? null : add(l); })); }
+            function fire() { try { window.dispatchEvent(new Event('dg-player-libs')); } catch (e) { } }   // 根组件听它:线路分级(插播能不能跳)重算一次
+            L.load = function () {
+                if (L.ready()) { L.state = 'ok'; return Promise.resolve(); }
+                if (P) return P;
+                L.state = 'loading';
+                var timer = 0;
+                P = new Promise(function (res, rej) {
+                    timer = setTimeout(function () { rej(new Error('播放器组件加载超时')); }, 25000);
+                    round().catch(function () { return new Promise(function (r) { setTimeout(r, 1500); }).then(round); }).then(res, rej);
+                }).then(function () {
+                    clearTimeout(timer); P = null; L.state = 'ok'; fire();
+                }, function (e) {
+                    clearTimeout(timer); P = null; L.state = 'fail'; fire();
+                    try { console.warn('[播放器] 播放器组件没有加载上:', e && e.message); } catch (x) { }
+                    throw e;
+                });
+                return P;
+            };
+            window.dgLoadPlayerLibs = L.load;
+            // hls.js 通道能不能用:库到了就问 Hls.isSupported();还没到按它同样的条件先判(hls.js 1.1.5:MediaSource + avc1/mp4a + SourceBuffer 接口)。
+            //   只给"库还没到时就要排线路"的地方用(线路分级、短剧线路排序);真起播一律等库到了再判
+            window.dgHlsOk = function () {
+                try {
+                    if (window.Hls) return !!window.Hls.isSupported();
+                    var MS = window.MediaSource || window.WebKitMediaSource, SB = window.SourceBuffer || window.WebKitSourceBuffer;
+                    return !!(MS && typeof MS.isTypeSupported === 'function' && MS.isTypeSupported('video/mp4; codecs="avc1.42E01E,mp4a.40.2"')) &&
+                        (!SB || !!(SB.prototype && typeof SB.prototype.appendBuffer === 'function' && typeof SB.prototype.remove === 'function'));
+                } catch (e) { return false; }
+            };
+            try { if (/[?&](play|live)=/.test(location.search)) L.load().catch(function () { }); } catch (e) { }   // 深链:页面一开就要播
+            window.addEventListener('load', function () {
+                setTimeout(function () {
+                    try { var c = navigator.connection; if (c && c.saveData) return; } catch (e) { }   // 省流量:等真要播再下
+                    var go = function () { L.load().catch(function () { }); };
+                    if (window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 5000 }); else go();
+                }, 6000);
+            });
+        })();
+    </script>
 
     <!-- Password Protection Screen -->
     <div id="password-screen" class="password-screen" style="display: none;">
@@ -8288,12 +8382,10 @@
                     </div>
                 </div>
             </div>
-            <!-- 轮播指示条(小白条)：当前高亮、点击切换、hover变粗、手机端滑动由 Bootstrap 触摸支持 -->
-            <div class="hero-dots" v-if="heroList.length > 1">
-                <button v-for="(item, index) in heroList" :key="'dot' + index" class="hero-dot"
-                    :class="{ active: index === heroActiveIndex }" @click="goHero(index)"
-                    :aria-label="'切换到第 ' + (index + 1) + ' 张'"></button>
-            </div>
+            <!-- 轮播指示条(小白条)：当前高亮、点击切换、hover变粗、手机端滑动由 Bootstrap 触摸支持。
+                 拆成小组件 dg-hero-dots(定义在 createApp 前面):当前第几张只存在它自己身上,6 秒一切不再让整个首页重渲;
+                 轮播滚出屏幕 / 被藏起来时也由它暂停,回来再转 -->
+            <dg-hero-dots v-if="heroList.length > 1" :list="heroList"></dg-hero-dots>
         </div>
 
         <!-- 📰 杂志风首页(主题选「杂志风」时代替轮播 + 首页各行):同一份首页数据(轮播 heroList / 板块 homeBlocks / 榜单 rowLists /
@@ -8633,13 +8725,13 @@
 
             <!-- ✨ 为你推荐：基于观看历史的 TMDB 推荐(无历史/无结果时整段隐藏) -->
             <div v-else-if="k === 'recommend'" class="section-container home-sec animate__animated animate__fadeInUp"
-                :class="{ 'home-first': bi === 0 }" ref="recommendSection">
+                :class="{ 'home-first': bi === 0, 'home-wait': !recommendList.length }" :aria-busy="recommendList.length ? null : 'true'" ref="recommendSection">
                 <div class="section-header" style="display: flex; align-items: center;">
                     <div class="section-line" style="background: linear-gradient(135deg, #f5af19, #f12711);"></div>
                     <div class="section-title"><i class="fas fa-magic"></i> 为你推荐</div>
                     <span style="margin-left: 12px; color: var(--text-7); font-size: 12px;">根据你的观看记录</span>
                     <span class="expand-toggle" :class="{ expanded: recommendExpanded }"
-                        @click="recommendExpanded = !recommendExpanded" style="margin-left: auto;">
+                        @click="recommendExpanded = !recommendExpanded; recExpandedEver = true" style="margin-left: auto;">
                         {{ recommendExpanded ? '收起' : '展开' }}
                         <i class="fas fa-chevron-down"></i>
                     </span>
@@ -8654,7 +8746,7 @@
                             @click="autoSearch(item.title || item.name, item.original_title || item.original_name)">
                             <div class="poster-wrap">
                                 <button type="button" class="pl-add" :tabindex="isTVMode ? -1 : null" @click.stop="plAddTmdb(item)" title="加到片单" aria-label="加到片单"><i class="fas fa-plus" aria-hidden="true"></i></button>
-                                <img alt="" :src="getPosterUrl(item.poster_path)" loading="lazy" decoding="async"
+                                <img alt="" :src="rowPosterUrl(item.poster_path)" loading="lazy" decoding="async"
                                     @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
                                 <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{
                                     item.vote_average ? item.vote_average.toFixed(1) : 'N/A' }}</div>
@@ -8663,19 +8755,27 @@
                             <div class="movie-date">{{ (item.release_date || item.first_air_date || '').split('-')[0]
                                 }}</div>
                         </div>
+                        <!-- 🧱 还在算:一排同样大小的空卡占住位置(见 homeWait) -->
+                        <template v-if="!recommendList.length">
+                            <div class="hot-card home-skel-card" v-for="i in 12" :key="'rec-sk' + i" aria-hidden="true">
+                                <div class="poster-wrap"></div>
+                                <div class="movie-name">&nbsp;</div>
+                                <div class="movie-date">&nbsp;</div>
+                            </div>
+                        </template>
                     </div>
                     <button class="scroll-btn right" v-show="recommendCanScrollRight" @click="scrollRecommendRow(1)"
                         aria-label="向右滚动推荐"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
                 </div>
-                <!-- 展开：网格(全部一次看) -->
-                <div v-show="recommendExpanded">
+                <!-- 展开：网格(全部一次看)。第一次点「展开」才建(recExpandedEver),之后收起 / 展开只切显示,不反复重建 -->
+                <div v-if="recExpandedEver" v-show="recommendExpanded">
                     <div class="grid-expanded">
                         <div class="hot-card" v-for="item in recPaged()"
                             :key="'recg-' + (item.media_type || '') + '-' + item.id"
                             @click="autoSearch(item.title || item.name, item.original_title || item.original_name)">
                             <div class="poster-wrap">
                                 <button type="button" class="pl-add" :tabindex="isTVMode ? -1 : null" @click.stop="plAddTmdb(item)" title="加到片单" aria-label="加到片单"><i class="fas fa-plus" aria-hidden="true"></i></button>
-                                <img alt="" :src="getPosterUrl(item.poster_path)" loading="lazy" decoding="async"
+                                <img alt="" :src="rowPosterUrl(item.poster_path)" loading="lazy" decoding="async"
                                     @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
                                 <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{
                                     item.vote_average ? item.vote_average.toFixed(1) : 'N/A' }}</div>
@@ -8698,7 +8798,7 @@
             <!-- 📅 追剧日历:资源站这一周每天更新了哪些(全站同一份,服务器每 30 分钟从 2~3 个大站拉一次);今天以后 = 待播(TMDB 排期 + 按规律预计)。
                  选日期 / 分类;「展开」= 这天这类全部(分页拉);上一周 / 下一周最多回看 9 周。没开(需 sqlite)/ 整周没数据时隐藏 -->
             <div v-else-if="k === 'calendar'" class="section-container home-sec cal-sec animate__animated animate__fadeInUp"
-                :class="{ 'home-first': bi === 0 }">
+                :class="{ 'home-first': bi === 0, 'home-wait': !calHas }" :aria-busy="calHas ? null : 'true'">
                 <div class="section-header cal-head">
                     <div class="section-line" style="background: linear-gradient(135deg, #f7971e, var(--accent));"></div>
                     <div class="section-title"><i class="fas fa-calendar-days"></i> 追剧日历</div>
@@ -8718,17 +8818,25 @@
                         <span class="cal-md">{{ d.md }}</span>
                         <span class="cal-n">{{ d.future && !d.total ? '·' : (d.total || 0) }}</span>
                     </button>
+                    <!-- 🧱 还没拉到(见 homeWait):日期 / 分类 / 卡片都画同样的骨架,和真内容一样高,数据回来原地换掉 -->
+                    <template v-if="!calDays.length">
+                        <button v-for="i in 7" :key="'cd-sk' + i" type="button" class="cal-day home-skel-card" disabled tabindex="-1" aria-hidden="true">
+                            <span class="cal-dow">周一</span><span class="cal-md">1/1</span><span class="cal-n">0</span></button>
+                    </template>
                 </div>
-                <div class="cal-cats" role="tablist" aria-label="分类" v-if="calCats.length">
+                <div class="cal-cats" role="tablist" aria-label="分类" v-if="calCats.length || !calHas">
                     <button v-for="c in calCats" :key="c.k" type="button" role="tab" class="cal-cat" :class="{ active: c.k === cal.cat }"
                         :aria-selected="c.k === cal.cat ? 'true' : 'false'" @click="calPickCat(c.k)">{{ c.l }}<span>{{ c.n }}</span></button>
+                    <template v-if="!calHas">
+                        <button v-for="l in ['电视剧', '动漫', '综艺', '电影']" :key="'cc-sk' + l" type="button" class="cal-cat home-skel-card" disabled tabindex="-1" aria-hidden="true">{{ l }}<span>0</span></button>
+                    </template>
                 </div>
                 <!-- 📱 看短剧这一栏时给个入口:竖屏一部一部刷 -->
                 <button v-if="cal.cat === 'short' && calCats.length" type="button" class="cal-shorts-go" @click="openShorts()">
                     <i class="fas fa-mobile-screen-button" aria-hidden="true"></i>竖屏刷短剧，一集一两分钟<i class="fas fa-chevron-right" aria-hidden="true"></i></button>
                 <button v-if="cal.cat === 'short' && calCats.length" type="button" class="cal-shorts-go" @click="openShortsLib()">
                     <i class="fas fa-table-cells" aria-hidden="true"></i>全部短剧，按题材找<i class="fas fa-chevron-right" aria-hidden="true"></i></button>
-                <div v-if="!calCats.length" class="cal-empty">{{ calEmptyText }}</div>
+                <div v-if="calHas && !calCats.length" class="cal-empty">{{ calEmptyText }}</div>
                 <div class="scroll-container" v-else-if="!cal.open">
                     <button class="scroll-btn left" v-show="calCanScrollLeft" @click="scrollRowBy('calRow', -1)"
                         aria-label="向左滚动追剧日历"><i class="fas fa-chevron-left" aria-hidden="true"></i></button>
@@ -8747,6 +8855,13 @@
                         <div class="hot-card cal-card cal-more-card" v-if="calCatN > calItems.length" @click="calToggleOpen">
                             <div class="poster-wrap cal-more-wrap"><span><i class="fas fa-grip" aria-hidden="true"></i><br>还有 {{ calCatN - calItems.length }} 部</span></div>
                         </div>
+                        <template v-if="!calHas">
+                            <div class="hot-card cal-card home-skel-card" v-for="i in 12" :key="'cal-sk' + i" aria-hidden="true">
+                                <div class="poster-wrap"></div>
+                                <div class="movie-name">&nbsp;</div>
+                                <div class="movie-date">&nbsp;</div>
+                            </div>
+                        </template>
                     </div>
                     <button class="scroll-btn right" v-show="calCanScrollRight" @click="scrollRowBy('calRow', 1)"
                         aria-label="向右滚动追剧日历"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
@@ -8773,7 +8888,7 @@
 
             <!-- 👥 大家都在看：站内实测观看统计(除自己外至少 2 人各看过 2 分钟才上榜,只给片名;自己历史记录里有的不显示);不足 4 部整段隐藏 -->
             <div v-else-if="k === 'popular'" class="section-container home-sec animate__animated animate__fadeInUp"
-                :class="{ 'home-first': bi === 0 }">
+                :class="{ 'home-first': bi === 0, 'home-wait': popularShown.length < 4 }" :aria-busy="popularShown.length < 4 ? 'true' : null">
                 <div class="section-header" style="display: flex; align-items: center;">
                     <div class="section-line" style="background: linear-gradient(135deg, #00c6ff, #0072ff);"></div>
                     <div class="section-title"><i class="fas fa-users"></i> 大家都在看</div>
@@ -8786,21 +8901,29 @@
                         <div class="hot-card" v-for="item in popularShown" :key="'pop-' + item.title"
                             @click="autoSearch(item.name)">
                             <div class="poster-wrap">
-                                <img alt="" :src="getPosterUrl(item.poster_path)" loading="lazy" decoding="async"
+                                <img alt="" :src="rowPosterUrl(item.poster_path)" loading="lazy" decoding="async"
                                     @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
                             </div>
                             <div class="movie-name">{{ item.name }}</div>
                             <div class="movie-date">{{ item.year || '' }}</div>
                         </div>
+                        <!-- 🧱 还没拉到(见 homeWait):同样大小的空卡占位;拉完不足 4 部整段收起 -->
+                        <template v-if="popularShown.length < 4">
+                            <div class="hot-card home-skel-card" v-for="i in 12" :key="'pop-sk' + i" aria-hidden="true">
+                                <div class="poster-wrap"></div>
+                                <div class="movie-name">&nbsp;</div>
+                                <div class="movie-date">&nbsp;</div>
+                            </div>
+                        </template>
                     </div>
                     <button class="scroll-btn right" v-show="popularCanScrollRight" @click="scrollRowBy('popularRow', 1)"
                         aria-label="向右滚动大家都在看"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
                 </div>
             </div>
 
-            <!-- 📺 直播频道：主页一行(干净，无副标题/筛选；分类+全部频道在播放页 grid)。关闭/无数据时隐藏 -->
+            <!-- 📺 直播频道：主页一行(干净，无副标题/筛选；分类+全部频道在播放页 grid)。最多 24 个,最后一张「全部频道」进播放页的网格。关闭/无数据时隐藏 -->
             <div v-else-if="k === 'live'" class="section-container home-sec animate__animated animate__fadeInUp"
-                :class="{ 'home-first': bi === 0 }">
+                :class="{ 'home-first': bi === 0, 'home-wait': !liveHomeChannels.length }" :aria-busy="liveHomeChannels.length ? null : 'true'">
                 <div class="section-header" style="display: flex; align-items: center;">
                     <div class="section-line" style="background: linear-gradient(135deg, var(--accent), var(--accent-warm));"></div>
                     <div class="section-title"><i class="fas fa-tower-broadcast"></i> 直播频道</div>
@@ -8843,6 +8966,19 @@
                             </div>
                             <div class="live-name">{{ ch.name }}</div>
                         </div>
+                        <!-- 全部频道:直播页就是播放页(下面是全部频道的网格 + 语言 / 分类筛选),从排第一的频道进 -->
+                        <div v-if="liveChannels.length > liveHomeChannels.length" class="live-card live-all-card" role="button" tabindex="0"
+                            @click="openLiveAll" @keydown.enter.prevent="openLiveAll" :aria-label="'全部 ' + liveChannels.length + ' 个频道'">
+                            <div class="live-logo live-all-logo"><i class="fas fa-grip" aria-hidden="true"></i><span>共 {{ liveChannels.length }} 个</span></div>
+                            <div class="live-name">全部频道</div>
+                        </div>
+                        <!-- 🧱 还没拉到(见 homeWait):同样大小的空卡占位 -->
+                        <template v-if="!liveHomeChannels.length">
+                            <div class="live-card home-skel-card" v-for="i in 12" :key="'lc-sk' + i" aria-hidden="true">
+                                <div class="live-logo"></div>
+                                <div class="live-name">&nbsp;</div>
+                            </div>
+                        </template>
                     </div>
                     <button class="scroll-btn right" v-show="liveCanScrollRight" @click="scrollLiveRow(1)"
                         aria-label="向右滚动频道"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
@@ -8926,7 +9062,7 @@
                                 @click="autoSearch(item.title || item.name, item.original_title || item.original_name)">
                                 <div class="poster-wrap">
                                     <button type="button" class="pl-add" :tabindex="isTVMode ? -1 : null" @click.stop="plAddTmdb(item)" title="加到片单" aria-label="加到片单"><i class="fas fa-plus" aria-hidden="true"></i></button>
-                                    <img alt="" :src="getPosterUrl(item.poster_path)" loading="lazy" decoding="async"
+                                    <img alt="" :src="rowPosterUrl(item.poster_path)" loading="lazy" decoding="async"
                                         @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
                                     <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{
                                         item.vote_average
@@ -8941,13 +9077,14 @@
                         <button class="scroll-btn right" @click="scrollRow(key, 1)" aria-label="向右滚动"><i
                                 class="fas fa-chevron-right" aria-hidden="true"></i></button>
                     </div>
-                    <!-- 展开状态：分页网格布局 -->
-                    <div class="grid-expanded" v-show="expandedRows[key]">
+                    <!-- 展开状态：分页网格布局。第一次点「展开」才建(expandedEver):原来每行都藏着一份 20 张卡的网格,占首页四成元素;
+                         建过就留着,之后收起 / 展开只切显示(v-show),不反复重建 -->
+                    <div class="grid-expanded" v-if="expandedEver[key]" v-show="expandedRows[key]">
                         <div class="hot-card" v-for="item in getPagedItems(key)" :key="'grid-' + item.id"
                             @click="autoSearch(item.title || item.name, item.original_title || item.original_name)">
                             <div class="poster-wrap">
                                 <button type="button" class="pl-add" :tabindex="isTVMode ? -1 : null" @click.stop="plAddTmdb(item)" title="加到片单" aria-label="加到片单"><i class="fas fa-plus" aria-hidden="true"></i></button>
-                                <img alt="" :src="getPosterUrl(item.poster_path)" loading="lazy" decoding="async"
+                                <img alt="" :src="rowPosterUrl(item.poster_path)" loading="lazy" decoding="async"
                                     @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
                                 <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{ item.vote_average
                                     ? item.vote_average.toFixed(1) : 'N/A' }}</div>
@@ -10290,7 +10427,10 @@
             </template>
         </section>
     </script>
-    <script data-cfasync="false">
+    <!-- Vue(同步脚本,不加 defer):不放页头,免得挡住加载页的首次绘制。要在下面几段组件 / 主脚本之前跑,
+         又要比页头里那些 defer 库先跑(defer 的等整页解析完才执行),所以放在这里 -->
+    <script data-cfasync="false" src="libs/js/vue.global.prod.min.js"></script>
+    <script data-cfasync="false" data-dg-ext="comments">
         window.DgComments = {
             template: '#tpl-dg-comments',
             props: { title: String, work: String, token: String, epName: String, epCount: Number, dmRev: Number },
@@ -10445,7 +10585,7 @@
     </script>
 
     <!-- Auth Verification Script (runs before Vue) -->
-    <script data-cfasync="false">
+    <script data-cfasync="false" data-dg-ext="auth">
         // Storage Keys
         const AUTH_STORAGE_KEY = 'emax_auth_hash';
         const AUTH_EXPIRY_KEY = 'emax_auth_expiry';
@@ -10945,7 +11085,7 @@
         });
     </script>
 
-    <script data-cfasync="false">
+    <script data-cfasync="false" data-dg-ext="shorts">
         // ========== 📱 短剧竖屏刷(DgShorts 组件,模板 #dg-shorts-tpl;根应用 openShorts / closeShorts 开关) ==========
         //   单独一个子组件:播放中频繁变的状态(加载圈/暂停/第几集)只重渲染这一小块,不碰首页那棵 ~600 张卡的大模板(perf-jank 铁律)。
         //   片库:/api/shorts/feed(lib/shorts-feed,服务器按片名去重、每部带 1~3 条 m3u8 线路)。
@@ -11114,7 +11254,7 @@
                 _srcs(it) {
                     if (!it || !it.srcs) return [];   // 从「短剧」分类页带过来的卡片还没有线路(_ensureFull 去拿):别把空表缓存住
                     if (it._srcs) return it._srcs;
-                    const r = this.$root, native = !!(window._dgPreferNativeHls || !(window.Hls && Hls.isSupported()));
+                    const r = this.$root, native = !!(window._dgPreferNativeHls || !window.dgHlsOk());   // 🧩 hls.js 按需加载:没到时按同样的条件先判,排序不因库晚到而变
                     const rank = s => { try { const p = r.srcProfile(s); const k = SRC_TIER_RANK[p.tier]; return (native && p.clip && k < SRC_TIER_RANK.insert) ? SRC_TIER_RANK.insert : k; } catch (e) { return 3; } };
                     const list = (it.srcs || []).map(s => Object.assign({}, s, { vod_play_url: s.url, vod_name: it.title }));
                     list.forEach(s => { s._rank = rank(s) + (this._isBad(s.site_key) ? 10 : 0); });
@@ -11295,6 +11435,19 @@
                     o = o || {};
                     const S = this._s, v = this.$refs.v, it = this.cur;
                     if (!v || !it || this._dead) return;
+                    // 🧩 播放器库(hls.js / 插播判定)按需加载:没到齐就先转圈等,到了再从头播;等的时候划走了 / 关了 / 又点了一次 → 这次作废。
+                    //   库没到绝不往下走:下面没有 Hls 会被当成原生 HLS 直接塞 v.src
+                    const libs = window.dgPlayerLibs;
+                    if (libs && !libs.ready()) {
+                        const wt = (this._libTok = (this._libTok || 0) + 1);
+                        this.err = ''; this._setLoading(true);
+                        window.dgLoadPlayerLibs().then(() => { if (!this._dead && wt === this._libTok && this.cur === it) this._play(o); }, () => {
+                            if (this._dead || wt !== this._libTok || this.cur !== it) return;
+                            this._setLoading(false); this.err = '播放器没有加载上，检查一下网络';
+                        });
+                        return;
+                    }
+                    this._libTok = (this._libTok || 0) + 1;   // 库已在:还在等库的那一次作废
                     this._stop();
                     const tok = ++S.tok;
                     const src = this._srcs(it)[this.srcIdx];
@@ -11954,7 +12107,7 @@
             },
         };
     </script>
-    <script data-cfasync="false">
+    <script data-cfasync="false" data-dg-ext="main">
         const { createApp, reactive } = Vue;
         // TMDb API 配置 (从服务端获取)
         let TMDB_API_KEY = "";
@@ -11963,6 +12116,18 @@
         let TMDB_BASE_URL = "https://api.themoviedb.org/3";
         // 使用本地 API 缓存图片。📐 高分屏(retina)或大视口卡片更大 → 用 w500 保持清晰(服务端尺寸白名单已含)
         const TMDB_POSTER_SIZE = (window.devicePixelRatio >= 2 || window.innerWidth >= 1600) ? 'w500' : 'w342';
+        // 📐 横排卡片(首页各分类行、为你推荐、大家都在看,和它们点「展开」后的同宽网格)的海报单独挑尺寸:
+        //   卡宽按 CSS 同一个公式算(--card-w = clamp(150px, 12.5vw, 210px) × 封面缩放),乘像素比(最多按 2 算),
+        //   在 w185 / w342 / w500 里挑刚好够的。电脑 1 倍屏 ~169px 的卡原来下 w342(55~73KB),现在 w185(18~24KB)。
+        //   浏览页网格(一格能宽到近 2 倍卡宽)、杂志风、信息弹窗、搜索结果、片单照旧用 TMDB_POSTER_SIZE。
+        //   屏宽和像素比只在打开页面时取一次(和 TMDB_POSTER_SIZE 一样),拖窗口、缩放网页时不换图重下
+        const TMDB_ROW_VW = window.innerWidth || 0;
+        const TMDB_ROW_DPR = Math.min(window.devicePixelRatio || 1, 2);
+        function tmdbRowPosterSize(scale) {
+            const cardW = Math.min(Math.max(150, TMDB_ROW_VW * 0.125), 210) * (scale > 0 ? scale : 1);
+            const need = cardW * TMDB_ROW_DPR;
+            return need <= 185 ? 'w185' : need <= 342 ? 'w342' : 'w500';
+        }
         let TMDB_IMG_URL = "/api/tmdb-image/" + TMDB_POSTER_SIZE;
         let TMDB_BACKDROP_URL = "/api/tmdb-image/original";
         // 反代切换前的默认地址(测归属地的结果变了要能换回来,见 setupTmdbProxy)
@@ -16769,6 +16934,126 @@
             } catch (e) { }
         }
 
+        // 🎠 首页轮播指示条(小白条)组件 <dg-hero-dots :list="heroList">,放在 #heroCarousel 里面:
+        //   ① 当前是第几张只存在这个小组件自己身上 —— 原来存在根组件(heroActiveIndex),轮播每 6 秒切一张就让整个首页重渲一次(4 倍降速下 25~34ms);
+        //      换了一批轮播(list 换了)回到第 1 张。样式 .hero-dots / .hero-dot / .active 和原来一模一样
+        //   ② 轮播滚出屏幕 / 被藏起来(搜索结果、分类浏览、杂志风 display:none)就暂停,回到屏幕里再接着转 ——
+        //      往下翻首页时不再每 6 秒淡入一次、逼浏览器重新排版
+        //   #heroCarousel 是 v-if="!searched",搜完回首页会重建一个新的:这个组件跟着重建、重新绑定;
+        //   Bootstrap 只在页面 load 时给 data-bs-ride 的轮播建实例,新建的那个原来就不会自己转 → 这里补建并开转,旧的那个停掉计时器
+        const DgHeroDots = {
+            props: { list: Array },
+            data() { return { active: 0 }; },
+            template: `<div class="hero-dots"><button v-for="(item, index) in list" :key="'dot' + index" class="hero-dot"
+                :class="{ active: index === active }" @click="go(index)"
+                :aria-label="'切换到第 ' + (index + 1) + ' 张'"></button></div>`,
+            watch: { list() { this.active = 0; } },
+            mounted() {
+                const el = this.$el && this.$el.closest ? this.$el.closest('#heroCarousel') : null;
+                if (!el) return;
+                this._car = el;
+                this._vis = null;      // 轮播在不在屏幕里(IntersectionObserver 第一次回调前不知道)
+                this._paused = false;  // 是不是我们因为看不见才停的(只把自己停的那次转回来)
+                // 用 slide(开始) 而非 slid(结束)——slide 携带正确 e.to 且即时触发(指示条随淡入立刻高亮),slid 依赖 transitionend 可能漏触发
+                this._onSlide = (e) => {
+                    if (this._vis === false) {   // 看不见还要切(页面 load 时 Bootstrap 才开转,可能晚于这里的暂停):这一张不切,停下
+                        try { e.preventDefault(); } catch (x) { }
+                        this.hold(false);
+                        return;
+                    }
+                    if (typeof e.to === 'number' && e.to >= 0) this.active = e.to;
+                };
+                el.addEventListener('slide.bs.carousel', this._onSlide);
+                const C = window.bootstrap && window.bootstrap.Carousel;
+                if (C && document.readyState === 'complete' && !C.getInstance(el)) {
+                    try { C.getOrCreateInstance(el).cycle(); } catch (x) { }   // 搜完回来新建的轮播:补上自动转
+                }
+                if ('IntersectionObserver' in window) {
+                    this._io = new IntersectionObserver((ents) => {
+                        const ent = ents[ents.length - 1];
+                        if (ent) this.hold(ent.isIntersecting);
+                    });
+                    this._io.observe(el);
+                }
+            },
+            beforeUnmount() {
+                if (this._io) { this._io.disconnect(); this._io = null; }
+                if (this._car && this._onSlide) this._car.removeEventListener('slide.bs.carousel', this._onSlide);
+            },
+            unmounted() {
+                // 整个轮播被拿掉了(不是只换指示条):停掉它的 Bootstrap 计时器(dispose 不清 setInterval,要先 pause)
+                const el = this._car, C = window.bootstrap && window.bootstrap.Carousel;
+                if (!el || el.isConnected || !C) return;
+                try { const inst = C.getInstance(el); if (inst) { inst.pause(); inst.dispose(); } } catch (x) { }
+            },
+            methods: {
+                // vis = 轮播在不在屏幕里:不在 → 暂停;回来 → 只把我们停的那次接着转(鼠标正停在轮播上就照 Bootstrap 的悬停规则先不转,移开再转)
+                hold(vis) {
+                    this._vis = !!vis;
+                    const el = this._car, C = window.bootstrap && window.bootstrap.Carousel;
+                    if (!el || !C) return;
+                    try {
+                        if (!vis) {
+                            const inst = C.getInstance(el);   // 还没建实例 = 还没开始转,不去建
+                            if (inst) { inst.pause(); this._paused = true; }
+                        } else if (this._paused) {
+                            this._paused = false;
+                            const inst = C.getOrCreateInstance(el);
+                            inst.cycle();
+                            if (el.matches(':hover')) inst.pause(true);   // 带参数 = 当成悬停暂停,mouseleave 时 Bootstrap 自己接着转
+                        }
+                    } catch (x) { }
+                },
+                // 点指示条切到第 i 张(用 Bootstrap Carousel API)
+                go(i) {
+                    try {
+                        const el = this._car, C = window.bootstrap && window.bootstrap.Carousel;
+                        if (el && C) {
+                            C.getOrCreateInstance(el).to(i);
+                            this.active = i;
+                        }
+                    } catch (err) { }
+                },
+            },
+        };
+        // 🕐 本机观看历史:去掉 30 天以前的、最多 30 条。没存过 → null。changed = 筛掉了东西(要写回)
+        function dgReadLocalHistory() {
+            const saved = localStorage.getItem('donggua_watch_history');
+            if (!saved) return null;
+            const history = JSON.parse(saved);
+            const thirtyDaysAgo = Date.now() - (30 * 24 * 60 * 60 * 1000);
+            let list = history.filter(item => new Date(item.watchedAt).getTime() > thirtyDaysAgo);
+            if (list.length > 30) list = list.slice(0, 30);
+            return { list, changed: list.length !== history.length };
+        }
+        // 进得了首页的用户挂载时就读好(data() 里),「继续观看」第一帧就在 —— 不再等轮播拉完才插到分类栏上面、把下面整页往下推。
+        //   loadWatchHistory 接着用这一份(不再读第二遍),云同步照旧在它后面。
+        //   进得了首页 = 本机有没过期的登录(isAuthenticated),或者上次检查本站不用密码(donggua_auth_required = '0',checkAuthStatus 记的);
+        //   别的情况(登录墙 / 分享试看)不读:试看时故意不加载本机历史(startTrial 里也会清掉)
+        function dgHistPreloadOk() {
+            try {
+                if (typeof isAuthenticated === 'function' && isAuthenticated()) return true;
+                return localStorage.getItem('donggua_auth_required') === '0';
+            } catch (e) { return false; }
+        }
+        let DG_HIST_PRE = null;
+        // 🧱 首页晚到的板块(追剧日历 / 为你推荐 / 大家都在看 / 直播)占不占位,挂载时就定:liveEnabled 这些要等 /api/config 回来才知道,
+        //   等它回来再插占位,占位本身又是一次跳动。看上次的配置(donggua_config_cache)和上次这个板块出没出(donggua_home_had,_homeDone 记);
+        //   第一次来按开着算。为你推荐只有本机有观看历史才会出
+        function dgHomeWaitInit() {
+            const get = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+            let cfg = null, had = {};
+            try { const c = JSON.parse(get('donggua_config_cache') || 'null'); cfg = (c && c.config) || null; } catch (e) { }
+            try { had = JSON.parse(get('donggua_home_had') || '{}') || {}; } catch (e) { }
+            const on = (k, flag) => had[k] !== 0 && (!cfg || !flag || !!cfg[flag]);
+            return {
+                calendar: on('calendar'),
+                recommend: on('recommend') && (get('donggua_watch_history') || '').length > 2,
+                popular: on('popular', 'watch_stats'),
+                live: on('live', 'live_enabled'),
+            };
+        }
+
         createApp({
             data() {
                 return {
@@ -16799,7 +17084,7 @@
                     keyword: '', loading: false, searched: false, rawList: [],
                     showDetail: false, currentGroup: null, currentSource: null,
                     episodeList: [], currentUrl: '', loadingDetail: false,
-                    imageMap: {}, fallbackMap: {}, heroList: [], heroActiveIndex: 0,
+                    imageMap: {}, fallbackMap: {}, heroList: [],   // 轮播当前第几张不放这里(放这里 6 秒一切就整页重渲),在 <dg-hero-dots> 里
                     heroState: 'wait',   // 轮播:'wait' 等数据(占住高度,见 .hero-ph)/ 'ok' 有了 / 'none' 拿不到(撤掉占位)
                     infoBgSize: (window.devicePixelRatio || 1) >= 2 ? 'w1280' : 'w780',   // 「更多信息」弹窗顶部背景图(框最宽 800px、半透明),不用原图
                     pastCompactThreshold: false,  // 滚动越过 400px(用于搜索框 compact)；仅阈值翻转时更新，避免每帧重渲染
@@ -16823,9 +17108,20 @@
                     playbackErrorCount: 0,  // 播放失败计数
                     isAutoRetrying: false,  // 是否正在自动重试
                     autoRetryMessage: '',  // 自动切换提示信息
-                    watchHistory: [],  // 用户观看历史记录
+                    // 用户观看历史记录(进得了首页的用户挂载时就从本机读好,见 DG_HIST_PRE)
+                    watchHistory: (function () {
+                        DG_HIST_PRE = null;
+                        try {
+                            if (!dgHistPreloadOk()) return [];
+                            DG_HIST_PRE = dgReadLocalHistory();
+                            return DG_HIST_PRE ? DG_HIST_PRE.list : [];
+                        } catch (e) { DG_HIST_PRE = null; return []; }
+                    })(),
+                    // 🧱 首页晚到板块还在等数据(true = 先画骨架占位;回来 / 没开 / 失败后 _homeDone 置 false)。不能以 _ 开头:Vue 3 不代理
+                    homeWait: dgHomeWaitInit(),
                     recommendList: [],  // ✨ 为你推荐(基于观看历史的 TMDB recommendations)
                     recommendExpanded: false,       // 为你推荐：展开为网格
+                    recExpandedEver: false,         // 为你推荐的网格展开过没有(第一次展开才建,之后不拆)
                     recommendPage: 1,               // 为你推荐：展开网格当前页(分页)
                     recommendCanScrollLeft: false,  // 为你推荐：左箭头显隐
                     recommendCanScrollRight: true,  // 为你推荐：右箭头显隐
@@ -16879,10 +17175,20 @@
                     pushAsk: { show: false, kind: '', msg: '' },
                     // 📺 直播(IPTV)
                     liveEnabled: false,             // 来自 /api/config(live_enabled)
-                    liveChannels: [],               // 全部直播频道(来自 /api/live/channels)
+                    liveChannels: [],               // 全部直播频道(来自 /api/live/channels;不再整表存本机,SW 已经缓存这个接口)
+                    // 首页那一行的垫底:上次排在前面的 24 个(donggua_live_home,1 天内),全表到之前先画它们。冻结 = 不做深层响应式
+                    liveSeed: (function () {
+                        try {
+                            const c = JSON.parse(localStorage.getItem('donggua_live_home') || 'null');
+                            return c && Array.isArray(c.channels) && Date.now() - (c.at || 0) < 864e5 ? Object.freeze(c.channels.slice(0, 24)) : [];
+                        } catch (e) { return []; }
+                    })(),
                     liveGroupList: [],              // 分类顺序(来自服务器)
                     liveLangList: [],               // 语言顺序(来自服务器)
-                    liveRecentChannels: [],         // 最近观看频道(本地+跨设备同步)
+                    // 最近观看频道(本地+跨设备同步);挂载时就读本机的,不等直播板块出来以后再往里插一行
+                    liveRecentChannels: (function () {
+                        try { const a = JSON.parse(localStorage.getItem('donggua_live_recent') || 'null'); return Array.isArray(a) ? a.slice(0, 12) : []; } catch (e) { return []; }
+                    })(),
                     liveFilter: '全部',             // 播放页 grid 分类筛选
                     liveLangFilter: '全部',         // 播放页 grid 语言筛选
                     livePage: 1,                    // grid 分页(左右翻页)当前页
@@ -16958,6 +17264,7 @@
                     // === 动态榜单配置 ===
                     rowLists: {}, // 存储各榜单数据 { movieRow: [...], ... }
                     expandedRows: {}, // 存储各榜单的展开状态 { movieRow: true, ... }
+                    expandedEver: {}, // 哪些榜单展开过(展开网格第一次展开才建,建了不再拆;整个对象替换才会触发更新)
                     viewPages: {}, // 存储各榜单展开时的查看页码 { movieRow: 1, ... }
                     pageLoadingKeys: {}, // 防止重复快速点击加载 { movieRow: true, ... }
                     rowConfigs: {
@@ -17000,13 +17307,17 @@
                 //   广告过滤开关在 DPlayer 设置面板里(ad-filter.js 注入 #ad-filter-toggle,只写 localStorage);冒泡阶段到 document 时它已翻转
                 try {
                     document.addEventListener('click', (e) => { try { if (e.target && e.target.closest && e.target.closest('#ad-filter-toggle')) { this._srcAdBadMemo = null; this.srcRev++; } } catch (x) { } });
-                    window.addEventListener('load', () => { this.srcRev++; }, { once: true });   // defer 的 hls.js / ad-clip-core 晚于本脚本执行
+                    window.addEventListener('load', () => { this.srcRev++; }, { once: true });   // defer 的 ad-filter.js 晚于本脚本执行
+                    window.addEventListener('dg-player-libs', () => { this.srcRev++; });   // 🧩 按需加载的 hls.js / ad-clip-core 到了(或没下来)
                 } catch (e) { }
                 console.log('[VERSION] DongguaTV Code Version: 2024-12-19-v2 (showMovieInfo exists)');
                 console.log('[VERSION] Methods available:', Object.keys(this.$options.methods || {}).join(', '));
 
                 // 📐 封面/文字缩放：尽早套用本地值(避免封面先以默认大小渲染再跳变)
                 this.applyCoverScale();
+                // 挂载时就画出来的两行(继续观看 / 直播垫底的 24 个):下一帧量一下宽度定左右箭头
+                if (this.watchHistory.length) this._rowArrowsSoon('watchHistoryRow', 'history');
+                if (this.liveSeed.length) this._rowArrowsSoon('liveRow', 'live');
                 // 🎨 「跟随系统」时系统亮暗变了,<head> 里的 dgTheme 会换 data-theme;这里同步给设置页 / 杂志风首页
                 try { if (window.dgTheme) window.dgTheme.onChange((r, p) => { this.themeStyle = p.style; this.themeMode = p.mode; this.themeTone = r.tone; }); } catch (e) { }
 
@@ -17352,14 +17663,16 @@
                     return this.popularList.filter(x => !mine.has(k(x && x.title)) && !mine.has(k(x && x.name)));
                 },
                 // 首页按顺序渲染的块:开着且有内容的板块(随机盲盒就是 randomRow 那一行榜单),后面接其余分类榜单(不参与排序)
+                //   🧱 晚到的板块(homeWait)数据回来前也出,带 wait:模板里画骨架,杂志风不出
                 homeBlocks() {
+                    const wait = this.homeWait || {};
                     const has = {
                         history: this.watchHistory.length > 0,
                         fav: this.favoritesEnabled && this.favList.length > 0,
                         lists: this.plLists.length > 0,
                         recommend: this.recommendList.length > 0,
                         popular: this.popularShown.length >= 4,
-                        live: this.liveEnabled && this.liveChannels.length > 0,
+                        live: this.liveEnabled && this.liveHomeChannels.length > 0,
                         calendar: this.calHas,
                         catnav: true,
                     };
@@ -17371,6 +17684,7 @@
                         const key = DgHome.isRow(s.k) ? s.k.slice(4) : DgHome.isCustom(s.k) ? 'c_' + s.k.slice(5) : '';
                         if (key) { used.add(key); if (s.on && this.rowConfigs[key]) out.push(row(key)); continue; }
                         if (s.on && has[s.k]) out.push({ id: s.k, k: s.k });
+                        else if (s.on && wait[s.k]) out.push({ id: s.k, k: s.k, wait: true });
                     }
                     // 布局里没有的榜单(以后新加的固定榜单)照出,排在最后
                     for (const key of Object.keys(this.rowConfigs)) if (!used.has(key) && key.indexOf('c_') !== 0) out.push(row(key));
@@ -17409,7 +17723,7 @@
                     for (const h of this.heroList) if (h && h.rawData) used.add(h.rawData.id);
                     let n = 0;
                     for (const b of this.homeBlocks) {
-                        if (b.k !== 'row') { out.push(b); continue; }
+                        if (b.k !== 'row') { if (!b.wait) out.push(b); continue; }   // 还在等数据的板块(首页画骨架)杂志里先不出
                         const list = (this.rowLists[b.key] || []).filter(x => x && (x.title || x.name));
                         n++;
                         const f = { id: b.id, k: 'row', key: b.key, config: b.config || { title: '' }, no: (n < 10 ? '0' : '') + n, flip: n % 2 === 0, lead: null, quote: null, list: [], strip: [] };
@@ -17573,13 +17887,13 @@
                     const start = (page - 1) * this.livePerPage;
                     return this.filteredLiveChannels.slice(start, start + this.livePerPage);
                 },
-                // 📺 主页一行：实测能播的(ok)排最前，其次可达性 rank；隐藏成人，裁到 120
+                // 📺 主页一行：实测能播的(ok)排最前，其次可达性 rank；隐藏成人，裁到 24(后面接一张「全部频道」;以前 120 张卡,首页 DOM 最大的一行)。
+                //   全表还没到时用本机垫底的 24 个(liveSeed)
                 liveHomeChannels() {
-                    return this.liveChannels
+                    return (this.liveChannels.length ? this.liveChannels : (this.liveSeed || []))
                         .filter(c => !(c.adult && this.filterNsfw))
-                        .slice()
                         .sort((a, b) => ((b.ok === true ? 1 : 0) - (a.ok === true ? 1 : 0)) || ((a.rank == null ? 9 : a.rank) - (b.rank == null ? 9 : b.rank)))
-                        .slice(0, 120);
+                        .slice(0, 24);
                 },
                 // 🔗 当前分享链接（响应 shareIncludeTime / 集数变化）
                 //   拼法在 DgFrameShare.link(截帧分享卡片的二维码用同一个),各段取自 _shareLinkParts
@@ -17711,37 +18025,46 @@
             },
             methods: {
                 // ========== 📺 直播(IPTV) ==========
-                // 拉取精选直播频道(本地缓存 2h 秒显，再后台刷新；失败沿用旧缓存)
+                // 拉取精选直播频道。全表(~1800 个、46 万字)不再存 localStorage:SW 对 /api/live/channels 本来就是先给缓存、后台更新(断网照样有),
+                //   再存一份既重复,每次拉到还要在主线程整串 stringify / 下次 parse。本机只存首页那一行的 24 个(donggua_live_home,见 liveSeed),
+                //   挂载时就画出来;旧版存的整表(donggua_live_cache)顺手删掉(电视版 /tv/ 也用这个键,它没有就自己再拉一次)
                 async fetchLiveChannels() {
-                    if (!this.liveEnabled) return;
-                    const CACHE_KEY = 'donggua_live_cache';
-                    const TTL = 2 * 60 * 60 * 1000;
+                    let had = null;   // 这次直播板块出没出(拉失败 = null,不记)
                     try {
-                        const raw = localStorage.getItem(CACHE_KEY);
-                        if (raw) {
-                            const c = JSON.parse(raw);
-                            if (c && Array.isArray(c.channels) && (Date.now() - (c.at || 0)) < TTL) {
-                                this.liveChannels = c.channels;
-                                if (Array.isArray(c.groups)) this.liveGroupList = c.groups;
-                                if (Array.isArray(c.langs)) this.liveLangList = c.langs;
-                                this.$nextTick(() => this.updateLiveScroll());
-                            }
-                        }
-                    } catch (e) { }
-                    try {
+                        if (!this.liveEnabled) return;
                         const res = await fetch('/api/live/channels');
                         const data = await res.json();
-                        if (data && data.enabled === false) { this.liveEnabled = false; this.liveChannels = []; return; }
+                        if (data && data.enabled === false) {
+                            this.liveEnabled = false; this.liveChannels = []; this.liveSeed = []; had = false;
+                            try { localStorage.removeItem('donggua_live_home'); } catch (e) { }
+                            return;
+                        }
                         if (data && Array.isArray(data.channels) && data.channels.length) {
                             this.liveChannels = data.channels;
                             this.liveGroupList = Array.isArray(data.groups) ? data.groups : [];
                             this.liveLangList = Array.isArray(data.langs) ? data.langs : [];
-                            try { localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), channels: data.channels, groups: this.liveGroupList, langs: this.liveLangList })); } catch (e) { }
-                            this.$nextTick(() => this.updateLiveScroll());
+                            const top = this.liveHomeChannels;
+                            had = top.length > 0;
+                            try {
+                                localStorage.setItem('donggua_live_home', JSON.stringify({ at: Date.now(), channels: top }));
+                                localStorage.removeItem('donggua_live_cache');
+                            } catch (e) { }
+                            this._rowArrowsSoon('liveRow', 'live');
                         }
                     } catch (e) {
-                        console.warn('[直播] 拉取频道失败，沿用本地缓存:', e.message);
+                        console.warn('[直播] 拉取频道失败:', e.message);
+                    } finally {
+                        this._homeDone('live', had);
                     }
+                },
+                // 📺 首页直播行最后一张「全部频道」:直播页就是播放页(频道网格 + 语言 / 分类筛选在下面),从排第一的频道进,筛选回到「全部」
+                openLiveAll() {
+                    const ch = this.liveHomeChannels[0];
+                    if (!ch) return;
+                    this.liveLangFilter = '全部';
+                    this.liveFilter = '全部';
+                    this.livePage = 1;
+                    this.openLiveChannel(ch);
                 },
                 // 切换 grid 语言/分类筛选 + 回到第 1 页
                 setLiveFilter(kind, val) {
@@ -17790,6 +18113,7 @@
                 // 打开/切换直播频道：建最小 group → 测线路 → 播放 → 记最近观看
                 async openLiveChannel(ch) {
                     if (!ch || !ch.id) return;
+                    try { window.dgLoadPlayerLibs().catch(() => { }); } catch (e) { }   // 🧩 播放器库现在就开始下(和测线路并行;play() 会等它)
                     // 跨设备同步过来的"最近"只有 id(无 sources)，从已拉取的频道表补全
                     const resolve = () => {
                         if ((!ch.sources || !ch.sources.length) && Array.isArray(this.liveChannels)) {
@@ -17799,6 +18123,7 @@
                     };
                     resolve();
                     if (!ch.sources || !ch.sources.length) { await this.fetchLiveChannels(); resolve(); }  // 表还没就绪 → 现拉一次再补
+                    else if (!this.liveChannels.length) this.fetchLiveChannels();   // 从首页垫底的那几个点进来:播放页的频道网格要全表,顺手拉(不等)
                     if (!ch.sources || !ch.sources.length) { if (this.showMiniToast) this.showMiniToast('频道源未就绪，请稍后重试'); return; }
 
                     // 防 ABA 并发：单调令牌；每次打开/换台自增，跨 await 用它(配合 _liveActive)判定是否已被取代
@@ -17954,6 +18279,9 @@
                         this.appDl = config.app_download || null;      // 📱 右下角 APP 按钮(站点开了 /app 下载页才有)
                         // 📺 直播开关（默认开；服务端 LIVE_TV_DISABLED=1 则关，前端隐藏直播区）
                         this.liveEnabled = !!config.live_enabled;
+                        // 🧱 站长没开直播 / 没开观看统计(大家都在看靠它):占位立刻收起(这时 loader 还盖着)
+                        if (!this.liveEnabled) this._homeDone('live', null);
+                        if (!this.watchStatsEnabled) this._homeDone('popular', null);
                         // 🚫 封禁锁屏（站长在后台封了这个用户）
                         this.userBanned = !!config.banned;
 
@@ -18050,26 +18378,17 @@
                 // 加载观看历史
                 loadWatchHistory() {
                     try {
-                        const saved = localStorage.getItem('donggua_watch_history');
-                        if (saved) {
-                            const history = JSON.parse(saved);
-                            // 过滤掉超过30天的记录
-                            const thirtyDaysAgo = Date.now() - (30 * 24 * 60 * 60 * 1000);
-                            this.watchHistory = history.filter(item =>
-                                new Date(item.watchedAt).getTime() > thirtyDaysAgo
-                            );
-
-                            // 确保不超过30条
-                            if (this.watchHistory.length > 30) {
-                                this.watchHistory = this.watchHistory.slice(0, 30);
-                            }
-
+                        // 过滤掉超过30天的记录、最多30条(dgReadLocalHistory)。挂载时已经读好(DG_HIST_PRE)就直接用,
+                        //   不再读一遍,也不换掉 watchHistory(挂载以后可能已经记了新的)
+                        const pre = DG_HIST_PRE;
+                        DG_HIST_PRE = null;
+                        const r = pre || dgReadLocalHistory();
+                        if (r) {
+                            if (!pre) this.watchHistory = r.list;
                             // 如果有过滤，更新存储
-                            if (this.watchHistory.length !== history.length) {
-                                this.saveWatchHistoryToStorage();
-                            }
+                            if (r.changed) this.saveWatchHistoryToStorage();
                             console.log('[观看历史] 已加载', this.watchHistory.length, '条记录');
-                            this.$nextTick(() => this.updateHistoryScrollNeeded());
+                            this._rowArrowsSoon('watchHistoryRow', 'history');
                         }
                     } catch (e) {
                         console.error('[观看历史] 加载失败:', e);
@@ -19058,6 +19377,7 @@
                 // 从历史记录直接播放
                 async playFromHistory(item) {
                     if (!item || !item.name) return;
+                    try { window.dgLoadPlayerLibs().catch(() => { }); } catch (e) { }   // 🧩 播放器库现在就开始下(play() 会等它)
                     this._cancelDeepLink(true);  // 🔗 作废还在等的深链(否则它稍后会把这里打开的剧关掉/换掉)
                     this._liveActive = false;  // 📺 从历史进入 VOD：清掉直播模式守卫
                     console.log('[观看历史] 点击播放:', item.name, 'groupData:', !!item.groupData, 'episode:', item.episode);
@@ -19266,6 +19586,8 @@
                     const isExpanding = !this.expandedRows[key];
                     console.log(`[DEBUG toggleRowExpand] key=${key}, isExpanding=${isExpanding}, viewPages[key] before=`, this.viewPages[key]);
                     this.expandedRows = { ...this.expandedRows, [key]: isExpanding };
+                    // 第一次展开才建网格;建过就不再置回 false(收起只是藏起来,免得反复重建 20 张卡)
+                    if (isExpanding && !this.expandedEver[key]) this.expandedEver = { ...this.expandedEver, [key]: true };
                     // 展开时初始化页码为 1（使用响应式方式）
                     if (isExpanding && this.viewPages[key] === undefined) {
                         this.viewPages = { ...this.viewPages, [key]: 1 };
@@ -19720,6 +20042,18 @@
                     return this.TMDB_IMG_URL + path;
                 },
 
+                // 横排卡片的海报地址:和 getPosterUrl 同一个图片地址,只把末尾的尺寸换成按卡宽挑的(见 tmdbRowPosterSize)。
+                //   同源 /api/tmdb-image/w342、Vercel 的 image.tmdb.org/t/p/w342 都是「…/尺寸/文件名」;对不上就照旧原地址。
+                //   读 this.coverScale:在设置里换封面大小,卡片变大了就跟着换大图
+                rowPosterUrl(path) {
+                    const url = this.getPosterUrl(path);
+                    if (!path) return url;
+                    const size = tmdbRowPosterSize(this.coverScale);
+                    const tail = '/' + TMDB_POSTER_SIZE + path;
+                    if (size === TMDB_POSTER_SIZE || url.slice(-tail.length) !== tail) return url;
+                    return url.slice(0, -tail.length) + '/' + size + path;
+                },
+
                 // 防抖搜索 - 输入时实时搜索
                 debouncedSearch() {
                     clearTimeout(this.searchTimer);
@@ -19891,10 +20225,14 @@
                 //   新页面配上 SW 缓存里的旧核心时宁可标有插播)、广告过滤开关开着、没被单独关掉 —— 与 adClipSkip.enabled() 同一套条件
                 //   (_srcFilterOn 对走代理播放的线路提前返回 true、不看开关,这里必须自己判)。
                 //   原生通道还要看该站最近有没有"扫描器读不到"的记录(_clipNativeBad:清单/分片跨域、加密、多码率……)——有就如实标有插播
+                //   🧩 hls.js / ad-clip-core 改成按需加载(window.dgLoadPlayerLibs):还没到(没开始 / 在路上)时按"会到"算 —— 起播前一定先等它到齐,
+                //   到了(或没下来)发 dg-player-libs 让 srcRev 重算;这次没下来才当没有。hls.js 通道能不能用,库没到时按 isSupported 同样的条件先判(dgHlsOk)
                 _srcClipOn(s) {
                     try {
-                        if (!window.AdClipCore || typeof window.AdClipCore.probeTs !== 'function' || !window.adClipSkip) return false;
-                        const viaHlsJs = !window._dgPreferNativeHls && window.Hls && window.Hls.isSupported();
+                        const core = window.AdClipCore, libs = window.dgPlayerLibs;
+                        if (core ? typeof core.probeTs !== 'function' : !(libs && libs.state !== 'fail')) return false;
+                        if (!window.adClipSkip) return false;
+                        const viaHlsJs = !window._dgPreferNativeHls && (window.Hls ? window.Hls.isSupported() : !!(window.dgHlsOk && window.dgHlsOk()));
                         if (!viaHlsJs && !(window.fetch && window.Uint8Array)) return false;
                         if (!(window.AdFilter && window.AdFilter.isEnabled())) return false;
                         if (localStorage.getItem('donggua_adclip_off') === '1') return false;
@@ -21199,6 +21537,7 @@
                     try { used = DgTrial.used(DgTrial.read(localStorage.getItem(DgTrial.KEY), Date.now()), name); } catch (e) { }
                     this.trial = { on: true, ended: false, name, used, limit };
                     this._trialBoot = 'running';
+                    this.watchHistory = []; DG_HIST_PRE = null;   // 试看不显示本机历史(挂载时按「上次本站不用登录」提前读过的也清掉;登录后 loadWatchHistory 重读)
                     this._trialAt = Date.now(); this._trialCt = -1; this._trialSavedAt = Date.now();
                     this._trialTimer = setInterval(() => this._trialTick(), 1000);
                     window.addEventListener('pagehide', () => { if (this.trial.on) this._trialSave(); });
@@ -21478,6 +21817,7 @@
                 //   o.list = { items, start, next, args }:从「短剧」分类页点一部,接着刷同一个列表;o.resume:从播放页「返回刷短剧」,原样接着刷
                 openShorts(o) {
                     if (this.shortsOpen || this.showDetail) return;
+                    try { window.dgLoadPlayerLibs().catch(() => { }); } catch (e) { }   // 🧩 播放器库现在就开始下(和拿短剧列表并行;竖屏刷的 _play 会等它)
                     this._shortsOpts = (o && (o.list || o.resume)) ? o : null;
                     this._shortsOpener = document.activeElement;
                     this._shortsBack = 0;
@@ -22042,16 +22382,17 @@
                     const c = this.cal;
                     if (c.enabled === false) return;
                     const seq = (this._calSeq = (this._calSeq || 0) + 1);
+                    let had = null;   // 🧱 这次追剧日历出没出(拉失败 = null,不记;见 _homeDone)
                     c.loading = true;
                     try {
                         const get = async (d) => {
                             const r = await fetch('/api/calendar?limit=24' + calTzQ() + (d ? '&day=' + encodeURIComponent(d) : ''));
-                            if (!r.ok) throw new Error('HTTP ' + r.status);
+                            if (!r.ok) { const er = new Error('HTTP ' + r.status); er.status = r.status; throw er; }
                             return r.json();
                         };
                         let d = await get(day);
                         if (seq !== this._calSeq) return;
-                        if (!d || !d.enabled || !Array.isArray(d.days)) { if (d && d.enabled === false) c.enabled = false; return; }
+                        if (!d || !d.enabled || !Array.isArray(d.days)) { if (d && d.enabled === false) { c.enabled = false; had = false; } return; }
                         if (!day) {
                             const t = d.days.find(x => x.day === d.today);
                             const real = x => (x.real != null ? x.real : x.total);   // 待播的不算(早上今天全是待播也该先看昨天)
@@ -22069,12 +22410,15 @@
                         c.day = d.day;
                         if (!(d.cats[c.cat] && d.cats[c.cat].n > 0)) { const f = CAL_CATS.find(([k]) => d.cats[k] && d.cats[k].n > 0); c.cat = f ? f[0] : 'tv'; }
                         this._calAt = Date.now();
+                        had = this.calHas;
                         if (c.open) this.calLoadMore(true);
-                        this.$nextTick(() => { const row = this.$refs.calRow; const el = Array.isArray(row) ? row[0] : row; if (el) el.scrollLeft = 0; this.onFavPopRowScroll('calRow', 'cal'); });
+                        // 切天 / 切周时这一行元素不重建:滚回最左再量箭头(放到下一帧和别的行一起做,见 _rowArrowsSoon)
+                        this._rowArrowsSoon('calRow', 'cal', true);
                     } catch (e) {
                         console.warn('[追剧日历] 加载失败:', e.message);
+                        if (e && e.status === 404) had = false;   // 后端根本没有这个接口(Vercel 版):记「没出」,下次不再占位
                     } finally {
-                        if (seq === this._calSeq) c.loading = false;
+                        if (seq === this._calSeq) { c.loading = false; this._homeDone('calendar', had); }
                     }
                 },
                 calPickDay(day) { if (day !== this.cal.day) this.loadCalendar(day); },
@@ -22082,7 +22426,7 @@
                     if (k === this.cal.cat) return;
                     this.cal.cat = k;
                     if (this.cal.open) this.calLoadMore(true);
-                    this.$nextTick(() => { const row = this.$refs.calRow; const el = Array.isArray(row) ? row[0] : row; if (el) el.scrollLeft = 0; this.onFavPopRowScroll('calRow', 'cal'); });
+                    this._rowArrowsSoon('calRow', 'cal', true);
                 },
                 // 上一周 → 那周的周日;下一周 → 那周的同一天(翻回本周碰到今天以后就停在今天;往后翻的同一天没排期就看那周周一)
                 calWeek(dir) {
@@ -22097,7 +22441,7 @@
                 calToggleOpen() {
                     this.cal.open = !this.cal.open;
                     if (this.cal.open) this.calLoadMore(true);
-                    else this.$nextTick(() => this.onFavPopRowScroll('calRow', 'cal'));
+                    else this._rowArrowsSoon('calRow', 'cal');
                 },
                 // 展开后的网格:这天这类全部,每次 30 部
                 async calLoadMore(reset) {
@@ -22147,6 +22491,44 @@
                     const l = row.scrollLeft > 10, r = row.scrollLeft + row.clientWidth < row.scrollWidth - 10;
                     if (this[key + 'CanScrollLeft'] !== l) this[key + 'CanScrollLeft'] = l;
                     if (this[key + 'CanScrollRight'] !== r) this[key + 'CanScrollRight'] = r;
+                },
+                // 📏 首页横向行刚插完卡片,要量一下宽度定左右箭头:都攒到下一帧一起量。以前在 $nextTick 里马上量,排版被拖进数据回包那个长任务,
+                //   几行先后回包就排好几次(Lighthouse 的强制回流);下一帧浏览器本来就要排版,一起量只排一次。
+                //   rowRef = 行的 ref;kind = live / history / recommend,或 onFavPopRowScroll 的 key(fav / popular / cal / pl);
+                //   reset = 先滚回最左(追剧日历切天 / 切周 / 切分类:这一行元素不重建,不滚回去新列表会停在中间)。先统一写再统一读
+                _rowArrowsSoon(rowRef, kind, reset) {
+                    const q = this._rowArrowQ || (this._rowArrowQ = { rows: new Map(), reset: new Set(), on: false });
+                    q.rows.set(rowRef, kind);
+                    if (reset) q.reset.add(rowRef);
+                    if (q.on) return;
+                    const run = () => {
+                        q.on = false;
+                        const rows = [...q.rows], back = [...q.reset];
+                        q.rows.clear(); q.reset.clear();
+                        for (const r of back) { let el = this.$refs[r]; if (Array.isArray(el)) el = el[0]; if (el) el.scrollLeft = 0; }
+                        for (const [ref, key] of rows) {
+                            if (key === 'live') this.updateLiveScroll();
+                            else if (key === 'history') this.updateHistoryScrollNeeded();
+                            else if (key === 'recommend') this.onRecommendScroll();
+                            else this.onFavPopRowScroll(ref, key);
+                        }
+                    };
+                    if (typeof requestAnimationFrame !== 'function') return run();
+                    q.on = true;
+                    requestAnimationFrame(run);
+                },
+                // 🧱 晚到的板块(homeWait)有结果了:收起占位(有数据的照常显示)。had = 这次出没出,记进 donggua_home_had,
+                //   下次打开照它决定占不占位(站点没开 / 一直不足 4 部的就不再每次占了又收);拉失败 = null,不记
+                _homeDone(k, had) {
+                    const w = this.homeWait;
+                    if (w && w[k]) w[k] = false;
+                    if (had == null) return;
+                    try {
+                        const m = JSON.parse(localStorage.getItem('donggua_home_had') || '{}') || {};
+                        if (m[k] === (had ? 1 : 0)) return;
+                        m[k] = had ? 1 : 0;
+                        localStorage.setItem('donggua_home_had', JSON.stringify(m));
+                    } catch (e) { }
                 },
 
                 // ========== ⭐ 我的收藏(追剧 + 更新提醒) ==========
@@ -22359,7 +22741,7 @@
                         console.warn('[收藏] 加载失败:', e);
                     } finally {
                         this._favLoading = false;
-                        this.$nextTick(() => this.onFavPopRowScroll('favRow', 'fav'));
+                        this._rowArrowsSoon('favRow', 'fav');
                         // 推送点进来直接开播(?play=)时开播先于收藏加载完 → 那时 _favOnPlay 什么都没做;列表到了再补一次清红点
                         this._favOnPlay();
                         this._favSchedKick();   // 📅 追更日历:列表到了,稍后后台查 TMDB 下一集
@@ -22393,7 +22775,7 @@
                 },
                 _favRefreshMaybe() {
                     this._plRefreshMaybe();   // 📚 回首页:同步账号的片单隔一阵拉一次
-                    this.$nextTick(() => { this.onFavPopRowScroll('favRow', 'fav'); this.onFavPopRowScroll('popularRow', 'popular'); });   // 首页刚显示:箭头按真实宽度校正
+                    this._rowArrowsSoon('favRow', 'fav'); this._rowArrowsSoon('popularRow', 'popular');   // 首页刚显示:箭头按真实宽度校正(下一帧一起量)
                     this._favSchedKick();   // 📅 回首页:详情页里新收藏的 / 过期的下一集补查(有缓存的不发请求)
                     if (!this._favBooted) { this._favRetryBoot(false); return; }   // 只做过"只显示"启动:再确认一次同步状态
                     if (!this.favoritesEnabled) return;
@@ -22551,7 +22933,7 @@
                 _plSet(lists) {
                     this.plLists = lists;
                     if (this._plIsSync()) this._plCacheSave(lists); else this._plLocalSave(lists);
-                    this.$nextTick(() => this.onFavPopRowScroll('plRow', 'pl'));
+                    this._rowArrowsSoon('plRow', 'pl');
                 },
                 _plApplyServer(d) {
                     if (d && d.limits) this.plLimits = Object.assign({}, this.plLimits, d.limits);
@@ -23081,6 +23463,7 @@
                 async fetchPopular() {
                     if (this._popLoaded) return;
                     this._popLoaded = true;
+                    let had = null;   // 🧱 这次出没出(拉失败 = null,不记;见 _homeDone)
                     try {
                         // 列表缓存按调用者认(t = 登录 token 前 16 位,与收藏缓存同口径):/api/popular 扣掉了调用者自己那一票,每个账号拿到的不一样 ——
                         //   同一台设备换号登录(主动退出 / 被动登出后别人登录)不能拿上个账号的列表,否则和自己的一对比就能反推出上个人看过什么
@@ -23094,11 +23477,13 @@
                             const c = JSON.parse(localStorage.getItem(CK) || 'null');
                             if (c && c.t === t && Array.isArray(c.list) && Date.now() - (c.ts || 0) < TTL) list = c.list;
                         } catch (e) { }
+                        let known = !!list;   // 缓存命中 / 服务器正常回包 = 这次的结果作数
                         if (!list) {
                             const r = await fetchT('/api/popular?window=7d' + (tok ? '&token=' + encodeURIComponent(tok) : ''), null, 8000);
                             const d = await r.json();
                             // 401(登录失效)/ 403 / 回包不对:这次不显示,也不缓存(否则空行挂 30 分钟)
                             const good = !!(r.ok && d && Array.isArray(d.items));
+                            known = good;
                             this._popAuthFailed = r.status === 401;   // initHistorySync 确认登录后据此重拉一次
                             const seen = new Set();
                             list = (good ? d.items : [])
@@ -23111,8 +23496,10 @@
                         list = list.filter(x => x && x.title && x.name && x.poster_path)
                             .map(x => ({ title: String(x.title), name: String(x.name), poster_path: String(x.poster_path), year: String(x.year || '') }));
                         this.popularList = list.length >= 4 ? list : [];
-                        this.$nextTick(() => this.onFavPopRowScroll('popularRow', 'popular'));
+                        if (known) had = this.popularList.length >= 4;
+                        this._rowArrowsSoon('popularRow', 'popular');
                     } catch (e) { console.warn('[大家都在看] 获取失败:', e); }
+                    finally { this._homeDone('popular', had); }
                 },
                 async _popularPosters(list) {
                     const CK = 'donggua_tmdb_title', TTL = 7 * 24 * 3600 * 1000, NEG_TTL = 24 * 3600 * 1000;
@@ -23732,8 +24119,7 @@
                                     backdrop: String(TMDB_BACKDROP_URL).replace('/original', '/' + TMDB_HERO_SIZE) + item.backdrop_path,
                                     rawData: item
                                 }));
-                                this.heroActiveIndex = 0;
-                                this.$nextTick(() => this.setupHeroIndicators());
+                                // 指示条(<dg-hero-dots>)看到换了一批会自己回到第 1 张
                             }
                             this.heroState = this.heroList.length ? 'ok' : 'none';
                         })
@@ -23744,28 +24130,7 @@
                         })
                         .finally(() => clearTimeout(guard));
                 },
-
-                // 轮播：监听 Bootstrap 切换事件同步当前页(给指示条高亮);手机端左右滑动 Bootstrap 触摸已自带
-                // 用 slide(开始) 而非 slid(结束)——slide 携带正确 e.to 且即时触发(指示条随淡入立刻高亮),
-                // 而 slid 依赖 transitionend、在自定义 transition 下可能漏触发。
-                setupHeroIndicators() {
-                    const el = document.getElementById('heroCarousel');
-                    if (!el || el._dotsBound) return;
-                    el._dotsBound = true;
-                    el.addEventListener('slide.bs.carousel', (e) => {
-                        if (typeof e.to === 'number') this.heroActiveIndex = e.to;
-                    });
-                },
-                // 点指示条切到第 i 张(用 Bootstrap Carousel API)
-                goHero(i) {
-                    try {
-                        const el = document.getElementById('heroCarousel');
-                        if (el && window.bootstrap && bootstrap.Carousel) {
-                            bootstrap.Carousel.getOrCreateInstance(el).to(i);
-                            this.heroActiveIndex = i;
-                        }
-                    } catch (err) { }
-                },
+                // (轮播指示条的同步 / 点击切换 / 滚出屏幕暂停 都在 createApp 前面的 DgHeroDots 组件里)
 
                 finalPoster(item, isHot = false) {
                     const key = isHot ? item.vod_name : this.posterKey(item);
@@ -23913,6 +24278,7 @@
                     };
                 },
                 async openDetail(group) {
+                    try { window.dgLoadPlayerLibs().catch(() => { }); } catch (e) { }   // 🧩 播放器库现在就开始下(和测速并行;play() 会等它)
                     // 🔗 用户自己开了一部(深链自己落地时 tryOpenDeepLink 先置 done 再调这里,不受影响)→ 作废还在等的深链
                     this._cancelDeepLink(true);
                     // ⬇️ 断网守卫:设备离线且该剧有离线缓存 → 跳过测速直接进离线上下文
@@ -25406,6 +25772,20 @@
                     } catch (e) { }
                 },
                 play(url) {
+                    // 🧩 播放器库(hls.js 补丁版 / DPlayer / 插播判定 / 进度条预览)按需加载(window.dgLoadPlayerLibs):没到齐就先等,到了再从头走一遍 play(url)。
+                    //   库没到绝不往下走 —— 没有 Hls 时 DPlayer 会退到浏览器原生 HLS(全站播不了过一次),没有 AdClipCore 插播跳过会悄悄关掉。
+                    //   等的期间又 play 了一次(点了别的集 / 换了线路)、换了剧 / 关了播放页(_navSeq 变、showDetail 关)→ 这次作废;
+                    //   没下来 → 只出提示,不算线路坏(不换源、不标失败),再点选集 / 线路会重新下
+                    const _libs = window.dgPlayerLibs;
+                    if (_libs && !_libs.ready()) {
+                        const wt = (this._libWaitTok = (this._libWaitTok || 0) + 1), seq = _navSeq;
+                        const gone = () => wt !== this._libWaitTok || seq !== _navSeq || !this.showDetail;
+                        window.dgLoadPlayerLibs().then(() => { if (!gone()) this.play(url); }, () => {
+                            if (!gone()) this.showMiniToast('播放器组件没有加载上，请检查网络后点选集重试');
+                        });
+                        return;
+                    }
+                    this._libWaitTok = (this._libWaitTok || 0) + 1;   // 库已在:还在等库的那一次作废
                     // ⬇️ 离线缓存重定向:本集(剧名|集名)已完整缓存 → 本次播放【完全走本地】:
                     //    ①URL 不同(资源站轮换/换过线路)→ 改播下载时的 URL 并钉回选集条目;
                     //    ②跳过线路代理/广告过滤包装(内容出自 IDB,不需要 CORS/过滤;包装形态差异曾导致静默走网络);
@@ -29593,6 +29973,7 @@
                 // ⬇️ 离线上下文:断网/未打开该剧时,仅凭 IDB episodes 元数据重建"详情页+选集"(选集=该剧全部已缓存集),
                 //    合成一条"离线缓存"线路。不发任何网络请求;联网后 refreshEpisodes 可凭真实 siteKey 搜回完整选集。
                 _openOfflineContext(item) {
+                    try { window.dgLoadPlayerLibs().catch(() => { }); } catch (e) { }   // 🧩 播放器库(断网时 SW 预缓存里有)现在就开始取,play() 会等它
                     _navSeq++;   // 🧭 作废旧剧残留异步任务(与 playFromHistory 一致,防串剧)
                     this._liveActive = false;
                     this.refreshingEpisodes = false;
@@ -29640,8 +30021,9 @@
                 //    搜最近6条历史拿每部 genre_ids+original_language → 【按语言分组】(覆盖多口味:国产剧+美国电影各自一组)
                 //    → 每组取最常见2类型、/discover 同语言同类型按热度 → 按各组观看部数【加权配额】混合。全程走 tmdb-proxy(免费)。
                 async fetchRecommendations() {
+                    if (this._recLoaded) return;   // 已经算过 / 正在算(那一次自己收占位)
+                    let had = null;   // 🧱 这次「为你推荐」出没出(拉失败 = null,不记;见 _homeDone)
                     try {
-                        if (this._recLoaded) return;
                         const names = (this.watchHistory || []).slice(0, 6).map(h => h && h.name).filter(Boolean);
                         if (!names.length) return;  // ⚠️ 历史还没到(云同步慢)→ 不置位，等同步完成后补调
                         const historySet = new Set((this.watchHistory || []).map(h => ((h && h.name) || '').trim()));
@@ -29656,7 +30038,8 @@
                                 this.recommendList = c.list;
                                 this._recLoaded = true;
                                 this.recommendPage = 1;
-                                this.$nextTick(() => this.onRecommendScroll());
+                                had = true;
+                                this._rowArrowsSoon('recommendRow', 'recommend');
                                 console.log('[推荐] 命中本地缓存', c.list.length, '条');
                                 return;
                             }
@@ -29736,10 +30119,12 @@
                         groupLists.forEach(gl => pick(gl, REC_CAP));   // 没满则继续填
                         this.recommendList = out;
                         this.recommendPage = 1;
+                        had = out.length > 0;
                         try { localStorage.setItem(REC_CACHE_KEY, JSON.stringify({ sig: recSig, ts: Date.now(), list: out })); } catch (e) { }
-                        this.$nextTick(() => this.onRecommendScroll());  // 列表渲染后校正左右箭头显隐
+                        this._rowArrowsSoon('recommendRow', 'recommend');  // 列表渲染后校正左右箭头显隐
                         if (out.length) console.log('[推荐] 多语言口味', groups.map(g => g.lang + '×' + g.count), '→', out.length, '条', yearFloor ? '(≥' + yearFloor + ')' : '');
                     } catch (e) { console.warn('[推荐] 获取失败:', e); }
+                    finally { this._homeDone('recommend', had); }
                 },
 
                 // 为你推荐：展开网格分页(每页 18，与折叠行视觉一致)
@@ -29853,7 +30238,7 @@
                     }
                 }
             }
-        }).component('dg-comments', window.DgComments).component('dg-shorts', window.DgShorts).component('dg-shorts-lib', window.DgShortsLib).mount('#app');   // 💬 评论区组件(定义在 #app 后面那段 <script>)
+        }).component('dg-comments', window.DgComments).component('dg-shorts', window.DgShorts).component('dg-shorts-lib', window.DgShortsLib).component('dg-hero-dots', DgHeroDots).mount('#app');   // 💬 评论区组件(定义在 #app 后面那段 <script>);🎠 轮播指示条组件在 createApp 前面
     </script>
 
     <!-- Register Service Worker with Auto-Update -->

@@ -485,5 +485,71 @@ const ids = app => app.homeBlocks.map(b => b.id).join(',');
     ok(b.cal.enabled === false && !b.calHas && !b.homeLayoutView.some(s => s.k === 'calendar'), '服务器没开(没 sqlite / CALENDAR_DISABLE):首页和设置都不出');
 }
 
+{
+    // 🧱 晚到板块占位(homeWait):数据回来前就在(带 wait,模板画骨架)、杂志风先不出;没开 / 失败 / 不足 4 部收起;下次按上次的配置和结果定占不占
+    const W = o => Object.assign({ calendar: true, recommend: false, popular: true, live: true }, o || {});
+    const a = makeApp({ homeWait: W(), liveEnabled: false, liveSeed: [] });
+    ok(ids(a).startsWith('calendar,popular,live,catnav') && a.homeBlocks.filter(b => b.wait).map(b => b.id).join() === 'calendar,popular,live', '挂载时:追剧日历 / 大家都在看 / 直播先占位(带 wait),顺序照默认布局', ids(a));
+    a.themeStyle = 'magazine'; a.heroList = [];
+    ok(a.isMagazine && !a.magBlocks.some(b => b.wait || b.k === 'calendar' || b.k === 'live' || b.k === 'popular'), '杂志风:还在等数据的板块先不出', a.magBlocks.map(b => b.id));
+    a.themeStyle = '';
+    store.delete('donggua_home_had');
+    ctxObj.fetch = () => Promise.resolve({ ok: true, json: () => Promise.resolve({ enabled: false }) });
+    await a.loadCalendar();
+    ok(!a.homeWait.calendar && !ids(a).includes('calendar') && JSON.parse(store.get('donggua_home_had') || '{}').calendar === 0, '服务器没开追剧日历:占位收起,记下「没出」', ids(a));
+    a._homeDone('popular', false);
+    ok(!ids(a).includes('popular') && JSON.parse(store.get('donggua_home_had')).popular === 0, '大家都在看拉完不足 4 部:占位收起', ids(a));
+    // 直播:全表到了首页只出 24 个(能播的在前);本机只存这 24 个垫底,旧版存的整表删掉
+    const chans = Array.from({ length: 60 }, (_, i) => ({ id: 'c' + i, name: 'C' + i, ok: i % 2 === 0, rank: i, sources: [{ url: 'https://x/' + i }] }));
+    a.liveEnabled = true;
+    store.set('donggua_live_cache', '{"at":1,"channels":[]}');
+    ctxObj.fetch = () => Promise.resolve({ ok: true, json: () => Promise.resolve({ channels: chans, groups: ['g'], langs: [] }) });
+    await a.fetchLiveChannels();
+    const seed = JSON.parse(store.get('donggua_live_home') || 'null');
+    ok(a.liveHomeChannels.length === 24 && a.liveHomeChannels.every(c => c.ok) && !a.homeWait.live && ids(a).includes('live') && a.liveChannels.length === 60
+        && seed && seed.channels.length === 24 && seed.channels[0].id === 'c0' && !store.has('donggua_live_cache'), '直播:首页 24 个;本机只垫 24 个,不再存整表', seed && seed.channels.length);
+    // 下次打开:配置里关着的(观看统计)/ 上次没出的(追剧日历)不占位;直播挂载时就用垫底的 24 个;登录用户挂载时就读好本机历史
+    store.set('donggua_config_cache', JSON.stringify({ ts: 1, config: { live_enabled: true, watch_stats: false } }));
+    const now = Date.now();
+    store.set('donggua_watch_history', JSON.stringify([{ name: '甲', watchedAt: now - 1000 }, { name: '乙', watchedAt: now - 40 * 864e5 }]));
+    const D2 = captured.data.call(new Proxy({}, { get: () => any() }));
+    ok(D2.homeWait.calendar === false && D2.homeWait.popular === false && D2.homeWait.live === true && D2.homeWait.recommend === true && D2.liveSeed.length === 24,
+        '下次打开:按上次的配置 / 结果定占位;本机有历史 → 为你推荐也占位;直播用垫底的 24 个', D2.homeWait);
+    ok(D2.watchHistory.length === 1 && D2.watchHistory[0].name === '甲', '登录用户:挂载时就读好本机历史(去掉 30 天以前的)', D2.watchHistory);
+    const h = makeApp({ watchHistory: D2.watchHistory });
+    h.initHistorySync = () => { }; h.refreshOfflineList = () => { }; h.cleanUpOldProgress = () => { };
+    const before = h.watchHistory;
+    h.loadWatchHistory();
+    ok(h.watchHistory === before && JSON.parse(store.get('donggua_watch_history')).length === 1, 'loadWatchHistory 接着用挂载时读的那份(不换数组),筛掉的写回本机');
+    // 主线:进得了首页 = 本机有没过期的登录(isAuthenticated),或上次检查本站不用密码(donggua_auth_required = '0',checkAuthStatus 记的)
+    ctxObj.isAuthenticated = () => false;
+    const D3 = captured.data.call(new Proxy({}, { get: () => any() }));
+    ok(D3.watchHistory.length === 0, '没登录、本站要密码(登录墙 / 分享试看):挂载时不读本机历史');
+    store.set('donggua_auth_required', '0');
+    const D3b = captured.data.call(new Proxy({}, { get: () => any() }));
+    ok(D3b.watchHistory.length === 1 && D3b.watchHistory[0].name === '甲', '本站不用密码:没登录也挂载时就读好本机历史', D3b.watchHistory);
+    store.delete('donggua_auth_required');
+    delete ctxObj.isAuthenticated;
+    store.delete('donggua_config_cache'); store.delete('donggua_watch_history'); store.delete('donggua_home_had'); store.delete('donggua_live_home');
+    const D4 = captured.data.call(new Proxy({}, { get: () => any() }));
+    ok(D4.homeWait.calendar && D4.homeWait.popular && D4.homeWait.live && !D4.homeWait.recommend, '第一次来:日历 / 大家都在看 / 直播按开着占位', D4.homeWait);
+}
+{
+    // 📏 行箭头:刚插完卡片的测量攒到下一帧一起做;追剧日历先滚回最左再量
+    const rafQ = [];
+    ctxObj.requestAnimationFrame = f => { rafQ.push(f); return rafQ.length; };
+    const row = { scrollLeft: 300, clientWidth: 400, scrollWidth: 1200 };
+    const r = makeApp({ $refs: { calRow: [row], popularRow: [{ scrollLeft: 0, clientWidth: 400, scrollWidth: 300 }] }, calCanScrollLeft: true, calCanScrollRight: false, popularCanScrollLeft: true, popularCanScrollRight: true });
+    r._rowArrowsSoon('calRow', 'cal', true); r._rowArrowsSoon('popularRow', 'popular'); r._rowArrowsSoon('calRow', 'cal');
+    ok(rafQ.length === 1 && row.scrollLeft === 300, '三次请求只排一帧,当场不碰 DOM', rafQ.length);
+    rafQ.shift()();
+    ok(row.scrollLeft === 0 && r.calCanScrollLeft === false && r.calCanScrollRight === true && r.popularCanScrollLeft === false && r.popularCanScrollRight === false,
+        '下一帧:追剧日历滚回最左再量,两行箭头都按真实宽度定');
+    ctxObj.requestAnimationFrame = () => 0;
+    ok(/<div v-else-if="k === 'calendar'"[^>]*'home-wait': !calHas/.test(HTML) && /:key="'cd-sk' \+ i"/.test(HTML) && ["'cal-sk' + i", "'pop-sk' + i", "'rec-sk' + i", "'lc-sk' + i"].every(x => HTML.includes(x)),
+        '模板:追剧日历 / 大家都在看 / 为你推荐 / 直播都有同一套类名的骨架');
+    ok(/class="live-card live-all-card"[^>]*@click="openLiveAll"/.test(HTML), '直播行最后一张「全部频道」');
+}
+
 console.log(fail ? `\nFAILED: ${pass} passed, ${fail} failed` : `\nALL PASSED: ${pass} passed, 0 failed`);
 process.exit(fail ? 1 : 0);
