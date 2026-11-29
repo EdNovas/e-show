@@ -11,7 +11,7 @@
     TV.screen('login', function (params) {
         var el = TV.el(
             '<div class="lg">' +
-            '<div class="lg-brand"><img src="/icon.png" alt=""><b>E</b>视界</div>' +
+            '<div class="lg-brand"><img src="/libs/img/logo-128.jpg" alt=""><b>E</b>视界</div>' +
             (params.open ? '<div class="lg-pitch"><b>买 VPN，送影视站</b>翻墙、回国节点都有 · 追剧自动去广告</div>' : '') +
             '<div class="lg-cols">' +
             '  <div class="lg-qr"><div class="lg-t">手机扫码登录</div><div class="lg-qrbox"></div><div class="lg-qrst dim">正在生成二维码…</div>' +

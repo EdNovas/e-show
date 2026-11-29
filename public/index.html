@@ -4,7 +4,20 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport"
-        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+        content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <!-- 🔍 缩放:安卓 / 电脑允许双指放大(看不清的用户要用;安卓 Chrome 在 width=device-width 下本来就没有双击放大)。
+         只有 iOS / iPadOS 照旧禁止缩放:iOS 点进字号小于 16px 的输入框会自动放大页面,不禁就要把所有输入框字号改大。
+         只写 ES5、包 try(老电视内核也会跑到这里);不要并进下面带 force_tv_mode 的分流脚本(device-mode-test 按它找那一段) -->
+    <script>
+        (function () {
+            try {
+                var ua = navigator.userAgent || '';
+                if (!(/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1))) return;
+                var m = document.querySelector('meta[name="viewport"]');
+                if (m) m.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover');
+            } catch (e) { }
+        })();
+    </script>
     <!-- 核心：不发送 Referrer -->
     <meta name="referrer" content="no-referrer">
     <title>E视界 - 电影电视剧在线观看 | 高清影视聚合</title>
@@ -274,15 +287,14 @@
     </script>
 
 
-    <!-- 性能优化：DNS 预解析和预连接 -->
-    <link rel="dns-prefetch" href="//api.themoviedb.org">
+    <!-- 性能优化：DNS 预解析。TMDB 的接口和图片都走同源 /api/tmdb-proxy、/api/tmdb-image,不再预连 api.themoviedb.org / image.tmdb.org
+         (带 crossorigin 的预连接普通 <img> 也用不上,白占首屏两次握手);image.tmdb.org 只有 Vercel 部署直连,留个 DNS 预解析 -->
     <link rel="dns-prefetch" href="//image.tmdb.org">
-    <link rel="preconnect" href="https://api.themoviedb.org" crossorigin>
-    <link rel="preconnect" href="https://image.tmdb.org" crossorigin>
 
     <!-- PWA Setup -->
     <link rel="manifest" href="manifest.json">
-    <link rel="icon" href="icon.png" type="image/png">
+    <!-- 页内小图标用 libs/img 里的小图(icon.png 是 2048x2048、约 400KB 的大图,只留给分享卡片 / manifest / 主屏图标) -->
+    <link rel="icon" href="libs/img/favicon-64.png" type="image/png">
     <meta name="theme-color" content="#141414">
     <!-- 🎨 主题 = 风格 × 明暗,在任何 CSS / 页面内容之前就把 <html> 上的属性定好,刷新不会先闪一下暗色再变:
          data-style 风格(default / mono / neon / film / magazine)、data-tone 明暗(light / dark)、data-theme 实际色板(见 <style> 末尾「🎨 主题」)。
@@ -517,6 +529,16 @@
 
         [v-cloak] {
             display: none !important;
+        }
+        /* 页底 SEO 目录(服务器插在 #app 后面的首页片单 / 页底链接):Vue 挂载前 #app 是 display:none,它会排到页面最上面,
+           挂载后又被整个推到最底 → 整页跳动(CLS)。挂载前先不画;不跑 JS 的爬虫照样读得到 HTML 里的链接。
+           用 class 前缀选择器、不写全名:seo-wire-test 靠「页面里有没有这两个 class 名」判断服务器插的是哪一种 */
+        #app[v-cloak] ~ [class^="dg-seo-"] {
+            display: none;
+        }
+        /* 🔍 安卓 / 电脑放开了双指缩放(见 <head> 的 viewport):播放器里双指、双击不缩放整页,看视频时不会误碰(拖动、单击照旧) */
+        #dplayer {
+            touch-action: pan-x pan-y;
         }
 
         /* 性能优化：平滑滚动 */
@@ -2131,6 +2153,12 @@
             height: 70vh;
             background-color: #000;
         }
+        /* 轮播数据(热门榜)回来之前先占住同样的高度:不占的话数据一到撑开 70vh,下面整页往下推(CLS 手机 0.55 / 电脑 0.49)。
+           拿不到(没配 TMDB、接口失败、超时)就撤掉 —— 见 heroState */
+        .hero-ph {
+            height: 70vh;
+            background-color: #000;
+        }
 
         .hero-bg {
             position: absolute;
@@ -2278,7 +2306,8 @@
         }
 
         @media(max-width: 768px) {
-            .carousel-item {
+            .carousel-item,
+            .hero-ph {
                 height: 55vh;
             }
 
@@ -2701,7 +2730,7 @@
         .aif-tip { color: var(--text-10); font-size: 12px; }
         .aif-go { margin-left: auto; height: 36px; padding: 0 20px; border-radius: calc(999px * var(--radius-k)); border: none; color: var(--on-accent); font-weight: 700; font-size: 14px; cursor: pointer; background: linear-gradient(135deg, var(--accent), var(--accent-warm)); }
         .aif-go:disabled { opacity: 0.45; cursor: default; }
-        .aif-examples { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; color: var(--text-9); font-size: 12px; }
+        .aif-examples { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; color: var(--text-7); font-size: 12px; }
         .aif-examples button { border: 1px solid rgba(var(--fg-rgb), 0.12); background: transparent; color: var(--text-5); border-radius: calc(999px * var(--radius-k)); padding: 5px 12px; font-size: 12px; cursor: pointer; text-align: left; }
         .aif-examples button:hover { color: var(--text-1); border-color: rgba(var(--fg-rgb), 0.35); }
         .aif-status { margin-top: 14px; color: var(--text-6); font-size: 14px; }
@@ -2789,7 +2818,7 @@
         .cal-more-foot { flex: 0 0 100%; display: flex; justify-content: center; padding: 8px 0 4px; }
         .cal-more-btn { height: 36px; padding: 0 20px; border-radius: calc(999px * var(--radius-k)); border: 1px solid rgba(var(--fg-rgb), 0.18); background: rgba(var(--fg-rgb), 0.05); color: var(--text-3); font-size: 13px; cursor: pointer; }
         .cal-more-btn:hover:not(:disabled) { background: rgba(var(--fg-rgb), 0.12); color: var(--text-1); }
-        .cal-more-end { color: var(--text-9); font-size: 12px; }
+        .cal-more-end { color: var(--text-7); font-size: 12px; }
         @media (max-width: 576px) {
             .cal-days { gap: 4px; }
             .cal-day { padding: 6px 0 7px; border-radius: calc(10px * var(--radius-k)); }
@@ -3935,14 +3964,14 @@
         .pl-sheet-row.on i { color: var(--pl-on); }
         .pl-sheet-row:disabled { opacity: .6; cursor: default; }
         .pl-sheet-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .pl-sheet-n { flex: none; color: var(--text-9); font-size: 12px; }
+        .pl-sheet-n { flex: none; color: var(--text-7); font-size: 12px; }
         .pl-sheet-add { color: var(--text-5); }
         .pl-sheet-new { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 4px; }
         .pl-sheet-done { width: 100%; justify-content: center; margin-top: 14px; padding: 10px; font-size: 15px; }
 
         .movie-date {
             font-size: calc(12px * var(--ui-scale, 1));
-            color: var(--text-10);
+            color: var(--text-7);   /* 原来 --text-10(暗色下 #666 对 #141414 只有 3.2:1,看不清);mono 风格另有覆盖 */
             text-align: center;
             margin-top: 2px;
         }
@@ -6677,7 +6706,8 @@
         /* ── 亮底主题共用:轮播 / 顶栏原来是"图上压黑渐变 + 白字",亮底下改成压底色渐变 + 深色字 ── */
         html[data-tone="light"] .navbar-custom { background: linear-gradient(to bottom, rgba(var(--bg-rgb), 0.92) 0%, transparent 100%); }
         html[data-tone="light"] .navbar-custom.scrolled { background: var(--bg); }
-        html[data-theme]:not([data-theme="dark"]) .carousel-item { background-color: var(--bg); }   /* 轮播底边原来露 1px 黑底,暗色下看不出 */
+        html[data-theme]:not([data-theme="dark"]) .carousel-item,
+        html[data-theme]:not([data-theme="dark"]) .hero-ph { background-color: var(--bg); }   /* 轮播底边原来露 1px 黑底,暗色下看不出 */
         html[data-tone="light"] .brand { text-shadow: none; }
         html[data-tone="light"] .hero-overlay {
             background: linear-gradient(to top, var(--bg) 0%, transparent 55%),
@@ -8526,7 +8556,7 @@
     <!-- Initial Loading Screen (Buffer) -->
     <div id="app-loader" class="app-loader">
         <div class="loader-logo" style="display: flex; align-items: center; justify-content: center;"><img
-                src="icon.png" style="height: 42px; margin-right: 8px; border-radius: calc(10px * var(--radius-k));">视界
+                src="libs/img/logo-128.jpg" width="42" height="42" alt="E" style="height: 42px; margin-right: 8px; border-radius: calc(10px * var(--radius-k));">视界
             <span style="font-size:1.2rem; -webkit-text-fill-color: var(--text-1); opacity:0.8;">MAX</span>
         </div>
         <div class="loader-spinner"></div>
@@ -8565,7 +8595,7 @@
             <button type="button" id="deeplink-login-close" onclick="dismissDeepLinkLogin()" aria-label="关闭"><i class="fas fa-xmark" aria-hidden="true"></i></button>
 
             <div class="password-logo login-brand">
-                <div class="password-logo-text"><img src="icon.png" alt="">视界 <span class="login-brand-max">MAX</span></div>
+                <div class="password-logo-text"><img src="libs/img/logo-128.jpg" alt="">视界 <span class="login-brand-max">MAX</span></div>
             </div>
 
             <!-- 左栏:卖点 + 会员专享(窄屏 = 标题 + 两列小方块,不带小字说明) -->
@@ -8887,8 +8917,8 @@
 
         <nav class="navbar-custom" v-show="!offHome">
             <div class="brand" @click="goHome" style="cursor: pointer; display: flex; align-items: center;"><img
-                    src="icon.png" style="height: 28px; margin-right: 6px; border-radius: calc(6px * var(--radius-k));">视界 <span
-                    style="font-size:12px; color:var(--text-10); font-weight:normal; margin-left: 2px;">MAX</span></div>
+                    src="libs/img/logo-128.jpg" width="28" height="28" alt="E" style="height: 28px; margin-right: 6px; border-radius: calc(6px * var(--radius-k));">视界 <span
+                    style="font-size:12px; color:var(--text-7); font-weight:normal; margin-left: 2px;">MAX</span></div>
             <!-- 🌐 开放访问的站、没登录:右上角「登录」(html.dg-anon 才显示,见 .dg-anon-only;往下滚、搜索框缩进顶栏时让位) -->
             <button type="button" class="nav-shorts nav-login dg-anon-only" :class="{ 'nav-login-off': pastCompactThreshold }" @click="promptLogin()" title="登录" aria-label="登录"><i class="fas fa-user" aria-hidden="true"></i><span>登录</span></button>
             <!-- 📱 右上角「刷短剧」:竖屏一部一部刷(首页才有这条顶栏;往下滚搜索框缩进来以后,手机上只留图标) -->
@@ -8899,8 +8929,8 @@
              才有;已经在 App 里、旧 TV 模式里不显示。必须紧挨在 .btn-top 前面:.btn-app + .btn-top 靠它把返回顶部往上挪 -->
         <a v-if="appDl && !isNativeApp && !isTVMode" class="btn-app" href="/app" target="_blank" rel="noopener" title="下载安卓 App(手机 / 电视盒子)" aria-label="下载安卓 App">APP</a>
         <!-- Back to Top Button -->
-        <button class="btn-top" @click="scrollToTop">
-            <i class="fas fa-arrow-up"></i>
+        <button type="button" class="btn-top" @click="scrollToTop" title="返回顶部" aria-label="返回顶部">
+            <i class="fas fa-arrow-up" aria-hidden="true"></i>
         </button>
         <!-- ⚙️ 偏好设置(右下角常驻,返回顶部按钮在它上面);TV 模式开关与退出登录也在设置里 -->
         <button class="btn-settings" @click="showSettingsModal = true" title="偏好设置" aria-label="偏好设置">
@@ -8910,6 +8940,8 @@
         <!-- 1. Hero Carousel -->
         <div id="heroCarousel" class="carousel slide carousel-fade" data-bs-ride="carousel" data-bs-interval="6000"
             v-if="!searched" v-show="!browse.open && !catDirOpen">
+            <!-- 数据回来前的占位(同高,见 .hero-ph);不在 #heroCarousel 上绑 :class —— Vue 改 class 会冲掉 Bootstrap 加的 pointer-event -->
+            <div class="hero-ph" v-if="!heroList.length && heroState === 'wait'" aria-hidden="true"></div>
             <div class="carousel-inner" v-if="heroList.length > 0">
                 <div class="carousel-item" v-for="(item, index) in heroList" :key="index"
                     :class="{ active: index === 0 }">
@@ -8947,7 +8979,7 @@
                 <span>第 {{ magIssue.vol }} 期 · {{ magIssue.date }}</span>
                 <span class="mag-mast-r">E视界出品 · 每周四出刊</span>
             </div>
-            <div class="mag-logo" @click="goHome"><img src="icon.png" alt="" class="mag-logo-ic">视界<span class="mag-logo-sub">影像周刊</span></div>
+            <div class="mag-logo" @click="goHome"><img src="libs/img/logo-128.jpg" alt="" class="mag-logo-ic">视界<span class="mag-logo-sub">影像周刊</span></div>
             <div class="mag-mast-sub">THE WEEKLY SCREEN · 电影 剧集 综艺 动漫</div>
             <nav class="mag-toc" aria-label="本期目录" v-if="magToc.length">
                 <span class="mag-toc-l">本期</span>
@@ -8966,7 +8998,7 @@
             </div>
         </div>
 
-        <main v-if="isMagazine" v-show="!offHome" class="mag" aria-label="杂志风首页">
+        <section v-if="isMagazine" v-show="!offHome" class="mag" aria-label="杂志风首页">
             <!-- 本期封面:本周热门第一 -->
             <article v-if="magCover" id="mag-cover" class="mag-cover">
                 <div class="mag-kicker"><b>本期封面</b> COVER STORY</div>
@@ -9124,7 +9156,7 @@
                 <span>封面与剧照:TMDB · 节目表:各资源站</span>
                 <button type="button" class="mag-link" @click="showSettingsModal = true">换个主题 <i class="fas fa-palette" aria-hidden="true"></i></button>
             </footer>
-        </main>
+        </section>
 
         <!-- 首页内容区：用 v-show 而非 v-if，进出搜索只切换 display，避免每次销毁/重建 ~400 张海报卡导致卡顿 -->
         <div v-show="!offHome" class="home-flow">
@@ -9202,7 +9234,7 @@
                     <div class="section-line" style="background: linear-gradient(135deg, #ff4b6e, var(--accent));"></div>
                     <div class="section-title"><i class="fas fa-heart"></i> 我的收藏</div>
                     <span v-if="favUpdateCount > 0" style="margin-left: 12px; color: var(--accent-text); font-size: 12px;">{{ favUpdateCount }} 部有更新</span>
-                    <span style="margin-left: auto; color: var(--text-9); font-size: 12px;">{{ favList.length }} / {{ favLimit }}</span>
+                    <span style="margin-left: auto; color: var(--text-7); font-size: 12px;">{{ favList.length }} / {{ favLimit }}</span>
                 </div>
                 <!-- 📅 本周更新:今天起 7 天,每天列出预计更新的收藏(TMDB 下一集日期 / 服务器推出的更新规律);一部都没有时整条隐藏。
                      固定一行高、横向滑动:内容变了不挤动下面的收藏行 -->
@@ -9279,7 +9311,7 @@
                 <div class="section-header" style="display: flex; align-items: center;">
                     <div class="section-line" style="background: linear-gradient(135deg, #f5af19, #f12711);"></div>
                     <div class="section-title"><i class="fas fa-magic"></i> 为你推荐</div>
-                    <span style="margin-left: 12px; color: var(--text-9); font-size: 12px;">根据你的观看记录</span>
+                    <span style="margin-left: 12px; color: var(--text-7); font-size: 12px;">根据你的观看记录</span>
                     <span class="expand-toggle" :class="{ expanded: recommendExpanded }"
                         @click="recommendExpanded = !recommendExpanded" style="margin-left: auto;">
                         {{ recommendExpanded ? '收起' : '展开' }}
@@ -9296,7 +9328,7 @@
                             @click="autoSearch(item.title || item.name, item.original_title || item.original_name)">
                             <div class="poster-wrap">
                                 <button type="button" class="pl-add" :tabindex="isTVMode ? -1 : null" @click.stop="plAddTmdb(item)" title="加到片单" aria-label="加到片单"><i class="fas fa-plus" aria-hidden="true"></i></button>
-                                <img :src="getPosterUrl(item.poster_path)" loading="lazy" decoding="async"
+                                <img alt="" :src="getPosterUrl(item.poster_path)" loading="lazy" decoding="async"
                                     @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
                                 <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{
                                     item.vote_average ? item.vote_average.toFixed(1) : 'N/A' }}</div>
@@ -9317,7 +9349,7 @@
                             @click="autoSearch(item.title || item.name, item.original_title || item.original_name)">
                             <div class="poster-wrap">
                                 <button type="button" class="pl-add" :tabindex="isTVMode ? -1 : null" @click.stop="plAddTmdb(item)" title="加到片单" aria-label="加到片单"><i class="fas fa-plus" aria-hidden="true"></i></button>
-                                <img :src="getPosterUrl(item.poster_path)" loading="lazy" decoding="async"
+                                <img alt="" :src="getPosterUrl(item.poster_path)" loading="lazy" decoding="async"
                                     @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
                                 <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{
                                     item.vote_average ? item.vote_average.toFixed(1) : 'N/A' }}</div>
@@ -9419,7 +9451,7 @@
                 <div class="section-header" style="display: flex; align-items: center;">
                     <div class="section-line" style="background: linear-gradient(135deg, #00c6ff, #0072ff);"></div>
                     <div class="section-title"><i class="fas fa-users"></i> 大家都在看</div>
-                    <span style="margin-left: 12px; color: var(--text-9); font-size: 12px;">本站用户最近 7 天常看</span>
+                    <span style="margin-left: 12px; color: var(--text-7); font-size: 12px;">本站用户最近 7 天常看</span>
                 </div>
                 <div class="scroll-container">
                     <button class="scroll-btn left" v-show="popularCanScrollLeft" @click="scrollRowBy('popularRow', -1)"
@@ -9428,7 +9460,7 @@
                         <div class="hot-card" v-for="item in popularShown" :key="'pop-' + item.title"
                             @click="autoSearch(item.name)">
                             <div class="poster-wrap">
-                                <img :src="getPosterUrl(item.poster_path)" loading="lazy" decoding="async"
+                                <img alt="" :src="getPosterUrl(item.poster_path)" loading="lazy" decoding="async"
                                     @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
                             </div>
                             <div class="movie-name">{{ item.name }}</div>
@@ -9463,7 +9495,7 @@
                                 aria-label="删除最近观看" title="删除"><i class="fas fa-times"></i></button>
                             <div class="live-logo">
                                 <i class="fas fa-tv live-logo-fallback"></i>
-                                <img v-if="ch.logo" :src="ch.logo" loading="lazy" decoding="async"
+                                <img alt="" v-if="ch.logo" :src="ch.logo" loading="lazy" decoding="async"
                                     @error="$event.target.style.display = 'none'">
                             </div>
                             <div class="live-name">{{ ch.name }}</div>
@@ -9480,7 +9512,7 @@
                             :class="{ 'live-dead': ch.ok === false }" @click="openLiveChannel(ch)">
                             <div class="live-logo">
                                 <i class="fas fa-tv live-logo-fallback"></i>
-                                <img v-if="ch.logo" :src="ch.logo" loading="lazy" decoding="async"
+                                <img alt="" v-if="ch.logo" :src="ch.logo" loading="lazy" decoding="async"
                                     @error="$event.target.style.display = 'none'">
                             </div>
                             <div class="live-name">{{ ch.name }}</div>
@@ -9545,7 +9577,7 @@
                         </span>
                     </div>
                     <!-- 加载中提示 -->
-                    <span v-if="!rowLists[key]" style="margin-left: 15px; color: var(--text-10); font-size: 12px; white-space: nowrap;">
+                    <span v-if="!rowLists[key]" style="margin-left: 15px; color: var(--text-7); font-size: 12px; white-space: nowrap;">
                         <i class="fas fa-spinner fa-spin"></i> 加载中...
                     </span>
                     <!-- 🗂️ 进分类浏览页看这一类的全部(可再按地区/年份/评分筛) -->
@@ -9568,7 +9600,7 @@
                                 @click="autoSearch(item.title || item.name, item.original_title || item.original_name)">
                                 <div class="poster-wrap">
                                     <button type="button" class="pl-add" :tabindex="isTVMode ? -1 : null" @click.stop="plAddTmdb(item)" title="加到片单" aria-label="加到片单"><i class="fas fa-plus" aria-hidden="true"></i></button>
-                                    <img :src="getPosterUrl(item.poster_path)" loading="lazy" decoding="async"
+                                    <img alt="" :src="getPosterUrl(item.poster_path)" loading="lazy" decoding="async"
                                         @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
                                     <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{
                                         item.vote_average
@@ -9589,7 +9621,7 @@
                             @click="autoSearch(item.title || item.name, item.original_title || item.original_name)">
                             <div class="poster-wrap">
                                 <button type="button" class="pl-add" :tabindex="isTVMode ? -1 : null" @click.stop="plAddTmdb(item)" title="加到片单" aria-label="加到片单"><i class="fas fa-plus" aria-hidden="true"></i></button>
-                                <img :src="getPosterUrl(item.poster_path)" loading="lazy" decoding="async"
+                                <img alt="" :src="getPosterUrl(item.poster_path)" loading="lazy" decoding="async"
                                     @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
                                 <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{ item.vote_average
                                     ? item.vote_average.toFixed(1) : 'N/A' }}</div>
@@ -9950,7 +9982,7 @@
                 <div class="result-card" v-for="group in groupedList" :key="group.name + '|' + (group._work || '')" @click="openDetail(group)">
                     <div class="poster-wrap">
                         <button type="button" class="pl-add" :tabindex="isTVMode ? -1 : null" @click.stop="plAddGroup(group)" title="加到片单" aria-label="加到片单"><i class="fas fa-plus" aria-hidden="true"></i></button>
-                        <img v-if="!isFallback(posterKey(group))" :src="finalPoster(group)" :key="finalPoster(group)"
+                        <img alt="" v-if="!isFallback(posterKey(group))" :src="finalPoster(group)" :key="finalPoster(group)"
                             referrerpolicy="no-referrer" loading="lazy" decoding="async"
                             @load="$event.target.classList.add('loaded'); $event.target.parentElement && $event.target.parentElement.classList.add('img-loaded')"
                             @error="handleImgError(posterKey(group), group.name); $event.target.classList.add('loaded'); $event.target.parentElement && $event.target.parentElement.classList.add('img-loaded')">
@@ -10387,7 +10419,7 @@
             <div class="info-modal">
                 <button class="info-modal-close" @click="showInfoModal = false"><i class="fas fa-times"></i></button>
                 <div class="info-modal-backdrop"
-                    :style="{ backgroundImage: infoModalData ? 'url(' + TMDB_BACKDROP_URL + infoModalData.backdrop_path + ')' : '' }">
+                    :style="{ backgroundImage: infoModalData ? 'url(' + String(TMDB_BACKDROP_URL).replace('/original', '/' + infoBgSize) + infoModalData.backdrop_path + ')' : '' }">
                 </div>
                 <div class="info-modal-content" v-if="infoModalData">
                     <div class="info-modal-poster">
@@ -10815,7 +10847,7 @@
                                     :class="{ active: liveChannelId === ch.id, 'live-dead': ch.ok === false }" @click="openLiveChannel(ch)">
                                     <div class="live-logo">
                                         <i class="fas fa-tv live-logo-fallback"></i>
-                                        <img v-if="ch.logo" :src="ch.logo" loading="lazy" decoding="async"
+                                        <img alt="" v-if="ch.logo" :src="ch.logo" loading="lazy" decoding="async"
                                             @error="$event.target.style.display = 'none'">
                                     </div>
                                     <div class="live-name">{{ ch.name }}</div>
@@ -13207,6 +13239,20 @@
         const TMDB_POSTER_SIZE = (window.devicePixelRatio >= 2 || window.innerWidth >= 1600) ? 'w500' : 'w342';
         let TMDB_IMG_URL = "/api/tmdb-image/" + TMDB_POSTER_SIZE;
         let TMDB_BACKDROP_URL = "/api/tmdb-image/original";
+        // 反代切换前的默认地址(测归属地的结果变了要能换回来,见 setupTmdbProxy)
+        const TMDB_DEFAULT_URLS = { base: TMDB_BASE_URL, img: TMDB_IMG_URL, backdrop: TMDB_BACKDROP_URL };
+        // 🖼️ 首页轮播大图按屏幕挑尺寸(原来一律 original:手机也要下 1~2MB,而它正是首屏最大内容 LCP 那张图):
+        //   轮播高 70vh(手机 55vh)、background-size:cover → 铺开的宽 = max(屏宽, 轮播高 × 16/9),再乘像素比(最多按 2 算)。
+        //   手机最多 w1280;平板 / 电脑 ≤1600 物理像素用 w1280,更大(2K 屏、高分屏笔记本)才用 original
+        const TMDB_HERO_SIZE = (function () {
+            try {
+                var w = window.innerWidth || 0, h = window.innerHeight || 0;
+                var phone = w <= 768;
+                var need = Math.max(w, h * (phone ? 0.55 : 0.7) * 16 / 9) * Math.min(window.devicePixelRatio || 1, 2);
+                if (need <= 975) return 'w780';
+                return (phone || need <= 1600) ? 'w1280' : 'original';
+            } catch (e) { return 'original'; }
+        })();
 
         // TMDB 反代配置现在通过环境变量 TMDB_PROXY_URL 配置
         // 详见 .env.example 和 cloudflare-tmdb-proxy.js
@@ -18087,6 +18133,8 @@
                     showDetail: false, currentGroup: null, currentSource: null,
                     episodeList: [], currentUrl: '', loadingDetail: false,
                     imageMap: {}, fallbackMap: {}, heroList: [], heroActiveIndex: 0,
+                    heroState: 'wait',   // 轮播:'wait' 等数据(占住高度,见 .hero-ph)/ 'ok' 有了 / 'none' 拿不到(撤掉占位)
+                    infoBgSize: (window.devicePixelRatio || 1) >= 2 ? 'w1280' : 'w780',   // 「更多信息」弹窗顶部背景图(框最宽 800px、半透明),不用原图
                     pastCompactThreshold: false,  // 滚动越过 400px(用于搜索框 compact)；仅阈值翻转时更新，避免每帧重渲染
                     hotList: [],
                     sitesMap: {},  // 缓存站点信息（用于客户端测速）
@@ -19302,9 +19350,9 @@
                             this.TMDB_BACKDROP_URL = "https://image.tmdb.org/t/p/original";
                         }
 
-                        // 如果配置了反代地址，进行 IP 检测并切换
+                        // 如果配置了反代地址，进行 IP 检测并切换(只决定大陆用户的轮播大图等走不走反代;最多等 0.4s,
+                        //   不再串行等 ip.sb → 搜狐 → Cloudflare(最坏 9s)才去拉轮播,见 setupTmdbProxy)
                         if (config.tmdb_proxy_url) {
-                            updateStatus('正在检测网络环境...');
                             await this.setupTmdbProxy(config.tmdb_proxy_url);
                         }
                     } catch (e) {
@@ -19327,9 +19375,13 @@
                         } catch (e) {
                             console.error('[InitApp] Lists 加载失败:', e);
                         }
-                    } else if (!TMDB_API_KEY) {
-                        console.warn('TMDB_API_KEY 未配置');
-                        updateStatus('⚠️ API 未配置');
+                    } else {
+                        // 这次不拉轮播(没配 TMDB / 试看中):撤掉占位,免得首页留一块空白;试看转正后 fetchHero 会再占上
+                        this.heroState = 'none';
+                        if (!TMDB_API_KEY) {
+                            console.warn('TMDB_API_KEY 未配置');
+                            updateStatus('⚠️ API 未配置');
+                        }
                     }
 
                     // 3. 移除 Loading 遮罩 (平滑过渡)
@@ -21164,8 +21216,39 @@
                 },
 
                 // 设置 TMDB 反代（针对大陆用户）
+                // 🌏 测归属地:大陆用户的轮播大图 / 搜索卡片海报走 TMDB 反代(proxyUrl)。原来要串行等 ip.sb → 搜狐 → Cloudflare
+                //   (各 3s,最坏 9s)测完才去拉轮播,首屏大图跟着晚。现在:上次的结果(本机存 1 天、同一个反代地址)先直接套上不等;
+                //   没存过最多等 0.4s;测完(不管多晚)套上新结果并存起来,下次直接用。测不出来(接口全挂)不存、不改
                 async setupTmdbProxy(proxyUrl) {
-                    let isCN = false;
+                    const GEO_KEY = 'donggua_geo_cn';
+                    const applyCN = (cn) => {
+                        if (cn) {
+                            TMDB_BASE_URL = proxyUrl + '/3';
+                            TMDB_IMG_URL = proxyUrl + '/t/p/' + TMDB_POSTER_SIZE;
+                            TMDB_BACKDROP_URL = proxyUrl + '/t/p/original';
+                        } else {
+                            TMDB_BASE_URL = TMDB_DEFAULT_URLS.base;
+                            TMDB_IMG_URL = TMDB_DEFAULT_URLS.img;
+                            TMDB_BACKDROP_URL = TMDB_DEFAULT_URLS.backdrop;
+                        }
+                    };
+                    let cached = null;
+                    try {
+                        const c = JSON.parse(localStorage.getItem(GEO_KEY) || 'null');
+                        if (c && c.p === proxyUrl && typeof c.cn === 'boolean' && Date.now() - (c.t || 0) < 24 * 3600 * 1000) cached = c.cn;
+                    } catch (e) { }
+                    if (cached !== null) applyCN(cached);
+                    const done = this._detectCN().then((cn) => {
+                        if (cn === null) return;   // 一个接口都没答上:保持现状
+                        applyCN(cn);
+                        if (cn) console.log('[IP检测] 检测到大陆IP，启用TMDB反代:', proxyUrl);
+                        try { localStorage.setItem(GEO_KEY, JSON.stringify({ cn, p: proxyUrl, t: Date.now() })); } catch (e) { }
+                    }).catch(() => { });
+                    if (cached === null) await Promise.race([done, new Promise(r => setTimeout(r, 400))]);
+                },
+                // 回 true(大陆,不含港澳台)/ false / null(接口全挂,判断不了)
+                async _detectCN() {
+                    let isCN = false, answered = false;
 
                     // 超时 fetch（fetch 原生不支持 timeout 选项，需用 AbortController）
                     const fetchWithTimeout = async (url, timeoutMs = 3000) => {
@@ -21186,6 +21269,7 @@
                         const res = await fetchWithTimeout('https://api.ip.sb/geoip', 3000);
                         if (res.ok) {
                             const data = await res.json();
+                            answered = true;
                             // 检查是否是中国大陆 (country_code = CN)
                             // ip.sb 返回: { "country_code": "CN", "country": "China", ... }
                             if (data.country_code === 'CN') {
@@ -21206,6 +21290,7 @@
                             const res = await fetchWithTimeout('https://pv.sohu.com/cityjson?ie=utf-8', 3000);
                             if (res.ok) {
                                 const text = await res.text();
+                                answered = true;
                                 // 响应格式: var returnCitySN = {"cip": "x.x.x.x", "cid": "...", "cname": "北京市"};
                                 const match = text.match(/cname\s*:\s*["']([^"']+)["']/);
                                 if (match) {
@@ -21227,6 +21312,7 @@
                                 const res = await fetchWithTimeout('https://www.cloudflare.com/cdn-cgi/trace', 3000);
                                 if (res.ok) {
                                     const text = await res.text();
+                                    answered = true;
                                     const matches = text.match(/loc=([A-Z]+)/);
                                     if (matches && matches[1] === 'CN') isCN = true;
                                 }
@@ -21236,14 +21322,7 @@
                         }
                     }
 
-                    if (isCN) {
-                        console.log('[IP检测] 检测到大陆IP，启用TMDB反代:', proxyUrl);
-                        TMDB_BASE_URL = proxyUrl + '/3';
-                        TMDB_IMG_URL = proxyUrl + '/t/p/' + TMDB_POSTER_SIZE;
-                        TMDB_BACKDROP_URL = proxyUrl + '/t/p/original';
-                    } else {
-                        console.log('[IP检测] 非大陆IP或检测完成，保持官方地址');
-                    }
+                    return answered ? isCN : null;
                 },
 
                 // 清理 HTML 标签
@@ -25296,6 +25375,9 @@
                 },
 
                 fetchHero() {
+                    // 占位(.hero-ph):还没有轮播就先占住高度;tmdbFetch 没有超时,12s 还没回来就撤掉占位(晚到的数据照样会显示)
+                    if (!this.heroList.length) this.heroState = 'wait';
+                    const guard = setTimeout(() => { if (!this.heroList.length) this.heroState = 'none'; }, 12000);
                     return tmdbFetch(`/api/tmdb-proxy?path=${encodeURIComponent('/trending/all/week')}`)
                         .then(res => res.json())
                         .then(data => {
@@ -25304,17 +25386,21 @@
                                     title: item.title || item.name,
                                     originalTitle: item.original_title || item.original_name || '',  // 原始标题（通常是英文）
                                     overview: item.overview || '精彩内容不容错过',
-                                    backdrop: `${TMDB_BACKDROP_URL}${item.backdrop_path}`,
+                                    // 按屏幕挑的尺寸(TMDB_HERO_SIZE),不再一律原图
+                                    backdrop: String(TMDB_BACKDROP_URL).replace('/original', '/' + TMDB_HERO_SIZE) + item.backdrop_path,
                                     rawData: item
                                 }));
                                 this.heroActiveIndex = 0;
                                 this.$nextTick(() => this.setupHeroIndicators());
                             }
+                            this.heroState = this.heroList.length ? 'ok' : 'none';
                         })
                         .catch(e => {
                             console.error('[Hero] 加载失败:', e);
+                            if (!this.heroList.length) this.heroState = 'none';
                             // 不抛出错误，允许 initApp 继续执行
-                        });
+                        })
+                        .finally(() => clearTimeout(guard));
                 },
 
                 // 轮播：监听 Bootstrap 切换事件同步当前页(给指示条高亮);手机端左右滑动 Bootstrap 触摸已自带
@@ -31422,15 +31508,18 @@
 
     <!-- Register Service Worker with Auto-Update -->
     <script data-cfasync="false">
+        // ♿ 页面主体标成 main 区域(读屏 / 无障碍检查要有一个 main);写在挂载之后,Vue 不会动容器上的属性。
+        //   杂志风首页里原来的 <main class="mag"> 已改成 <section>,免得 main 套 main
+        (function () { var a = document.getElementById('app'); if (a) a.setAttribute('role', 'main'); })();
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
                 navigator.serviceWorker.register('./sw.js')
                     .then(reg => {
-                        // 立即检查更新
-                        reg.update();
+                        // 已经装过的才立即检查更新(第一次装本来就是最新的);update() 失败(弱网 / 被打断)不报到控制台
+                        if (reg.active) reg.update().catch(() => { });
 
                         // 定期检查更新（每天一次）
-                        setInterval(() => reg.update(), 24 * 60 * 60 * 1000);
+                        setInterval(() => reg.update().catch(() => { }), 24 * 60 * 60 * 1000);
 
                         // 监听新版本安装
                         reg.addEventListener('updatefound', () => {
