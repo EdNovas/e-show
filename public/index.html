@@ -371,8 +371,7 @@
     <!-- 非关键 CSS (延迟加载) -->
     <link href="libs/css/animate.min.css" rel="stylesheet" media="print" onload="this.media='all'">
 
-    <!-- 关键脚本 (立即加载) -->
-    <script data-cfasync="false" src="libs/js/vue.global.prod.min.js"></script>
+    <!-- Vue 挪到了页面主体里(评论区组件脚本前面),不在页头挡首屏绘制 -->
 
     <!-- 非关键脚本 (延迟加载) -->
     <!-- 🧩 hls.js(补丁版)/ DPlayer / ad-clip-core / seek-preview 不在这里引:改成按需加载,见 <body> 开头的 window.dgLoadPlayerLibs -->
@@ -381,7 +380,10 @@
     <script data-cfasync="false" src="libs/js/ad-filter.js?v=4.1" defer></script>
     <script data-cfasync="false" src="libs/js/bootstrap.bundle.min.js" defer></script>
 
-    <style>
+    <!-- 带 data-dg-ext="名字" 的几段大样式 / 脚本(下面这段主样式,和页面最后的评论区 / 登录 / 短剧 / 主脚本):server.js 出首页时抽成
+         带指纹的外部文件 /assets/名字.指纹.css|js(见 lib/spa-assets.js),原位换成同步的外部样式表 / 外部脚本,顺序不变。
+         这几段里不要写站点地址(server.js 的 DEFAULT_SITE_URL,服务器按站点换地址,有它的块不抽);静态部署(Vercel)照旧整段内联 -->
+    <style data-dg-ext="main">
         /* 🎨 主题色板(design tokens)—— 全站颜色 / 圆角 / 字体都从这里取,主题 = <html data-theme="…"> 上换一套值。
            默认值 = 原来的暗色外观(逐个颜色对过,一模一样)。主题列表、各主题的值和额外样式在本 <style> 最后的「🎨 主题」段。
 
@@ -11164,7 +11166,10 @@
             </template>
         </section>
     </script>
-    <script data-cfasync="false">
+    <!-- Vue(同步脚本,不加 defer):不放页头,免得挡住加载页的首次绘制。要在下面几段组件 / 主脚本之前跑,
+         又要比页头里那些 defer 库先跑(defer 的等整页解析完才执行),所以放在这里 -->
+    <script data-cfasync="false" src="libs/js/vue.global.prod.min.js"></script>
+    <script data-cfasync="false" data-dg-ext="comments">
         window.DgComments = {
             template: '#tpl-dg-comments',
             props: { title: String, work: String, token: String, epName: String, epCount: Number, dmRev: Number },
@@ -11319,7 +11324,7 @@
     </script>
 
     <!-- Auth Verification Script (runs before Vue) -->
-    <script data-cfasync="false">
+    <script data-cfasync="false" data-dg-ext="auth">
         // Storage Keys
         const AUTH_STORAGE_KEY = 'emax_auth_hash';
         const AUTH_EXPIRY_KEY = 'emax_auth_expiry';
@@ -12331,7 +12336,7 @@
         });
     </script>
 
-    <script data-cfasync="false">
+    <script data-cfasync="false" data-dg-ext="shorts">
         // ========== 📱 短剧竖屏刷(DgShorts 组件,模板 #dg-shorts-tpl;根应用 openShorts / closeShorts 开关) ==========
         //   单独一个子组件:播放中频繁变的状态(加载圈/暂停/第几集)只重渲染这一小块,不碰首页那棵 ~600 张卡的大模板(perf-jank 铁律)。
         //   片库:/api/shorts/feed(lib/shorts-feed,服务器按片名去重、每部带 1~3 条 m3u8 线路)。
@@ -13376,7 +13381,7 @@
             },
         };
     </script>
-    <script data-cfasync="false">
+    <script data-cfasync="false" data-dg-ext="main">
         const { createApp, reactive } = Vue;
         // TMDb API 配置 (从服务端获取)
         let TMDB_API_KEY = "";

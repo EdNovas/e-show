@@ -1862,7 +1862,12 @@ async function renderSharePage(req, res, rawName) {
 //    别的(打开某部剧 / 片单 / 搜索…)放 seo.footerHtml(列表页 + 今天更新的几部)。最多记 SPA_HOSTS_MAX 份
 //    (没设 SITE_URL 时地址取自 Host 头,请求方可以乱填,不能无限记);同一时间只压一份。
 //    ?play= 的 canonical 每部剧不一样 → 不进缓存:拿缓存的整页换掉 canonical(没有落地页再加 noindex),再交给 compression 现压(和以前一样)
+//    📦 瘦身:index.html 一变,后台(异步)把打了 data-dg-ext 标记的大段 CSS / JS 抽成 /assets/<名字>.<指纹>.css|js(lib/spa-assets,
+//    去空白 + 预压 br / gzip,全在内存里),做好了才换掉 _spaCache.tpl(页面从 ~2.3MB 降到 ~250KB);没做好之前照发整段内联的新页面。
+//    外部文件一年 immutable;上一版的文件多留一份(改版那一刻已经拿到旧页面的浏览器还取得到),别的指纹一律 404 + no-store
 const _spaZlib = require('zlib');
+let spaAssets = null;
+try { spaAssets = require('./lib/spa-assets'); } catch (e) { spaAssets = null; console.warn('[SPA] lib/spa-assets 没加载上,首页照旧整段内联:', e.message); }
 const SPA_FILE = path.join(__dirname, 'public/index.html');
 const SPA_HOSTS_MAX = 8;
 const SPA_FOOT_TTL = 60 * 1000;   // 页底链接 / 首页片单(lib/seo 按自己的资料刷新,~10 分钟一换)隔这么久问一次,变了才重做整页
@@ -1871,7 +1876,9 @@ const SPA_ROBOTS = '<meta name="robots" content="index, follow">';
 // 首页的「状态」参数:带了这些就是 SPA 的某个状态(打开某部剧 / 片单 / 直播 / 搜索 / 扫码登录 / 求片),页底用 footerHtml;
 //   别的参数(?s= 分享码、?tv=0、utm_ / gclid 这类跟踪参数)不算,还是首页(canonical 本来就是首页)
 const SPA_STATE_RE = /^(play|ep|t|w|list|live|search|tvlogin|requests)$/;
-const _spaCache = { mtime: -1, size: -1, tpl: null, hosts: new Map(), busy: false };
+// raw = index.html 原文;tpl = 拿来拼页面的模板(抽好以后是换成外部文件的那份);gen 每读到一份新原文加一;
+// ext = 正在抽的那次(Promise);again = 抽的时候文件又变了,抽完再来一次;assets / oldAssets = 这一版 / 上一版的外部文件(文件名 → 内容)
+const _spaCache = { mtime: -1, size: -1, tpl: null, hosts: new Map(), busy: false, raw: null, gen: 0, ext: null, again: false, assets: new Map(), oldAssets: new Map() };
 // 把 s 里第一处 mark 换成 val;val 为空就原样不动(不用 String.replace:val 里的 $& / $' 会被当成替换模式)
 function _spaSwap(s, mark, val) {
     const i = val ? s.indexOf(mark) : -1;
@@ -1951,17 +1958,48 @@ function _spaBuild(tpl, siteUrl, foot, codes) {
     html = _spaSwap(html, '<!--DG_SEO_FOOT-->', foot);
     return html;
 }
-// home = 真首页(页底用 homeHtml);两种各记一份
-function _spaEntry(siteUrl, home) {
+// stat 一下 index.html,变了就重读(先用整段内联的新原文),再在后台抽外部文件
+function _spaLoad() {
     const st = fs.statSync(SPA_FILE);
     if (_spaCache.tpl === null || st.mtimeMs !== _spaCache.mtime || st.size !== _spaCache.size) {
         const buf = fs.readFileSync(SPA_FILE);
-        _spaCache.tpl = buf.toString('utf-8');
-        // 读的时候文件正在被覆盖(部署中)→ 长度对不上:这次照用,下次请求再读
+        _spaCache.tpl = _spaCache.raw = buf.toString('utf-8');
+        // 读的时候文件正在被覆盖(部署中)→ 长度对不上:这次照用,下次请求再读(读全了才抽)
         _spaCache.mtime = buf.length === st.size ? st.mtimeMs : -1;
         _spaCache.size = st.size;
         _spaCache.hosts.clear();
+        _spaCache.gen++;
+        if (_spaCache.mtime !== -1) _spaExtract();
     }
+}
+// 后台抽外部文件(同一时间只抽一份;抽的时候文件又变了 → 这份作废,抽完按最新的原文再抽一次)
+function _spaExtract() {
+    if (!spaAssets) return;
+    if (_spaCache.ext) { _spaCache.again = true; return; }
+    const gen = _spaCache.gen, t0 = Date.now();
+    _spaCache.ext = spaAssets.extract(_spaCache.raw, { avoid: [DEFAULT_SITE_URL, '<!--DG_SEO_'] }).then((r) => {
+        if (gen !== _spaCache.gen || !r) return;   // 文件又变了 / 没有打标记的块:照旧整段内联
+        _spaCache.oldAssets = _spaCache.assets;
+        _spaCache.assets = new Map(r.assets.map((a) => [a.file, a]));
+        _spaCache.tpl = r.tpl;
+        _spaCache.raw = null;   // 原文 2MB 多,用不着了(文件再变会重读)
+        _spaCache.hosts.clear();
+        const sum = (k) => r.assets.reduce((n, a) => n + a[k].length, 0);
+        console.log(`[SPA] 首页外部文件 ${r.assets.length} 个(${spaAssets.hasMinifier() ? '已去空白' : '没装 esbuild,未压缩'}):${Math.round(sum('buf') / 1024)}KB,br ${Math.round(sum('br') / 1024)}KB,页面 ${Math.round(Buffer.byteLength(r.tpl) / 1024)}KB,用时 ${Date.now() - t0}ms`);
+    }).catch((e) => {
+        console.warn('[SPA] 抽首页外部文件失败,照旧整段内联:', e && e.message);
+    }).finally(() => {
+        _spaCache.ext = null;
+        if (_spaCache.again) { _spaCache.again = false; _spaExtract(); }
+    });
+}
+// 外部文件:这一版 / 上一版里有就给
+function _spaAsset(file) {
+    return _spaCache.assets.get(file) || _spaCache.oldAssets.get(file) || null;
+}
+// home = 真首页(页底用 homeHtml);两种各记一份
+function _spaEntry(siteUrl, home) {
+    _spaLoad();
     const now = Date.now();
     const key = (home ? 'H ' : 'A ') + siteUrl, footOf = home ? _spaHome : _spaFoot;
     let e = _spaCache.hosts.get(key), foot = null;
@@ -2091,6 +2129,35 @@ app.get(['/', '/index.html'], async (req, res) => {
         res.sendFile(path.join(__dirname, 'public/index.html'));
     }
 });
+
+// 📦 首页抽出来的外部文件 /assets/<名字>.<指纹>.css|js(见上面 _spaExtract):从内存发,按 Accept-Encoding 发预压的 br / gzip。
+//    文件名里带内容指纹,内容永远不变 → 一年 immutable(Cloudflare 边缘和浏览器都存)。
+//    找不到(旧指纹 / 乱填)→ 404 + no-store:不然 Cloudflare 会把 404 存几分钟,那个节点上的人全都打不开首页。
+//    刚启动 / 刚改了 index.html 还在抽:等这一轮抽完再找一次(页面可能是重启前拿到的,指纹没变)
+app.get(/^\/assets\//, async (req, res) => {
+    const file = req.path.slice('/assets/'.length);
+    let a = null;
+    try {
+        _spaLoad();
+        a = _spaAsset(file);
+        if (!a && _spaCache.ext) { await _spaCache.ext.catch(() => { }); a = _spaAsset(file); }
+    } catch (e) { a = null; }
+    if (!a) {
+        res.set('Cache-Control', 'no-store');
+        return res.status(404).type('text/plain; charset=utf-8').send('Not Found');
+    }
+    res.set('Cache-Control', 'public, max-age=31536000, immutable');
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.vary('Accept-Encoding');
+    res.type(a.type);
+    const enc = _spaAccepts(req, 'br') ? 'br' : _spaAccepts(req, 'gzip') ? 'gzip' : '';
+    res.set('ETag', `"${a.hash}${enc === 'br' ? '-br' : enc ? '-gz' : ''}"`);   // express 遇到 If-None-Match 对上会回 304
+    if (!enc) return res.send(a.buf);
+    res.set('Content-Encoding', enc);   // compression 看到已经有 Content-Encoding 就不再压
+    return res.send(enc === 'br' ? a.br : a.gz);
+});
+// 启动就先抽一次(不等第一个访客):抽完之前首页照发整段内联的
+setImmediate(() => { try { _spaLoad(); } catch (e) { } });
 
 // 📱 安卓 App 下载页 /app、直链 /app.apk、/api/app/latest + 站长后台「App」页(/api/admin/app),见 lib/app-download。
 //    下载链接在后台填(安装包或 R2 的 latest.json);后台没保存过时只有 ednovas.video / 设了 APP_DOWNLOAD_JSON 的站默认开 ——

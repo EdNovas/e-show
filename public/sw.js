@@ -83,13 +83,92 @@ const IMAGE_HOSTS = [
 // 500张缓存估算占用 30MB 空间
 const MAX_IMAGE_CACHE = 500;
 
+// 📦 首页抽出来的外部文件 /assets/<名字>.<指纹>.css|js(server.js 出首页时从 index.html 抽的大段样式 / 脚本,见 lib/spa-assets.js):
+//    文件名带内容指纹,同一个地址内容永远不变 → 缓存优先(没有再走网络并存下)。
+//    外壳(./、./index.html)引用哪几个,就和外壳一起存:先把引用的文件存好,再换外壳,最后删掉两份外壳都不再引用的旧文件 ——
+//    顺序不能反:弱网下新外壳先写进去、旧文件删了、新文件又没下完,下次断网打开就是空壳。
+const ASSET_REF_RE = /(?:src|href)="(\/assets\/[A-Za-z0-9_.-]+\.(?:js|css))"/g;
+function shellAssets(html) {
+    const out = new Set();
+    let m;
+    ASSET_REF_RE.lastIndex = 0;
+    while ((m = ASSET_REF_RE.exec(String(html || '')))) out.add(m[1]);
+    return [...out];
+}
+// 同一个文件同时只下一次(页面自己要的 + 存外壳时补的):→ { r: 响应, stored: 存进缓存没有 };网络失败才 reject
+const _assetFill = new Map();
+function fillAsset(cache, key) {
+    let p = _assetFill.get(key);
+    if (!p) {
+        p = fetch(key).then(async r => {
+            let stored = false;
+            if (r && r.status === 200 && r.type !== 'opaque') {
+                try { await cache.put(key, r.clone()); stored = true; } catch (e) { }
+            }
+            return { r, stored };
+        });
+        _assetFill.set(key, p);
+        const done = () => _assetFill.delete(key);
+        p.then(done, done);
+    }
+    return p;
+}
+async function handleAsset(request) {
+    const key = new URL(request.url).pathname;
+    const cache = await caches.open(STATIC_CACHE);
+    const hit = await cache.match(key);
+    if (hit) return hit;
+    try {
+        const { r } = await fillAsset(cache, key);
+        return r.clone();
+    } catch (e) {
+        return new Response('', { status: 503 });   // 断网又没存过:页面上的 onerror 会重开一次
+    }
+}
+// 两份外壳(./、./index.html)都不再引用的 /assets/ 旧文件删掉
+async function pruneAssets(cache) {
+    const keep = new Set();
+    for (const k of ['./', './index.html']) {
+        const r = await cache.match(k);
+        if (r) shellAssets(await r.text()).forEach(p => keep.add(p));
+    }
+    const keys = await cache.keys();
+    await Promise.all(keys.map(req => {
+        const p = new URL(req.url).pathname;
+        return p.startsWith('/assets/') && !keep.has(p) ? cache.delete(req) : null;
+    }));
+}
+// 网络优先拿到的新外壳:引用的文件都存上了才写外壳(存不全就留着旧外壳 + 旧文件,它们是配套的),再清旧文件
+async function storeShell(cache, key, resp) {
+    const refs = shellAssets(await resp.clone().text());
+    const have = await Promise.all(refs.map(k => cache.match(k)));
+    const missing = refs.filter((k, i) => !have[i]);
+    if (missing.length) {
+        const got = await Promise.all(missing.map(k => fillAsset(cache, k)));
+        if (!got.every(x => x.stored)) return;
+    }
+    await cache.put(key, resp);
+    await pruneAssets(cache);
+}
+
 self.addEventListener('install', event => {
     // console.log('[SW] Installing v17...');
     event.waitUntil(
         caches.open(STATIC_CACHE)
-            .then(cache => {
+            .then(async cache => {
                 // console.log('[SW] Caching static assets');
-                return cache.addAll(STATIC_URLS);
+                await cache.addAll(STATIC_URLS);
+                // 📦 两份外壳引用的 /assets/ 文件一起存(断网打开时外壳和它那一版的脚本样式都在);存好了再删不再用的旧文件
+                const refs = new Set();
+                for (const k of ['./', './index.html']) {
+                    const r = await cache.match(k);
+                    if (r) shellAssets(await r.text()).forEach(p => refs.add(p));
+                }
+                const list = [...refs];
+                const have = await Promise.all(list.map(k => cache.match(k)));
+                const missing = list.filter((k, i) => !have[i]);
+                if (missing.length) await cache.addAll(missing);
+                await pruneAssets(cache);
             })
     );
     // 强制立即激活新版本，不等待旧版本关闭
@@ -146,6 +225,12 @@ self.addEventListener('fetch', event => {
     // ⑨ 电视版的脚本 / 样式(/tv/*.js|css,带内容指纹 ?v=):交给浏览器 HTTP 缓存,不进 SW(v45)
     if (url.origin === self.location.origin && url.pathname.startsWith('/tv/') && event.request.mode !== 'navigate' && /\.(js|css)$/.test(url.pathname)) return;
 
+    // 策略0:首页抽出来的外部文件 /assets/*(带内容指纹)- Cache First,没有再走网络并存下(见上面 handleAsset)
+    if (url.origin === self.location.origin && url.pathname.startsWith('/assets/') && event.request.method === 'GET') {
+        event.respondWith(handleAsset(event.request));
+        return;
+    }
+
     // 策略1：TMDB 图片 (包含官方域名和本地反代) - Cache First
     if (IMAGE_HOSTS.some(host => url.hostname.includes(host)) || url.pathname.startsWith('/api/tmdb-image')) {
         event.respondWith(handleImageRequest(event.request));
@@ -190,7 +275,9 @@ self.addEventListener('fetch', event => {
             const network = fetch(event.request).then(response => {
                 // ⚠️ 只缓存完整的 200 响应:206(分片)会让 cache.put 抛异常、opaque 无法校验 —— 一律跳过
                 if (response && response.status === 200 && response.type !== 'opaque' && !mayBeSharePage) {
-                    try { cache.put(key, response.clone()).catch(() => { }); } catch (e) { }
+                    // 📦 首页外壳:和它引用的 /assets/ 文件一起存(storeShell);别的页面照旧直接存
+                    if (key === './') { try { event.waitUntil(storeShell(cache, key, response.clone()).catch(() => { })); } catch (e) { } }
+                    else { try { cache.put(key, response.clone()).catch(() => { }); } catch (e) { } }
                 }
                 return response;
             });

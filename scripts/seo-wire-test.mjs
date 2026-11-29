@@ -416,7 +416,13 @@ if (NM) {
 
         // 预压 br / gzip + ETag
         const H = Object.assign({ 'User-Agent': UA.chrome }, CANON_HOST);
+        // 📦 服务器启动后在后台把大段 CSS / JS 抽成 /assets/ 外部文件(lib/spa-assets),抽好之前发的是整段内联的页面:先等它换好,下面比较的才是同一份
+        for (let i = 0; i < 150; i++) {
+            if ((await get('/', Object.assign({ 'Accept-Encoding': 'identity' }, H))).text.includes(' src="/assets/main.')) break;
+            await sleep(100);
+        }
         const plain = await get('/', Object.assign({ 'Accept-Encoding': 'identity' }, H));
+        ok(plain.text.includes(' src="/assets/main.') && plain.text.includes('<link rel="stylesheet" href="/assets/main.'), '首页的大段 CSS / JS 已抽成 /assets/ 外部文件');
         ok(plain.status === 200 && !plain.headers['content-encoding'] && plain.text.includes('<div id="app" v-cloak>'), '不收压缩 → 原文');
         let br = null;
         for (let i = 0; i < 100 && !br; i++) {
