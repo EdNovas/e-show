@@ -5,7 +5,9 @@
 //  ② 片库:追剧日历 + TMDB 排期 + 片名索引 → 候选 → TMDB 认片(额度、优先级)→ seo_title
 //  ③ 页面:落地页 title / canonical / JSON-LD(无 aggregateRating / VideoObject)/ 分集链接;404 / 503;冷 1 次热 0 次;
 //     分集页只在有中文简介时出;Googlebot 与浏览器拿到同一份;title / description 不出现「免费 / 无广告」
-//  ④ 列表页 /today、/category 翻页;⑤ 站点地图索引 + 子图(格式、条数、主机);⑥ canonicalForPlaySync / footerHtml;⑦ 过期的详情先用着、TMDB 出错 6 小时后重试;⑧ 没有 sqlite / TMDB 时退化
+//  ④ 列表页 /today、/category 翻页;⑤ 站点地图索引 + 子图(格式、条数、主机);⑤½ 片库里没有的 id 现查(能播 → 200 + 进下一次站点地图;
+//     不能播 → 404 且再来不花 TMDB;额度用完 / TMDB 出错 → 503;同名别的版本 / 类型对不上不认);⑥ canonicalForPlaySync / footerHtml;
+//  ⑦ 过期的详情先用着、TMDB 出错 6 小时后重试;⑧ 没有 sqlite / TMDB 时退化
 // 改 lib/seo 后必跑。
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -97,6 +99,7 @@ const SEARCH = {
     '流浪地球2': [mv(201, '流浪地球2', '2023-01-22')],
     '红楼梦': [tv(300, '红楼梦', '1987-01-01', { popularity: 90 }), tv(301, '红楼梦', '2010-09-05'), mv(302, '红楼梦', '1944-01-01')],
     '雪中悍刀行': [tv(601, '雪中悍刀行<>&"', '2021-12-15', { original_name: '雪中悍刀行' })],
+    '陈情令': [tv(90761, '陈情令', '2019-06-27', { popularity: 80 }), mv(90762, '陈情令之乱魄', '2020-05-07')],
     '沉默的真相': [tv(401, '沉默的真相', '2020-10-14')],
     '寻找': [tv(701, '寻找', '2010-01-01'), mv(702, '寻找', '2015-01-01')],
 };
@@ -130,6 +133,16 @@ const DETAIL = {
     },
     '/tv/301': { id: 301, name: '红楼梦', original_name: '红楼梦', overview: '新版红楼梦。', first_air_date: '2010-09-05', poster_path: '/hlm.jpg', number_of_seasons: 1, number_of_episodes: 50, seasons: [{ season_number: 1, episode_count: 50 }] },
     '/tv/601': { id: 601, name: '雪中悍刀行<>&"', original_name: '雪中悍刀行', overview: '徐凤年的江湖。', first_air_date: '2021-12-15', number_of_seasons: 1, number_of_episodes: 38, seasons: [{ season_number: 1, episode_count: 38 }] },
+    // 下面这些片库里一开始没有(现查用)
+    '/tv/90761': {
+        id: 90761, name: '陈情令', original_name: '陈情令', overview: '魏无羡与蓝忘机携手探寻十六年前的往事真相。', first_air_date: '2019-06-27', poster_path: '/cql.jpg',
+        genres: [{ id: 18, name: '剧情' }], number_of_seasons: 1, number_of_episodes: 50, seasons: [{ season_number: 1, episode_count: 50 }], origin_country: ['CN'],
+        last_episode_to_air: { season_number: 1, episode_number: 50, air_date: '2019-08-07' },
+    },
+    '/tv/104': { id: 104, name: '未上架剧', original_name: '未上架剧', overview: '资源站还没有的剧。', first_air_date: '2026-12-01', number_of_seasons: 1, seasons: [{ season_number: 1, episode_count: 10 }] },
+    '/tv/300': { id: 300, name: '红楼梦', original_name: '红楼梦', overview: '87 版红楼梦。', first_air_date: '1987-01-01', number_of_seasons: 1, number_of_episodes: 36, seasons: [{ season_number: 1, episode_count: 36 }] },
+    '/tv/701': { id: 701, name: '寻找', original_name: '寻找', overview: '一部叫寻找的剧。', first_air_date: '2010-01-01', number_of_seasons: 1, number_of_episodes: 20, seasons: [{ season_number: 1, episode_count: 20 }] },
+    '/movie/702': { id: 702, title: '寻找', original_title: '寻找', overview: '一部叫寻找的电影。', release_date: '2015-01-01', runtime: 90 },
 };
 async function tmdbGet(p, params) {
     T.calls.push(p + (params && params.query ? ' ' + params.query : ''));
@@ -207,9 +220,10 @@ try {
     ok(cand('未上架剧').st !== 'ok' && !title('tv', 104), '只在排期里、资源站没有的不进片库');
     ok(cand('寻找').st === 'amb', '寻找:不知道年份又同名两部 → amb', cand('寻找'));
     ok(cand('家').st !== 'ok' && !T.calls.some((c) => c.endsWith(' 家')), '一个字的片名不搜');
-    ok(!cand('某伦理片').nk && !cand('老剧').nk && !cand('某短剧').nk, '伦理 / 两年前 / 短剧 不进候选');
+    ok(!cand('某伦理片').nk && !cand('某短剧').nk, '伦理 / 短剧 不进候选');
+    ok(cand('老剧').play === 1 && cand('老剧').src === 'ti' && cand('老剧').st === 'none', '三年前更新的老剧也进候选、照样去认(不再只要近两年)', cand('老剧'));
     ok(cand('某新剧').st === 'none', 'TMDB 搜不到 → none');
-    ok(T.calls.filter((c) => c.startsWith('/search/multi')).length === 8, '搜索次数:同一个基础片名只搜一次(庆余年 / 庆余年第二季),排期直认 / 一个字的不花', T.calls.filter((c) => c.startsWith('/search/multi')));
+    ok(T.calls.filter((c) => c.startsWith('/search/multi')).length === 9, '搜索次数:同一个基础片名只搜一次(庆余年 / 庆余年第二季),排期直认 / 一个字的不花', T.calls.filter((c) => c.startsWith('/search/multi')));
     const qyn = title('tv', 102);
     ok(qyn && qyn.play === '庆余年第二季' && qyn.cat === 'tv' && qyn.name === '庆余年', 'seo_title:主播放名 = 最近更新的那条', qyn);
     ok(title('tv', 103) && title('tv', 103).cat === 'variety', '奔跑吧分类 = 综艺');
@@ -237,6 +251,27 @@ try {
         s2.stop();
     }
 
+    console.log('② 片名索引候选:不论多老;几个站都有的排前面,同样多再按最近更新');
+    {
+        const db3 = new Database(':memory:');
+        const ti3 = createTitleIndex({ dbFile: ':memory:', sites: () => [], httpGet: async () => '', log: () => { } });
+        const ins3 = ti3._db().prepare('INSERT INTO ti_titles (site, vod_id, name, norm, tname, t) VALUES (?, ?, ?, ?, ?, ?)');
+        const T3 = (site, vid, name, t) => ins3.run(site, vid, name, tiNorm(name), '国产剧', t);
+        T3('a', '1', '陈情令', Date.UTC(2019, 7, 1)); T3('b', '1', '陈情令', Date.UTC(2019, 7, 1)); T3('c', '1', '陈情令', Date.UTC(2019, 7, 2));
+        T3('a', '2', '两站剧', NOW - 100 * DAY); T3('c', '2', '两站剧', NOW - 90 * DAY);
+        T3('a', '3', '一站新剧', NOW - DAY);
+        T3('b', '4', '一站旧剧', NOW - 400 * DAY);
+        T3('b', '5', '一站坏时间', -5e12);
+        const q3 = [];
+        const s3b = createSeo({ db: () => db3, tmdbGet: async (p, x) => { q3.push(x && x.query); return { results: [] }; }, getSiteUrl: () => SITE, titleIndex: ti3, now: () => now, opts: Object.assign({}, OPTS, { tiKeep: 3, dailyBudget: 2 }) });
+        await s3b.tick();
+        const rows = db3.prepare('SELECT nk, n, t FROM seo_cand ORDER BY pri DESC').all();
+        ok(rows.map((r) => r.nk).join() === '陈情令,两站剧,一站新剧', '留前 tiKeep 个:2019 年的三站剧排第一,两站 > 一站,一站里新的挤掉旧的', rows);
+        ok(rows[0].n === 3 && rows[0].t === Date.UTC(2019, 7, 2) + 12 * 3600e3 && rows[1].n === 2, '几个站 / 最近更新时刻记对', rows);
+        ok(q3.join() === '陈情令,两站剧', '按这个顺序去认(每天 2 次额度)', q3);
+        s3b.stop(); ti3.stop();
+    }
+
     console.log('③ 落地页');
     seo._clearCaches();
     T.calls = [];
@@ -247,7 +282,7 @@ try {
         ok(titleOf(h) === '繁花（2023）全集在线观看 - 更新至第12集 | E视界', 'title:更新至第N集(追剧日历)', titleOf(h));
         ok(canonOf(h) === SITE + '/tv/101', 'canonical = SITE_URL 主机', canonOf(h));
         ok(fh.headers.get('cache-control') === 'public, max-age=600, s-maxage=86400, stale-while-revalidate=86400', 'Cache-Control', fh.headers.get('cache-control'));
-        ok(!/免费|无广告/.test(titleOf(h)) && !/免费|无广告/.test(descOf(h)) && descOf(h).length > 0 && Array.from(descOf(h)).length <= 120, 'title / description 没有「免费 / 无广告」,≤ 120 字', descOf(h));
+        ok(!/免费|无广告/.test(titleOf(h)) && descOf(h).startsWith('免费在线观看《繁花》全集，更新至第12集。') && !/免费/.test(descOf(h).slice(6)) && !/无广告/.test(descOf(h)) && Array.from(descOf(h)).length <= 120, 'title 没有「免费 / 无广告」;description 开头「免费在线观看《名》全集，更新至第N集。」、后面简介滤掉免费 / 无广告,≤ 120 字', descOf(h));
         const ld = ldOf(h);
         const g = ld[0] && ld[0]['@graph'];
         ok(g && g[0]['@type'] === 'TVSeries' && g[0].numberOfEpisodes === 30 && g[0].numberOfSeasons === 1 && g[0].url === SITE + '/tv/101', 'JSON-LD TVSeries', g && g[0]);
@@ -293,9 +328,14 @@ try {
     {
         T.calls = [];
         const a = await get('/tv/999'), b = await get('/movie/101'), c = await get('/tv/0101'), d = await get('/tv/104');
-        ok(a.status === 404 && b.status === 404 && c.status === 404 && d.status === 404, '片库里没有 / 类型不对 / 前导 0 → 404', [a.status, b.status, c.status, d.status]);
+        ok(a.status === 404 && b.status === 404 && c.status === 404 && d.status === 404, 'TMDB 没这部 / 类型不对 / 前导 0 / 资源站没有(只在排期里)→ 404', [a.status, b.status, c.status, d.status]);
         ok(!a.headers.get('location') && /noindex/.test(a.body) && a.body.includes('href="/today"'), '404 是真 404(不跳转),页面带列表页链接');
-        ok(T.calls.length === 0, '404 不请求 TMDB', T.calls);
+        ok(T.calls.join() === '/tv/999,/movie/101,/tv/104', '片库里没有的现查:每个最多 1 次 TMDB 详情(资源站一个同名都没有就不搜);前导 0 不查', T.calls);
+        seo._clearCaches();
+        T.calls = [];
+        const a2 = await get('/tv/999'), b2 = await get('/movie/101'), d2 = await get('/tv/104');
+        ok(a2.status === 404 && b2.status === 404 && d2.status === 404 && T.calls.length === 0, '再来一次(清掉内存缓存也一样):还是 404、0 次 TMDB', [a2.status, b2.status, d2.status, T.calls]);
+        ok(db.prepare("SELECT count(*) AS n FROM seo_miss WHERE k IN ('tv:999', 'movie:101', 'tv:104')").get().n === 3 && !title('tv', 104), '认不出的记进 seo_miss;不进片库');
     }
     {
         db.prepare("DELETE FROM seo_tmdb WHERE k = 'movie:201'").run();
@@ -327,7 +367,7 @@ try {
         const r = await get('/tv/101/1/1');
         const g = ldOf(r.body)[0]['@graph'];
         ok(r.status === 200 && titleOf(r.body) === '繁花 第1集 在线观看 | E视界', '分集页 title', titleOf(r.body));
-        ok(canonOf(r.body) === SITE + '/tv/101/1/1' && descOf(r.body).startsWith('九十年代初的上海'), '分集页 canonical / description');
+        ok(canonOf(r.body) === SITE + '/tv/101/1/1' && descOf(r.body).startsWith('免费在线观看《繁花》第1集。九十年代初的上海'), '分集页 canonical / description');
         ok(g[0]['@type'] === 'TVEpisode' && g[0].episodeNumber === 1 && g[0].partOfSeries['@type'] === 'TVSeries' && g[0].partOfSeries.url === SITE + '/tv/101' && g[0].partOfSeason.seasonNumber === 1, 'JSON-LD TVEpisode + partOfSeries', g[0]);
         ok(r.body.includes('href="/tv/101/1/3"') && r.body.includes('href="/tv/101#eps"') && r.body.includes('href="/?play=' + enc('繁花') + '&amp;ep=' + enc('第1集') + '"'), '下一集(跳过没简介的第 2 集)/ 回落地页 / 播放这一集');
         const s2 = await get('/tv/102/2/2');
@@ -382,6 +422,69 @@ try {
         ok(lm && Date.parse(lm[1]) === NOW - 3600e3, '落地页 lastmod = 资源站最近更新时刻', lm && lm[1]);
     }
 
+    console.log('⑤½ 片库里没有的 id:现查');
+    {
+        ok(!(await get('/sitemaps/titles-1.xml')).body.includes('/tv/90761'), '现查前:站点地图里没有《陈情令》');
+        // 片名索引里有(2019 年 / 2023 年更新过,两个站),但后台还没排到:不在 seo_cand 里
+        TI('s1', '20', '陈情令', '国产剧', Date.UTC(2019, 7, 1));
+        TI('s2', '21', '陈情令', '国产剧', Date.UTC(2023, 8, 22));
+        TI('s1', '22', '陈情令之乱魄', '剧情片', Date.UTC(2020, 4, 7));
+        ok(!cand('陈情令').nk, '《陈情令》还不在候选里');
+        T.calls = [];
+        const r = await get('/tv/90761', GOOGLEBOT);
+        ok(r.status === 200 && titleOf(r.body) === '陈情令（2019）全集在线观看 | E视界' && canonOf(r.body) === SITE + '/tv/90761', '能播、没认过的 id → 200 落地页', [r.status, titleOf(r.body)]);
+        ok(r.body.includes('href="/?play=' + enc('陈情令') + '">▶ 立即播放'), '播放按钮用资源站片名');
+        ok(T.calls.join() === '/tv/90761,/search/multi 陈情令', '现查:详情 1 次 + 没搜过的同名搜 1 次', T.calls);
+        const t1 = title('tv', 90761);
+        ok(t1 && t1.name === '陈情令' && t1.year === 2019 && t1.cat === 'tv' && t1.play === '陈情令' && t1.gone === 0 && t1.t === Date.UTC(2023, 8, 22), '写进 seo_title(lastmod = 资源站最近更新)', t1);
+        ok(cand('陈情令').st === 'ok' && cand('陈情令').mid === 90761 && cand('陈情令').src === 'ondemand' && cand('陈情令').n === 2 && !cand('陈情令之乱魄').nk,
+            'seo_cand 记为现查认出(ondemand);只是开头一样的「陈情令之乱魄」不算', [cand('陈情令'), cand('陈情令之乱魄')]);
+        T.calls = [];
+        const r2 = await get('/tv/90761');
+        seo._clearCaches();
+        const r3 = await get('/tv/90761');
+        ok(r2.status === 200 && r3.status === 200 && T.calls.length === 0, '再来:0 次 TMDB(片库里已经有了)', T.calls);
+        now = NOW + 3601e3;   // 站点地图 1 小时重算一次
+        const sm = await get('/sitemaps/titles-1.xml'), ct = await get('/category/tv');
+        ok(sm.body.includes('<loc>' + SITE + '/tv/90761</loc>') && ct.body.includes('href="/tv/90761"'), '下一次重算的站点地图 / 分类页带上它', sm.body.slice(0, 600));
+        now = NOW;
+
+        // 同名的别的版本:资源站的「红楼梦」写了 2010 年、已认成 301 → 87 版(300)不认,也不用搜
+        T.calls = [];
+        const h = await get('/tv/300');
+        ok(h.status === 404 && T.calls.join() === '/tv/300' && !title('tv', 300), '同名别的版本(资源站那部认成了 2010 版)→ 404,不搜', T.calls);
+        // 《寻找》:同名一部剧一部电影(后台分不清),资源站放在「国产剧」→ 电影不认、剧认(用后台搜过的结果,不再搜)
+        T.calls = [];
+        const m7 = await get('/movie/702'), t7 = await get('/tv/701');
+        ok(m7.status === 404 && t7.status === 200 && T.calls.join() === '/movie/702,/tv/701', '资源站分类是剧:同名电影 404、剧 200,不再搜', [m7.status, t7.status, T.calls]);
+        ok(cand('寻找').st === 'ok' && cand('寻找').mtype === 'tv' && cand('寻找').mid === 701 && !!title('tv', 701) && !title('movie', 702), '《寻找》记到剧 701', cand('寻找'));
+
+        // 查不清:额度用完 / TMDB 出错 → 503(不是 404),也不记成认不出
+        const mk = (o2) => {
+            const s = createSeo({ db: () => db, tmdbGet, getSiteUrl: () => SITE, escapeHtml, updateCalendar: cal, titleIndex: ti, now: () => now, opts: Object.assign({}, OPTS, o2) });
+            const a = express(); s.install(a);
+            return new Promise((ok2) => {
+                const sv = a.listen(0, '127.0.0.1', () => ok2({ s, sv, get: async (p) => { const x = await fetch('http://127.0.0.1:' + sv.address().port + p); return { status: x.status, headers: x.headers, body: await x.text() }; } }));
+            });
+        };
+        for (const [o2, label] of [[{ fgDaily: 0 }, '页面额度用完'], [{ odDaily: 0 }, '现查每天的额度用完'], [{ odPerMin: 0 }, '现查每分钟的额度用完']]) {
+            const x = await mk(o2);
+            T.calls = [];
+            const r5 = await x.get('/tv/90763');
+            ok(r5.status === 503 && r5.headers.get('retry-after') === '120' && T.calls.length === 0, label + ' → 503 + Retry-After,不请求 TMDB', [r5.status, T.calls]);
+            x.sv.close(); x.s.stop();
+        }
+        T.fail = true;
+        const f5 = await get('/tv/90763');
+        T.fail = false;
+        ok(f5.status === 503 && !db.prepare("SELECT 1 AS x FROM seo_miss WHERE k = 'tv:90763'").get(), 'TMDB 出错 → 503,不记成认不出', f5.status);
+        T.calls = [];
+        const g5 = await get('/tv/90763');
+        ok(g5.status === 404 && T.calls.join() === '/tv/90763', 'TMDB 好了再来:真没有 → 404', [g5.status, T.calls]);
+        ok(seo.status().misses >= 5, 'status() 带认不出的条数', seo.status().misses);
+        seo._clearCaches();
+    }
+
     console.log('⑥ canonicalForPlaySync / footerHtml');
     {
         seo._clearCaches();
@@ -421,6 +524,7 @@ try {
         now += 7 * 3600e3;
         await seo.tick();
         ok(cand('新剧甲').st === 'ok' && cand('新剧甲').mid === 801, '过了 6 小时重试成功', cand('新剧甲'));
+        ok(cand('陈情令').src === 'ondemand' && cand('陈情令').st === 'ok' && cand('陈情令').mid === 90761 && seo.status().ondemand === 2, '片名索引又扫了一遍:现查认出的记号 / 认片结果都还在', [cand('陈情令'), seo.status().ondemand]);
         now = NOW;
         seo._clearCaches();
     }
