@@ -20,7 +20,7 @@
     TV.screen('home', function (params) {
         // 顶栏标签可以横着划(手机竖屏放不下 8 个标签,以前「我的」被挤出屏幕、手机上开了电视版就关不掉)
         var toWeb = TV.isPhone && TV.canRunWeb();
-        var h = '<div class="hm' + (TV.isPhone ? ' hm-ph' : '') + '"><div class="top"><div class="logo"><img src="/icon.png" alt=""><b>E</b>视界</div><div class="tabs sx" data-fg="tabs">';
+        var h = '<div class="hm' + (TV.isPhone ? ' hm-ph' : '') + '"><div class="top"><div class="logo"><img src="/libs/img/logo-128.jpg" alt=""><b>E</b>视界</div><div class="tabs sx" data-fg="tabs">';
         TV.each(TABS, function (t) {
             h += '<div class="tab f' + (t.k === 'home' ? ' on' : '') + '" data-tab="' + t.k + '">' + (t.ic ? '<span class="ic">' + t.ic + '</span>' : '') + t.t + '</div>';
         });

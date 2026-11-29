@@ -8,7 +8,7 @@
     <!-- 和网页版一样不带 Referer(有的资源站 / Kazumi 直链看 Referer 拒绝) -->
     <meta name="referrer" content="no-referrer">
     <title>E视界 电视版</title>
-    <link rel="icon" href="/icon.png" type="image/png">
+    <link rel="icon" href="/libs/img/favicon-64.png" type="image/png">
     <!-- 电视版:遥控器为主的简洁界面。只用 ES5 + 老内核认识的 CSS(见 scripts/tv-compat-test.mjs),
          斐讯 T1 这类 Android 7 盒子自带的 WebView(≈Chrome 52)也要能跑。__TVV__ 由服务器换成 public/tv 文件的指纹 -->
     <link rel="stylesheet" href="/tv/tv.css?v=__TVV__">
@@ -20,7 +20,7 @@
     </style>
 </head>
 <body>
-    <div id="app"><div class="boot" id="tv-boot"><img src="/icon.png" alt=""><div>E视界 · 正在启动</div><div class="err" id="tv-boot-err"></div></div></div>
+    <div id="app"><div class="boot" id="tv-boot"><img src="/libs/img/logo-128.jpg" alt=""><div>E视界 · 正在启动</div><div class="err" id="tv-boot-err"></div></div></div>
     <script>
         // 启动看门狗:脚本出错或者 15 秒还没起来,把原因写在屏幕上(别再让人对着转圈干等)
         (function () {

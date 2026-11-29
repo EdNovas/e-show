@@ -43,7 +43,8 @@
 //      预缓存评论区的剧集键脚本 libs/js/ucomm-key.js?v=1(defer,和页面同一个 ?v=)。
 // v45: 首页加了启动检测(老内核 / 电视 → 电视版 /tv/),升版让 install 重新预缓存外壳(老盒子上 4s 竞速输了会回旧外壳,又卡在「正在初始化」);
 //      电视版 /tv/ 的页面按 './tv/' 一份存(不按 ?参数 分开存),它的脚本 / 样式不进 SW(带指纹 ?v=,浏览器自己缓存)。
-const CACHE_VERSION = 'v45';
+// v47: 页内小图标换成 libs/img/logo-128.jpg + favicon-64.png(主线没有 v46,直接从 v45 跳到 v47;icon.png 是 2048x2048、约 400KB 的大图,不再预缓存;通知图标 / 分享卡片照旧用它)。
+const CACHE_VERSION = 'v47';   // v47: 预缓存小图标代替 icon.png
 const STATIC_CACHE = 'donggua-static-' + CACHE_VERSION;
 const IMAGE_CACHE = 'donggua-images-' + CACHE_VERSION;
 const LIVE_IMG_CACHE = 'donggua-live-img-' + CACHE_VERSION;   // 📺 直播台标(跨域，多域名)
@@ -54,7 +55,8 @@ const STATIC_URLS = [
     './',
     './index.html',
     './manifest.json',
-    './icon.png',
+    './libs/img/logo-128.jpg',
+    './libs/img/favicon-64.png',
     './libs/css/bootstrap.min.css',
     './libs/css/animate.min.css',
     './libs/css/fontawesome.min.css',

@@ -10,7 +10,7 @@
     TV.screen('login', function (params) {
         var el = TV.el(
             '<div class="lg">' +
-            '<div class="lg-brand"><img src="/icon.png" alt=""><b>E</b>视界</div>' +
+            '<div class="lg-brand"><img src="/libs/img/logo-128.jpg" alt=""><b>E</b>视界</div>' +
             '<div class="lg-cols">' +
             '  <div class="lg-qr"><div class="lg-t">手机扫码登录</div><div class="lg-qrbox"></div><div class="lg-qrst dim">正在生成二维码…</div>' +
             '    <div class="lg-tip">用手机相机或浏览器扫一扫,在手机上确认就登录好了<br>(手机上先登录 E视界)</div></div>' +
