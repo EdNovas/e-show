@@ -363,7 +363,10 @@
 
     <!-- 关键 CSS (优先加载) -->
     <link href="libs/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="libs/css/fontawesome.min.css">
+    <!-- Font Awesome 只引主站用到的子集(完整版 147KB 字体 + 100KB 样式表太大);页面加了新图标要跑 node scripts/build-fa-subset.mjs,它会一起改这里和 sw.js 的 ?v= -->
+    <!-- 图标字体跟 HTML 一起开始下,不用等样式表到了、Vue 挂载后才发现要它;href 要和 fa-sub.css 里 @font-face 的地址一字不差(含 ?v=),不然会下两遍 -->
+    <link rel="preload" href="libs/webfonts/fa-solid-sub.woff2?v=18540541" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="libs/css/fa-sub.css?v=ebfa0ec2">
 
     <!-- 非关键 CSS (延迟加载) -->
     <link href="libs/css/animate.min.css" rel="stylesheet" media="print" onload="this.media='all'">
