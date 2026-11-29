@@ -4914,14 +4914,29 @@ app.post('/api/auth/v2board', async (req, res) => {
                     return res.json({ success: false, message: waitMsg });
                 }
                 if (status === 422 || status === 403) {
-                    // 翻译常见 v2board 英文错误
-                    let translated = msg;
-                    if (msg.includes('The given data was invalid') || msg.includes('invalid')) {
+                    // 422 = 面板的表单校验没过(比如「密码必须大于 8 个字符」「邮箱格式不正确」),面板 errors 里有中文原因 → 原样告诉用户;
+                    //   以前一律翻成「邮箱或密码错误」,密码只有 6 位的用户怎么输都以为是密码记错了
+                    const errs = err.response.data && err.response.data.errors;
+                    let detail = '';
+                    if (errs && typeof errs === 'object') {
+                        for (const k of Object.keys(errs)) {
+                            const v = Array.isArray(errs[k]) ? errs[k][0] : errs[k];
+                            if (typeof v === 'string' && v.trim()) { detail = v.trim().slice(0, 80); break; }
+                        }
+                    }
+                    // 面板给的是英文就翻一下常见的,其余照旧当作邮箱或密码错误
+                    if (detail && !/[\u4e00-\u9fa5]/.test(detail)) {
+                        detail = /password/i.test(detail) ? (/(\d+)/.test(detail) ? `密码至少要 ${detail.match(/(\d+)/)[1]} 位` : '密码格式不对')
+                            : /email/i.test(detail) ? '邮箱格式不正确' : '';
+                    }
+                    let translated = detail || msg;
+                    if (!detail && (msg.includes('The given data was invalid') || msg.includes('invalid'))) {
                         translated = '邮箱或密码错误';
-                    } else if (msg.includes('email')) {
+                    } else if (!detail && msg.includes('email')) {
                         translated = '邮箱格式不正确';
                     }
-                    return res.json({ success: false, message: translated });
+                    if (detail) console.log(`[V2Board] 面板拒绝登录表单: ${detail}`);
+                    return res.json({ success: false, message: translated || '邮箱或密码错误' });
                 }
                 // 请求已达 v2board 服务器但返回未知错误，不继续尝试其他域名（避免累加失败计数）
                 return res.json({ success: false, message: msg || `服务器错误 (${status})` });
