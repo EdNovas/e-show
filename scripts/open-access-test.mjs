@@ -7,7 +7,8 @@
 //  ⑤ /api/auth/verify(两个后端):绝不回不带 passwordHash 的 success:true;没配访问密码 → 失败
 //  ⑥ 真服务器端到端(机场面板用进程内 axios 桩答,不碰外网):四种配置下的 /api/auth/check、扫码登录开没开、片头标记要不要令牌、
 //     大家都在看要不要令牌、没配密码的站有人登过机场账号后片头标记不再突然要令牌
-// 改 OPEN_ACCESS、/api/auth/*、aiCaller、各模块的 authRequired 后必跑。
+//  ⑦ 后台随时开关(site_settings.open_access 盖过环境变量,不用重启)+ /api/auth/check 记访客、/api/auth/verify 只在真登录时记登录
+// 改 OPEN_ACCESS / openAccessOn、/api/auth/*、aiCaller、各模块的 authRequired 后必跑。后台「开放 / SEO」页本身见 scripts/growth-test.mjs
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -41,7 +42,8 @@ const ENV_OFF = [undefined, '', ' ', '0', ' 0 ', 'false', 'FALSE', 'no', 'off'];
 // ---------- server.js 的几段 ----------
 const S = {
     envFlag: one(SJ, /const envFlag = [^\n]*;/),
-    open: one(SJ, /const OPEN_ACCESS = envFlag\('OPEN_ACCESS'\);/),
+    open: one(SJ, /const OPEN_ACCESS_ENV = envFlag\('OPEN_ACCESS'\);/),
+    openFn: one(SJ, /function openAccessOn\(\) \{[\s\S]*?\n\}/),
     v2b: one(SJ, /const V2BOARD_LOGIN = (?:true|false);/),
     acc: one(SJ, /function accountsExist\(\) \{[^\n]*\}/),
     wall: one(SJ, /function wallOn\(\) \{[^\n]*\}/),
@@ -71,11 +73,13 @@ function serverPieces(env, passwords, opt) {
     const MAP = Object.create(null);
     passwords.forEach((p, index) => { MAP[sha(p)] = { index, syncEnabled: index > 0 }; });
     for (const t of opt.dyn || []) MAP[t] = { index: -1, syncEnabled: true };
-    const code = [S.envFlag, S.open, S.v2b, S.acc, S.wall, S.own, S.ai,
+    const code = [S.envFlag, S.open, S.openFn, S.v2b, S.acc, S.wall, S.own, S.ai,
         "const routes = Object.create(null); const app = { get: (p, h) => { routes['GET ' + p] = h; }, post: (p, h) => { routes['POST ' + p] = h; } };",
-        S.check, S.verify, ';({ OPEN_ACCESS, accountsExist, wallOn, aiCaller, routes })'].join('\n');
+        S.check, S.verify, ';({ OPEN_ACCESS: OPEN_ACCESS_ENV, openAccessOn, accountsExist, wallOn, aiCaller, routes })'].join('\n');
     return vm.runInNewContext(code, {
         process: { env: env || {} }, ACCESS_PASSWORDS: passwords, PASSWORD_HASH_MAP: MAP,
+        siteSettings: opt.settings === undefined ? null : opt.settings, trafficStats: opt.traffic === undefined ? null : opt.traffic,
+        getClientIP: (req) => (req && req.ip) || '203.0.113.9',
         SHARE_TRIAL_SEC: opt.trial === undefined ? 300 : opt.trial, qrLogin: opt.qr === undefined ? {} : opt.qr,
         isBanned: t => t === BANNED, crypto, touchUser: () => { }, userStats: null, console
     });
@@ -86,10 +90,15 @@ const openCheck = (P, qr) => JSON.stringify({ requirePassword: false, multiUserM
 
 console.log('① 开关与两个判断');
 {
-    ok(Object.values(S).every(Boolean), 'server.js 里找得到 envFlag / OPEN_ACCESS / V2BOARD_LOGIN / accountsExist / wallOn / ownToken / aiCaller / 两个认证路由',
+    ok(Object.values(S).every(Boolean), 'server.js 里找得到 envFlag / OPEN_ACCESS_ENV / openAccessOn / V2BOARD_LOGIN / accountsExist / wallOn / ownToken / aiCaller / 两个认证路由',
         Object.keys(S).filter(k => !S[k]));
-    ok(SJ.indexOf('const envFlag = ') >= 0 && SJ.indexOf('const envFlag = ') < SJ.indexOf("const OPEN_ACCESS = envFlag('OPEN_ACCESS');"), 'OPEN_ACCESS 定义在 envFlag 之后(envFlag 是 const,早了会 TDZ 起不来)');
-    ok(SJ.split('const OPEN_ACCESS').length === 2, 'OPEN_ACCESS 只定义一次');
+    ok(SJ.indexOf('const envFlag = ') >= 0 && SJ.indexOf('const envFlag = ') < SJ.indexOf("const OPEN_ACCESS_ENV = envFlag('OPEN_ACCESS');"), 'OPEN_ACCESS_ENV 定义在 envFlag 之后(envFlag 是 const,早了会 TDZ 起不来)');
+    ok(SJ.split(/const OPEN_ACCESS\w*\s*=/).length === 2 && SJ.split('function openAccessOn(').length === 2, 'OPEN_ACCESS_ENV / openAccessOn 各只定义一次');
+    ok(SJ.indexOf('let siteSettings = null;') >= 0 && SJ.indexOf('let siteSettings = null;') < SJ.indexOf("require('./lib/site-settings')")
+        && SJ.indexOf('let trafficStats = null;') >= 0 && SJ.indexOf('let trafficStats = null;') < SJ.indexOf("require('./lib/traffic-stats')"),
+        'siteSettings / trafficStats 先声明(let,早于创建),请求时现取不会 TDZ');
+    const bare = SJ.split('\n').map(l => l.replace(/'[^']*'|`[^`]*`|"[^"]*"/g, '""').replace(/\/\/.*$/, '')).filter(l => /\bOPEN_ACCESS\b/.test(l));
+    ok(bare.length === 0, '代码里不再直接读 OPEN_ACCESS 常量(一律 openAccessOn() 现取)', bare);
     ok(/const V2BOARD_LOGIN = true;/.test(SJ), '[v2board 分支] 机场登录一直开着');
     ok(ENV_ON.every(v => serverPieces({ OPEN_ACCESS: v }, []).OPEN_ACCESS === true), 'OPEN_ACCESS=1/true/yes/on(不分大小写、去空格)= 开');
     ok(ENV_OFF.every(v => serverPieces(v === undefined ? {} : { OPEN_ACCESS: v }, []).OPEN_ACCESS === false), '没填 / 空 / 0 / false / no / off = 关(和其它布尔开关一样走 envFlag)');
@@ -335,6 +344,45 @@ axios.post = async (url, body, cfg) => {
         ok(false, '端到端跑不起来: ' + (e && e.message || e).slice(0, 800));
     }
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { }
+}
+
+console.log('⑦ 后台随时开关 + 计数接线');
+{
+    // 后台设置(site_settings.open_access)盖过环境变量:'1' 开 / '0' 关 / 没有、空、乱值 = 跟环境变量;读设置抛错也按环境变量
+    let cur = null;
+    const stub = { get: (k) => (k === 'open_access' ? cur : null) };
+    const bad = [];
+    for (const P of [[], ['a'], ['a', 'b']]) for (const env of [{}, { OPEN_ACCESS: '1' }]) {
+        const x = serverPieces(env, P, { settings: stub });
+        for (const [o, want] of [['1', true], ['0', false], [null, !!env.OPEN_ACCESS], ['', !!env.OPEN_ACCESS], ['true', !!env.OPEN_ACCESS], ['x', !!env.OPEN_ACCESS]]) {
+            cur = o;   // 同一份代码、不重建:模拟站长在后台点了开关
+            const got = [x.openAccessOn(), x.accountsExist(), x.wallOn(), call(x.routes['GET /api/auth/check']).text];
+            const exp = [want, want || P.length > 0, !want && P.length > 0, want ? openCheck(P, {}) : legacyCheck(P, 300, {})];
+            if (JSON.stringify(got) !== JSON.stringify(exp)) bad.push({ P, env, o, got });
+        }
+    }
+    ok(bad.length === 0, '后台开 / 关立刻生效(accountsExist / wallOn / /api/auth/check 全跟着变),没设就跟环境变量', bad.slice(0, 3));
+    const boom = serverPieces({ OPEN_ACCESS: '1' }, [], { settings: { get: () => { throw new Error('db'); } } });
+    ok(boom.openAccessOn() === true && serverPieces({}, ['a'], { settings: { get: () => { throw new Error('db'); } } }).wallOn() === true, '读设置出错 → 按环境变量');
+    ok(serverPieces({ OPEN_ACCESS: '1' }, []).openAccessOn() === true && serverPieces({}, []).openAccessOn() === false, '设置模块没有(null)→ 按环境变量');
+
+    // 计数接线:/api/auth/check 每次记一次访客(IP 用 getClientIP、UA 原样交给模块);/api/auth/verify 只有输了密码的真登录记一次 'pwd'
+    const calls = [];
+    const traffic = { visit: (ip, ua) => calls.push(['visit', ip, ua]), login: (k) => calls.push(['login', k]), anonPlay: () => calls.push(['anon']) };
+    for (const env of [{}, { OPEN_ACCESS: '1' }]) {
+        calls.length = 0;
+        const x = serverPieces(env, ['mainpw', 'alice'], { traffic });
+        call(x.routes['GET /api/auth/check'], { ip: '198.51.100.7', headers: { 'user-agent': 'UA-1' } });
+        ok(JSON.stringify(calls) === JSON.stringify([['visit', '198.51.100.7', 'UA-1']]), '/api/auth/check 记一次访客' + (env.OPEN_ACCESS ? '(开放访问)' : ''), calls);
+        calls.length = 0;
+        const a = call(x.routes['POST /api/auth/verify'], { body: { password: 'alice' } }).body;
+        ok(a.success === true && JSON.stringify(calls) === JSON.stringify([['login', 'pwd']]), '…输密码登录成功 → 记一次密码登录', calls);
+        calls.length = 0;
+        call(x.routes['POST /api/auth/verify'], { body: { passwordHash: sha('alice') } });
+        call(x.routes['POST /api/auth/verify'], { body: { password: 'nope' } });
+        call(x.routes['POST /api/auth/verify'], { body: { passwordHash: 'constructor' } });
+        ok(calls.length === 0, '…会话恢复(passwordHash)/ 密码错 / 原型键都不算登录', calls);
+    }
 }
 
 console.log(fail ? `\nFAILED: ${pass} passed, ${fail} failed` : `\nALL PASSED: ${pass} passed, 0 failed`);

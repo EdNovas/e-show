@@ -199,13 +199,13 @@ node server.js                       # 或 pm2 start server.js --name donggua-tv
 | `ACCESS_PASSWORD` | — | 访问密码，逗号分隔多个：第 1 个是共用主密码（不同步），其余每个是独立用户 |
 | `ADMIN_TOKEN` | — | 站长令牌。设了才有 `/admin` 后台和求片 |
 | `SITE_URL` | 按请求推断 | 分享卡片、SEO、sitemap 用的站点地址（多个域名时填官方那个，canonical 都指向它） |
-| `GOOGLE_SITE_VERIFICATION` | — | Google Search Console 的 HTML 标记验证码（只填 content 里的值，多个用逗号隔开） |
+| `GOOGLE_SITE_VERIFICATION` | — | Google Search Console 的 HTML 标记验证码（只填 content 里的值，多个用逗号隔开）。下面三个验证码也能在后台「开放 / SEO」页填，后台填了的优先 |
 | `BING_SITE_VERIFICATION` | — | 必应站长工具验证码（msvalidate.01） |
 | `BAIDU_SITE_VERIFICATION` | — | 百度搜索资源平台验证码 |
 | `SHARE_TRIAL_MINUTES` | `5` | 未登录打开分享链接可试看几分钟；`0` = 不试看 |
 | `TRUSTED_PROXY_CIDRS` | — | 前面是别家 CDN / 负载均衡直连 node 时填它的回源网段（逗号分隔），才读它写的真实 IP 头；本机 nginx、docker、Cloudflare 不用填 |
 | `TMDB_RPS` | `30` | 全站每秒最多请求 TMDB 几次 |
-| `OPEN_ACCESS` | — | `1` = 不登录也能搜和看全站；登录（机场账号 / 独立密码）才有观看历史、多设备同步、收藏追剧提醒、去广告、自动跳过片头、离线下载、AI 找片。开了就不再试看 |
+| `OPEN_ACCESS` | — | `1` = 不登录也能搜和看全站；登录（机场账号 / 独立密码）才有观看历史、多设备同步、收藏追剧提醒、去广告、自动跳过片头、离线下载、AI 找片。开了就不再试看。也能在后台「开放 / SEO」页随时开关（盖过这里，不用重启；没有 SQLite 时重启后回到这里的值） |
 
 **采集源与网络**
 
@@ -566,6 +566,9 @@ DPlayer + hls.js（打过补丁，修正 Chrome 长时间播放后声音变低�
 | 评论 | 被扣下的评论和弹幕、屏蔽词、AI 审核记录 |
 | 片库 | 片名索引进度 |
 | AI 模型 | 模型目录、测评评级、为各功能选模型（配了 `CF_AI_*` 才有） |
+| 开放 / SEO | 开放访问开关、搜索引擎验证码、SEO 收录进度；每天的访客数、没登录的播放数、登录数（机场 / 密码 / 扫码） |
+
+**访客数怎么算**：首页或电视版每打开一次算一下，同一天同一个 IP + 浏览器只算一个人；去重只用「当天随机生成、只在内存里的盐」做的 HMAC，库里只有每天的计数，不存 IP 和 User-Agent。爬虫不算。重启后当天的老访客会再算一次。
 
 **观看时长是实测的**
 - 只在画面真在走、页面在前台时计时，4 小时无操作视为挂机。

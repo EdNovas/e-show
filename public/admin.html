@@ -227,12 +227,19 @@
         @media (max-width: 820px) {
             .top-in { flex-wrap: wrap; gap: 8px 10px; padding: 8px 12px; }
             .brand { flex: 1; }
-            .tabs { order: 3; flex: 1 1 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }   /* 7 个分区:4 + 3 两行(一行 7 个在 800px 左右会挤出去) */
+            .tabs { order: 3; flex: 1 1 100%; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }   /* 9 个分区:5 + 4 两行(一行 9 个在 800px 左右会挤出去) */
             .tabs button { justify-content: center; padding: 7px 2px; font-size: 13px; gap: 4px; }
             .hide-narrow { display: none; }
         }
-        /* 手机：7 个分区排成 4 + 3 两行，免得一行挤 7 个 */
-        @media (max-width: 520px) { .tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+        /* 手机：9 个分区排成 3 × 3(一行 5 个时「开放 / SEO」放不下) */
+        @media (max-width: 520px) { .tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+        /* 821~1240px：9 个分区和品牌、按钮挤一行会溢出 → 分区单独占第二行(还是一行排开) */
+        @media (min-width: 821px) and (max-width: 1240px) {
+            .top-in { flex-wrap: wrap; gap: 8px 16px; }
+            .brand { flex: 1; }
+            .tabs { order: 3; flex: 1 1 100%; }
+        }
+        @media (min-width: 821px) and (max-width: 960px) { .tabs button { padding: 7px 10px; font-size: 13px; gap: 4px; } }
 
         .wrap { max-width: 1280px; margin: 0 auto; padding: 16px 16px 90px; }
         @media (max-width: 480px) { .wrap { padding: 12px 12px 90px; } }
@@ -288,6 +295,23 @@
         .app-form > label > input[type=text] { display: block; margin-top: 5px; color: var(--text); }
         .app-form .app-sw { color: var(--text); font-size: 14px; }
         .app-form .app-tip { font-size: 12.5px; margin: -4px 0 8px; }
+        /* 🌐 开放 / SEO */
+        .gr-state { font-size: 22px; font-weight: 800; line-height: 1.3; margin: 2px 0 12px; overflow-wrap: anywhere; }
+        .gr-state.on { color: var(--good); }
+        .gr-state.off { color: var(--warn); }
+        .gr-seg button:disabled { opacity: .45; cursor: not-allowed; }
+        .gr-field + .gr-field { margin-top: 14px; }
+        .gr-field > label { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; font-weight: 600; margin-bottom: 5px; }
+        .gr-field > .ti-err { display: block; margin-top: 4px; }
+        .gr-hint { display: block; font-size: 12px; margin-top: 4px; line-height: 1.5; overflow-wrap: anywhere; }
+        .gr-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+        .kpis.gr-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .kpis.gr-seo { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        @media (max-width: 560px) { .kpis.gr-seo { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        .gr-tbl td:first-child { white-space: nowrap; }
+        .tbl.gr-tbl th, .tbl.gr-tbl td.num { white-space: normal; }   /* 手机上表头 / 登录明细可以折行,少横向滚 */
+        .gr-tbl td .muted { font-size: 12px; margin-left: 2px; white-space: nowrap; }
+        .gr-tbl tr.gr-today td { background: rgba(255, 255, 255, .03); }
 
         /* 📈 图表 */
         .chart-cap { font-size: 12px; color: var(--text-2); margin: 6px 0 2px; }
@@ -1011,6 +1035,86 @@
                         </template>
                     </section>
 
+                    <!-- ======================= 🌐 开放 / SEO ======================= -->
+                    <section v-show="tab === 'growth'" class="sec" aria-label="开放 / SEO">
+                        <p class="since">开放访问 = 不登录也能搜、能看全站，登录才有观看记录同步、收藏追剧、去广告这些。这里的开关和搜索引擎验证码改了马上生效，不用改 .env、不用重启；下面的访问数字用来看搜索引擎有没有带来人、来的人里有多少登录了。</p>
+                        <load-state :st="gr" :has="!!gr.data" label="加载开放 / SEO" @retry="loadGrowth"></load-state>
+                        <template v-if="gr.data">
+                            <div class="grid-2">
+                                <div class="col">
+                                    <div class="panel">
+                                        <div class="panel-h"><h2>开放访问</h2><span class="muted">{{ grOaSrc }}</span></div>
+                                        <div class="gr-state" :class="gr.data.openAccess.effective || !gr.data.openAccess.accounts ? 'on' : 'off'">{{ grOaBig }}</div>
+                                        <div class="seg gr-seg" role="group" aria-label="开放访问">
+                                            <button v-for="o in grOaOpts" :key="o.id" type="button" :class="{ on: o.on }" :aria-pressed="o.on" :disabled="gr.busy || o.off" :title="o.tip || null" @click="grSetOpen(o.v)">{{ o.label }}</button>
+                                        </div>
+                                        <p class="sub" style="margin-top:10px">关闭后没登录的人会看到登录页；已登录的不受影响。</p>
+                                        <div v-if="!gr.data.openAccess.accounts" class="note-banner warn" style="margin-top:10px">站上没有可登录的账号(没配访问密码 <code>ACCESS_PASSWORD</code>)，本来谁打开都能直接看，用不上「开放」；要先配好访问密码，「关闭」才会出登录页。</div>
+                                    </div>
+                                    <div class="panel">
+                                        <div class="panel-h"><h2>SEO 状态</h2><span v-if="gr.data.seo" class="muted">{{ gr.data.seo.running ? '后台正在跑一轮' : '后台空闲' }}</span></div>
+                                        <p v-if="!gr.data.seo" class="empty-s">SEO 模块没启用</p>
+                                        <template v-else>
+                                            <div v-if="!gr.data.seo.enabled" class="note-banner warn">服务器没有 sqlite 缓存库(<code>CACHE_TYPE=sqlite</code>)，SEO 片库建不起来：落地页退回「任意 TMDB id 都出页」，站点地图里只有首页。</div>
+                                            <template v-else>
+                                                <div v-if="!gr.data.seo.tmdb" class="note-banner warn" style="margin-bottom:10px">没配 <code>TMDB_API_KEY</code>：SEO 片库靠 TMDB 认片名、出简介，没配就基本建不起来。</div>
+                                                <div v-if="gr.data.seo.error" class="note-banner warn" style="margin-bottom:10px">读 SEO 片库出错：{{ gr.data.seo.error }}</div>
+                                                <div class="kpis gr-seo">
+                                                    <div v-for="c in grSeoCards" :key="c.k" class="kpi"><div class="k-l">{{ c.label }}</div><div class="k-v">{{ c.value }}</div><div class="k-s">{{ c.sub }}</div></div>
+                                                </div>
+                                            </template>
+                                        </template>
+                                        <div class="gr-links">
+                                            <a v-for="l in grLinks" :key="l.path" class="btn btn-sm" :href="l.href" target="_blank" rel="noopener">{{ l.label }} ↗</a>
+                                        </div>
+                                        <p class="sub" style="margin-top:8px">验证通过后，在各站长平台的「站点地图」里提交 <span class="wrapany">{{ gr.data.siteUrl }}/sitemap.xml</span>。网址按 <code>SITE_URL</code>(没设就按你现在打开后台的域名)。</p>
+                                    </div>
+                                </div>
+                                <div class="col">
+                                    <div class="panel">
+                                        <div class="panel-h"><h2>搜索引擎验证</h2><span class="muted">证明网站是你的，之后才能在站长平台看收录、提交站点地图</span></div>
+                                        <div v-for="f in K.GR_VERIFY" :key="f.id" class="gr-field">
+                                            <label :for="'gr-v-' + f.id">{{ f.label }}<span v-if="gr.data.verify.fromEnv[f.id]" class="badge b-unk">来自 .env</span></label>
+                                            <input :id="'gr-v-' + f.id" type="text" v-model.trim="gr.draft[f.id]" placeholder="还没填(.env 里也没写)" :title="'.env 里对应 ' + f.env" spellcheck="false" autocomplete="off" :aria-invalid="gr.err[f.id] ? 'true' : null" :disabled="gr.busy" @blur="grFixCode(f.id)" @keydown.enter.prevent="grSaveVerify">
+                                            <span v-if="gr.err[f.id]" class="ti-err" role="alert">{{ gr.err[f.id] }}</span>
+                                            <span class="muted gr-hint">{{ f.hint }} · <a :href="f.url" target="_blank" rel="noopener noreferrer">打开 ↗</a></span>
+                                        </div>
+                                        <div class="toolbar" style="margin-top:14px">
+                                            <button type="button" class="btn" :disabled="gr.busy || !grVerifyDirty" @click="grSaveVerify">{{ gr.busy ? '保存中…' : '保存' }}</button>
+                                            <span class="muted" style="font-size:12.5px;flex:1 1 220px">清空 = 改用 .env 里的(没写就不加)。粘整行 &lt;meta …&gt; 也行，会自动取出 content 里那串；多个用英文逗号隔开</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="panel">
+                                <div class="panel-h"><h2>访问情况</h2><span class="muted">访客按每天独立设备算，不存 IP</span></div>
+                                <div class="kpis gr-kpis">
+                                    <div class="kpi"><div class="k-l">今日访客</div><div class="k-v">{{ fmtNum(grToday.visitors) }}</div><div class="k-s">近 7 天 {{ fmtNum(grSums.d7.visitors) }} · 30 天 {{ fmtNum(grSums.d30.visitors) }}</div></div>
+                                    <div class="kpi"><div class="k-l">今日没登录播放</div><div class="k-v">{{ fmtNum(grToday.anonPlays) }}</div><div class="k-s">近 7 天 {{ fmtNum(grSums.d7.anonPlays) }} · 30 天 {{ fmtNum(grSums.d30.anonPlays) }}</div></div>
+                                    <div class="kpi"><div class="k-l">今日登录</div><div class="k-v">{{ fmtNum(grToday.logins) }}</div><div class="k-s">机场 {{ fmtNum(grToday.loginsV2b) }} · 密码 {{ fmtNum(grToday.loginsPwd) }} · 扫码 {{ fmtNum(grToday.loginsQr) }}</div></div>
+                                </div>
+                                <div class="chart-cap" style="margin-top:12px">近 30 天每日访客</div>
+                                <bar-chart v-if="tab === 'growth'" :items="grVisitItems" :height="130" color="var(--series-1)" integer label="近 30 天每日访客" :active="grHover" @hover="grHover = $event"></bar-chart>
+                                <div class="table-wrap" style="margin-top:10px">
+                                    <table class="tbl tbl-compact gr-tbl">
+                                        <thead><tr><th>日期</th><th class="num">访客</th><th class="num">没登录播放</th><th class="num">登录(机场 / 密码 / 扫码)</th></tr></thead>
+                                        <tbody>
+                                            <tr v-for="d in grDays" :key="d.day" :class="{ 'gr-today': d.day === grToday.day }">
+                                                <td>{{ d.full }}</td>
+                                                <td class="num">{{ fmtNum(d.visitors) }}</td>
+                                                <td class="num">{{ fmtNum(d.anonPlays) }}</td>
+                                                <td class="num">{{ fmtNum(d.logins) }}<span class="muted">({{ fmtNum(d.loginsV2b) }} / {{ fmtNum(d.loginsPwd) }} / {{ fmtNum(d.loginsQr) }})</span></td>
+                                            </tr>
+                                            <tr v-if="!grDays.length"><td colspan="4" class="empty">还没有数据(从服务器升级到这一版那天开始记)</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <p class="sub" style="margin-top:8px">访客：打开网站(含电视版)的设备，已登录的也算，同一台设备一天只算 1 个；服务器只存每天的人数，不存 IP。没登录播放：没登录的人一集真看满 30 秒算 1 次(开放访问开着才有)。登录：机场账号 / 访问密码 / 扫码登录成功的次数。都按北京时间分天。</p>
+                            </div>
+                        </template>
+                    </section>
+
                     <!-- ======================= 🤖 AI 模型 ======================= -->
                     <section v-show="tab === 'ai'" class="sec" aria-label="AI 模型">
                         <p class="since">「描述找片」「截图找片」和搜索框的语音输入都走 Cloudflare Workers AI。这里是 Cloudflare 现有的模型(服务器每天自动同步一次)，配上我们自己的找片测评和评级；在「正在使用」里决定实际用哪几个、按什么顺序兜底。</p>
@@ -1568,7 +1672,7 @@
             const CH_LABEL = Object.fromEntries(CHANNELS);
             const SOURCE_PRESET = ['微信', '企业微信', 'QQ', 'QQ浏览器', '微博', '钉钉', '飞书', '抖音/TikTok', '小红书', '百度App', 'Telegram', 'Facebook', 'Instagram', 'LINE', 'X', 'Google', '百度', 'Bing', '直接打开'];
             const K = Object.freeze({
-                TABS: [{ id: 'overview', label: '概览', icon: '📊' }, { id: 'users', label: '用户', icon: '👥' }, { id: 'requests', label: '求片', icon: '📮' }, { id: 'shares', label: '分享', icon: '🔗' }, { id: 'library', label: '片库', icon: '🗂️' }, { id: 'ucomm', label: '评论', icon: '💬' }, { id: 'ai', label: 'AI 模型', icon: '🤖' }, { id: 'app', label: 'App', icon: '📱' }],
+                TABS: [{ id: 'overview', label: '概览', icon: '📊' }, { id: 'users', label: '用户', icon: '👥' }, { id: 'requests', label: '求片', icon: '📮' }, { id: 'shares', label: '分享', icon: '🔗' }, { id: 'library', label: '片库', icon: '🗂️' }, { id: 'growth', label: '开放 / SEO', icon: '🌐' }, { id: 'ucomm', label: '评论', icon: '💬' }, { id: 'ai', label: 'AI 模型', icon: '🤖' }, { id: 'app', label: 'App', icon: '📱' }],
                 AI_ROLES: [
                     { id: 'text', label: '文字找片', hint: '最多 4 个 · 用户描述剧情/台词找片', max: 4 },
                     { id: 'image', label: '截图找片', hint: '最多 3 个 · 只能选能看图的', max: 3 },
@@ -1595,6 +1699,11 @@
                     { text: '暂无资源，有了会第一时间补上', st: 'rejected' },
                     { text: '还没上映 / 还没有片源，上线后补上', st: 'rejected' },
                     { text: '请补充年份/外文名，方便找片', st: 'need_info' }
+                ],
+                GR_VERIFY: [
+                    { id: 'google', label: 'Google Search Console', env: 'GOOGLE_SITE_VERIFICATION', url: 'https://search.google.com/search-console', hint: '在 Search Console 添加「网址前缀」资源(「网域」只能用 DNS 验证)，选『HTML 标记』验证方式，复制 content="…" 里的那串' },
+                    { id: 'bing', label: '必应站长工具', env: 'BING_SITE_VERIFICATION', url: 'https://www.bing.com/webmasters', hint: '在必应站长工具添加网站，选『HTML Meta 标记』验证方式，复制 content="…" 里的那串(也可以直接从 Google Search Console 导入，那样这里不用填)' },
+                    { id: 'baidu', label: '百度搜索资源平台', env: 'BAIDU_SITE_VERIFICATION', url: 'https://ziyuan.baidu.com/site/index', hint: '在百度搜索资源平台「站点管理」添加网站，选『HTML 标签验证』，复制 content="…" 里的那串(一般是 codeva- 开头)' }
                 ],
                 CHANNELS
             });
@@ -1943,6 +2052,44 @@
             // 单选的用途(语音 / 评论审核);评论审核能用的就是文字(聊天)模型,分数也看文字分
             const aiSingle = role => role === 'asr' || role === 'review';
             const aiCap = role => role === 'review' ? 'text' : role;
+            // 🌐 开放 / SEO:接口回包归一(缺字段 / 老服务器也不报错),Day = { day, visitors, anonPlays, logins, loginsV2b, loginsPwd, loginsQr }
+            function grDay(x, day) {
+                x = x && typeof x === 'object' ? x : {};
+                const n = k => Math.max(0, Math.floor(+x[k] || 0));
+                const o = { day: String(x.day || day || ''), visitors: n('visitors'), anonPlays: n('anonPlays'), loginsV2b: n('loginsV2b'), loginsPwd: n('loginsPwd'), loginsQr: n('loginsQr') };
+                o.logins = x.logins != null && isFinite(+x.logins) ? n('logins') : o.loginsV2b + o.loginsPwd + o.loginsQr;
+                return o;
+            }
+            function grNorm(d) {
+                d = d && typeof d === 'object' ? d : {};
+                const oa = d.openAccess || {}, vf = d.verify || {}, fe = vf.fromEnv || {}, tr = d.traffic || {};
+                const verify = { fromEnv: {} };
+                ['google', 'bing', 'baidu'].forEach(k => { verify[k] = typeof vf[k] === 'string' ? vf[k] : ''; verify.fromEnv[k] = !!fe[k]; });
+                const days = (Array.isArray(tr.days) ? tr.days : []).map(x => grDay(x)).filter(x => /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(x.day));
+                return {
+                    openAccess: { effective: !!oa.effective, env: !!oa.env, override: oa.override === true || oa.override === false ? oa.override : null, accounts: oa.accounts !== false },
+                    verify,
+                    siteUrl: String(d.siteUrl || '').trim().replace(/[/]+$/, ''),
+                    seo: d.seo && typeof d.seo === 'object' ? d.seo : null,
+                    traffic: { today: grDay(tr.today, bjDay(Date.now())), days }
+                };
+            }
+            // 验证码:粘了整行 <meta … content="…"> 只取 content 里那串(几行就几串,逗号连起来);逗号两边的空格去掉
+            function grCleanCode(s) {
+                s = String(s == null ? '' : s).trim();
+                if (/content *=/i.test(s)) {
+                    const got = [];
+                    s.replace(/content *= *["']([^"']*)["']/gi, (m, v) => { got.push(v.trim()); return ''; });
+                    if (got.length) s = got.join(',');
+                }
+                return s.split(',').map(x => x.trim()).filter(Boolean).join(',');
+            }
+            const GR_CODE_RE = new RegExp('^[A-Za-z0-9_=.,:+/-]*$');   // 和服务器同一套:字母数字 _ - = . , : + /
+            function grCodeErr(s) {
+                if (s.length > 200) return '太长了(最多 200 个字符)';
+                if (!GR_CODE_RE.test(s)) return '只能有字母、数字和 _ - = . , : + /(多个用英文逗号隔开)';
+                return '';
+            }
             // 隐私模式/禁用站点数据时 sessionStorage 可能抛异常 → 一律兜住，只是不记住令牌
             const ssGet = k => { try { return sessionStorage.getItem(k) || ''; } catch (e) { return ''; } };
             const ssSet = (k, v) => { try { if (v) sessionStorage.setItem(k, v); else sessionStorage.removeItem(k); } catch (e) { } };
@@ -1967,6 +2114,8 @@
                         ti: Object.assign(st0(), { busy: {}, showAll: false, trySite: '', tryQ: '', tryRes: null, tryBusy: false }),
                         ai: Object.assign(st0(), aiState0()),
                         ap: Object.assign(st0(), { draft: { enabled: true, link: '', version: '' }, busy: false }),
+                        gr: Object.assign(st0(), { busy: false, draft: { google: '', bing: '', baidu: '' }, base: { google: '', bing: '', baidu: '' }, err: {} }),
+                        grHover: -1,
                         uc: Object.assign(st0(), { kind: 'c', filter: 'all', qInput: '', q: '', page: 1, busy: {}, words: '', wordsDefault: [], wordsLoaded: false, wordsBusy: false }),
                         dw: Object.assign(st0(), { open: false, token: '', seed: null, sub: 'shows', exp: {}, banBusy: false }),
                         cf: { open: false, title: '', message: '', ok: '确定', danger: false },
@@ -1974,6 +2123,81 @@
                     };
                 },
                 computed: {
+                    // ---- 🌐 开放 / SEO ----
+                    grOaBig() {
+                        const o = this.gr.data && this.gr.data.openAccess; if (!o) return '';
+                        if (o.effective) return '已开放：不登录也能看';
+                        return o.accounts ? '需要登录' : '谁都能看：站上没有可登录的账号';
+                    },
+                    grOaSrc() {
+                        const o = this.gr.data && this.gr.data.openAccess; if (!o) return '';
+                        if (o.override === null) return '来自 .env：' + (o.env ? 'OPEN_ACCESS=1' : '没开 OPEN_ACCESS');
+                        return '来自后台设置' + (o.override === o.env ? '(和 .env 一样)' : '(.env 里是' + (o.env ? '开' : '关') + '的)');
+                    },
+                    grOaOpts() {
+                        const o = this.gr.data && this.gr.data.openAccess; if (!o) return [];
+                        return [
+                            { id: 'env', v: null, label: '跟随 .env(' + (o.env ? '开' : '关') + ')', on: o.override === null },
+                            { id: 'on', v: true, label: '开放', on: o.override === true, off: !o.accounts, tip: o.accounts ? '' : '站上没有可登录的账号，用不上开放访问' },
+                            { id: 'off', v: false, label: '关闭', on: o.override === false }
+                        ];
+                    },
+                    grVerifyDirty() { const g = this.gr; return !!g.data && K.GR_VERIFY.some(f => grCleanCode(g.draft[f.id]) !== g.base[f.id]); },
+                    grToday() { return (this.gr.data && this.gr.data.traffic.today) || grDay(null, bjDay(this.now)); },
+                    grDays() { return ((this.gr.data && this.gr.data.traffic.days) || []).map(d => Object.assign({ full: dayFull(d.day).slice(5) }, d)); },   // 11-29 周日(30 天内不用写年份)
+                    grSums() {
+                        const z = () => ({ visitors: 0, anonPlays: 0, logins: 0 }), o = { d7: z(), d30: z() };
+                        ((this.gr.data && this.gr.data.traffic.days) || []).forEach((d, i) => {
+                            ['visitors', 'anonPlays', 'logins'].forEach(k => { o.d30[k] += d[k]; if (i < 7) o.d7[k] += d[k]; });
+                        });
+                        return o;
+                    },
+                    // 图表从旧到新(接口给的是新的在前)
+                    grVisitItems() {
+                        return ((this.gr.data && this.gr.data.traffic.days) || []).slice().reverse().map(d => ({
+                            key: d.day, label: d.day.slice(5), full: dayFull(d.day), value: d.visitors,
+                            tip: ['访客 ' + fmtNum(d.visitors), '没登录播放 ' + fmtNum(d.anonPlays), '登录 ' + fmtNum(d.logins)]
+                        }));
+                    },
+                    grSeoCards() {
+                        const s = this.gr.data && this.gr.data.seo; if (!s || !s.enabled) return [];
+                        const by = (arr, k) => {
+                            const o = Object.create(null);
+                            (Array.isArray(arr) ? arr : []).forEach(r => { if (r && typeof r === 'object') { const key = String(r[k] == null ? '' : r[k]); o[key] = (o[key] || 0) + (+r.n || 0); } });
+                            return o;
+                        };
+                        const t = by(s.titles, 'cat'), c = by(s.cands, 'st');
+                        const sum = o => Object.keys(o).reduce((a, k) => a + o[k], 0);
+                        const CAT = { tv: '电视剧', movie: '电影', anime: '动漫', variety: '综艺' };
+                        const cats = Object.keys(t).filter(k => t[k] > 0).sort((a, b) => t[b] - t[a]).map(k => (CAT[k] || k || '其它') + ' ' + fmtNum(t[k]));
+                        const known = ['', 'ok', 'none', 'amb', 'err'];
+                        const other = Object.keys(c).filter(k => known.indexOf(k) < 0).reduce((a, k) => a + c[k], 0);
+                        const b = s.budget || {}, today = b.day === bjDay(this.now);   // 预算只在用的时候换天:日期不是今天 = 今天还没用过
+                        const last = normTs(s.lastTick || s.lastTickAt || s.last_tick || 0);   // status() 有这个字段才显示
+                        return [
+                            { k: 'titles', label: '落地页(能播的片子)', value: fmtNum(sum(t)), sub: cats.join(' · ') || '片库还是空的' },
+                            { k: 'eps', label: '分集资料', value: fmtNum(s.episodes), sub: '已播出、这一季对上片源的才出分集页' },
+                            { k: 'pend', label: '待查片名', value: fmtNum(c['']), sub: '候选共 ' + fmtNum(sum(c)) + ' 个，按热度排队去 TMDB 认' },
+                            { k: 'match', label: '已认出', value: fmtNum(c.ok), sub: '没对上 ' + fmtNum(c.none) + ' · 同名分不清 ' + fmtNum(c.amb) + (c.err ? ' · 出错待重试 ' + fmtNum(c.err) : '') + (other ? ' · 其它 ' + fmtNum(other) : '') },
+                            { k: 'tmdb', label: 'TMDB 今日调用', value: fmtNum(today ? b.bg : 0) + ' / 1500', sub: '后台认片名每天最多 1500 次 · 页面现查 ' + fmtNum(today ? b.fg : 0) + ' / 6000' },
+                            { k: 'run', label: '后台', value: s.running ? '正在跑' : '空闲', sub: (last ? '上一轮 ' + this.fmtRel(last) + ' · ' : '') + (s.catalog ? '每 5 分钟一轮 · 只给片库里的片子出页' : '片库还是空的：任意 TMDB id 都出页') }
+                        ];
+                    },
+                    grLinks() {
+                        const base = (this.gr.data && this.gr.data.siteUrl) || '';
+                        return [['/sitemap.xml', '站点地图'], ['/today', '今日更新'], ['/category/tv', '电视剧列表'], ['/robots.txt', 'robots.txt']]
+                            .map(x => ({ path: x[0], label: x[1] + (x[1] === 'robots.txt' ? '' : ' ' + x[0]), href: this.safeHref(base + x[0]) || x[0] }));
+                    },
+                    // 概览顶上的三张「今日」卡(开放 / SEO 的数读到了才有;点了去那个分区)
+                    grKpis() {
+                        const d = this.gr.data; if (!d) return [];
+                        const t = d.traffic.today, open = d.openAccess.effective, go = { tab: 'growth' };
+                        return [
+                            { k: 'g-vis', label: '今日访客', value: fmtNum(t.visitors), sub: (open ? '开放访问中' : '需要登录') + ' · 按设备算，不存 IP', go },
+                            { k: 'g-play', label: '今日没登录播放', value: fmtNum(t.anonPlays), sub: open ? '一集真看满 30 秒算 1 次' : '开放访问关着，不会有', go },
+                            { k: 'g-login', label: '今日登录', value: fmtNum(t.logins), sub: '机场 ' + fmtNum(t.loginsV2b) + ' · 密码 ' + fmtNum(t.loginsPwd) + ' · 扫码 ' + fmtNum(t.loginsQr), go }
+                        ];
+                    },
                     appIsManifest() { return /\.json(\?|#|$)/i.test(this.ap.draft.link || ''); },
                     appDirty() {
                         const d = this.ap.data, x = this.ap.draft;
@@ -1987,7 +2211,7 @@
                         if (!d.saved) return d.defaultSource === 'env' ? '默认:环境变量' : '默认:官方清单';
                         return /\.json(\?|#|$)/i.test(d.source) ? '清单(自动读版本)' : '直接安装包';
                     },
-                    curLoading() { const m = { overview: this.ov, users: this.us, requests: this.rq, shares: this.sh, library: this.ti, ucomm: this.uc, ai: this.ai }; return !!(m[this.tab] && m[this.tab].loading); },
+                    curLoading() { const m = { overview: this.ov, users: this.us, requests: this.rq, shares: this.sh, library: this.ti, growth: this.gr, ucomm: this.uc, ai: this.ai }; return !!(m[this.tab] && m[this.tab].loading); },
                     // ---- AI 模型 ----
                     aiByName() { const o = Object.create(null); ((this.ai.data && this.ai.data.models) || []).forEach(m => { o[m.name] = m; }); return o; },
                     aiRunning() { return aiIsRunning(this.ai.data); },
@@ -2080,7 +2304,7 @@
                             { k: 'share', label: '分享次数', value: fmtNum(s.total), sub: '近 30 天 ' + fmtNum(s.d30), go: { tab: 'shares' } },
                             { k: 'opens', label: '分享带来打开', value: fmtNum(s.opens), sub: '去重 ' + fmtNum(s.uniq_visitors) + ' · 带来登录 ' + fmtNum(s.logins), go: { tab: 'users', status: 'shares', sort: 'share_opens' } },
                             { k: 'req', label: '待处理求片', value: fmtNum(r.pending), sub: '需补充 ' + fmtNum(r.need_info) + ' · 共 ' + fmtNum(r.total), tone: r.pending > 0 ? 'warn' : '', go: { tab: 'requests', reqStatus: 'pending' } }
-                        ];
+                        ].concat(this.grKpis);   // 🌐 今日访客 / 没登录播放 / 登录(开放 / SEO 的数,读到了才有)
                     },
                     daily() { return (this.ov.data && Array.isArray(this.ov.data.daily)) ? this.ov.data.daily : []; },
                     dailySum() {
@@ -2301,6 +2525,7 @@
                         Object.assign(this.ti, st0(), { busy: {}, tryRes: null, tryBusy: false });
                         clearTimeout(this._aiPoll);
                         Object.assign(this.ai, st0(), aiState0());
+                        Object.assign(this.gr, st0(), { busy: false, err: {}, draft: { google: '', bing: '', baidu: '' }, base: { google: '', bing: '', baidu: '' } });
                         this.dw.open = false; this.dw.data = null;
                         if (this.cf.open) this.cfDone(false);
                     },
@@ -2326,6 +2551,7 @@
                     },
                     applyTab(id) { this.tab = id; this.ensureTab(id); },
                     ensureTab(id) {
+                        if ((id === 'overview' || id === 'growth') && !this.gr.loading) this.loadGrowth();   // 🌐 概览上的三张今日卡也用它,每次打开都重拉(一次小查询)
                         if (id === 'overview' && (!this.ov.data || this.ov.stale) && !this.ov.loading) this.loadOverview();
                         else if (id === 'users' && !this.us.data && !this.us.loading) this.loadUsers();
                         else if (id === 'requests' && !this.rq.data && !this.rq.loading) this.loadRequests();
@@ -2336,8 +2562,8 @@
                         else if (id === 'ucomm' && !this.uc.data && !this.uc.loading) { this.loadUcomm(); this.loadUcWords(); }
                     },
                     refresh() {
-                        if (this.tab === 'overview') this.loadOverview();
-                        else { this.ov.stale = true; ({ users: this.loadUsers, requests: this.loadRequests, shares: this.loadShares, library: this.loadTitleIndex, ucomm: this.loadUcomm, ai: this.loadAi, app: this.loadApp })[this.tab].call(this); }
+                        if (this.tab === 'overview') { this.loadOverview(); this.loadGrowth(); }
+                        else { this.ov.stale = true; ({ users: this.loadUsers, requests: this.loadRequests, shares: this.loadShares, library: this.loadTitleIndex, ucomm: this.loadUcomm, ai: this.loadAi, app: this.loadApp, growth: this.loadGrowth })[this.tab].call(this); }
                     },
                     goKpi(go) {
                         if (go.tab === 'users') {
@@ -2548,6 +2774,66 @@
                             this.toast(d.source ? 'App 下载设置已保存,网站上在推荐' : '已保存:网站上不再推荐 App', 'ok');
                         } catch (e) { if (e.code !== 'auth') this.toast('保存失败:' + e.message, 'err'); }
                         finally { a.busy = false; }
+                    },
+                    // ---------- 🌐 开放 / SEO ----------
+                    loadGrowth() {
+                        return runLoad('gr', this.gr, signal => api('/api/admin/growth', { signal }).then(grNorm)).then(d => { if (d) this.grSync(false); });
+                    },
+                    // 服务器那份验证码 → base;输入框没改过(或刚保存过)才跟着换,刷新不会冲掉正在填的
+                    grSync(force) {
+                        const g = this.gr, v = g.data && g.data.verify;
+                        if (!v) return;
+                        const dirty = !force && K.GR_VERIFY.some(f => grCleanCode(g.draft[f.id]) !== g.base[f.id]);
+                        if (!dirty) { g.draft = { google: v.google, bing: v.bing, baidu: v.baidu }; g.err = {}; }
+                        g.base = { google: v.google, bing: v.bing, baidu: v.baidu };
+                    },
+                    async grPost(body, msgOf) {
+                        const g = this.gr;
+                        g.busy = true;
+                        try {
+                            const d = grNorm(await api('/api/admin/growth/settings', { method: 'POST', body }));
+                            g.data = d; g.at = Date.now(); g.error = '';
+                            this.grSync(true);
+                            this.toast(msgOf(d), 'ok');
+                            return true;
+                        } catch (e) { if (e.code !== 'auth') this.toast('保存失败：' + e.message, 'err'); return false; }
+                        finally { g.busy = false; }
+                    },
+                    // v:null = 跟随 .env;true / false = 后台强制开 / 关。会把正开着的关掉时先确认
+                    async grSetOpen(v) {
+                        const d = this.gr.data;
+                        if (!d || this.gr.busy) return;
+                        const o = d.openAccess;
+                        if (o.override === v) return;
+                        const next = (v === null ? o.env : v) && o.accounts;
+                        if (o.effective && !next) {
+                            const ok = await this.ask({ title: '关闭开放访问', danger: true, ok: '关闭', message: '关闭后没登录的人打开网站会看到登录页，搜索引擎带来的新访客也要先登录才能看；已登录的不受影响。' });
+                            if (!ok) return;
+                        }
+                        this.grPost({ openAccess: v }, r => (v === null ? '跟随 .env：' : '') + (r.openAccess.effective ? '已开放，不登录也能看' : r.openAccess.accounts ? '已关闭，没登录的要先登录' : '已保存'));
+                    },
+                    grFixCode(id) {
+                        const g = this.gr, s = grCleanCode(g.draft[id]);
+                        if (s !== g.draft[id]) g.draft[id] = s;
+                        const e = grCodeErr(s), err = Object.assign({}, g.err);
+                        if (e) err[id] = e; else delete err[id];
+                        g.err = err;
+                    },
+                    async grSaveVerify() {
+                        const g = this.gr;
+                        if (!g.data || g.busy) return;
+                        const verify = {}, err = {};
+                        K.GR_VERIFY.forEach(f => {
+                            const s = grCleanCode(g.draft[f.id]);
+                            g.draft[f.id] = s;
+                            const e = grCodeErr(s);
+                            if (e) err[f.id] = e;
+                            else if (s !== g.base[f.id]) verify[f.id] = s;   // 只发改了的:没动过的「来自 .env」不会被写成后台设置
+                        });
+                        g.err = err;
+                        if (Object.keys(err).length) { this.toast('验证码格式不对，看输入框下面的提示', 'err'); return; }
+                        if (!Object.keys(verify).length) return;
+                        await this.grPost({ verify }, () => '验证码已保存，网页里马上就有了，回站长平台点「验证」');
                     },
                     loadAi() {
                         clearTimeout(this._aiPoll);
@@ -3698,6 +3984,43 @@
                     return { available: true, kind, filter, page, size, total: list.length, pages: Math.max(1, Math.ceil(list.length / size)), counts: { c: cnt('c'), d: cnt('d') }, items: list.slice((page - 1) * size, page * size), review: clone(UC_AI) };
                 }
 
+                // 🌐 开放 / SEO 示例:30 天访客 / 没登录播放 / 登录;&noseo=1 = SEO 模块没启用,&noacct=1 = 站上没有可登录的账号
+                const GR_ENV = { open: true, google: 'mockGoogleEnvCode_123', bing: '', baidu: '' };
+                const GR_NOACCT = QS.get('noacct') === '1';
+                let grOver = null;
+                const grSet = { google: '', bing: '', baidu: '' };
+                const GR_DAYS = days(30).reverse().map((day, i) => {
+                    const visitors = Math.max(0, Math.round(180 - i * 3.6 + ri(-25, 25)));
+                    const v2b = ri(2, 14), pwd = ri(0, 4), qr = ri(0, 3);
+                    return { day, visitors, anonPlays: Math.round(visitors * (0.4 + rnd() * 0.5)), logins: v2b + pwd + qr, loginsV2b: v2b, loginsPwd: pwd, loginsQr: qr };
+                });
+                function grOut() {
+                    const v = { fromEnv: {} };
+                    ['google', 'bing', 'baidu'].forEach(k => { v[k] = grSet[k] || GR_ENV[k]; v.fromEnv[k] = !grSet[k] && !!GR_ENV[k]; });
+                    const seo = QS.get('noseo') === '1' ? null : {
+                        enabled: true, tmdb: true, running: false, budget: { day: GR_DAYS[0].day, bg: 412, fg: 37 }, catalog: true, episodes: 48211,
+                        cands: [{ st: 'ok', n: 5321 }, { st: '', n: 812 }, { st: 'none', n: 2210 }, { st: 'amb', n: 133 }, { st: 'err', n: 4 }],
+                        titles: [{ cat: 'tv', n: 3120 }, { cat: 'movie', n: 1702 }, { cat: 'anime', n: 388 }, { cat: 'variety', n: 111 }]
+                    };
+                    return {
+                        openAccess: { effective: !GR_NOACCT && (grOver === null ? GR_ENV.open : grOver), env: GR_ENV.open, override: grOver, accounts: !GR_NOACCT },
+                        verify: v, siteUrl: /^https?:/.test(location.origin) ? location.origin : 'https://example.com', seo, traffic: { today: GR_DAYS[0], days: GR_DAYS }
+                    };
+                }
+                function grSettings(body) {
+                    if (body.openAccess !== undefined && body.openAccess !== null && typeof body.openAccess !== 'boolean') return { status: 400, data: { error: 'openAccess 只能是 true / false / null' } };
+                    const next = Object.assign({}, grSet);
+                    if (body.verify) for (const k of ['google', 'bing', 'baidu']) {
+                        if (body.verify[k] === undefined) continue;
+                        const s = String(body.verify[k]).trim();
+                        if (s.length > 200 || !GR_CODE_RE.test(s)) return { status: 400, data: { error: k + ' 验证码格式不对' } };
+                        next[k] = s;
+                    }
+                    if (body.openAccess !== undefined) grOver = body.openAccess;
+                    Object.assign(grSet, next);
+                    return ok(grOut());
+                }
+
                 async function handle(path, method, body, signal) {
                     await sleep(SLOW ? 20000 : 120 + Math.random() * 380, signal);
                     const url = new URL(path, location.origin), p = url.searchParams, route = url.pathname;
@@ -3712,6 +4035,7 @@
                         if (route === '/api/admin/shares') return ok(sharesList(p));
                         if (route === '/api/admin/requests') return ok(requestsList(p));
                         if (route === '/api/admin/title-index') return ok(tiMock());
+                        if (route === '/api/admin/growth') return ok(grOut());
                         if (route === '/api/admin/ai') return ok(aiOut());
                         if (route === '/api/admin/ucomm') return ok(ucList(p));
                         if (route === '/api/admin/ucomm/words') return ok({ available: true, words: ucWords, defaults: ['加微信', '加我微信', '加v', '薇信', '博彩', '菠菜', '棋牌', '裸聊', '约炮'] });
@@ -3721,6 +4045,7 @@
                         }
                     } else if (method === 'POST') {
                         body = body || {};
+                        if (route === '/api/admin/growth/settings') return grSettings(body);
                         if (route === '/api/admin/ai/refresh') { aiCatAt = Date.now(); return ok(aiOut()); }
                         if (route === '/api/admin/ai/settings') return aiSettings(body);
                         if (route === '/api/admin/ai/bench') return aiBenchStart(body);

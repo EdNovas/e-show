@@ -1430,6 +1430,15 @@ async function fetchDanmakuFromInstance(base, token, title, ep, hints) {
     }
     return transient ? danmakuFailed() : [];
 }
+// 🔓 开放访问:弹幕登录后才有(同 server.js danmakuLoginOk);这份没有封禁表,令牌只认 PASSWORD_HASH_MAP 自有键
+function dmOpenGate() { return typeof openAccessOn === 'function' ? !!openAccessOn() : (typeof OPEN_ACCESS !== 'undefined' && !!OPEN_ACCESS); }
+function danmakuLoginOk(req) {
+    try {
+        if (!(dmOpenGate() && accountsExist())) return true;
+        const token = typeof req.query.token === 'string' ? req.query.token : '';
+        return !!token && Object.prototype.hasOwnProperty.call(PASSWORD_HASH_MAP, token);
+    } catch (e) { return true; }
+}
 app.get('/api/danmaku/v3/', async (req, res) => {
     const empty = { code: 0, version: 3, data: [], msg: '' };
     // 空/出错一律 no-store：绝不让 CDN/浏览器缓存"暂时为空"的弹幕(防 CF 1年TTL 把空响应永久冻结)；
@@ -1439,6 +1448,8 @@ app.get('/api/danmaku/v3/', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const DANMU_API_URL = process.env.DANMU_API_URL;
     if (!DANMU_API_URL) return res.json(empty);
+    // 🔓 开放访问没登录(或令牌无效):不给弹幕,也不碰缓存、不回源(见 danmakuLoginOk)
+    if (!danmakuLoginOk(req)) return res.json(Object.assign({}, empty, { needLogin: true }));
 
     // id = 剧名|集名|版本[|k:类型|t:资源站分类|y:年份|n:集数](解析与缓存键见 danmakuParseId,两后端共用)
     const { title, ep, hints, cacheKey } = danmakuParseId(req.query.id);

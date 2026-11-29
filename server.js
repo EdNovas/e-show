@@ -113,7 +113,7 @@ const SHARE_TRIAL_SEC = (() => {
     return Number.isFinite(m) && m > 0 ? Math.round(Math.min(m, 120) * 60) : 0;
 })();
 
-// 🔓 开放访问(OPEN_ACCESS=1;常量在下面 envFlag 之后才定义,所以下面两个函数只能在请求时调用):不登录也能搜、看全站
+// 🔓 开放访问(OPEN_ACCESS=1,或站长后台「开放 / SEO」页随时开关;开关 openAccessOn() 在下面 envFlag 之后才定义,所以下面两个函数只能在请求时调用):不登录也能搜、看全站
 //    (线路、选集、弹幕、直播、追剧日历,本机记住每集看到哪),登录变成可选,解锁观看历史、多设备同步、收藏追剧和推送、片单、
 //    去广告、自动跳过片头片尾、离线下载、AI 找片。不开 = 跟以前一模一样(配了访问密码就整站要登录)。
 // [v2board 分支专用] 机场账号登录(/api/auth/v2board)一直开着(面板域名表内置,见 getV2BoardDomains);main 分支没有,那边只有访问密码
@@ -121,9 +121,9 @@ const V2BOARD_LOGIN = true;
 // 站上有没有账号可登:配了访问密码,或者开了开放访问、能用机场账号登。
 //   没开开放访问又没配密码的站,前端根本不出登录页(/api/auth/check 报 requirePassword:false 就直接进站),机场账号无处可登 → 不算;
 //   要是算了,AI 找片 / 片头标记上报会把所有人挡在外面。所以开放访问关着时它就是 ACCESS_PASSWORDS.length > 0(老行为)
-function accountsExist() { return ACCESS_PASSWORDS.length > 0 || (OPEN_ACCESS && V2BOARD_LOGIN); }
+function accountsExist() { return ACCESS_PASSWORDS.length > 0 || (openAccessOn() && V2BOARD_LOGIN); }
 // 整站登录墙:配了访问密码且没开开放访问。大家都在看 / 收藏状态 / 公开片单 / 评论这些读接口的 authRequired 都按它
-function wallOn() { return ACCESS_PASSWORDS.length > 0 && !OPEN_ACCESS; }
+function wallOn() { return ACCESS_PASSWORDS.length > 0 && !openAccessOn(); }
 
 // 反查：token(=SHA256(独立密码)) → 原始独立密码。仅用于站长后台辨认"是哪个独立密码用户"
 // (v2board 用户用 email 辨认)。只在 ADMIN_TOKEN 鉴权后的后台接口里用到，不外泄。
@@ -196,9 +196,18 @@ const LIVE_BUILTIN = !envFlag('LIVE_M3U_DISABLE');
 // 后台验证：每次刷新后通过 worker(http源)/直连(https源)实测每个频道首条线路能否播，标 ok 并把能播的排前。
 // 不删频道(全列出),只标记+排序。设 LIVE_NO_VALIDATE=1 关闭(纯全列出、不打 worker)。
 const LIVE_VALIDATE = !envFlag('LIVE_NO_VALIDATE');
-// 🔓 开放访问开关(做什么、管哪些接口见上面访问密码一节的 accountsExist / wallOn;用 envFlag 解析,所以只能定义在它后面)
-const OPEN_ACCESS = envFlag('OPEN_ACCESS');
-console.log(`[System] 开放访问(OPEN_ACCESS): ${OPEN_ACCESS ? '✓ 开启 —— 不登录也能看,登录解锁观看历史 / 同步 / 去广告等' : '关(配了访问密码就整站要登录)'}`);
+// 🔓 开放访问开关(做什么、管哪些接口见上面访问密码一节的 accountsExist / wallOn;用 envFlag 解析,所以只能定义在它后面):
+//    环境变量 OPEN_ACCESS 是默认值;站长后台「开放 / SEO」页可以随时改、不用重启(存 cache.db 的 site_settings.open_access:
+//    '1' 开 / '0' 关 / 没有 = 跟环境变量;没 sqlite 只在内存,重启回到环境变量)。各处一律调 openAccessOn() 现取,不缓存
+const OPEN_ACCESS_ENV = envFlag('OPEN_ACCESS');
+let siteSettings = null;    // lib/site-settings(在站长后台「开放 / SEO」一节创建;没建 / 加载失败 = null → 只看环境变量)
+let trafficStats = null;    // lib/traffic-stats(同上;null = 不计数)
+function openAccessOn() {
+    let o = null;
+    try { o = siteSettings ? siteSettings.get('open_access') : null; } catch (e) { o = null; }
+    return o === '1' ? true : o === '0' ? false : OPEN_ACCESS_ENV;
+}
+console.log(`[System] 开放访问(OPEN_ACCESS): ${OPEN_ACCESS_ENV ? '✓ 开启 —— 不登录也能看,登录解锁观看历史 / 同步 / 去广告等' : '关(配了访问密码就整站要登录)'}`);
 
 // 环境变量加载状态日志（用于 Vercel 调试）
 console.log(`[System] Environment: ${process.env.VERCEL ? 'Vercel Serverless' : 'Local/VPS'}`);
@@ -1852,24 +1861,41 @@ function _spaSwap(s, mark, val) {
     const i = val ? s.indexOf(mark) : -1;
     return i < 0 ? s : s.slice(0, i) + val + s.slice(i + mark.length);
 }
-// 站长验证 meta(Google Search Console / 必应 / 百度站长平台):值来自环境变量,逗号分隔可填多个,一律转义
-function _spaVerifyMeta() {
+// 🔎 站长验证码的生效值:后台「开放 / SEO」页填了(site_settings 的 verify_google / verify_bing / verify_baidu)用后台的,
+//    没填用环境变量 GOOGLE_ / BING_ / BAIDU_SITE_VERIFICATION;fromEnv.x = 这个值来自环境变量。后台改了会作废首页整页缓存(见站长后台一节)
+const SEO_VERIFY_ENV = { google: 'GOOGLE_SITE_VERIFICATION', bing: 'BING_SITE_VERIFICATION', baidu: 'BAIDU_SITE_VERIFICATION' };
+function seoVerifyCodes() {
+    const out = { google: '', bing: '', baidu: '', fromEnv: { google: false, bing: false, baidu: false } };
+    for (const k of Object.keys(SEO_VERIFY_ENV)) {
+        let s = '';
+        try { s = siteSettings ? String(siteSettings.get('verify_' + k) || '').trim() : ''; } catch (e) { s = ''; }
+        const env = String(process.env[SEO_VERIFY_ENV[k]] || '').trim();
+        out[k] = s || env;
+        out.fromEnv[k] = !s && !!env;
+    }
+    return out;
+}
+// 站长验证 meta(Google Search Console / 必应 / 百度站长平台):codes = { google, bing, baidu }(seoVerifyCodes() 的生效值),
+//    不传 = 只看环境变量。逗号分隔可填多个,一律转义
+function _spaVerifyMeta(codes) {
+    const c = codes || { google: process.env.GOOGLE_SITE_VERIFICATION, bing: process.env.BING_SITE_VERIFICATION, baidu: process.env.BAIDU_SITE_VERIFICATION };
     const out = [];
     const add = (name, v) => String(v || '').split(',').map(x => x.trim()).filter(Boolean).slice(0, 5)
         .forEach(x => out.push(`<meta name="${name}" content="${escapeHtml(x.slice(0, 200))}">`));
-    add('google-site-verification', process.env.GOOGLE_SITE_VERIFICATION);
-    add('msvalidate.01', process.env.BING_SITE_VERIFICATION);
-    add('baidu-site-verification', process.env.BAIDU_SITE_VERIFICATION);
+    add('google-site-verification', c.google);
+    add('msvalidate.01', c.bing);
+    add('baidu-site-verification', c.baidu);
     return out.join('\n    ');
 }
 function _spaFoot(siteUrl) {
     if (!seo) return '';
     try { const h = seo.footerHtml(siteUrl); return typeof h === 'string' ? h : ''; } catch (e) { return ''; }
 }
-function _spaBuild(tpl, siteUrl, foot) {
+// codes = 站长验证码生效值(seoVerifyCodes());不传 = 只看环境变量
+function _spaBuild(tpl, siteUrl, foot, codes) {
     // 替换所有 hardcoded 的默认 URL(当前就是默认地址就不用换)
     let html = siteUrl === DEFAULT_SITE_URL ? tpl : tpl.split(DEFAULT_SITE_URL).join(siteUrl);
-    html = _spaSwap(html, '<!--DG_SEO_VERIFY-->', _spaVerifyMeta());
+    html = _spaSwap(html, '<!--DG_SEO_VERIFY-->', _spaVerifyMeta(codes));
     html = _spaSwap(html, '<!--DG_SEO_FOOT-->', foot);
     return html;
 }
@@ -1891,7 +1917,7 @@ function _spaEntry(siteUrl) {
     }
     if (!e) {
         if (foot === null) foot = _spaFoot(siteUrl);
-        const html = _spaBuild(_spaCache.tpl, siteUrl, foot);
+        const html = _spaBuild(_spaCache.tpl, siteUrl, foot, seoVerifyCodes());
         e = { html, foot, footAt: now, tag: crypto.createHash('sha1').update(html).digest('hex').slice(0, 20), gz: null, br: null, hits: 0, tried: false };
     }
     // 按最近用到排(Map 的顺序 = 插入顺序):删了再放到最后,超出的从最久没用的删
@@ -3089,6 +3115,106 @@ const adminAuthed = (req) => {
     const t = req.headers['x-admin-token'] || req.query.admin || (req.body && req.body.admin);
     return adminTokenMatch(t);
 };
+
+// ========== 🌐 站长后台「开放 / SEO」页:开放访问开关、搜索引擎验证码、SEO 状态、没登录的流量 ==========
+//   运行时设置 → lib/site-settings(cache.db 的 site_settings 表,改了立刻生效;没 sqlite 只在内存,重启回到环境变量)
+//   流量计数 → lib/traffic-stats(按北京时间的天只存计数;访客去重只用 HMAC(当天随机盐, IP|UA),不存 IP / UA)
+//   GET  /api/admin/growth           现状(要 ADMIN_TOKEN,同其它后台接口)
+//   POST /api/admin/growth/settings  { openAccess?: true | false | null, verify?: { google?, bing?, baidu? } } → 改完的现状;null / 空 = 跟环境变量
+//   POST /api/stats/anon-play        没登录的人在开放访问下真播了 ~30 秒(前端每个 剧+集 每次打开页面最多报一次)→ 一律 204
+//   访客在 /api/auth/check 记(首页 / 电视版每次加载调一次);登录在机场账号登录、独立密码登录、扫码确认三处记
+try {
+    siteSettings = require('./lib/site-settings').createSiteSettings({
+        db: () => REQ_DB_OK() ? cacheManager.db : null,
+        log: (...a) => console.warn('[SiteSettings]', ...a)
+    });
+    // 验证码变了 → 首页整页缓存作废(下次请求按新值重做,压好的 br / gzip 一起丢)
+    siteSettings.onChange((k) => { if (/^verify_/.test(k)) _spaCache.hosts.clear(); });
+    const o = siteSettings.get('open_access');
+    if (o === '1' || o === '0') console.log(`[System] 开放访问:后台「开放 / SEO」页设成了${o === '1' ? '开' : '关'}(盖过环境变量 OPEN_ACCESS)`);
+} catch (e) { console.warn('[SiteSettings] 模块加载失败,开放访问 / 验证码只看环境变量:', e.message); siteSettings = null; }
+try {
+    trafficStats = require('./lib/traffic-stats').createTrafficStats({
+        db: () => REQ_DB_OK() ? cacheManager.db : null,
+        log: (...a) => console.warn('[Traffic]', ...a)
+    });
+    if (!process.env.VERCEL) trafficStats.start();   // 每 60 秒写一次库 + 进程退出时再写一次
+} catch (e) { console.warn('[Traffic] 模块加载失败,不记没登录的流量:', e.message); trafficStats = null; }
+
+// 流量模块没加载时的空报表(形状同 lib/traffic-stats 的 report:最近 n 天,今天在最前)
+function emptyTrafficReport(n) {
+    const t = Date.now(), days = [];
+    for (let i = 0; i < n; i++) days.push({ day: new Date(t + 8 * 3600e3 - i * 86400e3).toISOString().slice(0, 10), visitors: 0, anonPlays: 0, logins: 0, loginsV2b: 0, loginsPwd: 0, loginsQr: 0 });
+    return { today: Object.assign({}, days[0]), days };
+}
+// 后台要的现状(GET 和改完设置都回这个)
+function growthState(req) {
+    let o = null;
+    try { o = siteSettings ? siteSettings.get('open_access') : null; } catch (e) { o = null; }
+    let seoSt = null;
+    if (seo) { try { seoSt = seo.status() || null; } catch (e) { seoSt = null; } }
+    let traffic = null;
+    if (trafficStats) { try { traffic = trafficStats.report(30); } catch (e) { traffic = null; } }
+    return {
+        openAccess: {
+            effective: openAccessOn(),
+            env: OPEN_ACCESS_ENV,
+            override: o === '1' ? true : o === '0' ? false : null,
+            // 站上有没有能登的账号(配了访问密码,或这个分支的机场账号登录);跟开关无关 —— 没有的话开了开放访问也只是"不用登录"
+            accounts: ACCESS_PASSWORDS.length > 0 || V2BOARD_LOGIN
+        },
+        verify: seoVerifyCodes(),
+        siteUrl: String(getSiteUrl(req) || '').replace(/\/+$/, ''),
+        seo: seoSt,
+        traffic: traffic || emptyTrafficReport(30)
+    };
+}
+app.get('/api/admin/growth', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!adminAuthed(req)) return res.status(403).json({ error: 'Forbidden' });
+    res.json(growthState(req));
+});
+// 验证码:只填 <meta content="…"> 里那串(Google / 必应 / 百度的码只有这些字符),逗号隔开可填多个
+const GROWTH_VERIFY_RE = /^[A-Za-z0-9_\-=.,:+/]*$/;
+const GROWTH_VERIFY_NAME = { google: 'Google', bing: '必应', baidu: '百度' };
+app.post('/api/admin/growth/settings', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!adminAuthed(req)) return res.status(403).json({ error: 'Forbidden' });
+    if (!siteSettings) return res.status(503).json({ error: '设置模块没加载,只能改环境变量' });
+    const b = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    const ops = [];   // 先全部校验,都对了才一起改(有一项不对就一项都不改)
+    if (b.openAccess !== undefined) {
+        if (b.openAccess !== true && b.openAccess !== false && b.openAccess !== null) return res.status(400).json({ error: 'openAccess 只能是 true(开)/ false(关)/ null(跟环境变量)' });
+        ops.push(['open_access', b.openAccess === null ? null : (b.openAccess ? '1' : '0')]);
+    }
+    if (b.verify !== undefined && b.verify !== null) {
+        if (typeof b.verify !== 'object' || Array.isArray(b.verify)) return res.status(400).json({ error: 'verify 要是 { google, bing, baidu }' });
+        for (const k of Object.keys(SEO_VERIFY_ENV)) {
+            if (!Object.prototype.hasOwnProperty.call(b.verify, k)) continue;
+            const raw = b.verify[k] === null ? '' : b.verify[k], name = GROWTH_VERIFY_NAME[k];
+            if (typeof raw !== 'string') return res.status(400).json({ error: name + ' 验证码要是字符串' });
+            const v = raw.trim();
+            if (v.length > 200) return res.status(400).json({ error: name + ' 验证码太长(最多 200 个字符)' });
+            if (!GROWTH_VERIFY_RE.test(v)) {
+                return res.status(400).json({ error: /<meta|content\s*=/i.test(v) ? name + ':只填 content="…" 引号里那串码,不要整段 <meta> 标签'
+                    : name + ' 验证码只能有字母、数字和 _ - = . , : + /(多个用逗号隔开,不要空格)' });
+            }
+            ops.push(['verify_' + k, v || null]);
+        }
+    }
+    try { for (const [k, v] of ops) siteSettings.set(k, v); }
+    catch (e) { return res.status(500).json({ error: e.message }); }
+    // 日志只写改了哪几项,不写验证码本身
+    if (ops.length) console.log('[SiteSettings] 站长改了:', ops.map(([k, v]) => k + '=' + (v === null ? '(跟环境变量)' : k === 'open_access' ? v : '已填')).join(', '));
+    res.json(growthState(req));
+});
+// 没登录的人在开放访问下真播了一会儿。永远 204(前端不用管结果);开放访问关着 / 爬虫 / 同一 IP 这个钟点超过 120 次 → 不算。
+//   按 ipKey(真实 IP,IPv6 归到子网)限次,模块里也只认 HMAC
+app.post('/api/stats/anon-play', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (trafficStats && openAccessOn()) trafficStats.anonPlay(ipKey(req), String(req.headers['user-agent'] || ''));
+    res.status(204).end();
+});
 
 // 用户统计列表/概览/详情 → 见 lib/user-stats(GET /api/admin/users|overview|user|shares|requests,SQL 聚合 + 20s 缓存)。
 // 旧实现同步 JSON.parse 最多 20 万行 user_history 估算时长,会阻塞事件循环把全站一起卡死,已删除。
@@ -4515,6 +4641,18 @@ async function fetchDanmakuFromInstance(base, token, title, ep, hints) {
     }
     return transient ? danmakuFailed() : [];
 }
+// 🔓 开放访问:弹幕是登录后的功能(同去广告、自动跳过片头)。站上有账号可登(accountsExist)时,没带令牌 / 令牌无效(只认
+//    PASSWORD_HASH_MAP 自有键,见 ownToken)/ 被封的,回 DPlayer 认的空列表 + needLogin:true(no-store):不读缓存、不回源。
+//    前端没登录根本不发(弹幕入口换成「登录后看弹幕」),登录的人每次请求带 ?token=(见 index.html _dmBackend.read)。
+//    开放访问关着:一律放行(老行为;整站登录墙那边另管,分享试看照常有弹幕)。开关可能改成运行时读(openAccessOn),有就用它
+function dmOpenGate() { return !!openAccessOn(); }   // 开放访问开关(运行时可在后台改)
+function danmakuLoginOk(req) {
+    try {
+        if (!(dmOpenGate() && accountsExist())) return true;
+        const token = typeof req.query.token === 'string' ? req.query.token : '';
+        return ownToken(token) && !isBanned(token);
+    } catch (e) { return true; }   // 判不了(不该发生)就照老样子放行:弹幕不能因为这道门整站没了
+}
 app.get('/api/danmaku/v3/', async (req, res) => {
     const empty = { code: 0, version: 3, data: [], msg: '' };
     // 缓存策略：空/出错一律 no-store——绝不让 CDN/浏览器缓存"暂时为空"的弹幕。
@@ -4527,6 +4665,8 @@ app.get('/api/danmaku/v3/', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const DANMU_API_URL = process.env.DANMU_API_URL;
     if (!DANMU_API_URL) return res.json(empty);
+    // 🔓 开放访问没登录(或令牌无效 / 被封):不给弹幕,也不碰缓存、不回源(见 danmakuLoginOk)
+    if (!danmakuLoginOk(req)) return res.json(Object.assign({}, empty, { needLogin: true }));
 
     // id = 剧名|集名|版本[|k:类型|t:资源站分类|y:年份|n:集数](解析与缓存键见 danmakuParseId,两后端共用)
     const { title, ep, hints, cacheKey } = danmakuParseId(req.query.id);
@@ -5367,6 +5507,7 @@ app.post('/api/auth/v2board', async (req, res) => {
             registerV2boardToken(v2boardUserToken, { index: -1, syncEnabled: true });
             // 统计：记录登录时间 + email 身份（站长后台用）
             touchUser(v2boardUserToken, { label: email, login: true });
+            if (trafficStats) trafficStats.login('v2b');   // 📈 后台「开放 / SEO」页的登录数(只计数)
 
             // 计算过期信息
             let expiresAt = null;
@@ -5676,6 +5817,15 @@ try {
         checkAuth: qrLoginAuth,
         limiter: (max) => rateLimit({ windowMs: 60 * 1000, max, keyGenerator: ipKey, message: { ok: false, message: '请求过于频繁，请稍后再试' } })
     });
+    // 📈 手机确认扫码登录成功(凭据交给电视)= 一次扫码登录(后台「开放 / SEO」页的登录数):挂在模块的 /approve 前面,只看它回的 ok
+    app.post('/api/auth/qr/approve', (req, res, next) => {
+        const json = res.json;
+        res.json = function (o) {
+            if (o && o.ok === true && trafficStats) trafficStats.login('qr');
+            return json.apply(this, arguments);
+        };
+        next();
+    });
     qrLogin.registerRoutes(app);
 } catch (e) { console.warn('[QrLogin] 模块加载失败,扫码登录已禁用:', e.message); qrLogin = null; }
 
@@ -5683,10 +5833,12 @@ try {
 
 // 5. 认证检查 API
 app.get('/api/auth/check', (req, res) => {
-    // 🔓 开放访问(OPEN_ACCESS=1 且站上有账号可登):不登录也能搜、看全站,登录变成可选。
+    // 📈 访客数(后台「开放 / SEO」页):首页 / 电视版每次加载调一次 → 按天去重计数(lib/traffic-stats 只记 HMAC(当天随机盐, IP|UA) 的一小段,不存 IP / UA)
+    if (trafficStats) trafficStats.visit(getClientIP(req), req.headers['user-agent']);
+    // 🔓 开放访问(OPEN_ACCESS=1 或后台打开,且站上有账号可登):不登录也能搜、看全站,登录变成可选。
     //    requirePassword:false 让老前端直接进站;openAccess / loginAvailable 告诉新前端照样给登录入口;不试看(shareTrial:0,全站本来就能看);
     //    passwordLogin = 有没有独立密码可登(没有就只出机场账号登录)。没开开放访问:下面的老回包一个字节都不变
-    if (OPEN_ACCESS && accountsExist()) {
+    if (openAccessOn() && accountsExist()) {
         return res.json({
             requirePassword: false,
             multiUserMode: ACCESS_PASSWORDS.length > 1,
@@ -5735,7 +5887,10 @@ app.post('/api/auth/verify', (req, res) => {
         // 📊 独立密码登录也记进用户统计:真登录(password)记 last_login;会话恢复(passwordHash)只算一次活跃(模块内 5 分钟节流)。
         //    touchVisit 顺带记最近设备;它自己校验 token 是否真是已配置的密码,统计失败绝不影响登录。
         try {
-            if (password && !passwordHash) touchUser(inputHash, { login: true });
+            if (password && !passwordHash) {
+                touchUser(inputHash, { login: true });
+                if (trafficStats) trafficStats.login('pwd');   // 📈 只算真登录(输了密码);带 passwordHash 的是会话恢复 / 扫码登录的电视,不算
+            }
             if (userStats) userStats.touchVisit(inputHash, req);
         } catch (e) { }
         // 密码有效

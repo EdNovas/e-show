@@ -10,6 +10,8 @@
     'use strict';
     var TV = window.TV;
     var SPEEDS = [0.75, 1, 1.25, 1.5, 2];
+    // 开放访问没登录:同一集真播满 30 秒记一次「没登录播放」(站长后台「开放 / SEO」看搜索引擎带来的人看没看);打开页面期间每集只发一次
+    var guestPinged = {};
 
     TV.screen('player', function (params) {
         var work = params.work;
@@ -52,6 +54,42 @@
             endHinted = true;
             msg((epIdx + 1 >= eps().length ? '全部播完了 · ' : '') + '登录后记住看到第几分钟，手机电视接着看', 6000);
         }
+        // 只认自然往前走的进度(暂停、拖动、卡住、往回都不算);换集 / 换线路重新计
+        var pingKey = '', pingCt = 0, pingAcc = 0;
+        function guestPing() {
+            try {
+                if (!isGuest()) return;
+                var e = eps()[epIdx], key = '$' + work.title + '|' + (e ? e.name : '');
+                if (guestPinged.hasOwnProperty(key)) return;
+                var c = v.currentTime || 0;
+                if (key !== pingKey) { pingKey = key; pingCt = c; pingAcc = 0; return; }
+                var d = c - pingCt;
+                pingCt = c;
+                if (v.paused || !(d > 0) || d > 3) return;
+                pingAcc += d;
+                if (pingAcc < 30) return;
+                guestPinged[key] = 1;
+                TV.http('/api/stats/anon-play', { method: 'POST', body: {}, noAuth: true, timeout: 10000 }).then(null, function () { });
+            } catch (x) { }
+        }
+        // 开放访问没登录:倍速是登录福利 —— 控制栏【倍速】只问一下要不要登录(TV.openLogin,登录完回到这里接着放),倍速一直是 1
+        function askRateLogin() {
+            if (panel) panel.close();
+            TV.confirm('登录后可以倍速播放', '登录完回到这里接着放', '去登录', function () {
+                if (!TV.openLogin) return;
+                TV.openLogin(function () {
+                    if (destroyed) return;
+                    msg('登录好了 · 按 ↓ 到【倍速】调速', 4000);
+                    try { var p = v.play(); if (p && p.catch) p.catch(function () { }); } catch (e) { }
+                });
+            });
+        }
+        // 别的路子改了倍速(盒子自带的播放菜单之类):没登录一律拉回 1
+        TV.on(v, 'ratechange', function () {
+            if (!isGuest() || v.playbackRate === 1) return;
+            try { v.playbackRate = 1; } catch (e) { }
+            rate = 1;
+        });
         function eps() { var l = line(); return (l && l.eps) || []; }
         function title() { var e = eps()[epIdx]; return work.title + (eps().length > 1 && e ? '  ' + e.name : ''); }
         function showOsd(ms) {
@@ -126,7 +164,7 @@
         TV.on(v, 'playing', function () { started = true; waitEl.style.display = 'none'; showOsd(2500); });
         TV.on(v, 'waiting', function () { if (started) { waitEl.style.display = ''; waitT.textContent = '缓冲中'; } });
         TV.on(v, 'pause', function () { if (!destroyed) showOsd(); });
-        TV.on(v, 'timeupdate', function () { if (seekTarget < 0) tick(); if (!v.paused && v.readyState >= 3) waitEl.style.display = 'none'; });
+        TV.on(v, 'timeupdate', function () { if (seekTarget < 0) tick(); if (!v.paused && v.readyState >= 3) waitEl.style.display = 'none'; guestPing(); });
         TV.on(v, 'durationchange', tick);
         TV.on(v, 'ended', function () { save(true); askNext(); guestEndHint(); });
 
@@ -220,6 +258,7 @@
                     b += '<div class="chip f' + (i === lineIdx ? ' on' : '') + '" data-line="' + i + '">' + TV.esc(l.name) +
                         (l.tag ? '<span class="tg ' + (l.tagCls || '') + '">' + TV.esc(l.tag) + '</span>' : '') + (l.res ? '<small>' + TV.esc(l.res) + '</small>' : '') + '</div>';
                 });
+                else if (t === 'speed' && isGuest()) b += '<div class="chip f" data-ratelogin="1">倍速播放:登录后可用</div>';   // 开放访问没登录:倍速是登录福利(OK = 问要不要登录)
                 else if (t === 'speed') TV.each(SPEEDS, function (s) { b += '<div class="chip f' + (s === rate ? ' on' : '') + '" data-rate="' + s + '">' + (s === 1 ? '正常' : s + 'x') + '</div>'; });
                 else if (t === 'skip') {
                     var on = TV.store.get('tv_skip_intro', true) !== false;
@@ -245,9 +284,11 @@
                 var x = e.target, t = x.getAttribute('data-t');
                 if (t === 'prev') { panel.close(); prevEp(); return; }
                 if (t === 'next') { panel.close(); nextEp(); return; }
+                if (t === 'speed' && isGuest()) { askRateLogin(); return; }
                 if (t) { var f = TV.$('.chip.on', body) || TV.$('.chip', body); if (f) TV.focus(f); return; }
                 if (x.hasAttribute('data-ep')) { var ei = +x.getAttribute('data-ep'); panel.close(); if (ei !== epIdx) gotoEp(ei); return; }
                 if (x.hasAttribute('data-line')) { var li = +x.getAttribute('data-line'); panel.close(); if (li !== lineIdx) switchLine(li); return; }
+                if (x.hasAttribute('data-ratelogin') || (x.hasAttribute('data-rate') && isGuest())) { askRateLogin(); return; }
                 if (x.hasAttribute('data-rate')) { rate = +x.getAttribute('data-rate'); v.playbackRate = rate; shown = ''; fill('speed'); TV.focus(TV.$('.chip.on', body)); msg('倍速 ' + (rate === 1 ? '正常' : rate + 'x')); return; }
                 if (x.hasAttribute('data-skiplogin')) { msg('登录后自动跳过片头片尾 · 在「我的」里登录', 4000); return; }
                 if (x.hasAttribute('data-skip')) { TV.store.set('tv_skip_intro', !(TV.store.get('tv_skip_intro', true) !== false)); shown = ''; fill('skip'); TV.focus(TV.$('.chip', body)); return; }

@@ -8200,7 +8200,7 @@
                     <span class="sh-dk-time">{{ pmTime || '00:00 / --:--' }}</span>
                     <span class="sh-dk-sp"></span>
                     <span class="sh-dk-ratew">
-                        <button type="button" class="sh-dk-btn sh-dk-rate" :class="{ on: !!lockRate }" @click.stop="rateOpen = !rateOpen" aria-label="倍速" title="倍速" :aria-expanded="rateOpen ? 'true' : 'false'">{{ rateText(lockRate || 1) }}</button>
+                        <button type="button" class="sh-dk-btn sh-dk-rate" :class="{ on: !!lockRate }" @click.stop="rateMenu()" aria-label="倍速" title="倍速" :aria-expanded="rateOpen ? 'true' : 'false'">{{ rateText(lockRate || 1) }}</button>
                         <span class="sh-dk-rates" v-if="rateOpen" role="menu" aria-label="倍速">
                             <button v-for="r in pmRates" :key="r" type="button" role="menuitemradio" :aria-checked="(lockRate || 1) === r ? 'true' : 'false'" :class="{ on: (lockRate || 1) === r }" @click.stop="setRate(r); rateOpen = false">{{ rateText(r) }}</button>
                         </span>
@@ -8250,7 +8250,7 @@
                         <button type="button" @click.stop="share()"><i class="fas fa-share" aria-hidden="true"></i><span>分享</span></button>
                         <button type="button" @click.stop="full()"><i class="fas fa-up-right-and-down-left-from-center" aria-hidden="true"></i><span>完整播放</span></button>
                     </div>
-                    <div class="sh-pm-tip">点左上角回到竖屏刷 · 竖屏时按住画面两侧 = 2 倍速</div>
+                    <div class="sh-pm-tip">点左上角回到竖屏刷 · {{ $root.dgAnon ? '登录后可以倍速播放' : '竖屏时按住画面两侧 = 2 倍速' }}</div>
                 </div>
             </div>
             <div class="sh-drawer-mask" v-if="drawer && cur" @click.stop.self="drawer = false">
@@ -12212,7 +12212,26 @@
                     const d = isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
                     this.pmTime = this._fmt(this._s.scrub && d ? this._s.scrub.p * d : v.currentTime) + ' / ' + (d ? this._fmt(d) : '--:--');
                 },
-                setRate(r) { this.lockRate = r === 1 ? 0 : r; this._applyRate(r); },
+                setRate(r) { if (this._anonRate()) return; this.lockRate = r === 1 ? 0 : r; this._applyRate(r); },
+                // 电脑播放条上的倍速按钮:开 / 收倍速小菜单(没登录:出登录提示,不开菜单)
+                rateMenu() { if (this._anonRate()) { this.rateOpen = false; return; } this.rateOpen = !this.rateOpen; },
+                // 🔓 开放访问没登录:倍速是登录后的功能(按住两侧 / 播放条倍速 / 播放器页倍速)。返回 true = 拦下了:倍速不动,出一条登录提示(根应用 _dgNeedLogin('speed'))。
+                //   once = 按住两侧那种(手一按就碰到):本会话只提示一次;点按钮的每次都提示。
+                //   浏览器全屏时根应用那条提示改用播放页的 dp.notice(竖屏刷里看不见)→ 用竖屏刷自己的提示条
+                _anonRate(once) {
+                    const r = this.$root;
+                    if (!r || !r.dgAnon) return false;
+                    if (once) {
+                        let was = !!this._anonRateTold;
+                        try { was = was || sessionStorage.getItem('donggua_nl_shspeed') === '1'; sessionStorage.setItem('donggua_nl_shspeed', '1'); } catch (e) { }
+                        this._anonRateTold = true;
+                        if (was) return true;
+                    }
+                    let shown = false;
+                    if (!(document.fullscreenElement || document.webkitFullscreenElement)) { try { shown = !!r._dgNeedLogin('speed'); } catch (e) { } }
+                    if (!shown) this.note = '登录后可以倍速播放';
+                    return true;
+                },
                 // 片名那块:露 ms 毫秒后淡掉(暂停时一直露着)
                 _flashInfo(ms) {
                     clearTimeout(this._infoT);
@@ -12225,12 +12244,15 @@
                     if (!d || d.id !== id || d.moved || !v || v.paused || !S.cur || !S.cur.started || S.anim || this.drawer) return;
                     d.hold = { x0: d.cx, y0: d.cy, idx: 1 };
                     try { page.setPointerCapture(id); } catch (x) { }
+                    // 🔓 开放访问没登录:按住两侧不加速(本会话提示一次);照样算「按住」—— 松手不暂停、接着滑也不翻页
+                    if (this._anonRate(true)) { d.hold.anon = true; return; }
                     this.holdLocked = false;
                     this.holdRate = DG_SHORTS_RATES[1];
                     this._applyRate(this.holdRate);
                 },
                 _holdMove(d) {
                     const h = d.hold, R = DG_SHORTS_RATES;
+                    if (h.anon) return;   // 🔓 没登录的「按住」不调速
                     const idx = Math.max(0, Math.min(R.length - 1, 1 + Math.round((d.cx - h.x0) / 80)));
                     const dy = d.cy - h.y0;
                     if (dy < -70) this.holdLocked = true;
@@ -12865,8 +12887,19 @@
         const dmEmptyNotice = (why) => {
             try {
                 if (typeof dp === 'undefined' || !dp || !dp.danmaku || !dp.danmaku.showing || typeof dp.notice !== 'function') return;
-                dp.notice(why === 'fail' ? '弹幕源暂时没响应，稍后重开本集再试' : why === 'busy' ? '弹幕服务繁忙，稍后重开本集再试' : '本集暂无弹幕', 3000);
+                dp.notice(why === 'fail' ? '弹幕源暂时没响应，稍后重开本集再试' : why === 'busy' ? '弹幕服务繁忙，稍后重开本集再试' : why === 'login' ? '登录状态还没确认，稍后重开本集再试' : '本集暂无弹幕', 3000);
             } catch (e) { }
+        };
+        // 🔓 弹幕请求带的令牌(开放访问时服务器只给登录的人弹幕,见 server.js danmakuLoginOk):页面的同步账号令牌,
+        //    启动早期还没读进来就用本机登录态存的那个(同一个 emax_auth_hash)
+        const dmSyncToken = () => {
+            try { const a = window.vueApp; if (a && a.syncToken) return String(a.syncToken); } catch (e) { }
+            try { return localStorage.getItem('emax_auth_hash') || ''; } catch (e) { return ''; }
+        };
+        // 🔓 开放访问没登录(站上开着弹幕):弹幕是登录后的功能 —— 播放器不挂弹幕(见 _buildDanmakuOption),
+        //    弹幕设置按钮 / 手机齿轮菜单的弹幕行换成「登录后看弹幕」,点了出登录提示(_dgNeedLogin('danmaku'))
+        const dmLoginGate = () => {
+            try { const a = window.vueApp; return !!(a && a.dgAnon && a.danmakuEnabled); } catch (e) { return false; }
         };
         const _dmBackend = {
             want: null,
@@ -12884,7 +12917,11 @@
                 const seq = ++_dmBackend.seq, born = Date.now();
                 // 已换剧/换集/进直播(want 变了),或之后又重载过弹幕(有更新的一次 read)→ 晚到的旧弹幕不要
                 const stale = () => id !== _dmBackend.want || seq !== _dmBackend.seq;
-                const go = url => fetch(url, { credentials: 'same-origin' })
+                // 🔓 带上同步账号令牌(?token=,每次发请求时现取):开放访问时服务器只给登录的人弹幕。只拼在请求地址上 ——
+                //    want 比对、服务器缓存键都只看 id;没令牌就不带,地址和以前一样
+                const withTok = url => { const t = dmSyncToken(); return t ? url + (url.indexOf('?') >= 0 ? '&' : '?') + 'token=' + encodeURIComponent(t) : url; };
+                let relogin = 0;   // 服务器回 needLogin 之后已经重要过几次(见下)
+                const go = url => fetch(withTok(url), { credentials: 'same-origin' })
                     .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
                     .then(d => {
                         if (stale()) return;
@@ -12893,12 +12930,15 @@
                             // ⏳ 服务器还在抓(优酷等慢平台一集现抓 20~40 秒,端点前台最多等 45 秒,到点回 pending):两秒后再要一次 ——
                             //    服务器那边这一集的抓取接着在跑,再要会合并进去,不重复回源。最多等 3 分钟,等不到按"弹幕源没响应"
                             if (d.pending && !list.length && Date.now() - born < 180e3) { setTimeout(() => { if (!stale()) go(url); }, 2000); return; }
+                            // 🔓 服务器说要登录(本机登录着,令牌却还没被认:多半是服务器刚重启、机场令牌要等页面补登记一次):
+                            //    隔 5 秒再要,最多 3 次(服务器这种回包不回源,很便宜;本机根本没令牌就不重要);还不行就当这集没弹幕,左上角说一声
+                            if (d.needLogin && !list.length && relogin < 3 && dmSyncToken()) { relogin++; setTimeout(() => { if (!stale()) go(url); }, 5000); return; }
                             _dmBackend.src = { id, v: dmAutoSrcOf(d) };
                             if (o.success) o.success(list.map(e => ({ time: e[0], type: e[1], color: e[2], author: e[3], text: e[4] })));
                             // 列表晚到时 DPlayer 的读指针还在 0:下一帧会把"弹幕时间之前"的弹幕一口气全画出来(实测开海量一帧 8 秒)→ 对到当前弹幕时间(见 dmAlignAfterLoad)
                             try { if (typeof dp !== 'undefined') dmAlignAfterLoad(dp); } catch (e) { }
                             try { dmAuto.wake(); } catch (e) { }   // 列表比等待期还晚到:再看一眼要不要自动校正
-                            if (!list.length) _dmBackend.emptyNotice(id, d.pending ? 'fail' : d.why);
+                            if (!list.length) _dmBackend.emptyNotice(id, d.pending ? 'fail' : d.needLogin ? 'login' : d.why);
                         }
                         else if (o.error) o.error(d && d.msg);
                     })
@@ -17332,6 +17372,8 @@
         // 💾 倍速恢复辅助 — 多次重试确保 HLS.js 不会重置
         function ensurePlaybackSpeed(player) {
             try {
+                // 🔓 开放访问没登录:倍速是登录后的功能 —— 不恢复记住的倍速(登录过又退出的人本机还留着 dplayer_speed)
+                try { const va = window.vueApp; if (va && va.dgAnon) return; } catch (e) { }
                 const savedSpeed = parseFloat(localStorage.getItem('dplayer_speed'));
                 if (!savedSpeed || isNaN(savedSpeed) || savedSpeed === 1) return;
                 if (!player || !player.video) return;
@@ -21644,7 +21686,7 @@
                     } catch (e) { }
                 },
                 // 🔓 开放访问(OPEN_ACCESS)没登录:登录才有的功能点到了 / 播到有插播的线路 / 看完一集 → 底部一条可关掉的小提示 + 「登录」(promptLogin)。
-                //   kind:ads(有插播的线路)/ ended(看完一集)这两种是自动出的,本会话各一次;fav / playlist / offline / ai / voice / push / adfilter 是用户点的,每次都出。
+                //   kind:ads(有插播的线路)/ ended(看完一集)这两种是自动出的,本会话各一次;fav / playlist / offline / ai / voice / push / adfilter / danmaku 是用户点的,每次都出。
                 //   返回 true = 提示出了(或已改成直接出登录框)。关闭模式 / 已登录什么都不做
                 _dgNeedLogin(kind) {
                     try {
@@ -21658,7 +21700,10 @@
                             ai: '登录后才能用 AI 找片',
                             voice: '登录后才能用语音搜索',
                             push: '登录后才能开更新提醒',
+                            speed: '登录后可以倍速播放',   // 倍速:播放页齿轮「速度」/ 网页 TV 模式倍速钮 / 竖屏刷(按住两侧、倍速按钮)
+                            cast: '登录后一键投屏到电视',   // 一键投屏
                             adfilter: '登录后自动跳过插播广告',
+                            danmaku: '登录后看弹幕，和大家一起追剧',
                         };
                         const msg = Object.prototype.hasOwnProperty.call(MSG, kind) ? MSG[kind] : '';
                         if (!msg) return false;
@@ -21695,6 +21740,34 @@
                 dgNlLogin() {
                     this.dgNlClose();
                     this.promptLogin();
+                },
+                // 📈 开放访问没登录:同一集真播满 30 秒 → 记一次「没登录播放」(站长后台「开放 / SEO」看搜索引擎带来的人看没看)。
+                //   每页每 (剧, 集) 只发一次(Set 挂在非响应式的 _dgAnonPing 上);直播 / 离线缓存播放不算;
+                //   只认自然往前走的进度(暂停、拖动、卡住、往回拖都不算);发失败不管、不重试。由播放器 timeupdate 调(只在 dgAnon 时)
+                dgAnonPingTick() {
+                    try {
+                        if (!this.dgAnon || this._liveActive || !dp || !dp.video) return;
+                        const g = this.currentGroup, v = dp.video;
+                        if (!g || !g.name || g._isLive || g._offlineCtx || window._offActiveEp) return;
+                        const ep = (this.episodeList || []).find(e => e.url === this.currentUrl);
+                        const key = JSON.stringify([String(g.name), (ep && ep.name) || '']);
+                        const st = this._dgAnonPing || (this._dgAnonPing = { sent: new Set(), key: '', ct: 0, acc: 0 });
+                        if (st.sent.has(key)) return;
+                        const ct = +v.currentTime || 0;
+                        if (st.key !== key) { st.key = key; st.ct = ct; st.acc = 0; return; }
+                        const d = ct - st.ct;
+                        st.ct = ct;
+                        if (v.paused || !(d > 0) || d > 3) return;   // timeupdate 约 4 次 / 秒:一下跳 3 秒以上 = 拖动
+                        st.acc += d;
+                        if (st.acc < 30) return;
+                        st.sent.add(key);
+                        this.dgAnonPingSend();
+                    } catch (e) { }
+                },
+                dgAnonPingSend() {
+                    try {
+                        fetch('/api/stats/anon-play', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', credentials: 'same-origin', keepalive: true }).catch(() => { });
+                    } catch (e) { }
                 },
                 // 轻量 toast（复制成功等提示）
                 showMiniToast(msg) {
@@ -22047,6 +22120,7 @@
                         (window._castGuardUntil && Date.now() < window._castGuardUntil));
                 },
                 async castVideo() {
+                    if (this.dgAnon) { this._dgNeedLogin('cast'); return; }   // 🔓 开放访问没登录:投屏是登录后的功能(按钮照样露着,点了出登录提示)
                     const videoEl = (typeof dp !== 'undefined' && dp && dp.video) || document.querySelector('.dplayer-video');
                     if (!videoEl) return alert('请先播放视频');
 
@@ -25557,6 +25631,7 @@
                 _buildDanmakuOption() {
                     if (this._liveActive) return null;  // 📺 直播无弹幕
                     if (!this.danmakuEnabled) return null;
+                    if (this.dgAnon) return null;   // 🔓 开放访问没登录:弹幕登录后才有 → 不挂弹幕(视频照常播,弹幕入口换成「登录后看弹幕」,见 dmLoginGate)
                     if (!this.currentGroup || !this.currentGroup.name) return null;
                     const cur = (this.episodeList || []).find(e => e.url === this.currentUrl);
                     const epName = (cur && cur.name) || '';
@@ -26728,6 +26803,16 @@
                         if (dp.video) {
                             dp.video.addEventListener('ratechange', () => {
                                 const speed = dp.video.playbackRate;
+                                // 🔓 开放访问没登录:倍速登录后才能用 —— 不管从哪改的(iOS 原生全屏的速度菜单 / 浏览器自带控件 / 漏拦的入口)都拉回 1x 并出登录提示,
+                                //   不记 dplayer_speed、不出倍速浮层。只看 dgAnon:登录用户 / 关闭模式这里什么都不做(恢复记住的倍速、换集补倍速照旧)。
+                                //   这个监听在播放器新建时最先挂上,后挂的 _rateChangeHandler 读到的已经是 1x,不会把倍速记下来
+                                if (this.dgAnon) {
+                                    if (speed !== 1) {
+                                        try { dp.video.playbackRate = 1; dp.video.defaultPlaybackRate = 1; } catch (e) { }
+                                        this._dgNeedLogin('speed');
+                                    }
+                                    return;
+                                }
                                 // 💾 记住用户选择的倍速
                                 try { localStorage.setItem('dplayer_speed', speed); } catch (e) { }
 
@@ -28172,7 +28257,7 @@
                                         // "弹幕设置"按钮：插在 视频设置(齿轮) 之前 → 顺序：下一集 → 发送弹幕 → 弹幕设置 → 设置 → 全屏
                                         if (iconsRight && !iconsRight.querySelector('.dplayer-dmset-icon')) {
                                             const btnHtml = `
-                                                <div class="dplayer-icon dplayer-dmset-icon" data-balloon="弹幕设置" data-balloon-pos="up">
+                                                <div class="dplayer-icon dplayer-dmset-icon" data-balloon="${dmLoginGate() ? '登录后看弹幕' : '弹幕设置'}" data-balloon-pos="up">
                                                     <span class="dplayer-icon-content" style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;">
                                                         <i class="fas fa-sliders-h" style="font-size:17px;"></i>
                                                     </span>
@@ -28277,6 +28362,8 @@
                                             }));
                                             if (btn) btn.addEventListener('click', (e) => {
                                                 e.stopPropagation();
+                                                // 🔓 开放访问没登录:播放器没挂弹幕,没东西可调 → 出「登录后看弹幕」提示,不开面板
+                                                if (dmLoginGate()) { panel.style.display = 'none'; try { window.vueApp._dgNeedLogin('danmaku'); } catch (err) { } return; }
                                                 const willOpen = panel.style.display === 'none';
                                                 panel.style.display = willOpen ? 'block' : 'none';
                                                 // 互斥：打开弹幕设置时关掉视频设置(齿轮)
@@ -28427,6 +28514,7 @@
                                             html += row('dmstyle', '弹幕样式', '<span class="dg-mob-arrow">›</span>');
                                             html += row('dmoffset', '弹幕时间', '<span class="dg-mob-arrow"><span class="dg-dmoff-val"></span> ›</span>');   // 🗨️ 手机入口:按钮在弹幕设置面板里,这一行显示当前值并直接打开到那里
                                         }
+                                        if (!hasDm && dmLoginGate()) html += row('dmlogin', '登录后看弹幕', '<span class="dg-mob-arrow">›</span>');   // 🔓 开放访问没登录:弹幕那几行换成这一行,点了出登录提示
                                         if (pipBtn) html += row('pip', '画中画', '<span class="dg-mob-arrow">›</span>');
                                         html += row('webfull', '网页全屏', '<span class="dg-mob-arrow dg-webfull-label">›</span>');
                                         html += row('frame', '分享当前画面', '<span class="dg-mob-arrow">›</span>');   // 📸 直播/未登录预览由 .player-box.dg-no-frame 藏掉
@@ -28483,6 +28571,8 @@
                                                         else dp.fullScreen.request('web');
                                                     }
                                                     setTimeout(setWebFullLabel, 50);
+                                                } else if (key === 'dmlogin') {
+                                                    this._dgNeedLogin('danmaku');
                                                 } else if (key === 'frame') {
                                                     this.shareFrame();
                                                 }
@@ -28548,6 +28638,17 @@
                                     }
                                     if (dmOpen) dmPanel.style.display = 'none';
                                     dplayerContainer.classList.add('dplayer-hide-controller');  // 隐藏控制栏
+                                }, true);
+
+                                // 🔓 开放访问没登录:倍速是登录后的功能 —— 点齿轮里的「速度」(或速度档)在捕获阶段拦下(先于 DPlayer 自己绑在这几项上的监听、
+                                //   也先于下面记倍速的监听),收起设置菜单、出登录提示,倍速不变。登录用户 / 关闭模式直接放行
+                                settingBox.addEventListener('click', (e) => {
+                                    if (!this.dgAnon) return;
+                                    const t = e.target;
+                                    if (!t || !t.closest || !t.closest('.dplayer-setting-speed, .dplayer-setting-speed-item')) return;
+                                    e.preventDefault(); e.stopPropagation();
+                                    try { if (dp && dp.setting && dp.setting.hide) dp.setting.hide(); else settingBox.classList.remove('dplayer-setting-box-open'); } catch (err) { }
+                                    this._dgNeedLogin('speed');
                                 }, true);
 
                                 // 💾 用户在速度菜单里"手动选倍率"(含 1x 正常) → 显式记住，跨集/跨会话保持(本地，不走服务器)
@@ -28814,7 +28915,10 @@
                             if (!dp || !dp.video) return;
                             const v = dp.video;
                             // 📺 提前声明允许 AirPlay/远程播放 + 内联播放（否则 iOS 投屏可能搜不到设备）
-                            try { v.setAttribute('x-webkit-airplay', 'allow'); v.setAttribute('playsinline', ''); v.removeAttribute('disableRemotePlayback'); } catch (e) { }
+                            // 🔓 开放访问没登录:投屏登录后才能用 —— 浏览器自带的投屏入口(iOS 原生全屏里的 AirPlay 钮、安卓 Chrome 画面上的投屏钮)一并关掉;
+                            //   页面上的「一键投屏」照样露着,点了出登录提示(castVideo)
+                            if (this.dgAnon) { try { v.setAttribute('x-webkit-airplay', 'deny'); v.setAttribute('playsinline', ''); v.setAttribute('disableremoteplayback', ''); } catch (e) { } }
+                            else { try { v.setAttribute('x-webkit-airplay', 'allow'); v.setAttribute('playsinline', ''); v.removeAttribute('disableRemotePlayback'); } catch (e) { } }
                             ['play', 'playing', 'pause', 'ended', 'waiting', 'canplay'].forEach((ev) => {
                                 v.removeEventListener(ev, window._syncPlayOverlays);
                                 v.addEventListener(ev, window._syncPlayOverlays);
@@ -29195,6 +29299,7 @@
                         // 替代 setInterval：视频暂停时自动停止，无需手动管理定时器
                         _lastProgressSaveTime = 0;
                         dp.on('timeupdate', () => {
+                            if (this.dgAnon) this.dgAnonPingTick();   // 🔓 开放访问没登录:一集真播满 30 秒记一次「没登录播放」
                             const now = Date.now();
                             if (now - _lastProgressSaveTime >= 15000) {
                                 _lastProgressSaveTime = now;
@@ -29595,6 +29700,7 @@
                                         speedBtn.innerHTML = '1x ⚡';
                                         speedBtn.style.cssText = 'background:#444;border-radius:8px;padding:12px 20px;color:#fff;border:none;cursor:pointer;font-size:16px;';
                                         speedBtn.onclick = () => {
+                                            if (this.dgAnon) { this._dgNeedLogin('speed'); return; }   // 🔓 开放访问没登录:倍速登录后才能用
                                             if (dp && dp.video) {
                                                 currentSpeedIndex = (currentSpeedIndex + 1) % speeds.length;
                                                 const newSpeed = speeds[currentSpeedIndex];
