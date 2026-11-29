@@ -375,13 +375,10 @@
     <script data-cfasync="false" src="libs/js/vue.global.prod.min.js"></script>
 
     <!-- 非关键脚本 (延迟加载) -->
-    <script data-cfasync="false" src="libs/js/hls.min.js?v=1.1.5-lc1" defer></script>   <!-- ?v= 必带:/libs 有 30 天 HTTP 缓存,补丁版(AAC-LC 信令,见 _dgHlsCustomType 注释)靠换 URL 才能到达老用户浏览器 -->
+    <!-- 🧩 hls.js(补丁版)/ DPlayer / ad-clip-core / seek-preview 不在这里引:改成按需加载,见 <body> 开头的 window.dgLoadPlayerLibs -->
     <script data-cfasync="false" src="libs/js/ucomm-key.js?v=1" defer></script>   <!-- 💬 评论 / 用户弹幕的剧集键(window.DgUcomm;服务端 lib/comments 共用同一文件) -->
     <script data-cfasync="false" src="libs/js/kz-titlematch.js?v=1" defer></script>   <!-- 🎌 Kazumi 源片名归一化/并组(服务端 lib/kazumi 共用同一文件) -->
-    <script data-cfasync="false" src="libs/js/ad-clip-core.js?v=7" defer></script>   <!-- 🛡️ 插播广告"分辨率突变/时间戳重启"判定 + 原生 HLS 分片头解析(window.adClipSkip 用;改了要升 ?v= 和 sw.js 版本) -->
     <script data-cfasync="false" src="libs/js/ad-filter.js?v=4.1" defer></script>
-    <script data-cfasync="false" src="libs/js/DPlayer.min.js" defer></script>
-    <script data-cfasync="false" src="libs/js/seek-preview.js?v=1" defer></script>   <!-- 🖼️ 进度条缩略图预览(window.dgSeekPreview;改了要升 ?v= 和 sw.js 版本,回归 scripts/seek-preview-test.mjs) -->
     <script data-cfasync="false" src="libs/js/bootstrap.bundle.min.js" defer></script>
 
     <style>
@@ -8603,6 +8600,81 @@
             }, 20000);
         })();
     </script>
+    <!-- 🧩 播放器相关库按需加载(hls.js 补丁版 / DPlayer / 插播判定 ad-clip-core / 进度条预览 seek-preview,传输约 164KB):首页不再一打开就下。
+         window.dgLoadPlayerLibs():按 hls → DPlayer → ad-clip-core → seek-preview 的顺序插脚本(下载并行、执行按插入顺序),四个都到了才 resolve,
+         全站共用同一个 Promise;有没到的隔 1.5s 再补一次,还不行(或 25s 没下完)就 reject,下次调用重新来。
+         用到 Hls / DPlayer / AdClipCore / dgSeekPreview 的入口都先等它:play()(点播 / 直播 / 离线 / 历史续播都走这里)、短剧竖屏刷的 _play。
+         库没到绝不往下走:没有 Hls 时 DPlayer 会退到浏览器原生 HLS,全站播不了过一次。
+         什么时候开始下:地址带 ?play= / ?live=(分享深链、直播深链、试看)→ 现在就下;打开详情页 / 继续观看 / 直播 / 离线 / 短剧 → 当场下;
+         其余情况页面 load 之后 6 秒趁空闲预取(省流量模式不预取),平常第一次点播不会变慢。sw.js 预缓存列表不变,回访照样秒开。
+         ⚠️ 地址(含 ?v=)必须和 sw.js 的 STATIC_URLS 一字不差;改了库要升 ?v= 和 sw.js 版本。
+         放在 <body> 开头而不是 <head>:DPlayer 一执行就往 <head> 末尾插它自己的样式,head 解析完再插,层叠顺序和以前 defer 时一样(排在主样式后面) -->
+    <script data-cfasync="false">
+        (function () {
+            var BASE = document.baseURI;   // 记下打开时的地址:之后 pushState / replaceState 改了路径,相对地址也不跑偏
+            var LIBS = [
+                { src: 'libs/js/hls.min.js?v=1.1.5-lc1', ok: function () { return !!window.Hls; } },   // ?v= 必带:/libs 有 30 天 HTTP 缓存,补丁版(AAC-LC 信令,见 _dgHlsCustomType 注释)靠换 URL 才能到达老用户浏览器
+                { src: 'libs/js/DPlayer.min.js', ok: function () { return !!window.DPlayer; } },
+                { src: 'libs/js/ad-clip-core.js?v=7', ok: function () { return !!window.AdClipCore; } },   // 🛡️ 插播广告"分辨率突变/时间戳重启"判定 + 原生 HLS 分片头解析(window.adClipSkip 用;改了要升 ?v= 和 sw.js 版本)
+                { src: 'libs/js/seek-preview.js?v=1', ok: function () { return !!window.DgSeekPreviewCore; } }   // 🖼️ 进度条缩略图预览(window.dgSeekPreview;改了要升 ?v= 和 sw.js 版本,回归 scripts/seek-preview-test.mjs)
+            ];
+            var L = window.dgPlayerLibs = { state: 'idle', urls: LIBS.map(function (l) { return l.src; }) };   // state:idle 没开始 / loading 在下 / ok 到齐 / fail 这次没下来
+            var P = null;
+            L.ready = function () { for (var i = 0; i < LIBS.length; i++) if (!LIBS[i].ok()) return false; return true; };
+            // 一个文件:还在路上就等同一个,不重复插
+            function add(l) {
+                if (l.p) return l.p;
+                l.p = new Promise(function (res, rej) {
+                    var s = document.createElement('script');
+                    s.src = new URL(l.src, BASE).href;
+                    s.async = false;   // 动态插的脚本默认谁先到谁先跑;关掉 = 按插入顺序执行(和以前 defer 一样 hls 在 DPlayer 前),下载照样并行
+                    s.setAttribute('data-cfasync', 'false');
+                    s.onload = function () { l.p = null; if (l.ok()) res(); else rej(new Error(l.src + ' 没有就绪')); };
+                    s.onerror = function () { l.p = null; try { s.parentNode.removeChild(s); } catch (e) { } rej(new Error(l.src + ' 加载失败')); };
+                    document.head.appendChild(s);
+                });
+                return l.p;
+            }
+            function round() { return Promise.all(LIBS.map(function (l) { return l.ok() ? null : add(l); })); }
+            function fire() { try { window.dispatchEvent(new Event('dg-player-libs')); } catch (e) { } }   // 根组件听它:线路分级(插播能不能跳)重算一次
+            L.load = function () {
+                if (L.ready()) { L.state = 'ok'; return Promise.resolve(); }
+                if (P) return P;
+                L.state = 'loading';
+                var timer = 0;
+                P = new Promise(function (res, rej) {
+                    timer = setTimeout(function () { rej(new Error('播放器组件加载超时')); }, 25000);
+                    round().catch(function () { return new Promise(function (r) { setTimeout(r, 1500); }).then(round); }).then(res, rej);
+                }).then(function () {
+                    clearTimeout(timer); P = null; L.state = 'ok'; fire();
+                }, function (e) {
+                    clearTimeout(timer); P = null; L.state = 'fail'; fire();
+                    try { console.warn('[播放器] 播放器组件没有加载上:', e && e.message); } catch (x) { }
+                    throw e;
+                });
+                return P;
+            };
+            window.dgLoadPlayerLibs = L.load;
+            // hls.js 通道能不能用:库到了就问 Hls.isSupported();还没到按它同样的条件先判(hls.js 1.1.5:MediaSource + avc1/mp4a + SourceBuffer 接口)。
+            //   只给"库还没到时就要排线路"的地方用(线路分级、短剧线路排序);真起播一律等库到了再判
+            window.dgHlsOk = function () {
+                try {
+                    if (window.Hls) return !!window.Hls.isSupported();
+                    var MS = window.MediaSource || window.WebKitMediaSource, SB = window.SourceBuffer || window.WebKitSourceBuffer;
+                    return !!(MS && typeof MS.isTypeSupported === 'function' && MS.isTypeSupported('video/mp4; codecs="avc1.42E01E,mp4a.40.2"')) &&
+                        (!SB || !!(SB.prototype && typeof SB.prototype.appendBuffer === 'function' && typeof SB.prototype.remove === 'function'));
+                } catch (e) { return false; }
+            };
+            try { if (/[?&](play|live)=/.test(location.search)) L.load().catch(function () { }); } catch (e) { }   // 深链:页面一开就要播
+            window.addEventListener('load', function () {
+                setTimeout(function () {
+                    try { var c = navigator.connection; if (c && c.saveData) return; } catch (e) { }   // 省流量:等真要播再下
+                    var go = function () { L.load().catch(function () { }); };
+                    if (window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 5000 }); else go();
+                }, 6000);
+            });
+        })();
+    </script>
 
     <!-- Login Screen (V2Board + Standalone Password)
          🔐 登录框(Vue 外面的纯 DOM,显示 / 切换都归下面的登录门脚本):宽屏(≥860px)一张两栏卡片 ——
@@ -12428,7 +12500,7 @@
                 _srcs(it) {
                     if (!it || !it.srcs) return [];   // 从「短剧」分类页带过来的卡片还没有线路(_ensureFull 去拿):别把空表缓存住
                     if (it._srcs) return it._srcs;
-                    const r = this.$root, native = !!(window._dgPreferNativeHls || !(window.Hls && Hls.isSupported()));
+                    const r = this.$root, native = !!(window._dgPreferNativeHls || !window.dgHlsOk());   // 🧩 hls.js 按需加载:没到时按同样的条件先判,排序不因库晚到而变
                     const rank = s => { try { const p = r.srcProfile(s); const k = SRC_TIER_RANK[p.tier]; return (native && p.clip && k < SRC_TIER_RANK.insert) ? SRC_TIER_RANK.insert : k; } catch (e) { return 3; } };
                     const list = (it.srcs || []).map(s => Object.assign({}, s, { vod_play_url: s.url, vod_name: it.title }));
                     list.forEach(s => { s._rank = rank(s) + (this._isBad(s.site_key) ? 10 : 0); });
@@ -12609,6 +12681,19 @@
                     o = o || {};
                     const S = this._s, v = this.$refs.v, it = this.cur;
                     if (!v || !it || this._dead) return;
+                    // 🧩 播放器库(hls.js / 插播判定)按需加载:没到齐就先转圈等,到了再从头播;等的时候划走了 / 关了 / 又点了一次 → 这次作废。
+                    //   库没到绝不往下走:下面没有 Hls 会被当成原生 HLS 直接塞 v.src
+                    const libs = window.dgPlayerLibs;
+                    if (libs && !libs.ready()) {
+                        const wt = (this._libTok = (this._libTok || 0) + 1);
+                        this.err = ''; this._setLoading(true);
+                        window.dgLoadPlayerLibs().then(() => { if (!this._dead && wt === this._libTok && this.cur === it) this._play(o); }, () => {
+                            if (this._dead || wt !== this._libTok || this.cur !== it) return;
+                            this._setLoading(false); this.err = '播放器没有加载上，检查一下网络';
+                        });
+                        return;
+                    }
+                    this._libTok = (this._libTok || 0) + 1;   // 库已在:还在等库的那一次作废
                     this._stop();
                     const tok = ++S.tok;
                     const src = this._srcs(it)[this.srcIdx];
@@ -18552,7 +18637,8 @@
                 //   广告过滤开关在 DPlayer 设置面板里(ad-filter.js 注入 #ad-filter-toggle,只写 localStorage);冒泡阶段到 document 时它已翻转
                 try {
                     document.addEventListener('click', (e) => { try { if (e.target && e.target.closest && e.target.closest('#ad-filter-toggle')) { this._srcAdBadMemo = null; this.srcRev++; } } catch (x) { } });
-                    window.addEventListener('load', () => { this.srcRev++; }, { once: true });   // defer 的 hls.js / ad-clip-core 晚于本脚本执行
+                    window.addEventListener('load', () => { this.srcRev++; }, { once: true });   // defer 的 ad-filter.js 晚于本脚本执行
+                    window.addEventListener('dg-player-libs', () => { this.srcRev++; });   // 🧩 按需加载的 hls.js / ad-clip-core 到了(或没下来)
                 } catch (e) { }
                 console.log('[VERSION] DongguaTV Code Version: 2024-12-19-v2 (showMovieInfo exists)');
                 console.log('[VERSION] Methods available:', Object.keys(this.$options.methods || {}).join(', '));
@@ -19396,6 +19482,7 @@
                 // 打开/切换直播频道：建最小 group → 测线路 → 播放 → 记最近观看
                 async openLiveChannel(ch) {
                     if (!ch || !ch.id) return;
+                    try { window.dgLoadPlayerLibs().catch(() => { }); } catch (e) { }   // 🧩 播放器库现在就开始下(和测线路并行;play() 会等它)
                     // 跨设备同步过来的"最近"只有 id(无 sources)，从已拉取的频道表补全
                     const resolve = () => {
                         if ((!ch.sources || !ch.sources.length) && Array.isArray(this.liveChannels)) {
@@ -20743,6 +20830,7 @@
                 // 从历史记录直接播放
                 async playFromHistory(item) {
                     if (!item || !item.name) return;
+                    try { window.dgLoadPlayerLibs().catch(() => { }); } catch (e) { }   // 🧩 播放器库现在就开始下(play() 会等它)
                     this._cancelDeepLink(true);  // 🔗 作废还在等的深链(否则它稍后会把这里打开的剧关掉/换掉)
                     this._liveActive = false;  // 📺 从历史进入 VOD：清掉直播模式守卫
                     console.log('[观看历史] 点击播放:', item.name, 'groupData:', !!item.groupData, 'episode:', item.episode);
@@ -21592,10 +21680,14 @@
                 //   新页面配上 SW 缓存里的旧核心时宁可标有插播)、广告过滤开关开着、没被单独关掉 —— 与 adClipSkip.enabled() 同一套条件
                 //   (_srcFilterOn 对走代理播放的线路提前返回 true、不看开关,这里必须自己判)。
                 //   原生通道还要看该站最近有没有"扫描器读不到"的记录(_clipNativeBad:清单/分片跨域、加密、多码率……)——有就如实标有插播
+                //   🧩 hls.js / ad-clip-core 改成按需加载(window.dgLoadPlayerLibs):还没到(没开始 / 在路上)时按"会到"算 —— 起播前一定先等它到齐,
+                //   到了(或没下来)发 dg-player-libs 让 srcRev 重算;这次没下来才当没有。hls.js 通道能不能用,库没到时按 isSupported 同样的条件先判(dgHlsOk)
                 _srcClipOn(s) {
                     try {
-                        if (!window.AdClipCore || typeof window.AdClipCore.probeTs !== 'function' || !window.adClipSkip) return false;
-                        const viaHlsJs = !window._dgPreferNativeHls && window.Hls && window.Hls.isSupported();
+                        const core = window.AdClipCore, libs = window.dgPlayerLibs;
+                        if (core ? typeof core.probeTs !== 'function' : !(libs && libs.state !== 'fail')) return false;
+                        if (!window.adClipSkip) return false;
+                        const viaHlsJs = !window._dgPreferNativeHls && (window.Hls ? window.Hls.isSupported() : !!(window.dgHlsOk && window.dgHlsOk()));
                         if (!viaHlsJs && !(window.fetch && window.Uint8Array)) return false;
                         if (this.dgAnon || !(window.AdFilter && window.AdFilter.isEnabled())) return false;   // 🔓 开放访问没登录:不跳插播
                         if (localStorage.getItem('donggua_adclip_off') === '1') return false;
@@ -23359,6 +23451,7 @@
                 //   o.list = { items, start, next, args }:从「短剧」分类页点一部,接着刷同一个列表;o.resume:从播放页「返回刷短剧」,原样接着刷
                 openShorts(o) {
                     if (this.shortsOpen || this.showDetail) return;
+                    try { window.dgLoadPlayerLibs().catch(() => { }); } catch (e) { }   // 🧩 播放器库现在就开始下(和拿短剧列表并行;竖屏刷的 _play 会等它)
                     this._shortsOpts = (o && (o.list || o.resume)) ? o : null;
                     this._shortsOpener = document.activeElement;
                     this._shortsBack = 0;
@@ -25829,6 +25922,7 @@
                     };
                 },
                 async openDetail(group) {
+                    try { window.dgLoadPlayerLibs().catch(() => { }); } catch (e) { }   // 🧩 播放器库现在就开始下(和测速并行;play() 会等它)
                     // 🔗 用户自己开了一部(深链自己落地时 tryOpenDeepLink 先置 done 再调这里,不受影响)→ 作废还在等的深链
                     this._cancelDeepLink(true);
                     // ⬇️ 断网守卫:设备离线且该剧有离线缓存 → 跳过测速直接进离线上下文
@@ -27328,6 +27422,20 @@
                     } catch (e) { }
                 },
                 play(url) {
+                    // 🧩 播放器库(hls.js 补丁版 / DPlayer / 插播判定 / 进度条预览)按需加载(window.dgLoadPlayerLibs):没到齐就先等,到了再从头走一遍 play(url)。
+                    //   库没到绝不往下走 —— 没有 Hls 时 DPlayer 会退到浏览器原生 HLS(全站播不了过一次),没有 AdClipCore 插播跳过会悄悄关掉。
+                    //   等的期间又 play 了一次(点了别的集 / 换了线路)、换了剧 / 关了播放页(_navSeq 变、showDetail 关)→ 这次作废;
+                    //   没下来 → 只出提示,不算线路坏(不换源、不标失败),再点选集 / 线路会重新下
+                    const _libs = window.dgPlayerLibs;
+                    if (_libs && !_libs.ready()) {
+                        const wt = (this._libWaitTok = (this._libWaitTok || 0) + 1), seq = _navSeq;
+                        const gone = () => wt !== this._libWaitTok || seq !== _navSeq || !this.showDetail;
+                        window.dgLoadPlayerLibs().then(() => { if (!gone()) this.play(url); }, () => {
+                            if (!gone()) this.showMiniToast('播放器组件没有加载上，请检查网络后点选集重试');
+                        });
+                        return;
+                    }
+                    this._libWaitTok = (this._libWaitTok || 0) + 1;   // 库已在:还在等库的那一次作废
                     // ⬇️ 离线缓存重定向:本集(剧名|集名)已完整缓存 → 本次播放【完全走本地】:
                     //    ①URL 不同(资源站轮换/换过线路)→ 改播下载时的 URL 并钉回选集条目;
                     //    ②跳过线路代理/广告过滤包装(内容出自 IDB,不需要 CORS/过滤;包装形态差异曾导致静默走网络);
@@ -31501,6 +31609,7 @@
                 // ⬇️ 离线上下文:断网/未打开该剧时,仅凭 IDB episodes 元数据重建"详情页+选集"(选集=该剧全部已缓存集),
                 //    合成一条"离线缓存"线路。不发任何网络请求;联网后 refreshEpisodes 可凭真实 siteKey 搜回完整选集。
                 _openOfflineContext(item) {
+                    try { window.dgLoadPlayerLibs().catch(() => { }); } catch (e) { }   // 🧩 播放器库(断网时 SW 预缓存里有)现在就开始取,play() 会等它
                     _navSeq++;   // 🧭 作废旧剧残留异步任务(与 playFromHistory 一致,防串剧)
                     this._liveActive = false;
                     this.refreshingEpisodes = false;

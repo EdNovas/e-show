@@ -1047,8 +1047,8 @@ for (const evName of ['waiting', 'seeking']) {
 // ======================= ④ 接线(静态) =======================
 console.log('④ 接线');
 {
-    const tag = /<script data-cfasync="false" src="libs\/js\/seek-preview\.js\?v=(\d+)" defer><\/script>/.exec(HTML);
-    ok(!!tag, 'index.html 以 defer 引入 seek-preview.js?v=');
+    const tag = /\{ src: 'libs\/js\/seek-preview\.js\?v=(\d+)', ok: function \(\) \{ return !!window\.DgSeekPreviewCore; \} \}/.exec(HTML);   // 🧩 按需加载(window.dgLoadPlayerLibs)
+    ok(!!tag, 'index.html 由 dgLoadPlayerLibs 按需引入 seek-preview.js?v=');
     ok(tag && SW.includes("'./libs/js/seek-preview.js?v=" + tag[1] + "'"), 'sw.js 预缓存同一个 ?v=');
     const a = HTML.indexOf('window._dgHlsCustomType = function (video, player) {');
     const body = HTML.slice(a, HTML.indexOf('function buildOfflineHlsConfig()', a));
