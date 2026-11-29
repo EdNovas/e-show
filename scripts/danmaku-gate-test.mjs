@@ -153,7 +153,7 @@ console.log('③ 端到端');
         await start(SERVER, { OPEN_ACCESS: '1', ACCESS_PASSWORD: '' }, '/api/debug');
         const c0 = calls.n;
         a = await get(nid());
-        ok(a.n === 0 && a.j.needLogin === true && calls.n === c0, 'server.js 开放访问 + 只有机场账号:没登录 → needLogin,不回源', brief(a));
+        ok(a.n === 0 && a.j.needLogin === true && calls.n === c0, 'server.js 开放访问 + 只有VPN 账号:没登录 → needLogin,不回源', brief(a));
         a = await get(nid(), 'v2board_' + sha('nobody@example.com'));
         ok(a.n === 0 && a.j.needLogin === true && calls.n === c0, '…没登记过的机场令牌不给');
         await stop();

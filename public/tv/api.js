@@ -235,7 +235,7 @@
             if (!(exp > 0 && now() > exp) || !isV2b() || !lsRaw(K_V2T)) return;
             revalidate().then(function (r) {
                 if (r === true || (r && r.unreachable === true)) return;
-                hardLogout('您的机场套餐已到期，请续费后重新登录', true);
+                hardLogout('您的VPN 套餐已到期，请续费后重新登录', true);
             });
         }, 2 * 3600 * 1000);
     }
@@ -245,7 +245,7 @@
         return getJ('/api/auth/check', 8000).then(function (data) {
             data = data || {};
             lsSet('donggua_auth_required', data.requirePassword ? '1' : '0');
-            // v2board(机场账号)登录只有 v2board 分支的服务器有,它会明说 v2boardEnabled:true;main 分支没有这个字段 → 只有访问密码
+            // v2board(VPN 账号)登录只有 v2board 分支的服务器有,它会明说 v2boardEnabled:true;main 分支没有这个字段 → 只有访问密码
             var base = { qrLogin: data.qrLogin === true, passwordMode: !!data.requirePassword, v2board: data.v2boardEnabled === true };
             openMode = data.openAccess === true;
             lsSet('tv_open_access', openMode ? '1' : '0');
@@ -384,7 +384,7 @@
             p = revalidate().then(function (ok) {
                 if (ok !== true || !lsRaw(K_HASH)) {
                     clearAuthState();
-                    throw new Error((ok && ok.message) || '暂时连不上机场面板，请稍后再扫');
+                    throw new Error((ok && ok.message) || 'VPN 服务暂时连不上，请稍后再扫');
                 }
             });
         }

@@ -580,13 +580,13 @@ try {
         const V2B = 'v2board_' + sha('restart@example.com');
         const now = Date.now();
         const insReq = (tk, name) => dbRun("INSERT INTO content_requests (user_token, name, status, created_at, updated_at) VALUES (?, ?, 'pending', ?, ?)", tk, name, now, now).lastInsertRowid;
-        const idV = insReq(V2B, '机场用户的求片'), idB = insReq(E.bob, '独立密码用户的求片');
+        const idV = insReq(V2B, 'VPN 用户的求片'), idB = insReq(E.bob, '独立密码用户的求片');
         await startServer({ ACCESS_PASSWORD: 'mainpw,alice' });   // 重启:内存表里没有任何机场令牌;站长删掉了 bob 的密码
         r = await api('GET', '/api/config?token=' + V2B);
         ok(r.j && r.j.sync_enabled === false, '前提:重启后机场令牌不在内存表(sync_enabled:false)', r.j);
         probe(V2B, 'v2b'); probe(E.bob, 'bob-gone');
         r = await api('POST', '/api/requests/admin', { json: { admin: 'adm', id: idV, status: 'fulfilled' } });
-        ok(r.j && r.j.ok === true && await waitFor(() => probeGone('v2b')), '机场用户的求片有结果 → 不在内存表也照推(V2;上一版:静默不推)', r.j);
+        ok(r.j && r.j.ok === true && await waitFor(() => probeGone('v2b')), 'VPN 用户的求片有结果 → 不在内存表也照推(V2;上一版:静默不推)', r.j);
         r = await api('POST', '/api/requests/admin', { json: { admin: 'adm', id: idB, status: 'fulfilled' } });
         await sleep(400);
         ok(r.j && r.j.ok === true && !probeGone('bob-gone'), '密码已从 env 删掉的独立密码令牌 → 不推', r.j);

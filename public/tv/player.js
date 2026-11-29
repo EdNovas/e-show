@@ -46,7 +46,7 @@
                 var l = line();
                 if (!l || adHinted['$' + l.key] || !(TV.api.adNeedsLogin && TV.api.adNeedsLogin(l))) return;
                 adHinted['$' + l.key] = 1;
-                msg('这条线路有插播广告 · 机场用户自动跳过,在「我的」里登录', 6000);
+                msg('这条线路有插播广告 · VPN 用户自动跳过,在「我的」里登录', 6000);
             } catch (e) { }
         }
         function guestEndHint() {

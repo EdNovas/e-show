@@ -247,7 +247,7 @@ console.log('③ server.js 接线');
     ok(/if \(trafficStats && openAccessOn\(\)\) trafficStats\.anonPlay\(ipKey\(req\), String\(req\.headers\['user-agent'\] \|\| ''\)\);/.test(a) && /res\.status\(204\)\.end\(\);/.test(a), '匿名播放:开放访问开着才算、按 ipKey 限次、永远 204');
     const check = route("app.get('/api/auth/check', (req, res) => {");
     ok(/if \(trafficStats\) trafficStats\.visit\(getClientIP\(req\), req\.headers\['user-agent'\]\);/.test(check) && /if \(openAccessOn\(\) && accountsExist\(\)\) \{/.test(check), '/api/auth/check:记访客、开关现取');
-    ok(/touchUser\(v2boardUserToken, \{ label: email, login: true \}\);\n\s*if \(trafficStats\) trafficStats\.login\('v2b'\);/.test(SJ) && SJ.split("trafficStats.login('v2b')").length === 2, '机场账号登录成功记一次(免密续期 /check 不记)');
+    ok(/touchUser\(v2boardUserToken, \{ label: email, login: true \}\);\n\s*if \(trafficStats\) trafficStats\.login\('v2b'\);/.test(SJ) && SJ.split("trafficStats.login('v2b')").length === 2, 'VPN 账号登录成功记一次(免密续期 /check 不记)');
     ok(/if \(password && !passwordHash\) \{\n\s*touchUser\(inputHash, \{ login: true \}\);\n\s*if \(trafficStats\) trafficStats\.login\('pwd'\);/.test(SJ) && SJ.split("trafficStats.login('pwd')").length === 2, '独立密码:只有输了密码的真登录记一次');
     const qa = SJ.indexOf("app.post('/api/auth/qr/approve', (req, res, next) => {"), qr = SJ.indexOf('qrLogin.registerRoutes(app);');
     ok(qa > 0 && qa < qr && /if \(o && o\.ok === true && trafficStats\) trafficStats\.login\('qr'\);/.test(SJ.slice(qa, qr)), '扫码登录:挂在模块的 /approve 前面,回 ok:true 才记');
@@ -405,7 +405,7 @@ else {
         await req(X, 'POST', '/api/auth/verify', { passwordHash: sha('alice') });
         await req(X, 'POST', '/api/auth/verify', { password: 'nope' });
         ok(same(await L(), [1, 0, 0, 1]), '…会话恢复(passwordHash)/ 密码错不算');
-        ok((await req(X, 'POST', '/api/auth/v2board', { email: 'alice@example.com', password: 'pw' })).j.success === true && same(await L(), [1, 1, 0, 2]), '机场账号登录成功 +1');
+        ok((await req(X, 'POST', '/api/auth/v2board', { email: 'alice@example.com', password: 'pw' })).j.success === true && same(await L(), [1, 1, 0, 2]), 'VPN 账号登录成功 +1');
         await req(X, 'POST', '/api/auth/v2board', { email: 'alice@example.com', password: 'bad' });
         const ck = await req(X, 'POST', '/api/auth/v2board/check', { v2boardToken: 'tok-alice' });
         ok(ck.j && ck.j.success === true && same(await L(), [1, 1, 0, 2]), '…机场密码错 / 免密续期(/check)不算', ck.j);

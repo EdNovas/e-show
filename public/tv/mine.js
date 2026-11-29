@@ -38,7 +38,7 @@
             var h = '';
             if (isGuest()) {
                 // 开放访问没登录:第一个按钮就是登录;去广告 / 跳片头是登录福利;没有可见的观看记录,不给「清空」
-                h += '<div class="chip f mn-login" data-a="login">登录<small>买机场，送影视站 · 翻墙、回国节点都有</small></div>';
+                h += '<div class="chip f mn-login" data-a="login">登录<small>买 VPN，送影视站 · 翻墙、回国节点都有</small></div>';
                 h += '<div class="chip f" data-a="perk">去广告、跳过片头:登录后开启</div>';
             } else {
                 h += '<div class="chip f" data-a="skip">自动跳过片头:' + onOff(skip) + '</div>';
@@ -63,7 +63,7 @@
                 paintRows(true); TV.toast('已清空');
             });
             else if (a === 'login') openLogin();
-            else if (a === 'perk') TV.confirm('登录后自动去广告、跳过片头片尾', '买机场，送影视站 · 翻墙、回国节点都有', '去登录', openLogin);
+            else if (a === 'perk') TV.confirm('登录后自动去广告、跳过片头片尾', '买 VPN，送影视站 · 翻墙、回国节点都有', '去登录', openLogin);
             else if (a === 'web') TV.leaveTV();
             else if (a === 'reload') location.reload();
             else if (a === 'app') showAppQr();

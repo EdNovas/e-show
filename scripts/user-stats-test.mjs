@@ -299,7 +299,7 @@ console.log('② lib/user-stats 存储与后台查询(内存库 + 假时钟)');
     ok(al.legacy_shows === 1 && al.requests === 1 && al.shares === 3 && al.share_opens === 4 && al.share_logins === 2, 'alice 旧历史/求片/分享/打开/带来登录', al);
     ok(al.type === 'independent' && al.identity === '独立密码: alice' && al.last_device === 'Windows · Chrome', 'alice 类型/身份/设备', al);
     ok(U[tk.bob].banned === true && U[tk.bob].watch_seconds === 86400 + 100 && U[tk.bob].episodes === 6 && U[tk.bob].active_days_30 === 2, 'bob 封禁/封顶后的时长/集数/活跃天数', U[tk.bob]);
-    ok(U[tk.air].type === 'airport' && U[tk.air].identity === 'pilot@air.com', '机场用户 + label 身份');
+    ok(U[tk.air].type === 'airport' && U[tk.air].identity === 'pilot@air.com', 'VPN 用户 + label 身份');
     ok(U.unknowntoken01 && U.unknowntoken01.type === 'unknown' && U.unknowntoken01.identity === 'someone@mail.com' && U.unknowntoken01.requests === 1, '只有求片的未知用户(身份取求片 label)');
     ok(U.legacyonly && U.legacyonly.legacy_shows === 1 && U.legacyonly.last_active === T - 40 * DAYMS, '只有旧同步历史的用户,last_active 取历史时间');
     ok(!Object.keys(al).some(k => k.startsWith('_')), 'ROW 不带内部字段');
@@ -492,10 +492,10 @@ console.log('②b 审查修复回归(机场重启/主密码分享登录/搜狗/�
     ok((await W(tk.airNew, 'air-batch-04', [{ k: 'vod', t: '剧A', e: '第1集', s: 60 }])).body.error === 'auth', '库里没有的机场 token 仍拒');
     ok((await W(tk.gone, 'gone-batch-1', [{ k: 'vod', t: '剧A', e: '第1集', s: 60 }])).body.error === 'auth', '非机场的未知 token 不放宽');
     ok((await W('v2board_' + 'x'.repeat(300), 'air-batch-05', [{ k: 'vod', t: '剧A', e: '第1集', s: 60 }])).body.error === 'auth', '超长的伪机场 token 直接拒');
-    ok((await SH(tk.air, 'AirCode001')).body.ok === true, '重启后机场用户分享照登记');
+    ok((await SH(tk.air, 'AirCode001')).body.ok === true, '重启后VPN 用户分享照登记');
     ok((await SH(tk.alice, 'AliCode001')).body.ok === true, 'alice 分享');
     r = await SO(tk.air, 'AliCode001');
-    ok(r.body.ok === true && !r.body.dup && (await SO(tk.air, 'AliCode001')).body.dup === true, '重启后机场用户 share-open 照记(仍只记一次)', r.body);
+    ok(r.body.ok === true && !r.body.dup && (await SO(tk.air, 'AliCode001')).body.dup === true, '重启后VPN 用户 share-open 照记(仍只记一次)', r.body);
     ok(st.touchVisit(tk.air, { headers: {} }) === false, '其它路径(会话恢复 touchVisit)的鉴权不变:只认内存表');
     ok(st.userType(tk.air) === 'airport', '机场类型不变');
 

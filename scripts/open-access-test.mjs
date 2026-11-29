@@ -6,7 +6,7 @@
 //  ④ aiCaller:有账号可登就要令牌(开放访问也一样;原型键不算令牌);没账号可登的站照旧放行
 //  ⑤ /api/auth/verify(两个后端):绝不回不带 passwordHash 的 success:true;没配访问密码 → 失败
 //  ⑥ 真服务器端到端(机场面板用进程内 axios 桩答,不碰外网):四种配置下的 /api/auth/check、扫码登录开没开、片头标记要不要令牌、
-//     大家都在看要不要令牌、没配密码的站有人登过机场账号后片头标记不再突然要令牌
+//     大家都在看要不要令牌、没配密码的站有人登过VPN 账号后片头标记不再突然要令牌
 //  ⑦ 后台随时开关(site_settings.open_access 盖过环境变量,不用重启)+ /api/auth/check 记访客、/api/auth/verify 只在真登录时记登录
 // 改 OPEN_ACCESS / openAccessOn、/api/auth/*、aiCaller、各模块的 authRequired 后必跑。后台「开放 / SEO」页本身见 scripts/growth-test.mjs
 import fs from 'node:fs';
@@ -103,9 +103,9 @@ console.log('① 开关与两个判断');
     ok(ENV_ON.every(v => serverPieces({ OPEN_ACCESS: v }, []).OPEN_ACCESS === true), 'OPEN_ACCESS=1/true/yes/on(不分大小写、去空格)= 开');
     ok(ENV_OFF.every(v => serverPieces(v === undefined ? {} : { OPEN_ACCESS: v }, []).OPEN_ACCESS === false), '没填 / 空 / 0 / false / no / off = 关(和其它布尔开关一样走 envFlag)');
     const T = (P, on) => { const x = serverPieces(on ? { OPEN_ACCESS: '1' } : {}, P); return [x.accountsExist(), x.wallOn()]; };
-    ok(JSON.stringify(T([], false)) === '[false,false]', '没密码、没开:没账号可登、没墙(前端不出登录页,机场账号也不算)', T([], false));
+    ok(JSON.stringify(T([], false)) === '[false,false]', '没密码、没开:没账号可登、没墙(前端不出登录页,VPN 账号也不算)', T([], false));
     ok(JSON.stringify(T(['a'], false)) === '[true,true]' && JSON.stringify(T(['a', 'b'], false)) === '[true,true]', '配了密码、没开:有账号、有墙(老行为)');
-    ok(JSON.stringify(T([], true)) === '[true,false]', '没密码、开了:机场账号可登、没墙', T([], true));
+    ok(JSON.stringify(T([], true)) === '[true,false]', '没密码、开了:VPN 账号可登、没墙', T([], true));
     ok(JSON.stringify(T(['a', 'b'], true)) === '[true,false]', '配了密码、开了:有账号、没墙', T(['a', 'b'], true));
     ok([[], ['a'], ['a', 'b', 'c']].every(P => serverPieces({}, P).accountsExist() === P.length > 0 && serverPieces({ OPEN_ACCESS: '0' }, P).wallOn() === P.length > 0),
         '开放访问关着:accountsExist / wallOn 都正好等于"配了访问密码"(和改之前的判断一样)');
@@ -115,7 +115,7 @@ console.log('② 接线');
 {
     ok(SJ.split('authRequired: () => wallOn(),').length - 1 === 4, '大家都在看 / 收藏 / 片单 / 评论 四处 authRequired 都走 wallOn()');
     ok(!/authRequired: \(\) => ACCESS_PASSWORDS/.test(SJ), '没有还按 ACCESS_PASSWORDS 判的 authRequired');
-    ok(/createQrLogin\(\{\s*enabled: \(\) => accountsExist\(\),\s*checkAuth: qrLoginAuth,/.test(SJ), '扫码登录:有账号可登就开(开放访问下机场账号也能扫)');
+    ok(/createQrLogin\(\{\s*enabled: \(\) => accountsExist\(\),\s*checkAuth: qrLoginAuth,/.test(SJ), '扫码登录:有账号可登就开(开放访问下VPN 账号也能扫)');
     const i0 = SJ.indexOf('// ========== ⏭️ 跳过片头 API'), i1 = SJ.indexOf('// ========== 求片 API');
     const intro = i0 >= 0 && i1 > i0 ? SJ.slice(i0, i1) : '';
     ok(!!intro && !/Object\.keys\(PASSWORD_HASH_MAP\)\.length/.test(intro), '片头标记 / 包络上传不再看 PASSWORD_HASH_MAP 有没有条目(重启后谁登过会让它变)');
@@ -142,7 +142,7 @@ console.log('③ /api/auth/check');
     }
     ok(bad.length === 0, 'server.js 开放访问开着:requirePassword:false、openAccess/loginAvailable:true、不试看、扫码登录看模块、passwordLogin 看有没有密码', bad.slice(0, 3));
     const r = call(serverPieces({ OPEN_ACCESS: '1' }, []).routes['GET /api/auth/check']);
-    ok(r.body.requirePassword === false && r.body.v2boardEnabled === true && r.body.qrLogin === true && r.body.passwordLogin === false, '只有机场账号的开放站:出机场登录 + 扫码,不出密码登录', r.body);
+    ok(r.body.requirePassword === false && r.body.v2boardEnabled === true && r.body.qrLogin === true && r.body.passwordLogin === false, '只有VPN 账号的开放站:出机场登录 + 扫码,不出密码登录', r.body);
 }
 
 function apiPieces(env, passwords, trial) {
@@ -187,8 +187,8 @@ console.log('④ aiCaller');
     ok(st(AI({}, ['a'])) === 401 && st(AI({}, ['a'], 'constructor')) === 401 && st(AI({}, ['a'], '__proto__')) === 401 && st(AI({}, ['a'], sha('a'))) === 0,
         '配了密码、没开:没令牌 / 原型键 401,有效令牌放行(老行为)');
     ok(st(AI({ OPEN_ACCESS: '1' }, [])) === 401 && st(AI({ OPEN_ACCESS: '1' }, [], 'constructor')) === 401 && st(AI({ OPEN_ACCESS: '1' }, [], 123)) === 401,
-        '只有机场账号的开放站:没登录 / 原型键 / 令牌不是字符串都 401(AI 是登录才有的)');
-    ok(st(AI({ OPEN_ACCESS: '1' }, [], V, [V])) === 0 && st(AI({ OPEN_ACCESS: '1' }, [], V)) === 401, '…机场账号登记过的令牌放行,没登记的不认');
+        '只有VPN 账号的开放站:没登录 / 原型键 / 令牌不是字符串都 401(AI 是登录才有的)');
+    ok(st(AI({ OPEN_ACCESS: '1' }, [], V, [V])) === 0 && st(AI({ OPEN_ACCESS: '1' }, [], V)) === 401, '…VPN 账号登记过的令牌放行,没登记的不认');
     ok(st(AI({ OPEN_ACCESS: '1' }, [], BANNED, [BANNED])) === 403, '…被封的 403');
     ok(st(AI({ OPEN_ACCESS: 'true' }, ['a', 'b'])) === 401 && st(AI({ OPEN_ACCESS: 'true' }, ['a', 'b'], sha('b'))) === 0, '配了密码的开放站:照样要登录');
 }
@@ -318,12 +318,12 @@ axios.post = async (url, body, cfg) => {
         await run({ ACCESS_PASSWORD: '', OPEN_ACCESS: '1' }, async (X) => {
             const c = await req(X, 'GET', '/api/auth/check');
             ok(c.text === '{"requirePassword":false,"multiUserMode":false,"v2boardEnabled":true,"shareTrial":0,"qrLogin":true,"openAccess":true,"loginAvailable":true,"passwordLogin":false}',
-                '开着 + 只有机场账号:不要求登录、可选登录、扫码开着、没有密码登录、不试看', c.text);
-            ok((await req(X, 'POST', '/api/auth/qr/new')).status === 200, '…扫码登录开着(机场账号能扫)');
+                '开着 + 只有VPN 账号:不要求登录、可选登录、扫码开着、没有密码登录、不试看', c.text);
+            ok((await req(X, 'POST', '/api/auth/qr/new')).status === 200, '…扫码登录开着(VPN 账号能扫)');
             ok((await mark(X)).status === 401, '…片头标记(自动跳过片头是登录才有的):没登录 401');
             const l = await req(X, 'POST', '/api/auth/v2board', { email: 'alice@example.com', password: 'pw' });
             const tk = l.j && l.j.userToken;
-            ok(l.j && l.j.success === true && tk === v2t('alice@example.com'), '…机场账号登录照常', l.j);
+            ok(l.j && l.j.success === true && tk === v2t('alice@example.com'), '…VPN 账号登录照常', l.j);
             ok((await mark(X, tk)).status === 200, '…登录后片头标记照收');
             ok((await req(X, 'POST', '/api/auth/v2board', { email: 'alice@example.com', password: 'bad' })).j.success === false, '…机场密码错照样登不上');
             const v = await req(X, 'POST', '/api/auth/verify', { password: 'x' });

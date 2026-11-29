@@ -5730,7 +5730,7 @@
             font-size: 14px;
         }
 
-        /* 唯一的次要按钮:「还没有机场？开通机场 · 送影视会员 →」 */
+        /* 唯一的次要按钮:「还没有 VPN？开通 VPN · 送影视会员 →」 */
         .login-register-link {
             margin-top: 12px;
         }
@@ -8556,7 +8556,7 @@
 
     <!-- Login Screen (V2Board + Standalone Password)
          🔐 登录框(Vue 外面的纯 DOM,显示 / 切换都归下面的登录门脚本):宽屏(≥860px)一张两栏卡片 ——
-           左「买机场，送影视站」+ 会员专享 6 条,右 logo + 登录方式标签 + 表单 + 一个「开通机场」次要按钮;窄屏一栏(标题 → 会员小方块 → 表单)。
+           左「买 VPN，送影视站」+ 会员专享 6 条,右 logo + 登录方式标签 + 表单 + 一个「开通机场」次要按钮;窄屏一栏(标题 → 会员小方块 → 表单)。
          开放访问:可关掉的半透明浮层(× / Esc / 「先不登录，继续看」,.is-open);不开放:关不掉的登录墙(分享链接的锁定框架照旧有 ×)。
          卖点只在左栏写一次:副标题 / 购买按钮都不再重复这些字 -->
     <div id="password-screen" class="password-screen" style="display: none;" role="dialog" aria-modal="true" aria-label="登录" onkeydown="loginScreenKey(event)">
@@ -8570,7 +8570,7 @@
 
             <!-- 左栏:卖点 + 会员专享(窄屏 = 标题 + 两列小方块,不带小字说明) -->
             <section class="login-value">
-                <h2 class="login-headline">买机场，送影视站</h2>
+                <h2 class="login-headline">买 VPN，送影视站</h2>
                 <p class="login-tagline">翻墙、回国节点都有</p>
                 <div class="login-perks-h"><i class="fas fa-crown" aria-hidden="true"></i>会员专享</div>
                 <ul class="login-perks">
@@ -8594,7 +8594,7 @@
                     <button type="button" id="switch-to-v2board" class="mode-switch-btn on"
                         onclick="switchLoginMode('v2board')">
                         <i class="fas fa-user-circle" aria-hidden="true"></i>
-                        <span>机场账号</span>
+                        <span>VPN 账号</span>
                     </button>
                     <button type="button" id="switch-to-qr" class="mode-switch-btn" style="display: none;"
                         onclick="switchLoginMode('qr')">
@@ -8617,13 +8617,13 @@
                 <form id="v2board-form" onsubmit="return handleV2boardLogin(event);">
                     <div class="password-input-group">
                         <span class="password-input-icon" aria-hidden="true"><i class="fas fa-envelope"></i></span>
-                        <input type="email" id="v2board-email" class="password-input" placeholder="邮箱" aria-label="机场账号邮箱"
+                        <input type="email" id="v2board-email" class="password-input" placeholder="邮箱" aria-label="VPN 账号邮箱"
                             autocomplete="email" required>
                     </div>
 
                     <div class="password-input-group">
                         <span class="password-input-icon" aria-hidden="true"><i class="fas fa-lock"></i></span>
-                        <input type="password" id="v2board-password" class="password-input" placeholder="密码" aria-label="机场账号密码"
+                        <input type="password" id="v2board-password" class="password-input" placeholder="密码" aria-label="VPN 账号密码"
                             autocomplete="current-password" required>
                         <button type="button" class="password-toggle" onclick="toggleV2boardPasswordVisibility()" aria-label="显示 / 隐藏密码">
                             <i id="v2board-eye" class="fas fa-eye"></i>
@@ -8676,7 +8676,7 @@
                 <!-- 唯一的次要按钮:还没有机场 → 去开通(独立密码表单不显示) -->
                 <div id="register-link" class="login-register-link">
                     <a class="login-buy" href="https://ednovas.me" target="_blank" rel="noopener noreferrer">
-                        <span class="login-buy-q">还没有机场？</span><span class="login-buy-go">开通机场 · 送影视会员</span><i class="fas fa-arrow-right" aria-hidden="true"></i>
+                        <span class="login-buy-q">还没有 VPN？</span><span class="login-buy-go">开通 VPN · 送影视会员</span><i class="fas fa-arrow-right" aria-hidden="true"></i>
                     </a>
                 </div>
 
@@ -10055,7 +10055,7 @@
                     <div v-if="v2boardAccount"
                         style="padding: 15px; margin-bottom: 20px; background: rgba(var(--accent-rgb), 0.08); border-radius: calc(10px * var(--radius-k)); border: 1px solid rgba(var(--accent-rgb), 0.15);">
                         <div style="color: var(--text-1); font-size: 14px; font-weight: 600; margin-bottom: 10px;">
-                            <i class="fas fa-user-circle" style="margin-right: 8px; color: var(--accent);"></i>机场账户
+                            <i class="fas fa-user-circle" style="margin-right: 8px; color: var(--accent);"></i>VPN 账户
                         </div>
                         <div style="display: grid; gap: 6px; font-size: 13px; color: var(--text-6);">
                             <div><i class="fas fa-envelope" style="width: 18px; color: var(--text-10);"></i> {{
@@ -10227,7 +10227,7 @@
                         @click="showSettingsModal = false; promptLogin()">
                         <span>
                             <span class="set-title"><i class="fas fa-sign-in-alt" aria-hidden="true"></i>登录 / 开通</span>
-                            <span class="set-desc">买机场，送影视站：登录后自动去广告、收藏追剧、多端同步</span>
+                            <span class="set-desc">买 VPN，送影视站：登录后自动去广告、收藏追剧、多端同步</span>
                         </span>
                         <i class="fas fa-chevron-right" style="color: var(--text-10);" aria-hidden="true"></i>
                     </button>
@@ -10561,7 +10561,7 @@
                         <div class="preview-lock-card">
                             <i class="fas fa-lock"></i>
                             <div class="preview-lock-title">登录后即可观看</div>
-                            <div class="preview-lock-sub">买机场，送影视站 · 翻墙、回国节点都有</div>
+                            <div class="preview-lock-sub">买 VPN，送影视站 · 翻墙、回国节点都有</div>
                             <button class="preview-lock-btn" @click="promptLogin">立即登录</button>
                         </div>
                     </div>
@@ -11227,7 +11227,7 @@
                             }
                             // 服务器连不上机场面板(所有域名都失败,R4 的 unreachable 标记)≠ 确认过期:与网络错误一样暂不登出,2 小时后再确认
                             if (data.unreachable === true) {
-                                console.log('[V2Board] 机场面板暂时连不上，暂不登出');
+                                console.log('[V2Board] VPN 服务暂时连不上，暂不登出');
                                 return;
                             }
                         } catch (e) {
@@ -11240,7 +11240,7 @@
                     //   换了别的账号登录时,推送由 _pushRefreshState 的归属检查退掉、收藏缓存按账号认,不会串)
                     console.log('[V2Board] API 确认套餐已过期，自动登出');
                     clearAuthState();
-                    alert('机场套餐到期了，续费后影视会员自动恢复。\n\n前往续费: domain.ednovas.xyz');
+                    alert('VPN 套餐到期了，续费后影视会员自动恢复。\n\n前往续费: domain.ednovas.xyz');
                     location.reload();
                 }
             }, 2 * 60 * 60 * 1000); // 每2小时检查
@@ -11294,7 +11294,7 @@
             }
         }
 
-        // 切换登录方式:v2board(机场账户)/ password(独立密码,本站配了访问密码才有)/ qr(手机扫码,本站开了才有;手机上不给"手机扫码登录")。
+        // 切换登录方式:v2board(VPN 账户)/ password(独立密码,本站配了访问密码才有)/ qr(手机扫码,本站开了才有;手机上不给"手机扫码登录")。
         //   三种方式是登录框里的一排分段标签(#login-tabs):本站有的都摆出来、当前这个高亮(.on + aria-selected),只剩一种时整排不显示。
         //   keepFocus:方向键切标签时焦点留在标签上,不把光标放进输入框(电视上一聚焦输入框就弹键盘)
         function switchLoginMode(mode, keepFocus) {
@@ -11380,7 +11380,7 @@
             return isTVUA;
         }
         function isPhoneUA() { return /iphone|ipod|android.*mobile|windows phone/i.test(navigator.userAgent || ''); }
-        // 登录框默认的方式:电视上直接出二维码(拿遥控器敲邮箱密码太难),其它设备先给机场账户表单
+        // 登录框默认的方式:电视上直接出二维码(拿遥控器敲邮箱密码太难),其它设备先给VPN 账户表单
         function loginDefaultMode() { return QR_LOGIN && detectTVMode() ? 'qr' : 'v2board'; }
 
         // ========== 📱 扫码登录(电视这一侧;手机那一侧见 Vue 的 _tvLoginOpen,服务器见 lib/qr-login) ==========
@@ -11486,7 +11486,7 @@
                 localStorage.setItem(AUTH_STORAGE_KEY, d.passwordHash);
                 localStorage.setItem(AUTH_TYPE_KEY, 'password');
             } else {
-                // 机场账户:拿手机的面板令牌跟面板核实(和老用户每 5 天一次的免密验证同一个接口,成功时写好本站令牌和套餐)。
+                // VPN 账户:拿手机的面板令牌跟面板核实(和老用户每 5 天一次的免密验证同一个接口,成功时写好本站令牌和套餐)。
                 //   它在断网、限流时也回 true(不打断老用户),所以以"拿到了本站令牌"为准
                 clearAuthState();
                 localStorage.setItem(AUTH_TYPE_KEY, 'v2board');
@@ -11495,7 +11495,7 @@
                 const ok = await revalidateV2boardSession();
                 if (ok !== true || !localStorage.getItem(AUTH_STORAGE_KEY)) {
                     clearAuthState();
-                    throw new Error((ok && ok.message) || '暂时连不上机场面板，请稍后再扫');
+                    throw new Error((ok && ok.message) || 'VPN 服务暂时连不上，请稍后再扫');
                 }
             }
             localStorage.setItem(AUTH_EXPIRY_KEY, String(Date.now() + 365 * 24 * 60 * 60 * 1000));
@@ -11863,7 +11863,7 @@
         }
 
         // 🌐 开放访问的启动(checkAuthStatus 问到 openAccess:true 时调;绝不出登录墙):
-        //   有本机凭据 → 照不开放时同样的规则核实(机场账户 5 天一验 + 到期定时器 / 登录过期自动续期 / 独立密码核验);
+        //   有本机凭据 → 照不开放时同样的规则核实(VPN 账户 5 天一验 + 到期定时器 / 登录过期自动续期 / 独立密码核验);
         //   核实不过 = 清掉登录态,当没登录的访客接着看,提示一句(套餐到期用站长定的话);连不上 / 超时 = 按本机登录状态进(同以前的 fail-open)。
         //   Vue 的 data() 早就按页面打开时的凭据读过 dgIsLoggedIn(),initApp 又只跑一次 → 核实后登录状态变了就刷新一次再进
         async function dgOpenAccessBoot() {
@@ -11901,7 +11901,7 @@
                     if (r === true) { localStorage.setItem(AUTH_EXPIRY_KEY, String(Date.now() + 365 * 24 * 60 * 60 * 1000)); return ''; }
                 }
                 clearAuthState();
-                if (r && r.expired) return '机场套餐到期了，续费后影视会员自动恢复';
+                if (r && r.expired) return 'VPN 套餐到期了，续费后影视会员自动恢复';
                 return '登录已失效' + (r && r.message ? '（' + String(r.message).slice(0, 60) + '）' : '') + '，重新登录就能恢复账号功能';
             }
             if (!isExpired) {
@@ -11972,7 +11972,7 @@
             try {
                 const t = document.createElement('div');
                 t.className = 'v2b-unreach-note';
-                t.textContent = '机场面板暂时连不上，已按上次的登录状态进入（下次打开会再验证）';
+                t.textContent = 'VPN 服务暂时连不上，已按上次的登录状态进入（下次打开会再验证）';
                 t.style.cssText = 'position:fixed;left:50%;bottom:40px;transform:translateX(-50%);max-width:88vw;background:rgba(0,0,0,0.88);color:#fff;padding:10px 18px;border-radius:20px;z-index:2147483600;font-size:13px;line-height:1.5;text-align:center;pointer-events:none;box-shadow:0 6px 24px rgba(0,0,0,.4);';
                 document.body.appendChild(t);
                 setTimeout(() => { t.style.transition = 'opacity .4s'; t.style.opacity = '0'; setTimeout(() => t.remove(), 400); }, 5000);
@@ -20128,7 +20128,7 @@
                                 setTimeout(() => {
                                     clearAuthState();   // 被动登出只清登录态(收藏/推送留着,同一个人续费后重登照旧)
                                     // 🌐 开放访问:没有登录墙,刷新后当访客接着看(套餐到期的话刷新后提示一句)
-                                    if (window.dgOpenAccess === true) { try { if (data.expired) sessionStorage.setItem('donggua_auth_note', '机场套餐到期了，续费后影视会员自动恢复'); } catch (e) { } }
+                                    if (window.dgOpenAccess === true) { try { if (data.expired) sessionStorage.setItem('donggua_auth_note', 'VPN 套餐到期了，续费后影视会员自动恢复'); } catch (e) { } }
                                     else showLoginScreen();
                                     location.reload();
                                 }, 3000);
@@ -20136,7 +20136,7 @@
                             }
                             // 服务器连不上机场面板(unreachable)≠ 套餐失效:不登出,只提示稍后再试
                             if (data.unreachable === true) {
-                                this.v2bRefreshMsg = '❌ 机场面板暂时连不上，请稍后再试';
+                                this.v2bRefreshMsg = '❌ VPN 服务暂时连不上，请稍后再试';
                                 this.v2bRefreshOk = false;
                                 return;
                             }
@@ -22424,7 +22424,7 @@
                     try {
                         if (!this.dgAnon) return false;
                         const MSG = {
-                            ads: '这条线路有插播广告 · 机场用户自动跳过',
+                            ads: '这条线路有插播广告 · VPN 用户自动跳过',
                             ended: '登录后记住看到第几分钟，手机电视接着看',
                             fav: '登录才能收藏：新集上线提醒你，换手机也在',
                             playlist: '登录后才能建片单，换设备也在',
@@ -22589,7 +22589,7 @@
                     if (t.state === 'loading' || t.state === 'confirm') this._tvLoginPost('deny', { code: t.code });
                     this.tvLogin = Object.assign({}, t, { show: false });
                 },
-                // 交给电视的是本机现在的登录凭据:机场账户 = 面板令牌(电视拿它跟面板核实)+ 邮箱;独立密码 = 密码哈希
+                // 交给电视的是本机现在的登录凭据:VPN 账户 = 面板令牌(电视拿它跟面板核实)+ 邮箱;独立密码 = 密码哈希
                 _tvLoginAuth() {
                     if (localStorage.getItem(AUTH_TYPE_KEY) === 'v2board') {
                         return { type: 'v2board', v2boardToken: localStorage.getItem(V2B_TOKEN_KEY) || '', email: localStorage.getItem(V2B_EMAIL_KEY) || '' };
@@ -27195,7 +27195,7 @@
                     } else if (!this.dgAnon && window.AdFilter && window.AdFilter.isEnabled() && isDirectM3U8 && !this.corsProxyUrl) {
                         console.warn('[播放器] ⚠️ 广告过滤已启用但未配置 CORS_PROXY_URL，无法过滤');
                     }
-                    // 🔓 开放访问没登录:播的是有插播的线路(含去广告不在链路里、降成有插播的 noburn 站)→ 本会话提示一次「机场用户自动跳过」
+                    // 🔓 开放访问没登录:播的是有插播的线路(含去广告不在链路里、降成有插播的 noburn 站)→ 本会话提示一次「VPN 用户自动跳过」
                     if (this.dgAnon && !this._liveActive && !_offCacheRec && this.currentSource) {
                         try { if (this.srcProfile(this.currentSource).tier === 'insert') this._dgNeedLogin('ads'); } catch (e) { }
                     }

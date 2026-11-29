@@ -116,10 +116,10 @@ const SHARE_TRIAL_SEC = (() => {
 // 🔓 开放访问(OPEN_ACCESS=1,或站长后台「开放 / SEO」页随时开关;开关 openAccessOn() 在下面 envFlag 之后才定义,所以下面两个函数只能在请求时调用):不登录也能搜、看全站
 //    (线路、选集、弹幕、直播、追剧日历,本机记住每集看到哪),登录变成可选,解锁观看历史、多设备同步、收藏追剧和推送、片单、
 //    去广告、自动跳过片头片尾、离线下载、AI 找片。不开 = 跟以前一模一样(配了访问密码就整站要登录)。
-// [v2board 分支专用] 机场账号登录(/api/auth/v2board)一直开着(面板域名表内置,见 getV2BoardDomains);main 分支没有,那边只有访问密码
+// [v2board 分支专用] VPN 账号登录(/api/auth/v2board)一直开着(面板域名表内置,见 getV2BoardDomains);main 分支没有,那边只有访问密码
 const V2BOARD_LOGIN = true;
-// 站上有没有账号可登:配了访问密码,或者开了开放访问、能用机场账号登。
-//   没开开放访问又没配密码的站,前端根本不出登录页(/api/auth/check 报 requirePassword:false 就直接进站),机场账号无处可登 → 不算;
+// 站上有没有账号可登:配了访问密码,或者开了开放访问、能用VPN 账号登。
+//   没开开放访问又没配密码的站,前端根本不出登录页(/api/auth/check 报 requirePassword:false 就直接进站),VPN 账号无处可登 → 不算;
 //   要是算了,AI 找片 / 片头标记上报会把所有人挡在外面。所以开放访问关着时它就是 ACCESS_PASSWORDS.length > 0(老行为)
 function accountsExist() { return ACCESS_PASSWORDS.length > 0 || (openAccessOn() && V2BOARD_LOGIN); }
 // 整站登录墙:配了访问密码且没开开放访问。大家都在看 / 收藏状态 / 公开片单 / 评论这些读接口的 authRequired 都按它
@@ -155,7 +155,7 @@ function registerV2boardToken(token, info) {
 // [v2board 分支专用] 机场令牌故意只活在内存、绝不落盘/重启恢复:令牌 = 'v2board_' + 未加盐 sha256(邮箱),
 //   谁知道邮箱谁就算得出来。曾把它存进 SQLite 并在重启时放回(30 天),结果任何知道某人邮箱的人在重启后都能读他的历史/收藏/求片、
 //   把他的推送订阅换成自己的(审查实锤)。要持久化必须先做 HMAC(密钥, 邮箱) 令牌迁移(待站长拍板)。
-//   重启后机场用户的 /api/config 报 sync_enabled:false,前端每次页面加载会补做一次 /api/auth/v2board/check(用面板 auth_data,
+//   重启后VPN 用户的 /api/config 报 sync_enabled:false,前端每次页面加载会补做一次 /api/auth/v2board/check(用面板 auth_data,
 //   不是邮箱)重新登记;推送/收藏通知不因重启断档,见 notifyTokenOk。早期测试版建过的 v2board_tokens 表不再读写(不删:不碍事)。
 
 // 远程配置URL
@@ -1133,7 +1133,7 @@ const ownToken = (token) => typeof token === 'string' && Object.prototype.hasOwn
 // 后台发通知(收藏更新/求片结果)前的令牌闸门 —— 只管"发不发",接口鉴权仍用 ownToken;封禁在两个模块里另判。
 //   · 独立密码/主密码令牌:还在 PASSWORD_HASH_MAP 里才发(站长删了/改了这个密码 → 不再发给旧令牌)
 //   · [v2board 分支专用] 机场令牌:不在内存表也照发。它只活在内存(见 registerV2boardToken 下的说明),重启后要等用户再打开网站
-//     才回来 —— 推送恰恰是给不常打开网站的人用的,按内存表判会让每次重启后所有机场用户静默收不到通知。
+//     才回来 —— 推送恰恰是给不常打开网站的人用的,按内存表判会让每次重启后所有VPN 用户静默收不到通知。
 //     推送订阅/收藏行只可能是当时通过鉴权的令牌建的,发给它们不扩大谁能拿到什么。main 分支这里只有 ownToken。
 const V2B_TOKEN_RE = /^v2board_[0-9a-f]{64}$/;
 const notifyTokenOk = (token) => ownToken(token) || (typeof token === 'string' && V2B_TOKEN_RE.test(token));
@@ -1374,7 +1374,7 @@ if (comments && cfAi.enabled() && COMMENT_AI_REVIEW) {
 const VOICE_ENABLED = cfAi.enabled() && !envFlag('VOICE_DISABLE');
 // AI 找片 / 语音搜索只给登录了的人用(Workers AI 每天有额度):
 //   · 整站要登录(配了访问密码,同 /api/auth/check 的 requirePassword)→ 要有效令牌(第一条)
-//   · 🔓 开放访问:不登录也能看,AI 却是登录才有的 —— 站上有账号可登(accountsExist)就要令牌;只有机场账号、没配访问密码的开放站第一条管不到,第二条补上
+//   · 🔓 开放访问:不登录也能看,AI 却是登录才有的 —— 站上有账号可登(accountsExist)就要令牌;只有VPN 账号、没配访问密码的开放站第一条管不到,第二条补上
 //   · 根本没账号可登的站(没配密码、也没开开放访问)照旧谁都能用
 function aiCaller(req) {
     const token = typeof (req.body && req.body.token) === 'string' ? req.body.token : '';
@@ -2809,7 +2809,7 @@ app.post('/api/intro/mark', introLimiter, (req, res) => {
     try {
         const b = req.body || {};
         // 站上有账号可登(accountsExist:配了访问密码,或开放访问下的机场登录)就要有效 token(与历史同步同一套;自动跳过片头是登录才有的);没账号可登的站不强求。
-        //   以前看 PASSWORD_HASH_MAP 里有没有条目:没配密码的站只要有人登过机场账号(动态登记进这张表),就突然全站要令牌
+        //   以前看 PASSWORD_HASH_MAP 里有没有条目:没配密码的站只要有人登过VPN 账号(动态登记进这张表),就突然全站要令牌
         if (accountsExist()) {
             const u = PASSWORD_HASH_MAP[b.token];
             if (!u) return res.status(401).json({ error: 'Invalid token' });
@@ -3122,7 +3122,7 @@ const adminAuthed = (req) => {
 //   GET  /api/admin/growth           现状(要 ADMIN_TOKEN,同其它后台接口)
 //   POST /api/admin/growth/settings  { openAccess?: true | false | null, verify?: { google?, bing?, baidu? } } → 改完的现状;null / 空 = 跟环境变量
 //   POST /api/stats/anon-play        没登录的人在开放访问下真播了 ~30 秒(前端每个 剧+集 每次打开页面最多报一次)→ 一律 204
-//   访客在 /api/auth/check 记(首页 / 电视版每次加载调一次);登录在机场账号登录、独立密码登录、扫码确认三处记
+//   访客在 /api/auth/check 记(首页 / 电视版每次加载调一次);登录在VPN 账号登录、独立密码登录、扫码确认三处记
 try {
     siteSettings = require('./lib/site-settings').createSiteSettings({
         db: () => REQ_DB_OK() ? cacheManager.db : null,
@@ -3160,7 +3160,7 @@ function growthState(req) {
             effective: openAccessOn(),
             env: OPEN_ACCESS_ENV,
             override: o === '1' ? true : o === '0' ? false : null,
-            // 站上有没有能登的账号(配了访问密码,或这个分支的机场账号登录);跟开关无关 —— 没有的话开了开放访问也只是"不用登录"
+            // 站上有没有能登的账号(配了访问密码,或这个分支的VPN 账号登录);跟开关无关 —— 没有的话开了开放访问也只是"不用登录"
             accounts: ACCESS_PASSWORDS.length > 0 || V2BOARD_LOGIN
         },
         verify: seoVerifyCodes(),
@@ -5788,13 +5788,13 @@ app.post('/api/auth/v2board/check', async (req, res) => {
     //   所有域名都没答上来:加 unreachable:true —— 这不是"账号失效",前端可让本地仍有效的会话继续用
     if (answered) return res.json({ success: false, message: lastError });
     console.log(`[V2Board] Token 验证:${domains.length} 个面板域名都没答上来(${lastError}),回 unreachable`);
-    res.json({ success: false, unreachable: true, message: '暂时连不上机场面板，请稍后再试' });
+    res.json({ success: false, unreachable: true, message: 'VPN 服务暂时连不上，请稍后再试' });
 });
 
 // 📱 扫码登录(见 lib/qr-login):电视出二维码,已登录的手机扫码确认后把本机登录凭据交给电视(取走即删,5 分钟过期)。
-//    站上有账号可登时开(accountsExist:配了访问密码;或开了开放访问,机场账号也能扫)。交过来的凭据只收两种,其余不收:
+//    站上有账号可登时开(accountsExist:配了访问密码;或开了开放访问,VPN 账号也能扫)。交过来的凭据只收两种,其余不收:
 //    独立密码:必须是配置里的密码(v2board 动态登记的令牌不算)且没被封禁;
-//    机场账户:面板令牌 + 邮箱(电视拿到后走 /api/auth/v2board/check 跟面板核实,核实不过登不上;身份以面板返回的邮箱为准)
+//    VPN 账户:面板令牌 + 邮箱(电视拿到后走 /api/auth/v2board/check 跟面板核实,核实不过登不上;身份以面板返回的邮箱为准)
 function qrLoginAuth(a) {
     if (!a || typeof a !== 'object') return null;
     if (a.type === 'password') {
@@ -5837,7 +5837,7 @@ app.get('/api/auth/check', (req, res) => {
     if (trafficStats) trafficStats.visit(getClientIP(req), req.headers['user-agent']);
     // 🔓 开放访问(OPEN_ACCESS=1 或后台打开,且站上有账号可登):不登录也能搜、看全站,登录变成可选。
     //    requirePassword:false 让老前端直接进站;openAccess / loginAvailable 告诉新前端照样给登录入口;不试看(shareTrial:0,全站本来就能看);
-    //    passwordLogin = 有没有独立密码可登(没有就只出机场账号登录)。没开开放访问:下面的老回包一个字节都不变
+    //    passwordLogin = 有没有独立密码可登(没有就只出VPN 账号登录)。没开开放访问:下面的老回包一个字节都不变
     if (openAccessOn() && accountsExist()) {
         return res.json({
             requirePassword: false,
@@ -5866,7 +5866,7 @@ app.post('/api/auth/verify', (req, res) => {
 
     // 没配访问密码:没有密码可验,回失败。以前这里直接回 success:true 却不带 passwordHash ——
     //   前端 / 电视版拿 d.passwordHash 当本机令牌存(扫码登录那条路就是),存进去的是 undefined,之后每个接口都带着 "undefined" 去请求。
-    //   没配密码的站前端本来不调这个接口(/api/auth/check 报 requirePassword:false 就直接进站);机场账号走 /api/auth/v2board(/check),不走这里
+    //   没配密码的站前端本来不调这个接口(/api/auth/check 报 requirePassword:false 就直接进站);VPN 账号走 /api/auth/v2board(/check),不走这里
     if (ACCESS_PASSWORDS.length === 0) {
         return res.json({ success: false, message: '本站没有设置访问密码' });
     }

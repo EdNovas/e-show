@@ -4,7 +4,7 @@
 //  ① lib/qr-login 状态机(假时钟):code / secret 格式、扫码 → 确认 → 电视取走(只能取一次)、取消、5 分钟过期、
 //     secret 不对 / 格式怪一律只说"过期"、确认了没人取也会清掉、全站上限、随机数撞车不死循环
 //  ② lib/qr-login 路由(进程内 express):各接口回包;凭据不合格不收(请求还开着);限流按 LIMITS 挂上;站点没开 → 404
-//  ③ server.js 接线:qrLoginAuth 只收配置里的独立密码(机场动态令牌 / 封禁 / 格式不对都不收)和带面板令牌的机场账户;
+//  ③ server.js 接线:qrLoginAuth 只收配置里的独立密码(机场动态令牌 / 封禁 / 格式不对都不收)和带面板令牌的VPN 账户;
 //     /api/auth/check 报 qrLogin;Vercel 那份(api/index.js)没有
 //  ④ 真服务器端到端:电视建码 → 手机扫码 → 手机确认 → 电视取到凭据 → 用它过 /api/auth/verify;凭据不进日志;建码限流;没配密码的站不开
 //  ⑤ 登录门(电视这一侧)在沙箱里真跑:三种登录方式的切换、电视上默认出二维码、二维码内容、轮询各状态、
@@ -142,7 +142,7 @@ const SJ = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8').split('\r\n').j
     ok([sha('dyn'), sha('banned'), sha('nope'), sha('alice').toUpperCase(), v2bTok, 'x', '', null].every(h => auth({ type: 'password', hash: h }) === null),
         '机场动态令牌、被封禁的、不存在的、大写、v2board_ 令牌冒充、格式不对:都不收');
     const v = auth({ type: 'v2board', v2boardToken: '  tok-123456  ', email: ' a@b.c ', userToken: v2bTok });
-    ok(JSON.stringify(v) === JSON.stringify({ type: 'v2board', v2boardToken: 'tok-123456', email: 'a@b.c' }), '机场账户:面板令牌 + 邮箱(去空格;不收手机给的本站令牌,由面板核实)', v);
+    ok(JSON.stringify(v) === JSON.stringify({ type: 'v2board', v2boardToken: 'tok-123456', email: 'a@b.c' }), 'VPN 账户:面板令牌 + 邮箱(去空格;不收手机给的本站令牌,由面板核实)', v);
     ok(['', 'short', 'x'.repeat(2049), 123, null].every(tk => auth({ type: 'v2board', v2boardToken: tk }) === null), '面板令牌太短 / 太长 / 不是字符串:不收');
     ok(auth({ type: 'v2board', v2boardToken: 'tok-123456', email: 'x'.repeat(400) }).email.length === 254 && auth({ type: 'v2board', v2boardToken: 'tok-123456' }).email === '', '邮箱截到 254;没有就空');
     ok([null, 1, 'str', {}, { type: 'admin' }].every(x => auth(x) === null), '其它类型都不收');
@@ -207,7 +207,7 @@ console.log('④ 真服务器端到端');
         ok(v.success === true && v.syncEnabled === true, '电视拿它过原来的校验接口:就是 alice(独立用户,能同步)', v);
         ok((await J('/api/auth/qr/poll', { code: n.code, secret: n.secret })).status === 'expired', '再取:没了');
         const n2 = await J('/api/auth/qr/new', {});
-        ok((await J('/api/auth/qr/approve', { code: n2.code, auth: { type: 'v2board', v2boardToken: 'panel-token-123', email: 'a@b.c' } })).ok === true, '机场账户:按格式收下(真假由电视拿去跟面板核实)');
+        ok((await J('/api/auth/qr/approve', { code: n2.code, auth: { type: 'v2board', v2boardToken: 'panel-token-123', email: 'a@b.c' } })).ok === true, 'VPN 账户:按格式收下(真假由电视拿去跟面板核实)');
         const p2 = await J('/api/auth/qr/poll', { code: n2.code, secret: n2.secret });
         ok(p2.status === 'approved' && p2.auth.v2boardToken === 'panel-token-123' && p2.auth.email === 'a@b.c', '…电视拿到面板令牌和邮箱', p2);
         ok(!S.log().includes('panel-token-123') && !S.log().includes(sha('alice')), '凭据不进服务器日志');
@@ -327,13 +327,13 @@ const newOk = () => ({ ok: true, code: CODE, secret: SECRET, ttl: 300 });
     const E = tvEnv();
     E.o.__qr.set(false);
     E.o.switchLoginMode('qr');
-    ok(!E.vis('qr-login') && E.vis('v2board-form') && !E.vis('switch-to-qr'), '本站没开扫码登录:要 qr 也退回机场账户表单,不给扫码入口');
+    ok(!E.vis('qr-login') && E.vis('v2board-form') && !E.vis('switch-to-qr'), '本站没开扫码登录:要 qr 也退回VPN 账户表单,不给扫码入口');
     E.o.__qr.set(true);
     E.o.switchLoginMode('v2board');
     // 登录方式是一排分段标签:本站有的方式都摆出来,当前这个高亮(.on)
     const on = id => E.el(id).cls.has('on');
     ok(E.vis('switch-to-qr') && E.vis('switch-to-password') && E.vis('switch-to-v2board') && on('switch-to-v2board') && !on('switch-to-qr') && !on('switch-to-password')
-        && E.vis('login-tabs') && E.vis('register-link') && !E.vis('qr-login'), '电脑上的机场账户表单:标签多一个「扫码登录」,高亮「机场账号」');
+        && E.vis('login-tabs') && E.vis('register-link') && !E.vis('qr-login'), '电脑上的VPN 账户表单:标签多一个「扫码登录」,高亮「VPN 账号」');
     E.o.switchLoginMode('password');
     ok(E.vis('switch-to-qr') && E.vis('switch-to-v2board') && E.vis('switch-to-password') && on('switch-to-password') && !on('switch-to-v2board')
         && !E.vis('register-link') && E.vis('password-form'), '独立密码表单:高亮「访问密码」(和以前一样不显示购买引导)');
@@ -344,11 +344,11 @@ const newOk = () => ({ ok: true, code: CODE, secret: SECRET, ttl: 300 });
     E.o.__qr.set(true);
     E.o.switchLoginMode('v2board');
     ok(!E.vis('switch-to-qr'), '手机上不给"手机扫码登录"(本来就是手机)');
-    ok(E.vis('switch-to-v2board') && E.vis('switch-to-password') && E.vis('login-tabs'), '手机上:「机场账号」「访问密码」两个标签');
+    ok(E.vis('switch-to-v2board') && E.vis('switch-to-password') && E.vis('login-tabs'), '手机上:「VPN 账号」「访问密码」两个标签');
     E.o.__qr.pwd(false);
     E.o.switchLoginMode('password');
     ok(E.vis('v2board-form') && !E.vis('password-form') && !E.vis('switch-to-password') && !E.vis('login-tabs') && E.vis('register-link'),
-        '开放站没配访问密码(passwordLogin:false):要 password 也退回机场账户表单;只剩一种方式 → 整排标签不显示');
+        '开放站没配访问密码(passwordLogin:false):要 password 也退回VPN 账户表单;只剩一种方式 → 整排标签不显示');
 }
 for (const [o, want, msg] of [[{ tv: true }, 'qr', '记住的 TV 模式'], [{ search: '?tv=1' }, 'qr', '?tv=1'], [{ native: true }, 'qr', '原生 App'],
     [{ ua: 'Mozilla/5.0 (Linux; Android 12; BRAVIA 4K) AppleWebKit Chrome Safari SmartTV' }, 'qr', '电视浏览器 UA'],
@@ -405,7 +405,7 @@ const v2bRun = async (checkResp) => {
 {
     let E = await v2bRun({ success: true, userToken: 'v2board_' + sha('a@b.c'), plan: { name: '月付', expiresAt: NOW0 + 30 * DAY } });
     const req = E.calls.find(c => c.url === '/api/auth/v2board/check');
-    ok(!!req && req.body.v2boardToken === 'panel-tok' && req.body.email === 'a@b.c', '机场账户:拿手机的面板令牌去 /api/auth/v2board/check 核实', req);
+    ok(!!req && req.body.v2boardToken === 'panel-tok' && req.body.email === 'a@b.c', 'VPN 账户:拿手机的面板令牌去 /api/auth/v2board/check 核实', req);
     ok(E.ls.getItem('emax_auth_hash') === 'v2board_' + sha('a@b.c') && E.ls.getItem('emax_auth_type') === 'v2board' && E.ls.getItem('emax_v2board_token') === 'panel-tok'
         && JSON.parse(E.ls.getItem('emax_v2board_plan')).name === '月付' && !!E.ls.getItem('emax_v2board_last_check') && !!E.ls.getItem('emax_auth_expiry'),
         '…核实通过:本站令牌、套餐、面板令牌、上次验证时间、1 年有效期都存好');
@@ -414,9 +414,9 @@ const v2bRun = async (checkResp) => {
     ok(E.tip() === '您的套餐已过期，请续费后再使用' && E.tipErr() && !E.ls.getItem('emax_auth_hash') && !E.ls.getItem('emax_v2board_token') && !E.ls.getItem('emax_auth_type') && !E.calls.includes('startApp'),
         '套餐过期:显示面板的原话,不留半截登录态');
     E = await v2bRun({ __status: 429, body: {} });
-    ok(/暂时连不上机场面板/.test(E.tip()) && !E.ls.getItem('emax_v2board_token') && !E.calls.includes('startApp'), '被限流(老用户那条路会放行):这里没拿到本站令牌就不算登录');
-    E = await v2bRun({ success: false, unreachable: true, message: '暂时连不上机场面板，请稍后再试' });
-    ok(/暂时连不上机场面板/.test(E.tip()) && !E.calls.includes('startApp'), '面板连不上:不登录,稍后再扫');
+    ok(/VPN 服务暂时连不上/.test(E.tip()) && !E.ls.getItem('emax_v2board_token') && !E.calls.includes('startApp'), '被限流(老用户那条路会放行):这里没拿到本站令牌就不算登录');
+    E = await v2bRun({ success: false, unreachable: true, message: 'VPN 服务暂时连不上，请稍后再试' });
+    ok(/VPN 服务暂时连不上/.test(E.tip()) && !E.calls.includes('startApp'), '面板连不上:不登录,稍后再扫');
 }
 {
     const E = tvEnv({ tv: true });
@@ -593,7 +593,7 @@ const lastPost = (u) => posts.filter(p => p.url === u).at(-1);
     pstore.setItem('emax_v2board_token', 'panel-tok');
     pstore.setItem('emax_v2board_email', 'a@b.c');
     const a = phoneApp();
-    ok(JSON.stringify(a._tvLoginAuth()) === JSON.stringify({ type: 'v2board', v2boardToken: 'panel-tok', email: 'a@b.c' }), '机场账户:交面板令牌 + 邮箱(不交本站令牌)');
+    ok(JSON.stringify(a._tvLoginAuth()) === JSON.stringify({ type: 'v2board', v2boardToken: 'panel-tok', email: 'a@b.c' }), 'VPN 账户:交面板令牌 + 邮箱(不交本站令牌)');
     pstore.m.clear();
     pstore.setItem('emax_auth_hash', HASH);
     ok(JSON.stringify(a._tvLoginAuth()) === JSON.stringify({ type: 'password', hash: HASH }), '老会话没记登录方式:按独立密码交');
@@ -675,8 +675,8 @@ console.log('⑦ 模板 / 样式接线');
     ok(/QR_LOGIN = data\.qrLogin === true;/.test(AUTHS) && /function hideLoginScreen\(\) \{\s*qrLoginStop\(\);/.test(AUTHS)
         && /window\.dismissDeepLinkLogin = function \(\) \{[\s\S]{0,160}qrLoginStop\(\);/.test(AUTHS) && /window\.showLoginForDeepLink = function \(\) \{[\s\S]{0,1400}switchLoginMode\(loginDefaultMode\(\)\);/.test(AUTHS),
         '登录门:读 qrLogin;收起 / 关掉浮层时停止轮询;深链浮层也按设备选默认方式');
-    ok(/PWD_LOGIN = data\.passwordLogin !== false;/.test(AUTHS) && /<div id="login-tabs" class="login-mode-switch" role="tablist"/.test(HTML) && !/loginUseV2board|已有机场账号/.test(HTML),
-        '登录门:读 passwordLogin(没配访问密码不给「访问密码」标签);登录方式是 tablist;「已有机场账号？直接登录」已去掉');
+    ok(/PWD_LOGIN = data\.passwordLogin !== false;/.test(AUTHS) && /<div id="login-tabs" class="login-mode-switch" role="tablist"/.test(HTML) && !/loginUseV2board|已有 VPN 账号/.test(HTML),
+        '登录门:读 passwordLogin(没配访问密码不给「访问密码」标签);登录方式是 tablist;「已有 VPN 账号？直接登录」已去掉');
     ok(/isTVMode: detectTVMode\(\),/.test(HTML) && !/isTVMode: \(function \(\)/.test(HTML), '播放页的 TV 模式和登录框共用 detectTVMode(电视关键词只有一份)');
     const tvList = /const tvKeywords = \[([\s\S]*?)\];/.exec(AUTHS);
     ok(!!tvList && ['android tv', 'googletv', 'aftt', 'aftm', 'aftb', 'firetv', 'chromecast', 'sabrina', 'boreal', 'roku', 'smarttv', 'smart-tv', 'tizen', 'webos', 'web0s', 'leanback'].every(k => tvList[1].includes("'" + k + "'")),
