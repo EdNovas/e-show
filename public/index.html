@@ -9331,7 +9331,7 @@
                             @click="autoSearch(item.title || item.name, item.original_title || item.original_name)">
                             <div class="poster-wrap">
                                 <button type="button" class="pl-add" :tabindex="isTVMode ? -1 : null" @click.stop="plAddTmdb(item)" title="加到片单" aria-label="加到片单"><i class="fas fa-plus" aria-hidden="true"></i></button>
-                                <img alt="" :src="getPosterUrl(item.poster_path)" loading="lazy" decoding="async"
+                                <img alt="" :src="rowPosterUrl(item.poster_path)" loading="lazy" decoding="async"
                                     @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
                                 <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{
                                     item.vote_average ? item.vote_average.toFixed(1) : 'N/A' }}</div>
@@ -9352,7 +9352,7 @@
                             @click="autoSearch(item.title || item.name, item.original_title || item.original_name)">
                             <div class="poster-wrap">
                                 <button type="button" class="pl-add" :tabindex="isTVMode ? -1 : null" @click.stop="plAddTmdb(item)" title="加到片单" aria-label="加到片单"><i class="fas fa-plus" aria-hidden="true"></i></button>
-                                <img alt="" :src="getPosterUrl(item.poster_path)" loading="lazy" decoding="async"
+                                <img alt="" :src="rowPosterUrl(item.poster_path)" loading="lazy" decoding="async"
                                     @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
                                 <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{
                                     item.vote_average ? item.vote_average.toFixed(1) : 'N/A' }}</div>
@@ -9463,7 +9463,7 @@
                         <div class="hot-card" v-for="item in popularShown" :key="'pop-' + item.title"
                             @click="autoSearch(item.name)">
                             <div class="poster-wrap">
-                                <img alt="" :src="getPosterUrl(item.poster_path)" loading="lazy" decoding="async"
+                                <img alt="" :src="rowPosterUrl(item.poster_path)" loading="lazy" decoding="async"
                                     @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
                             </div>
                             <div class="movie-name">{{ item.name }}</div>
@@ -9603,7 +9603,7 @@
                                 @click="autoSearch(item.title || item.name, item.original_title || item.original_name)">
                                 <div class="poster-wrap">
                                     <button type="button" class="pl-add" :tabindex="isTVMode ? -1 : null" @click.stop="plAddTmdb(item)" title="加到片单" aria-label="加到片单"><i class="fas fa-plus" aria-hidden="true"></i></button>
-                                    <img alt="" :src="getPosterUrl(item.poster_path)" loading="lazy" decoding="async"
+                                    <img alt="" :src="rowPosterUrl(item.poster_path)" loading="lazy" decoding="async"
                                         @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
                                     <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{
                                         item.vote_average
@@ -9624,7 +9624,7 @@
                             @click="autoSearch(item.title || item.name, item.original_title || item.original_name)">
                             <div class="poster-wrap">
                                 <button type="button" class="pl-add" :tabindex="isTVMode ? -1 : null" @click.stop="plAddTmdb(item)" title="加到片单" aria-label="加到片单"><i class="fas fa-plus" aria-hidden="true"></i></button>
-                                <img alt="" :src="getPosterUrl(item.poster_path)" loading="lazy" decoding="async"
+                                <img alt="" :src="rowPosterUrl(item.poster_path)" loading="lazy" decoding="async"
                                     @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
                                 <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{ item.vote_average
                                     ? item.vote_average.toFixed(1) : 'N/A' }}</div>
@@ -13240,6 +13240,18 @@
         let TMDB_BASE_URL = "https://api.themoviedb.org/3";
         // 使用本地 API 缓存图片。📐 高分屏(retina)或大视口卡片更大 → 用 w500 保持清晰(服务端尺寸白名单已含)
         const TMDB_POSTER_SIZE = (window.devicePixelRatio >= 2 || window.innerWidth >= 1600) ? 'w500' : 'w342';
+        // 📐 横排卡片(首页各分类行、为你推荐、大家都在看,和它们点「展开」后的同宽网格)的海报单独挑尺寸:
+        //   卡宽按 CSS 同一个公式算(--card-w = clamp(150px, 12.5vw, 210px) × 封面缩放),乘像素比(最多按 2 算),
+        //   在 w185 / w342 / w500 里挑刚好够的。电脑 1 倍屏 ~169px 的卡原来下 w342(55~73KB),现在 w185(18~24KB)。
+        //   浏览页网格(一格能宽到近 2 倍卡宽)、杂志风、信息弹窗、搜索结果、片单照旧用 TMDB_POSTER_SIZE。
+        //   屏宽和像素比只在打开页面时取一次(和 TMDB_POSTER_SIZE 一样),拖窗口、缩放网页时不换图重下
+        const TMDB_ROW_VW = window.innerWidth || 0;
+        const TMDB_ROW_DPR = Math.min(window.devicePixelRatio || 1, 2);
+        function tmdbRowPosterSize(scale) {
+            const cardW = Math.min(Math.max(150, TMDB_ROW_VW * 0.125), 210) * (scale > 0 ? scale : 1);
+            const need = cardW * TMDB_ROW_DPR;
+            return need <= 185 ? 'w185' : need <= 342 ? 'w342' : 'w500';
+        }
         let TMDB_IMG_URL = "/api/tmdb-image/" + TMDB_POSTER_SIZE;
         let TMDB_BACKDROP_URL = "/api/tmdb-image/original";
         // 反代切换前的默认地址(测归属地的结果变了要能换回来,见 setupTmdbProxy)
@@ -21189,6 +21201,18 @@
                     // 如果配置了本地缓存 URL，使用它 (注意去掉 size 部分因为已包含在 path 里? 不，path只是 /xxxx.jpg)
                     // TMDB_IMG_URL 格式可能是 "/api/tmdb-image/w342" 或 "https://image.tmdb.org/t/p/w342"
                     return this.TMDB_IMG_URL + path;
+                },
+
+                // 横排卡片的海报地址:和 getPosterUrl 同一个图片地址,只把末尾的尺寸换成按卡宽挑的(见 tmdbRowPosterSize)。
+                //   同源 /api/tmdb-image/w342、Vercel 的 image.tmdb.org/t/p/w342 都是「…/尺寸/文件名」;对不上就照旧原地址。
+                //   读 this.coverScale:在设置里换封面大小,卡片变大了就跟着换大图
+                rowPosterUrl(path) {
+                    const url = this.getPosterUrl(path);
+                    if (!path) return url;
+                    const size = tmdbRowPosterSize(this.coverScale);
+                    const tail = '/' + TMDB_POSTER_SIZE + path;
+                    if (size === TMDB_POSTER_SIZE || url.slice(-tail.length) !== tail) return url;
+                    return url.slice(0, -tail.length) + '/' + size + path;
                 },
 
                 // 防抖搜索 - 输入时实时搜索

@@ -5242,7 +5242,7 @@ app.post('/api/detail', async (req, res) => {
 // 4. 图片代理与缓存 API (Server-Side Image Caching)
 app.get('/api/tmdb-image/:size/:filename', async (req, res) => {
     const { size, filename } = req.params;
-    const allowSizes = ['w300', 'w342', 'w500', 'w780', 'w1280', 'original'];
+    const allowSizes = ['w185', 'w300', 'w342', 'w500', 'w780', 'w1280', 'original'];
 
     // 安全检查：size 走白名单；filename 只允许 TMDB 实际格式 <字母数字>.<jpg/png/webp>，
     // 收紧后不再放过 '..' 或多段点，杜绝任何路径穿越尝试
