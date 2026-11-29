@@ -67,21 +67,22 @@
         return !!h && !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.0\.0\.0|\[?::1\]?$)/.test(h) && !/\.(local|localhost|lan|internal)$/.test(h);
     }
     function wrapUrl(proxy, u, nofilter) { return proxy + '/?' + (nofilter ? 'nofilter=1&' : '') + 'url=' + encodeURIComponent(u); }
-    // 起播路由。o = { raw(本集地址;Kazumi 是解析出来的绝对地址), kz('hls'|'mp4'|''), line, proxy, adOn, adBad, kzOk, https }
+    // 起播路由。o = { raw(本集地址;Kazumi 是解析出来的绝对地址), kz('hls'|'mp4'|''), line, proxy, adOn, adBad, kzOk, https, noAd }
+    //   noAd = 开放访问没登录(去广告是登录福利):线路代理也带 nofilter=1 只补 CORS,绝不走过滤
     //   → { route: 'lineproxy'|'worker'|'nofilter'|'direct', url }
     function routeOf(o) {
         var line = o.line || {}, url = o.raw, route = 'direct';
-        if (!o.kz && line.useProxy && line.proxyUrl) { url = wrapUrl(line.proxyUrl, o.raw); route = 'lineproxy'; }
+        if (!o.kz && line.useProxy && line.proxyUrl) { url = wrapUrl(line.proxyUrl, o.raw, !!o.noAd); route = 'lineproxy'; }
         var m3u8 = o.kz ? (o.kz === 'hls' && !!o.kzOk) : String(o.raw || '').indexOf('.m3u8') >= 0;
-        if (o.adOn && m3u8 && !line.useProxy && o.proxy && !o.adBad) { url = wrapUrl(o.proxy, url); route = 'worker'; }
+        if (o.adOn && !o.noAd && m3u8 && !line.useProxy && o.proxy && !o.adBad) { url = wrapUrl(o.proxy, url); route = 'worker'; }
         // https 页上的 http 地址:APK 的 WebView 不放行混合内容,只能经 worker(不过滤:去广告关着 / 该站封 worker / 不是 m3u8)
         if (o.https && /^http:\/\//i.test(url) && o.proxy) { url = wrapUrl(o.proxy, url, true); route = 'nofilter'; }
         return { route: route, url: url };
     }
-    function urlFor(route, raw, proxy, line) {
+    function urlFor(route, raw, proxy, line, noAd) {
         if (route === 'worker' && proxy) return wrapUrl(proxy, raw);
         if (route === 'nofilter' && proxy) return wrapUrl(proxy, raw, true);
-        if (route === 'lineproxy' && line && line.proxyUrl) return wrapUrl(line.proxyUrl, raw);
+        if (route === 'lineproxy' && line && line.proxyUrl) return wrapUrl(line.proxyUrl, raw, !!noAd);
         return raw;
     }
     // 时间轴通道(片头标记按它分开存):经去广告 worker = 'f',直连 / 无过滤 = 'r'(index.html _introChannel)
@@ -312,6 +313,8 @@
         try { var a = api(); if (has(a, 'adFilterOn')) return !!a.adFilterOn(); } catch (e) { }
         return sraw('donggua_ad_filter_enabled') !== 'false';
     }
+    // 开放访问没登录(TV.api.isGuest):不走去广告、不跳插播、不自动跳片头(都是登录福利)
+    function guest() { try { var a = api(); return has(a, 'isGuest') && !!a.isGuest(); } catch (e) { return false; } }
     // "源站封 worker"记账:和网页同一个 localStorage 键,12h,最多 60 站
     var adBadMem = {};
     function adBad(site) { return !!(site && adBadMem[site]) || adBadGet(sget('donggua_adproxy_bad2', {}), site, now()); }
@@ -461,7 +464,7 @@
     //   如意这类站把广告切成和正片一样的块藏在中间,清单上分不出来,但分辨率 / 首帧时间戳和正片不同:播到之前就判出来,到点静默跳过
     var CLIP = { COOLDOWN: 1500, MAX_ACTIONS: 30, MAX_ATTEMPTS: 2, BIG_BUFFER: 75 };
     function clipEnabled() {
-        return !!(window.AdClipCore && typeof window.AdClipCore.decide === 'function') && adOn() && sraw('donggua_adclip_off') !== '1';
+        return !!(window.AdClipCore && typeof window.AdClipCore.decide === 'function') && adOn() && !guest() && sraw('donggua_adclip_off') !== '1';
     }
     function clipAttach(hls, video, tok) {
         var C = window.AdClipCore, E = window.Hls.Events;
@@ -630,7 +633,8 @@
         TV.http('/api/intro/marks?title=' + encodeURIComponent(title) + '&site=' + encodeURIComponent(site), { timeout: 5000 })
             .then(function (j) { done((j && j.marks && typeof j.marks === 'object') ? j.marks : {}, false); }, function () { done({}, true); });
     }
-    function skipOn() { return sget('tv_skip_intro', true) !== false; }
+    // 自动跳片头是登录福利:没登录只提示「按 ▶▶ 跳过」
+    function skipOn() { return !guest() && sget('tv_skip_intro', true) !== false; }
     // 本集(本线路、本时间轴通道)的标记状态。换线 / 换通道后时间轴变了,要重新取
     function introState(S, c) {
         var ch = channelOf(c.url), key = c.lineIdx + '|' + c.epIdx + '|' + ch;
@@ -920,9 +924,9 @@
         var proxy = o.proxy || curProxy(), route = o.route, url;
         var kzType = o.kz ? o.kz.type : '';
         if (!route) {
-            var r = routeOf({ raw: o.raw, kz: kzType, line: line, proxy: proxy, adOn: adOn(), adBad: adBad(line.key), kzOk: kzWorkerOk(location.hostname), https: pageHttps() });
+            var r = routeOf({ raw: o.raw, kz: kzType, line: line, proxy: proxy, adOn: adOn(), adBad: adBad(line.key), kzOk: kzWorkerOk(location.hostname), https: pageHttps(), noAd: guest() });
             route = r.route; url = r.url;
-        } else url = urlFor(route, o.raw, proxy, line);
+        } else url = urlFor(route, o.raw, proxy, line, guest());
         var native = kzType === 'mp4' || !useHlsJs();
         var c = S.cur = {
             tok: tok, line: line, lineIdx: S.lineIdx, ep: ep, epIdx: S.epIdx, route: route, raw: o.raw, url: url, proxy: proxy,

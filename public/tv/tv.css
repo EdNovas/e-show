@@ -294,6 +294,10 @@ img { border: 0; }
 .lg-form .btn { margin-top: .6rem; padding-left: 4rem; padding-right: 4rem; }
 .lg-msg { font-size: 1.5rem; min-height: 2.2rem; margin-top: 1.4rem; color: #a5a5ae; }
 .lg-alt { margin-top: 1.2rem; }
+.lg-pitch { margin-top: 1.4rem; font-size: 1.6rem; color: #a5a5ae; }
+.lg-pitch b { color: #ffd36b; font-size: 2.1rem; margin-right: 1.4rem; }
+.lg-pitch + .lg-cols { margin-top: 2.4rem; }
+.lg-buy { margin-top: .2rem; }
 .lg-ime { display: none; position: fixed; left: 50%; top: 40%; width: 50rem; margin-left: -25rem; height: 5rem; font-size: 2rem; padding: 0 1.4rem; border-radius: 1rem; border: .25rem solid #ff3b3f; background: #fff; color: #111; outline: none; z-index: 60; }
 
 /* ---------- 直播 ---------- */
@@ -331,6 +335,8 @@ img { border: 0; }
 .mn-set { padding: .4rem 0 2rem; }
 .mn-btns { padding-top: .2rem; }
 .mn-about { font-size: 1.3rem; padding: 1rem 4rem 0; }
+.chip.mn-login { background: #ff3b3f; color: #fff; font-weight: 700; }
+.chip.mn-login.fo { background: #fff; color: #111; }
 
 /* ---------- 播放器补充 ---------- */
 .ply-jump { position: absolute; left: 50%; top: 42%; -webkit-transform: translate(-50%, -50%); transform: translate(-50%, -50%); padding: 1.2rem 2.6rem; border-radius: 1.2rem; background: rgba(0,0,0,.7);

@@ -69,8 +69,10 @@
                 var loaded = false, rowsBox = null, personalKey = '';
                 function paintPersonal() {
                     // 继续观看 / 我的追剧:每次回到首页都重画(看完一集回来进度要更新)
-                    var hist = TV.api.historyCards(20), favs = TV.api.favoriteCards(20);
-                    var key = JSON.stringify([hist.length && hist[0].key, hist.length && hist[0].progress, favs.length]);
+                    // 开放访问没登录:「继续观看」是登录福利(本机照样记进度,详情页的「▶ 继续」能用;追剧由 api 给空)
+                    var guest = !!(TV.api.isGuest && TV.api.isGuest());
+                    var hist = guest ? [] : TV.api.historyCards(20), favs = TV.api.favoriteCards(20);
+                    var key = JSON.stringify([hist.length && hist[0].key, hist.length && hist[0].progress, favs.length, guest]);
                     if (key === personalKey) return;
                     personalKey = key;
                     var box = TV.$('.hm-personal', pg);
@@ -98,6 +100,8 @@
                     });
                 }
                 TV.on(pg, 'tvok', function (e) { if (e.target.hasAttribute('data-retry')) load(); });
+                // 开放访问:登录 / 登录失效后「继续观看」「我的追剧」跟着出现 / 收起
+                TV.on(window, 'tv:user', function () { if (TV.api.openAccess && TV.api.openAccess()) paintPersonal(); });
                 load();
                 return { el: pg, onShow: function () { if (loaded) paintPersonal(); } };
             },

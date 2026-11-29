@@ -1,5 +1,5 @@
 /* E视界 电视版 · 启动
- * 读配置 → 看登录 → 首页(没登录先出登录页);?play=片名 直接进详情;?tv=1 记住"以后都用电视版"。
+ * 读配置 → 看登录 → 首页(没登录先出登录页;服务器开了开放访问 OPEN_ACCESS 就直接进首页,登录在「我的」里,见 TV.openLogin);?play=片名 直接进详情;?tv=1 记住"以后都用电视版"。
  * 卡片点开的统一入口也在这里:TV.openItem / TV.openWork / TV.resume
  */
 (function () {
@@ -53,6 +53,28 @@
         TV.started = true;
     }
 
+    // 开放访问(不登录也能看):「我的」/ 追剧按钮里的「登录」走这里 —— 叠一层登录页,登好了退回原来那一层再 after()
+    TV.openLogin = function (after) {
+        var c = TV.current();
+        if (c && c.name === 'login') return;
+        var info = TV.authInfo || {};
+        TV.go('login', {
+            open: true, qr: !!info.qrLogin, v2b: info.v2board !== false,
+            onDone: function () {
+                TV.back();
+                TV.whenSettled(function () { if (after) { try { after(); } catch (e) { TV.log('after login', e); } } });
+                setTimeout(function () {
+                    try { if (TV.api.pullHistory) TV.api.pullHistory(); } catch (e) { }
+                    try { if (TV.api.refreshFavorites) TV.api.refreshFavorites(); } catch (e) { }
+                }, 800);
+            }
+        });
+    };
+    // 开放访问下登录失效(复核不过 / 套餐到期):提示一声,接着以未登录身份看
+    function loggedOutNote(expired) {
+        TV.toast(expired ? '机场套餐到期了，续费后影视会员自动恢复' : '登录已失效,先以未登录身份接着看 · 可以在「我的」重新登录', 5000);
+    }
+
     function start() {
         if (param('tv') === '1') TV.store.set('force_tv_mode', '1');
         var bootEl = document.getElementById('tv-boot');
@@ -60,15 +82,19 @@
             return TV.api.authCheck();
         }).then(function (info) {
             if (bootEl && bootEl.parentNode) bootEl.parentNode.removeChild(bootEl);
+            TV.authInfo = info || {};
             if (info && info.need) startLogin(info); else startHome();
+            if (info && info.loggedOut) loggedOutNote(info.expired);
         }, function (e) {
             // 检查登录本身失败(很少见):有令牌就先进,没有就出登录页
             if (bootEl && bootEl.parentNode) bootEl.parentNode.removeChild(bootEl);
-            if (TV.api.token()) startHome(); else startLogin({ qrLogin: true });
+            if (TV.api.token() || (TV.api.openAccess && TV.api.openAccess())) startHome(); else startLogin({ qrLogin: true });
             TV.log('authCheck failed', e);
         });
     }
-    TV.on(window, 'tv:logout', function () {
+    TV.on(window, 'tv:logout', function (e) {
+        // 开放访问:登录失效只是少了登录福利 —— 提示一声接着以未登录身份看,不打断正在放的片子、不跳登录页
+        if (TV.api.openAccess && TV.api.openAccess()) { loggedOutNote(!!(e && e.detail && e.detail.expired)); return; }
         TV.toast('登录已失效,请重新登录', 3500);
         TV.api.authCheck().then(function (info) {
             TV.reset('login', { qr: !!(info && info.qrLogin), v2b: !(info && info.v2board === false), onDone: function () { TV.reset('home'); } });

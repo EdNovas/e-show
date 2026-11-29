@@ -1,7 +1,8 @@
 /* E视界 电视版 · 登录
  * 电视上敲邮箱密码太难:优先扫码(手机上已登录的 E视界 扫一下就行,同 index.html 的扫码登录);
  * 扫码不可用 / 想自己输 → 右边账号密码(用盒子自带输入法)。
- * params: { qr: 服务器开了扫码登录, v2b: 服务器有机场账号登录(false = 只有访问密码,main 分支), onDone: 登录成功回调 }
+ * params: { qr: 服务器开了扫码登录, v2b: 服务器有机场账号登录(false = 只有访问密码,main 分支), onDone: 登录成功回调,
+ *           open: 开放访问下从「我的」/ 追剧叠上来的(带卖点文案和「开通机场 · 送影视会员」二维码,返回键回原处) }
  */
 (function () {
     'use strict';
@@ -11,6 +12,7 @@
         var el = TV.el(
             '<div class="lg">' +
             '<div class="lg-brand"><img src="/icon.png" alt=""><b>E</b>视界</div>' +
+            (params.open ? '<div class="lg-pitch"><b>买机场，送影视站</b>翻墙、回国节点都有 · 追剧自动去广告</div>' : '') +
             '<div class="lg-cols">' +
             '  <div class="lg-qr"><div class="lg-t">手机扫码登录</div><div class="lg-qrbox"></div><div class="lg-qrst dim">正在生成二维码…</div>' +
             '    <div class="lg-tip">用手机相机或浏览器扫一扫,在手机上确认就登录好了<br>(手机上先登录 E视界)</div></div>' +
@@ -20,6 +22,7 @@
             '    <div class="btn pri f" data-act="login">登录</div>' +
             '    <div class="lg-msg"></div>' +
             '    <div class="lg-alt"><span class="chip f" data-act="pwdonly">我只有访问密码</span></div>' +
+            (params.open ? '    <div class="lg-buy"><span class="chip f" data-act="buy">开通机场 · 送影视会员</span></div>' : '') +
             '  </div>' +
             '</div>' +
             '<input class="lg-ime" type="text" autocomplete="off" autocorrect="off" spellcheck="false">' +
@@ -39,7 +42,7 @@
             var sw = TV.$('[data-act="pwdonly"]', el);
             sw.textContent = pwdOnly ? '用账号密码登录' : '我只有访问密码';
             if (params.v2b === false) sw.parentNode.style.display = 'none';   // 服务器没有账号登录:不给切换
-            TV.$('.lg-form .lg-t', el).textContent = pwdOnly ? '访问密码登录' : '账号密码登录';
+            TV.$('.lg-form .lg-t', el).textContent = pwdOnly ? '访问密码登录' : (params.open ? '已有机场账号？直接登录' : '账号密码登录');
         }
         // 用盒子自带输入法输入:真输入框只在这一刻露出来、聚焦(平时不让它拿焦点,老盒子一聚焦就弹输入法)
         function edit(k) {
@@ -90,7 +93,20 @@
             else if (act === 'login') submit();
             else if (act === 'pwdonly') { pwdOnly = !pwdOnly; vals.pwd = ''; paintVals(); msg(''); }
             else if (act === 'qrretry') { renewN = 0; startQr(); }
+            else if (act === 'buy') buyQr();
         });
+
+        // 开放访问:电视上点不了链接 —— 出购买页的二维码,手机扫了去开通,开通后回来用机场账号登录
+        function buyQr() {
+            var url = 'https://ednovas.me', img = '';
+            try { var q = window.qrcode(0, 'M'); q.addData(url); q.make(); img = '<img alt="" src="' + q.createDataURL(8, 0) + '">'; } catch (e) { }
+            var box = TV.el('<div class="mnu"><div class="mnu-box cfm appq"><div class="mnu-t">开通机场 · 送影视会员</div>' +
+                '<div class="appq-r"><div class="lg-qrbox appq-qr">' + img + '</div><div class="cfm-x">手机扫码打开 <b>ednovas.me</b> 开通机场套餐。<br>' +
+                '翻墙、回国节点都有;套餐有效期内送影视会员:自动去广告、跳过片头、追剧提醒、多设备同步。<br>开通后回到这里,用机场账号登录。</div></div>' +
+                '<div class="cfm-b"><div class="btn f" data-first>知道了</div></div></div></div>');
+            var L = TV.layer(box);
+            TV.on(box, 'tvok', function () { L.close(); });
+        }
 
         // ---------- 扫码 ----------
         function startQr() {

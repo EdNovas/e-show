@@ -36,6 +36,22 @@
         var destroyed = false, rate = 1, started = false;
 
         function line() { return work.lines[lineIdx]; }
+        function isGuest() { return !!(TV.api && TV.api.isGuest && TV.api.isGuest()); }
+        // 开放访问没登录:放到登录后能去掉插播的线路时提示一次(每条线路一次);看完一集提示一次登录能多设备接着看
+        var adHinted = {}, endHinted = false;
+        function guestAdHint() {
+            try {
+                var l = line();
+                if (!l || adHinted['$' + l.key] || !(TV.api.adNeedsLogin && TV.api.adNeedsLogin(l))) return;
+                adHinted['$' + l.key] = 1;
+                msg('这条线路有插播广告 · 机场用户自动跳过,在「我的」里登录', 6000);
+            } catch (e) { }
+        }
+        function guestEndHint() {
+            if (endHinted || !isGuest()) return;
+            endHinted = true;
+            msg((epIdx + 1 >= eps().length ? '全部播完了 · ' : '') + '登录后记住看到第几分钟，手机电视接着看', 6000);
+        }
         function eps() { var l = line(); return (l && l.eps) || []; }
         function title() { var e = eps()[epIdx]; return work.title + (eps().length > 1 && e ? '  ' + e.name : ''); }
         function showOsd(ms) {
@@ -75,7 +91,7 @@
                     ttlEl.textContent = title();
                     msg(why || ('换到线路「' + line().name + '」'), 4000);
                 },
-                onStarted: function () { if (destroyed) return; started = true; waitEl.style.display = 'none'; },
+                onStarted: function () { if (destroyed) return; started = true; waitEl.style.display = 'none'; guestAdHint(); },
                 onFail: function (why) { if (destroyed) return; waitEl.style.display = 'none'; failBox(why); },
                 onSkip: function (info) { if (!destroyed && info && info.text) msg(info.text, info.done ? 2600 : 4000); }
             });
@@ -112,7 +128,7 @@
         TV.on(v, 'pause', function () { if (!destroyed) showOsd(); });
         TV.on(v, 'timeupdate', function () { if (seekTarget < 0) tick(); if (!v.paused && v.readyState >= 3) waitEl.style.display = 'none'; });
         TV.on(v, 'durationchange', tick);
-        TV.on(v, 'ended', function () { save(true); askNext(); });
+        TV.on(v, 'ended', function () { save(true); askNext(); guestEndHint(); });
 
         // ---------- 快进快退:按"这一串按了多久"加速(有的遥控器按住不连发,只能靠连按),松手 0.6 秒后才 seek ----------
         function seekBy(dir) {
@@ -207,7 +223,8 @@
                 else if (t === 'speed') TV.each(SPEEDS, function (s) { b += '<div class="chip f' + (s === rate ? ' on' : '') + '" data-rate="' + s + '">' + (s === 1 ? '正常' : s + 'x') + '</div>'; });
                 else if (t === 'skip') {
                     var on = TV.store.get('tv_skip_intro', true) !== false;
-                    b += '<div class="chip f' + (on ? ' on' : '') + '" data-skip="1">自动跳过片头:' + (on ? '开' : '关') + '</div>';
+                    if (isGuest()) b += '<div class="chip f" data-skiplogin="1">自动跳过片头:登录后开启</div>';
+                    else b += '<div class="chip f' + (on ? ' on' : '') + '" data-skip="1">自动跳过片头:' + (on ? '开' : '关') + '</div>';
                     b += '<div class="chip f" data-skipnow="1">快进 90 秒</div>';
                 }
                 body.innerHTML = b;
@@ -232,6 +249,7 @@
                 if (x.hasAttribute('data-ep')) { var ei = +x.getAttribute('data-ep'); panel.close(); if (ei !== epIdx) gotoEp(ei); return; }
                 if (x.hasAttribute('data-line')) { var li = +x.getAttribute('data-line'); panel.close(); if (li !== lineIdx) switchLine(li); return; }
                 if (x.hasAttribute('data-rate')) { rate = +x.getAttribute('data-rate'); v.playbackRate = rate; shown = ''; fill('speed'); TV.focus(TV.$('.chip.on', body)); msg('倍速 ' + (rate === 1 ? '正常' : rate + 'x')); return; }
+                if (x.hasAttribute('data-skiplogin')) { msg('登录后自动跳过片头片尾 · 在「我的」里登录', 4000); return; }
                 if (x.hasAttribute('data-skip')) { TV.store.set('tv_skip_intro', !(TV.store.get('tv_skip_intro', true) !== false)); shown = ''; fill('skip'); TV.focus(TV.$('.chip', body)); return; }
                 if (x.hasAttribute('data-skipnow')) { panel.close(); var to = Math.min((v.duration || 1e9) - 3, v.currentTime + 90); if (session) session.seek(to); else v.currentTime = to; return; }
             });

@@ -146,8 +146,8 @@ const SJ = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8').split('\r\n').j
     ok(['', 'short', 'x'.repeat(2049), 123, null].every(tk => auth({ type: 'v2board', v2boardToken: tk }) === null), '面板令牌太短 / 太长 / 不是字符串:不收');
     ok(auth({ type: 'v2board', v2boardToken: 'tok-123456', email: 'x'.repeat(400) }).email.length === 254 && auth({ type: 'v2board', v2boardToken: 'tok-123456' }).email === '', '邮箱截到 254;没有就空');
     ok([null, 1, 'str', {}, { type: 'admin' }].every(x => auth(x) === null), '其它类型都不收');
-    ok(/qrLogin = require\('\.\/lib\/qr-login'\)\.createQrLogin\(\{\s*enabled: \(\) => ACCESS_PASSWORDS\.length > 0,\s*checkAuth: qrLoginAuth,\s*limiter: \(max\) => rateLimit\(\{ windowMs: 60 \* 1000, max, keyGenerator: ipKey/.test(SJ)
-        && /qrLogin\.registerRoutes\(app\);/.test(SJ), '只在配了访问密码时开;按真实 IP 限流');
+    ok(/qrLogin = require\('\.\/lib\/qr-login'\)\.createQrLogin\(\{\s*enabled: \(\) => accountsExist\(\),\s*checkAuth: qrLoginAuth,\s*limiter: \(max\) => rateLimit\(\{ windowMs: 60 \* 1000, max, keyGenerator: ipKey/.test(SJ)
+        && /qrLogin\.registerRoutes\(app\);/.test(SJ), '有账号可登(accountsExist:配了访问密码,或开放访问)时开;按真实 IP 限流');
     ok(/qrLogin: !!qrLogin && ACCESS_PASSWORDS\.length > 0/.test(SJ), '/api/auth/check 报 qrLogin(模块加载失败也报 false)');
     ok(SJ.indexOf("require('./lib/qr-login')") < SJ.indexOf("app.get('/api/auth/check'"), '在 /api/auth/check 之前接好');
     const AJ = fs.readFileSync(path.join(ROOT, 'api/index.js'), 'utf8');

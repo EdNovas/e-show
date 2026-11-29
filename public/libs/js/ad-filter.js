@@ -158,6 +158,12 @@
         }
     };
 
+    // 🔓 开放访问(OPEN_ACCESS)没登录:去广告是登录后的功能 —— 本机开关照旧记着,但不生效(登录后页面会刷新,自动恢复)。
+    //   window.dgOpenAccess / dgIsLoggedIn 由登录脚本提供;没有它们(自建站 / 关闭模式)= 和以前一样
+    function isAnon() {
+        try { return !!window.dgOpenAccess && typeof window.dgIsLoggedIn === 'function' && !window.dgIsLoggedIn(); } catch (e) { return false; }
+    }
+
     /**
      * 检查 URL 是否匹配广告域名
      * @param {string} url - 要检查的 URL
@@ -201,6 +207,31 @@
 
         // 如果已经存在，不重复注入
         if (settingPanel.querySelector('.dplayer-setting-ad-filter')) {
+            return true;
+        }
+
+        // 🔓 开放访问没登录:开关显示成灰的「登录后可用」,点了出登录提示(不改本机开关)
+        if (isAnon()) {
+            settingPanel.insertAdjacentHTML('beforeend', `
+            <div class="dplayer-setting-ad-filter" style="border-top: 1px solid rgba(255,255,255,0.1); margin-top: 5px; padding-top: 5px;">
+                <div class="dplayer-setting-item" style="display: flex; align-items: center; justify-content: space-between; cursor: pointer; opacity: 0.6;" id="ad-filter-toggle">
+                    <span class="dplayer-label">广告过滤</span>
+                    <span style="font-size: 12px;">登录后可用</span>
+                </div>
+            </div>
+        `);
+            const locked = settingPanel.querySelector('#ad-filter-toggle');
+            if (locked) {
+                locked.addEventListener('click', () => {
+                    try {
+                        const app = window.vueApp;
+                        if (app && typeof app._dgNeedLogin === 'function' && app._dgNeedLogin('adfilter')) return;
+                        const p = (typeof dp !== 'undefined' && dp) || window.dp;
+                        if (p && p.notice) p.notice('登录后自动跳过插播广告');
+                    } catch (e) { }
+                });
+            }
+            log('🔓 未登录(开放访问):广告过滤开关显示为「登录后可用」');
             return true;
         }
 
@@ -346,7 +377,7 @@
         config: AD_FILTER_CONFIG,
         stats,
         isAdDomain,
-        isEnabled: () => AD_FILTER_CONFIG.enabled,
+        isEnabled: () => AD_FILTER_CONFIG.enabled && !isAnon(),   // 🔓 开放访问没登录:不生效(见 isAnon)
         enable: () => {
             AD_FILTER_CONFIG.enabled = true;
             try { localStorage.setItem('donggua_ad_filter_enabled', 'true'); } catch (e) { }

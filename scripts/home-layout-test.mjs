@@ -114,8 +114,9 @@ console.log('② 模板接线');
         && /toggleHomeSection\(s\.k, \$event\.target\.checked\)/.test(modal) && /@click="resetHomeLayout"/.test(modal), '首页板块:逐个列出,上移 / 下移 / 开关 / 恢复默认');
     ok(/:data-home-mv="s\.k \+ ':-1'" :disabled="i === 0"/.test(modal) && /:data-home-mv="s\.k \+ ':1'" :disabled="i === homeLayoutView\.length - 1"/.test(modal), '…头一个不能上移、最后一个不能下移');
     ok(/:aria-label="'上移' \+ s\.l"/.test(modal) && /:aria-label="'下移' \+ s\.l"/.test(modal) && /:aria-label="'在首页显示' \+ s\.l"/.test(modal) && /aria-live="polite">\{\{ homeLayoutMsg \}\}/.test(modal), '…按钮 / 开关有读屏名字,移动结果播报');
-    ok(!/<div[^>]*@click="showSettingsModal = false; (?:openRequestModal|confirmLogout)/.test(modal) && /<button v-if="requestsEnabled" type="button" class="set-row is-link"/.test(modal) && /<button type="button" class="set-row is-link"\s*@click="showSettingsModal = false; confirmLogout\(\)">/.test(modal),
-        '求片 / 退出登录是 button(键盘、遥控器能选到),不再是带 @click 的 div');
+    ok(!/<div[^>]*@click="showSettingsModal = false; (?:openRequestModal|confirmLogout)/.test(modal) && /<button v-if="requestsEnabled" type="button" class="set-row is-link"/.test(modal) && /<button type="button" class="set-row is-link dg-auth-only"\s*@click="showSettingsModal = false; confirmLogout\(\)">/.test(modal)
+        && /<button type="button" class="set-row is-link dg-anon-only"\s*@click="showSettingsModal = false; promptLogin\(\)">/.test(modal),
+        '求片 / 登录 / 退出登录是 button(键盘、遥控器能选到),不再是带 @click 的 div;登录行只在开放访问没登录时出、退出登录那时藏');
     for (const m of ["v-model=\"filterNsfw\" @change=\"saveSettings('filterNsfw')\"", "v-model=\"introSkipShow\" @change=\"saveSettings('introSkipShow')\"", "v-model=\"introSkipAuto\" @change=\"saveSettings('introSkipAuto')\"",
         '@click="setCoverScale(lv.v)"', 'v-if="pushUi !== \'hidden\'"', '@change="togglePush($event)"', '@change="showSettingsModal = false; toggleTVMode()"', '@click="refreshV2boardInfo"'])
         ok(modal.includes(m), '弹窗里原有的设置项还在:' + m);

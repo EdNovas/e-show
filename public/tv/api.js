@@ -137,7 +137,8 @@
         }, function () { });
     }
 
-    api.adFilterOn = function () { return lsRaw('donggua_ad_filter_enabled') !== 'false'; };
+    // 开放访问没登录:去广告是登录福利(播放只走 CORS 无过滤通道、不跳插播)
+    api.adFilterOn = function () { return !isGuest() && lsRaw('donggua_ad_filter_enabled') !== 'false'; };
     api.nsfwOn = function () { return lsRaw('donggua_filter_nsfw') !== 'false'; };
 
     // ---------- 图片 ----------
@@ -164,6 +165,12 @@
     var V2B_CHECK_INTERVAL = 5 * DAY, YEAR = 365 * DAY;
     function token() { return lsRaw(K_HASH) || ''; }
     api.token = token;
+    // 开放访问(服务器 OPEN_ACCESS):不登录也能搜、能播;登录只解锁去广告 / 自动跳片头 / 追剧 / 观看记录同步这些。
+    //   以 /api/auth/check 的 openAccess 为准,记一份给断网启动用(没开过的站这里永远是 false,和以前一模一样)
+    var openMode = lsRaw('tv_open_access') === '1';
+    function isGuest() { return openMode && !token(); }
+    api.openAccess = function () { return openMode; };
+    api.isGuest = isGuest;
     function isV2b() { return lsRaw(K_TYPE) === 'v2board'; }
     api.userLabel = function () { return token() && isV2b() ? (lsRaw(K_EMAIL) || '') : ''; };
     function clearAuthState() {
@@ -208,15 +215,15 @@
         revalOnce = revalidate().then(function (r) {
             if (r === true) return true;
             if (r && typeof r === 'object' && r.unreachable === true) return true;
-            hardLogout(r && r.message);
+            hardLogout(r && r.message, !!(r && r.expired));
             return false;
         });
         return revalOnce;
     };
-    function hardLogout(message) {
+    function hardLogout(message, expired) {
         clearAuthState();
         resetAccountState();
-        fire('tv:logout', { message: message || '' });
+        fire('tv:logout', { message: message || '', expired: !!expired });
         fire('tv:user');
     }
     // 套餐到期检测(每 2 小时,同网页版 startV2boardExpiryTimer):电视常年开着
@@ -228,7 +235,7 @@
             if (!(exp > 0 && now() > exp) || !isV2b() || !lsRaw(K_V2T)) return;
             revalidate().then(function (r) {
                 if (r === true || (r && r.unreachable === true)) return;
-                hardLogout('您的机场套餐已到期，请续费后重新登录');
+                hardLogout('您的机场套餐已到期，请续费后重新登录', true);
             });
         }, 2 * 3600 * 1000);
     }
@@ -240,10 +247,25 @@
             lsSet('donggua_auth_required', data.requirePassword ? '1' : '0');
             // v2board(机场账号)登录只有 v2board 分支的服务器有,它会明说 v2boardEnabled:true;main 分支没有这个字段 → 只有访问密码
             var base = { qrLogin: data.qrLogin === true, passwordMode: !!data.requirePassword, v2board: data.v2boardEnabled === true };
-            function res(need, message) { var o = assign({ need: need }, base); if (message) o.message = message; if (!need) fire('tv:user'); return o; }
-            if (!data.requirePassword) return res(false);
+            openMode = data.openAccess === true;
+            lsSet('tv_open_access', openMode ? '1' : '0');
+            if (openMode) base.open = true;
+            var hadCreds = false;
+            // 开放访问:一律不出登录页(need:false);存着的登录照常复核,核实不过的已经清掉 → 标 loggedOut,页面提示一声接着以未登录身份看
+            function res(need, message, r) {
+                var o = assign({ need: need && !openMode }, base);
+                if (message) o.message = message;
+                if (openMode && need && hadCreds) { o.loggedOut = true; if (r && r.expired) o.expired = true; }
+                if (!o.need) fire('tv:user');
+                return o;
+            }
+            if (!data.requirePassword && !openMode) return res(false);
             var hash = lsRaw(K_HASH), expiry = lsRaw(K_EXP), type = lsRaw(K_TYPE);
-            if (!(hash && expiry)) return res(true);
+            hadCreds = !!(hash && expiry);
+            if (!hadCreds) {
+                if (openMode && hash) clearAuthState();   // 只有令牌没有期限的残缺登录态:开放访问下不出登录页,清掉当未登录
+                return res(true);
+            }
             var expired = now() > parseInt(expiry, 10);
             if (type === 'v2board') {
                 if (!expired) {
@@ -254,13 +276,13 @@
                         // 面板连不上 ≠ 套餐失效:按上次的登录状态放行
                         if (r && typeof r === 'object' && r.unreachable === true) return res(false);
                         clearAuthState();
-                        return res(true, r && r.message ? '登录已过期:' + r.message : '');
+                        return res(true, r && r.message ? '登录已过期:' + r.message : '', r);
                     });
                 }
                 return revalidate().then(function (r) {
                     if (r === true) { lsSet(K_EXP, String(now() + YEAR)); return res(false); }
                     clearAuthState();
-                    return res(true, r && r.message ? '登录已过期:' + r.message : '');
+                    return res(true, r && r.message ? '登录已过期:' + r.message : '', r);
                 });
             }
             if (expired) { clearAuthState(); return res(true); }
@@ -930,6 +952,7 @@
     // 去广告 worker 在不在这条线路的播放链路里(与播放分流条件一致)
     function filterOn(l) {
         if (!l || !api.proxy()) return false;
+        if (isGuest()) return false;   // 开放访问没登录:线路代理也走无过滤通道(play.js routeOf 的 noAd),去广告不在链路里
         if ((l.test === 'kz' || l.kz) && !kzWorkerOk()) return false;
         if (l.useProxy) return true;
         if (!api.adFilterOn()) return false;
@@ -1076,6 +1099,10 @@
         return out.concat(dead);
     }
     P.orderList = orderList;
+    // 开放访问没登录:这条线路的插播是登录后能去掉的(档案是 noburn,只因为去广告不在链路里才降成「有插播」)
+    api.adNeedsLogin = function (l) { return !!(l && isGuest() && api.proxy() && profileOf(l).downgraded); };
+    // 登录 / 退出后重算线路的档位标签(不改顺序:详情页、播放器拿着线路下标)
+    api.refreshTags = function (lines) { TV.each(lines || [], applyMeta); };
     // 会改 work.lines 的顺序:播放器拿着线路下标时别调
     api.orderLines = function (work) {
         if (!work || !work.lines) return [];
@@ -2134,7 +2161,7 @@
         if (d.workLabel) return d.workLabel;
         return (st && st.ep_count) ? '共 ' + st.ep_count + ' 集' : '';
     }
-    api.isFav = function (work) { return !!favFind(work); };
+    api.isFav = function (work) { return !isGuest() && !!favFind(work); };
     // 点追剧卡(同网页版 openFavorite):看过就和继续观看一样(上次的线路 / 集);没看过回 null,调用方按片名搜
     api.workFromFav = function (fav) {
         var d = (fav && fav.data) || {};
@@ -2144,6 +2171,7 @@
         return h && h.groupData && h.groupData.sources && h.groupData.sources.length ? api.workFromHistory(h) : null;
     };
     api.favoriteCards = function (n) {
+        if (isGuest()) return [];   // 开放访问没登录:「我的追剧」是登录福利
         return favList().slice(0, n || 100).map(function (x) {
             var d = x.data || {};
             return { title: d.name || x.fav_id, poster: api.img(d.poster), flag: favHasUpdate(x) ? '更新' : '', sub: favSub(x), kind: 'fav', fav: x, key: x.fav_id };
@@ -2160,7 +2188,7 @@
         return F.refreshing;
     };
     function refreshFavs() {
-        if (!favEnabled()) return Promise.resolve();
+        if (!favEnabled() || isGuest()) return Promise.resolve();
         var prev = favList();
         if (isSync()) {
             return getJ('/api/favorites?token=' + enc(token()), 10000).then(function (d) {
@@ -2201,6 +2229,7 @@
     api.toggleFav = function (work) {
         if (!work || !work.title) return Promise.reject(new Error('没有片名'));
         if (!favEnabled()) return Promise.reject(new Error('本站没有开启收藏'));
+        if (isGuest()) { var ge = new Error('登录才能收藏：新集上线提醒你，换手机也在'); ge.needLogin = true; return Promise.reject(ge); }
         if (F.busy) return Promise.reject(new Error('请稍等'));
         if (favDisplayOnly()) { syncBoot(true); return Promise.reject(new Error('网络异常，稍后再试')); }
         var prev = favList(), cur = favFind(work);

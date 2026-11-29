@@ -43,7 +43,7 @@
 //      预缓存评论区的剧集键脚本 libs/js/ucomm-key.js?v=1(defer,和页面同一个 ?v=)。
 // v45: 首页加了启动检测(老内核 / 电视 → 电视版 /tv/),升版让 install 重新预缓存外壳(老盒子上 4s 竞速输了会回旧外壳,又卡在「正在初始化」);
 //      电视版 /tv/ 的页面按 './tv/' 一份存(不按 ?参数 分开存),它的脚本 / 样式不进 SW(带指纹 ?v=,浏览器自己缓存)。
-const CACHE_VERSION = 'v45';
+const CACHE_VERSION = 'v46';   // v46: ad-filter.js 4.1(开放访问:没登录不去广告)
 const STATIC_CACHE = 'donggua-static-' + CACHE_VERSION;
 const IMAGE_CACHE = 'donggua-images-' + CACHE_VERSION;
 const LIVE_IMG_CACHE = 'donggua-live-img-' + CACHE_VERSION;   // 📺 直播台标(跨域，多域名)
@@ -63,7 +63,7 @@ const STATIC_URLS = [
     './libs/js/hls.min.js?v=1.1.5-lc1',
     './libs/js/kz-titlematch.js?v=1',   // v29: defer 脚本必须预缓存走 SWR,否则弱网下 Network-First 会拖住其后的 DPlayer/DOMContentLoaded
     './libs/js/ad-clip-core.js?v=7',    // v30: 同上(defer);v31: 判定核心 v2(加时间戳信号);v33: v4(多组插播 + probeTs);v34: v5(播放前剪清单);v35: v6
-    './libs/js/ad-filter.js?v=4.0',     // v33: 与页面引用同一个 ?v=(静态库改为先按完整 URL 匹配)
+    './libs/js/ad-filter.js?v=4.1',     // v33: 与页面引用同一个 ?v=(静态库改为先按完整 URL 匹配)
     './libs/js/qrcode-generator.min.js?v=2.0.4',   // v39: 截帧分享的二维码库(按需加载;?v= 与 index.html 的 _loadQrLib 一致)
     './libs/js/seek-preview.js?v=1',   // v43: 进度条缩略图预览(defer;?v= 与 index.html 一致)
     './libs/js/ucomm-key.js?v=1',      // v44: 评论 / 用户弹幕的剧集键(defer;?v= 与 index.html 一致)

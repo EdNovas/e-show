@@ -113,6 +113,18 @@ const SHARE_TRIAL_SEC = (() => {
     return Number.isFinite(m) && m > 0 ? Math.round(Math.min(m, 120) * 60) : 0;
 })();
 
+// 🔓 开放访问(OPEN_ACCESS=1;常量在下面 envFlag 之后才定义,所以下面两个函数只能在请求时调用):不登录也能搜、看全站
+//    (线路、选集、弹幕、直播、追剧日历,本机记住每集看到哪),登录变成可选,解锁观看历史、多设备同步、收藏追剧和推送、片单、
+//    去广告、自动跳过片头片尾、离线下载、AI 找片。不开 = 跟以前一模一样(配了访问密码就整站要登录)。
+// [v2board 分支专用] 机场账号登录(/api/auth/v2board)一直开着(面板域名表内置,见 getV2BoardDomains);main 分支没有,那边只有访问密码
+const V2BOARD_LOGIN = true;
+// 站上有没有账号可登:配了访问密码,或者开了开放访问、能用机场账号登。
+//   没开开放访问又没配密码的站,前端根本不出登录页(/api/auth/check 报 requirePassword:false 就直接进站),机场账号无处可登 → 不算;
+//   要是算了,AI 找片 / 片头标记上报会把所有人挡在外面。所以开放访问关着时它就是 ACCESS_PASSWORDS.length > 0(老行为)
+function accountsExist() { return ACCESS_PASSWORDS.length > 0 || (OPEN_ACCESS && V2BOARD_LOGIN); }
+// 整站登录墙:配了访问密码且没开开放访问。大家都在看 / 收藏状态 / 公开片单 / 评论这些读接口的 authRequired 都按它
+function wallOn() { return ACCESS_PASSWORDS.length > 0 && !OPEN_ACCESS; }
+
 // 反查：token(=SHA256(独立密码)) → 原始独立密码。仅用于站长后台辨认"是哪个独立密码用户"
 // (v2board 用户用 email 辨认)。只在 ADMIN_TOKEN 鉴权后的后台接口里用到，不外泄。
 const HASH_TO_PASSWORD = Object.create(null);
@@ -184,6 +196,9 @@ const LIVE_BUILTIN = !envFlag('LIVE_M3U_DISABLE');
 // 后台验证：每次刷新后通过 worker(http源)/直连(https源)实测每个频道首条线路能否播，标 ok 并把能播的排前。
 // 不删频道(全列出),只标记+排序。设 LIVE_NO_VALIDATE=1 关闭(纯全列出、不打 worker)。
 const LIVE_VALIDATE = !envFlag('LIVE_NO_VALIDATE');
+// 🔓 开放访问开关(做什么、管哪些接口见上面访问密码一节的 accountsExist / wallOn;用 envFlag 解析,所以只能定义在它后面)
+const OPEN_ACCESS = envFlag('OPEN_ACCESS');
+console.log(`[System] 开放访问(OPEN_ACCESS): ${OPEN_ACCESS ? '✓ 开启 —— 不登录也能看,登录解锁观看历史 / 同步 / 去广告等' : '关(配了访问密码就整站要登录)'}`);
 
 // 环境变量加载状态日志（用于 Vercel 调试）
 console.log(`[System] Environment: ${process.env.VERCEL ? 'Vercel Serverless' : 'Local/VPS'}`);
@@ -1164,7 +1179,7 @@ try {
     popular = require('./lib/popular').createPopular({
         db: () => REQ_DB_OK() ? cacheManager.db : null,
         enabled: () => STATS_ENABLED && !!REQ_DB_OK(),
-        authRequired: () => ACCESS_PASSWORDS.length > 0,
+        authRequired: () => wallOn(),
         tokenOk: ownToken,
         isBanned: (token) => isBanned(token)
     });
@@ -1181,7 +1196,7 @@ try {
     favorites = require('./lib/favorites').createFavorites({
         db: () => REQ_DB_OK() ? cacheManager.db : null,
         checkEnabled: () => FAV_CHECK_ENABLED && !process.env.VERCEL,
-        authRequired: () => ACCESS_PASSWORDS.length > 0,
+        authRequired: () => wallOn(),
         tokenOk: ownToken,
         notifyOk: notifyTokenOk,       // 集数变多时给谁发(见 notifyTokenOk)
         isBanned: (token) => isBanned(token),
@@ -1209,7 +1224,7 @@ let playlists = null;
 try {
     playlists = require('./lib/playlists').createPlaylists({
         db: () => REQ_DB_OK() ? cacheManager.db : null,
-        authRequired: () => ACCESS_PASSWORDS.length > 0,
+        authRequired: () => wallOn(),
         tokenOk: ownToken,
         isBanned: (token) => isBanned(token),
         writeLimiter: rateLimit({ windowMs: 60 * 1000, max: 120, keyGenerator: ipKey, message: { ok: false, error: 'rate' } }),
@@ -1234,7 +1249,7 @@ try {
     if (COMMENTS_ENABLED) {
         comments = require('./lib/comments').createComments({
             db: () => REQ_DB_OK() ? cacheManager.db : null,
-            authRequired: () => ACCESS_PASSWORDS.length > 0,
+            authRequired: () => wallOn(),
             tokenOk: ownToken,
             tokenInfo: (token) => ownToken(token) ? PASSWORD_HASH_MAP[token] : null,
             isBanned: (token) => isBanned(token),
@@ -1348,10 +1363,14 @@ if (comments && cfAi.enabled() && COMMENT_AI_REVIEW) {
     } catch (e) { console.warn('[CommentAI] 模块加载失败,评论只过屏蔽词:', e.message); commentReviewer = null; }
 }
 const VOICE_ENABLED = cfAi.enabled() && !envFlag('VOICE_DISABLE');
-// 需要登录的站只给登录了的人用(按 /api/auth/check 同一条规则:配了 ACCESS_PASSWORD 才要登录)
+// AI 找片 / 语音搜索只给登录了的人用(Workers AI 每天有额度):
+//   · 整站要登录(配了访问密码,同 /api/auth/check 的 requirePassword)→ 要有效令牌(第一条)
+//   · 🔓 开放访问:不登录也能看,AI 却是登录才有的 —— 站上有账号可登(accountsExist)就要令牌;只有机场账号、没配访问密码的开放站第一条管不到,第二条补上
+//   · 根本没账号可登的站(没配密码、也没开开放访问)照旧谁都能用
 function aiCaller(req) {
     const token = typeof (req.body && req.body.token) === 'string' ? req.body.token : '';
     if (ACCESS_PASSWORDS.length && !Object.prototype.hasOwnProperty.call(PASSWORD_HASH_MAP, token)) return { status: 401, error: '请先登录' };
+    if (accountsExist() && !ownToken(token)) return { status: 401, error: '请先登录' };
     if (token && isBanned(token)) return { status: 403, error: 'banned' };
     return null;
 }
@@ -2638,8 +2657,9 @@ app.get('/api/intro/marks', introLimiter, (req, res) => {
 app.post('/api/intro/mark', introLimiter, (req, res) => {
     try {
         const b = req.body || {};
-        // 站点配置了密码时要求有效 token(与历史同步同一套);未配密码的开放站不强求
-        if (Object.keys(PASSWORD_HASH_MAP).length) {
+        // 站上有账号可登(accountsExist:配了访问密码,或开放访问下的机场登录)就要有效 token(与历史同步同一套;自动跳过片头是登录才有的);没账号可登的站不强求。
+        //   以前看 PASSWORD_HASH_MAP 里有没有条目:没配密码的站只要有人登过机场账号(动态登记进这张表),就突然全站要令牌
+        if (accountsExist()) {
             const u = PASSWORD_HASH_MAP[b.token];
             if (!u) return res.status(401).json({ error: 'Invalid token' });
             if (isBanned(b.token)) return res.status(403).json({ error: 'banned' });
@@ -2751,7 +2771,8 @@ app.get('/api/intro/env', introLimiter, (req, res) => {
 app.post('/api/intro/env', introLimiter, (req, res) => {
     try {
         const b = req.body || {};
-        if (Object.keys(PASSWORD_HASH_MAP).length) {
+        // 同 /api/intro/mark:站上有账号可登就要有效 token
+        if (accountsExist()) {
             const u = PASSWORD_HASH_MAP[b.token];
             if (!u) return res.status(401).json({ error: 'Invalid token' });
             if (isBanned(b.token)) return res.status(403).json({ error: 'banned' });
@@ -5505,7 +5526,7 @@ app.post('/api/auth/v2board/check', async (req, res) => {
 });
 
 // 📱 扫码登录(见 lib/qr-login):电视出二维码,已登录的手机扫码确认后把本机登录凭据交给电视(取走即删,5 分钟过期)。
-//    只在配了访问密码(有登录墙)时开。交过来的凭据只收两种,其余不收:
+//    站上有账号可登时开(accountsExist:配了访问密码;或开了开放访问,机场账号也能扫)。交过来的凭据只收两种,其余不收:
 //    独立密码:必须是配置里的密码(v2board 动态登记的令牌不算)且没被封禁;
 //    机场账户:面板令牌 + 邮箱(电视拿到后走 /api/auth/v2board/check 跟面板核实,核实不过登不上;身份以面板返回的邮箱为准)
 function qrLoginAuth(a) {
@@ -5526,7 +5547,7 @@ function qrLoginAuth(a) {
 let qrLogin = null;
 try {
     qrLogin = require('./lib/qr-login').createQrLogin({
-        enabled: () => ACCESS_PASSWORDS.length > 0,
+        enabled: () => accountsExist(),
         checkAuth: qrLoginAuth,
         limiter: (max) => rateLimit({ windowMs: 60 * 1000, max, keyGenerator: ipKey, message: { ok: false, message: '请求过于频繁，请稍后再试' } })
     });
@@ -5537,6 +5558,21 @@ try {
 
 // 5. 认证检查 API
 app.get('/api/auth/check', (req, res) => {
+    // 🔓 开放访问(OPEN_ACCESS=1 且站上有账号可登):不登录也能搜、看全站,登录变成可选。
+    //    requirePassword:false 让老前端直接进站;openAccess / loginAvailable 告诉新前端照样给登录入口;不试看(shareTrial:0,全站本来就能看);
+    //    passwordLogin = 有没有独立密码可登(没有就只出机场账号登录)。没开开放访问:下面的老回包一个字节都不变
+    if (OPEN_ACCESS && accountsExist()) {
+        return res.json({
+            requirePassword: false,
+            multiUserMode: ACCESS_PASSWORDS.length > 1,
+            v2boardEnabled: true,  // 支持 v2board 机场登录
+            shareTrial: 0,
+            qrLogin: !!qrLogin,
+            openAccess: true,
+            loginAvailable: true,
+            passwordLogin: ACCESS_PASSWORDS.length > 0
+        });
+    }
     // 检查是否需要密码
     res.json({
         requirePassword: ACCESS_PASSWORDS.length > 0,
@@ -5551,9 +5587,11 @@ app.get('/api/auth/check', (req, res) => {
 app.post('/api/auth/verify', (req, res) => {
     const { password, passwordHash } = req.body;
 
-    // 无密码保护时直接通过
+    // 没配访问密码:没有密码可验,回失败。以前这里直接回 success:true 却不带 passwordHash ——
+    //   前端 / 电视版拿 d.passwordHash 当本机令牌存(扫码登录那条路就是),存进去的是 undefined,之后每个接口都带着 "undefined" 去请求。
+    //   没配密码的站前端本来不调这个接口(/api/auth/check 报 requirePassword:false 就直接进站);机场账号走 /api/auth/v2board(/check),不走这里
     if (ACCESS_PASSWORDS.length === 0) {
-        return res.json({ success: true, syncEnabled: false });
+        return res.json({ success: false, message: '本站没有设置访问密码' });
     }
 
     // 计算输入的哈希值

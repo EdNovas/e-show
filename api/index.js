@@ -58,6 +58,12 @@ const SHARE_TRIAL_SEC = (() => {
     return Number.isFinite(m) && m > 0 ? Math.round(Math.min(m, 120) * 60) : 0;
 })();
 
+// 🔓 开放访问(与 server.js 同一口径,说明见那边 accountsExist / wallOn):OPEN_ACCESS=1 不登录也能搜、看全站,登录变成可选。
+//    布尔解析同 server.js 的 envFlag(0/false/no/off/空 都算没开);这份没有 envFlag,就地写一遍,不另起同名常量。
+//    Vercel 这份没有机场登录,有没有账号可登只看访问密码
+const OPEN_ACCESS = (v => v !== '' && v !== '0' && v !== 'false' && v !== 'no' && v !== 'off')(String(process.env.OPEN_ACCESS ?? '').trim().toLowerCase());
+const accountsExist = () => ACCESS_PASSWORDS.length > 0;
+
 // 新增：直接嵌入站点配置 JSON（优先于 REMOTE_DB_URL）
 // 格式：SITES_JSON = '{"sites":[{"key":"xxx","name":"xxx","api":"https://..."}]}'
 // 或 Base64 编码的 JSON
@@ -1556,6 +1562,17 @@ app.get('/api/debug', (req, res) => {
 
 // ========== API: /api/auth/check ==========
 app.get('/api/auth/check', (req, res) => {
+    // 🔓 开放访问(同 server.js):不登录也能看,登录可选、不试看;没开:下面的老回包不变
+    if (OPEN_ACCESS && accountsExist()) {
+        return res.json({
+            requirePassword: false,
+            multiUserMode: ACCESS_PASSWORDS.length > 1,
+            shareTrial: 0,
+            openAccess: true,
+            loginAvailable: true,
+            passwordLogin: true
+        });
+    }
     res.json({
         requirePassword: ACCESS_PASSWORDS.length > 0,
         multiUserMode: ACCESS_PASSWORDS.length > 1,
@@ -1567,8 +1584,9 @@ app.get('/api/auth/check', (req, res) => {
 app.post('/api/auth/verify', (req, res) => {
     const { password, passwordHash } = req.body;
 
+    // 没配访问密码:没有密码可验(以前回 success:true 却不带 passwordHash,前端会把 undefined 当令牌存),同 server.js
     if (ACCESS_PASSWORDS.length === 0) {
-        return res.json({ success: true, syncEnabled: false });
+        return res.json({ success: false, message: '本站没有设置访问密码' });
     }
 
     const hash = passwordHash || crypto.createHash('sha256').update(password || '').digest('hex');

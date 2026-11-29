@@ -8,6 +8,7 @@
 
     function chromeVer() { var m = /Chrome\/(\d+)/.exec(navigator.userAgent || ''); return m ? +m[1] : 0; }
     function canRunWeb() { return TV.canRunWeb(); }
+    function isGuest() { return !!(TV.api.isGuest && TV.api.isGuest()); }
 
     TV.minePage = function () {
         var pg = TV.el('<div class="pg sy"><div class="mn-rows"></div><div class="mn-set"><div class="row-t">设置</div><div class="chips mn-btns" data-fg="set"></div><div class="mn-about dim"></div></div></div>');
@@ -15,15 +16,18 @@
         var sig = '';
 
         function paintRows(force) {
-            var hist = TV.api.historyCards(50), favs = TV.api.favoriteCards(100);
-            var s = JSON.stringify([hist.length, hist[0] && hist[0].title, hist[0] && hist[0].progress, favs.length]);
+            // 开放访问没登录:「看过的」「我的追剧」是登录福利(本机照样记进度,详情页的「▶ 继续」能用)
+            var guest = isGuest();
+            var hist = guest ? [] : TV.api.historyCards(50), favs = TV.api.favoriteCards(100);
+            var s = JSON.stringify([hist.length, hist[0] && hist[0].title, hist[0] && hist[0].progress, favs.length, guest]);
             if (s === sig && !force) return;
             sig = s;
             var had = TV.focused() && rowsBox.contains(TV.focused());
             rowsBox.innerHTML = '';
             if (hist.length) rowsBox.appendChild(TV.ui.row('看过的', hist, function (it) { TV.resume(it); }, { id: 'mhist', hint: '按 OK 接着看' }));
             if (favs.length) rowsBox.appendChild(TV.ui.row('我的追剧', favs, function (it) { TV.openItem(it); }, { id: 'mfav' }));
-            if (!hist.length && !favs.length) rowsBox.innerHTML = '<div class="empty">还没有看过的片子。<br>在首页挑一部,或者用「搜索」按片名首字母找</div>';
+            if (!hist.length && !favs.length && guest) rowsBox.innerHTML = '<div class="empty">登录后这里会有「看过的」和「我的追剧」<br>换手机、换电视都接着看 · 下面「设置」第一个就是登录</div>';
+            else if (!hist.length && !favs.length) rowsBox.innerHTML = '<div class="empty">还没有看过的片子。<br>在首页挑一部,或者用「搜索」按片名首字母找</div>';
             if (had) TV.focusFirst(rowsBox);
         }
         function onOff(v) { return v ? '开' : '关'; }
@@ -32,9 +36,15 @@
             var ad = TV.api.adFilterOn();
             var user = TV.api.userLabel();
             var h = '';
-            h += '<div class="chip f" data-a="skip">自动跳过片头:' + onOff(skip) + '</div>';
-            h += '<div class="chip f" data-a="ad">去广告:' + onOff(ad) + '</div>';
-            h += '<div class="chip f" data-a="clear">清空观看记录</div>';
+            if (isGuest()) {
+                // 开放访问没登录:第一个按钮就是登录;去广告 / 跳片头是登录福利;没有可见的观看记录,不给「清空」
+                h += '<div class="chip f mn-login" data-a="login">登录<small>买机场，送影视站 · 翻墙、回国节点都有</small></div>';
+                h += '<div class="chip f" data-a="perk">去广告、跳过片头:登录后开启</div>';
+            } else {
+                h += '<div class="chip f" data-a="skip">自动跳过片头:' + onOff(skip) + '</div>';
+                h += '<div class="chip f" data-a="ad">去广告:' + onOff(ad) + '</div>';
+                h += '<div class="chip f" data-a="clear">清空观看记录</div>';
+            }
             if (canRunWeb()) h += '<div class="chip f" data-a="web">关闭 TV 模式(换网页版)</div>';
             if (TV.api.cfg && TV.api.cfg.app_download) h += '<div class="chip f" data-a="app">下载 App(手机 / 盒子)</div>';
             h += '<div class="chip f" data-a="reload">刷新</div>';
@@ -52,6 +62,8 @@
                 TV.api.flushHistory();
                 paintRows(true); TV.toast('已清空');
             });
+            else if (a === 'login') openLogin();
+            else if (a === 'perk') TV.confirm('登录后自动去广告、跳过片头片尾', '买机场，送影视站 · 翻墙、回国节点都有', '去登录', openLogin);
             else if (a === 'web') TV.leaveTV();
             else if (a === 'reload') location.reload();
             else if (a === 'app') showAppQr();
@@ -70,12 +82,23 @@
             var L = TV.layer(el);
             TV.on(el, 'tvok', function () { L.close(); });
         }
+        // 叠一层登录页;登好了退回这里,换成「退出登录」并把焦点放上去
+        function openLogin() {
+            if (TV.openLogin) TV.openLogin(function () { paintRows(true); paintBtns(); refocus('logout'); });
+        }
         function refocus(a) { var x = TV.$('[data-a="' + a + '"]', btns); if (x) TV.focus(x, { noScroll: true }); }
 
         paintRows(true);
         paintBtns();
         TV.on(window, 'tv:hist', function () { paintRows(); });
         TV.on(window, 'tv:favs', function () { paintRows(); });
+        // 开放访问:登录 / 登录失效后按钮和两排跟着换(没开的站不变)
+        TV.on(window, 'tv:user', function () {
+            if (!(TV.api.openAccess && TV.api.openAccess())) return;
+            var f = TV.focused(), inBtns = !!(f && btns.contains(f));
+            paintRows(); paintBtns();
+            if (inBtns && !TV.focused()) TV.focusFirst(btns);
+        });
         return { el: pg, onShow: function () { paintRows(); paintBtns(); } };
     };
 })();

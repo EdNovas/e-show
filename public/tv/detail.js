@@ -98,6 +98,13 @@
             var act = e.target.getAttribute('data-act');
             if (act === 'play') playResume();
             else if (act === 'fav') {
+                // 开放访问没登录:追剧是登录福利 —— 问一下要不要登录,登录完回到这里
+                if (TV.api.isGuest && TV.api.isGuest() && TV.api.favEnabled()) {
+                    TV.confirm('登录才能收藏', '新集上线提醒你，换手机也在', '去登录', function () {
+                        if (TV.openLogin) TV.openLogin(function () { if (dead || !work) return; if (TV.api.refreshTags) TV.api.refreshTags(work.lines); paintBtns(); });
+                    });
+                    return;
+                }
                 TV.api.toggleFav(work).then(function (on) { TV.toast(on ? '已加入追剧,有更新会出现在首页「我的追剧」' : '已取消追剧'); paintBtns(); }, function () { TV.toast('操作失败,稍后再试'); });
             } else if (act === 'lines') openLines();
         });

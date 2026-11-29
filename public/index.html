@@ -357,7 +357,7 @@
     <script data-cfasync="false" src="libs/js/ucomm-key.js?v=1" defer></script>   <!-- 💬 评论 / 用户弹幕的剧集键(window.DgUcomm;服务端 lib/comments 共用同一文件) -->
     <script data-cfasync="false" src="libs/js/kz-titlematch.js?v=1" defer></script>   <!-- 🎌 Kazumi 源片名归一化/并组(服务端 lib/kazumi 共用同一文件) -->
     <script data-cfasync="false" src="libs/js/ad-clip-core.js?v=7" defer></script>   <!-- 🛡️ 插播广告"分辨率突变/时间戳重启"判定 + 原生 HLS 分片头解析(window.adClipSkip 用;改了要升 ?v= 和 sw.js 版本) -->
-    <script data-cfasync="false" src="libs/js/ad-filter.js?v=4.0" defer></script>
+    <script data-cfasync="false" src="libs/js/ad-filter.js?v=4.1" defer></script>
     <script data-cfasync="false" src="libs/js/DPlayer.min.js" defer></script>
     <script data-cfasync="false" src="libs/js/seek-preview.js?v=1" defer></script>   <!-- 🖼️ 进度条缩略图预览(window.dgSeekPreview;改了要升 ?v= 和 sw.js 版本,回归 scripts/seek-preview-test.mjs) -->
     <script data-cfasync="false" src="libs/js/bootstrap.bundle.min.js" defer></script>
@@ -5143,6 +5143,25 @@
             justify-content: center;
         }
 
+        /* 🌐 开放访问(服务器开了 OPEN_ACCESS):没登录的访客 <html class="dg-anon">(登录门脚本按本机凭据设)→
+           页面上的「登录」入口(.dg-anon-only)出来、「退出登录」(.dg-auth-only)藏起来。
+           不开放访问的站从来不加这个类:登录入口一直藏着,退出登录照旧 */
+        html:not(.dg-anon) .dg-anon-only { display: none !important; }
+        html.dg-anon .dg-auth-only { display: none !important; }
+        /* 顶栏「登录」:和「刷短剧」一个样子(.nav-shorts),宽度跟着字走、挨在它左边;
+           往下滚、搜索框缩进顶栏(那里只给「刷短剧」留了位置)时藏起来 */
+        .nav-shorts.nav-login { width: auto; padding: 0 14px; margin-left: auto; margin-right: 8px; }
+        .nav-shorts.nav-login.nav-login-off { display: none; }
+        @media (max-width: 360px) {
+            .nav-shorts.nav-login { padding: 0 12px; margin-right: 6px; }
+            .nav-shorts.nav-login i { display: none; }
+        }
+        /* 登录框购买引导:「买机场，送影视站」+ 一行「已有机场账号？直接登录」(切到机场账户表单) */
+        .login-register-title { font-size: 15px; font-weight: 700; color: var(--text-1); line-height: 1.4; }
+        .login-register-sub { font-size: 12px; color: var(--text-6); line-height: 1.5; margin: 3px 0 10px; }
+        .login-have-acct { background: none; border: 0; padding: 2px 4px; margin-top: 8px; color: var(--text-6); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+        .login-have-acct:hover { color: var(--accent); }
+
         .password-container {
             background: rgba(var(--login-card-rgb), 0.8);
             backdrop-filter: blur(20px);
@@ -8084,14 +8103,13 @@
 
             <!-- 购买引导（精简版） -->
             <div id="register-link" class="login-register-link" style="text-align:center;">
-                <div style="font-size:12px; color:var(--text-6); line-height:1.5; margin-bottom:9px;">
-                    🎬 <b style="color:var(--text-2);">机场套餐用户专属影视福利</b>，有效期内全站免费畅看
-                </div>
+                <div class="login-register-title">买机场，送影视站</div>
+                <div class="login-register-sub">翻墙、回国节点都有 · 追剧自动去广告</div>
                 <a href="https://ednovas.me" target="_blank" rel="noopener noreferrer"
                     style="display:inline-flex; align-items:center; gap:6px; background:linear-gradient(135deg,var(--accent),var(--accent-deep)); color:var(--on-accent); padding:8px 18px; border-radius:calc(18px * var(--radius-k)); font-size:13px; font-weight:600; text-decoration:none; box-shadow:0 3px 10px rgba(var(--accent-rgb), .3);">
-                    <i class="fas fa-ticket-alt"></i> 购买套餐 · 解锁全站
+                    <i class="fas fa-ticket-alt"></i> 开通机场 · 送影视会员
                 </a>
-                <div style="font-size:11px; color:var(--text-9); margin-top:8px;">已购套餐？用上方「机场账户登录」观看</div>
+                <div><button type="button" class="login-have-acct" onclick="loginUseV2board()">已有机场账号？直接登录</button></div>
             </div>
         </div>
     </div>
@@ -8299,6 +8317,8 @@
             <div class="brand" @click="goHome" style="cursor: pointer; display: flex; align-items: center;"><img
                     src="icon.png" style="height: 28px; margin-right: 6px; border-radius: calc(6px * var(--radius-k));">视界 <span
                     style="font-size:12px; color:var(--text-10); font-weight:normal; margin-left: 2px;">MAX</span></div>
+            <!-- 🌐 开放访问的站、没登录:右上角「登录」(html.dg-anon 才显示,见 .dg-anon-only;往下滚、搜索框缩进顶栏时让位) -->
+            <button type="button" class="nav-shorts nav-login dg-anon-only" :class="{ 'nav-login-off': pastCompactThreshold }" @click="promptLogin()" title="登录" aria-label="登录"><i class="fas fa-user" aria-hidden="true"></i><span>登录</span></button>
             <!-- 📱 右上角「刷短剧」:竖屏一部一部刷(首页才有这条顶栏;往下滚搜索框缩进来以后,手机上只留图标) -->
             <button type="button" class="nav-shorts" :class="{ 'nav-shorts-mini': pastCompactThreshold }" @click="openShorts()" title="刷短剧" aria-label="刷短剧"><i class="fas fa-mobile-screen-button" aria-hidden="true"></i><span>刷短剧</span></button>
         </nav>
@@ -9434,8 +9454,12 @@
                     <i class="fas fa-cog"></i>
                     <span>偏好设置</span>
                 </div>
-                <!-- 退出登录按钮 -->
-                <div class="tv-mode-toggle" @click="confirmLogout" title="退出登录">
+                <!-- 🌐 登录(开放访问的站、没登录时才有) / 退出登录按钮(那时藏起来) -->
+                <div class="tv-mode-toggle dg-anon-only" @click="promptLogin()" title="登录 / 开通">
+                    <i class="fas fa-sign-in-alt"></i>
+                    <span>登录 / 开通</span>
+                </div>
+                <div class="tv-mode-toggle dg-auth-only" @click="confirmLogout" title="退出登录">
                     <i class="fas fa-sign-out-alt"></i>
                     <span>退出登录</span>
                 </div>
@@ -9559,9 +9583,11 @@
                     <div class="set-row">
                         <div>
                             <div class="set-title">自动跳过片头/片尾</div>
-                            <div class="set-desc">不弹按钮，识别到片头直接跳过；片尾还是显示按钮，自己点</div>
+                            <div class="set-desc">{{ dgAnon ? '登录后可用：识别到片头直接跳过，不用自己点' : '不弹按钮，识别到片头直接跳过；片尾还是显示按钮，自己点' }}</div>
                         </div>
-                        <label class="settings-switch">
+                        <!-- 🔓 开放访问没登录:自动跳过是登录后的功能(跳过按钮照常弹、点了照常跳) -->
+                        <button v-if="dgAnon" type="button" class="btn btn-outline-light btn-sm" @click="showSettingsModal = false; promptLogin()">登录</button>
+                        <label v-else class="settings-switch">
                             <input type="checkbox" v-model="introSkipAuto" @change="saveSettings('introSkipAuto')">
                             <span class="settings-slider"></span>
                         </label>
@@ -9603,7 +9629,8 @@
                             iPhone/iPad 需先添加到主屏幕（Safari 分享按钮 → 添加到主屏幕），从主屏幕图标打开后才能开启推送
                         </div>
                         <div v-else-if="pushUi === 'need-sync'" style="color: var(--text-8); font-size: 12px; margin-top: 8px;">
-                            需使用支持云同步的账号登录后才能开启
+                            <template v-if="dgAnon">登录后才能开更新提醒<button type="button" class="btn btn-outline-light btn-sm" style="margin-left: 8px;" @click="showSettingsModal = false; promptLogin()">登录</button></template>
+                            <template v-else>需使用支持云同步的账号登录后才能开启</template>
                         </div>
                         <div v-if="pushUi === 'ok' && pushSubscribed" style="margin-top: 10px;">
                             <button class="btn btn-outline-light btn-sm" :disabled="pushBusy" @click="pushTest"><i class="fas fa-paper-plane"></i> 发送测试通知</button>
@@ -9623,8 +9650,18 @@
                         </label>
                     </div>
 
-                    <!-- 🚪 退出登录(以前只在页脚) -->
-                    <button type="button" class="set-row is-link"
+                    <!-- 🌐 登录 / 开通(开放访问的站、没登录时才有,html.dg-anon) -->
+                    <button type="button" class="set-row is-link dg-anon-only"
+                        @click="showSettingsModal = false; promptLogin()">
+                        <span>
+                            <span class="set-title"><i class="fas fa-sign-in-alt" aria-hidden="true"></i>登录 / 开通</span>
+                            <span class="set-desc">买机场，送影视站：登录后自动去广告、收藏追剧、多端同步</span>
+                        </span>
+                        <i class="fas fa-chevron-right" style="color: var(--text-10);" aria-hidden="true"></i>
+                    </button>
+
+                    <!-- 🚪 退出登录(以前只在页脚;开放访问的站没登录时藏起来) -->
+                    <button type="button" class="set-row is-link dg-auth-only"
                         @click="showSettingsModal = false; confirmLogout()">
                         <span>
                             <span class="set-title"><i class="fas fa-sign-out-alt" aria-hidden="true"></i>退出登录</span>
@@ -9745,6 +9782,21 @@
                             <button type="button" class="pri" :class="{ busy: pushBusy }" @click="pushAskEnable()">{{ pushBusy ? '开启中…' : '开启' }}</button>
                         </template>
                         <button v-else type="button" class="pri" @click="closePushAsk()">知道了</button>
+                    </div>
+                </div>
+            </div>
+        </teleport>
+
+        <!-- 🔓 开放访问(OPEN_ACCESS)没登录:点到登录才有的功能 / 播到有插播的线路 / 看完一集 → 一条可关掉的小提示 + 「登录」(_dgNeedLogin)。
+             样子和位置沿用上面的 .pask 小卡片(颜色全是主题变量);teleport 到 body:网页全屏的播放页上也看得见 -->
+        <teleport to="body">
+            <div v-if="dgNl.show" class="pask dg-nl" role="status" aria-live="polite">
+                <div class="pask-ico"><i class="fas fa-user-plus" aria-hidden="true"></i></div>
+                <div class="pask-main">
+                    <div class="pask-t">{{ dgNl.msg }}</div>
+                    <div class="pask-btns">
+                        <button type="button" @click="dgNlClose()">知道了</button>
+                        <button type="button" class="pri" @click="dgNlLogin()">登录</button>
                     </div>
                 </div>
             </div>
@@ -9937,7 +9989,7 @@
                         <div class="preview-lock-card">
                             <i class="fas fa-lock"></i>
                             <div class="preview-lock-title">登录后即可观看</div>
-                            <div class="preview-lock-sub">机场套餐用户专属影视福利 · 有效期内全站免费畅看</div>
+                            <div class="preview-lock-sub">买机场，送影视站 · 翻墙、回国节点都有</div>
                             <button class="preview-lock-btn" @click="promptLogin">立即登录</button>
                         </div>
                     </div>
@@ -10539,6 +10591,16 @@
         let SHARE_TRIAL_SEC = 0;   // 🎟️ 分享链接没登录可试看的秒数(/api/auth/check 的 shareTrial;0 = 不试看)
         let QR_LOGIN = false;      // 📱 本站开了扫码登录(/api/auth/check 的 qrLogin:server.js 部署 + 配了访问密码;Vercel 没有)
 
+        // 🌐 开放访问(服务器 OPEN_ACCESS):不登录也能搜、能播,登录只是解锁账号功能(去广告 / 收藏追剧 / 多端同步……)
+        //   window.dgIsLoggedIn():本机有没有没过期的登录(本站令牌 / 密码哈希,和 isAuthenticated 同一口径)。只读 localStorage、同步返回 ——
+        //     Vue 的 data() 里就会调;不开放访问的站在登录框里登录后不刷新页面,data() 那时读到的是登录前的状态
+        //   window.dgOpenAccess:本站开没开放访问。/api/auth/check 回来以后(调 startApp 之前)才算准,在那之前先按上次问到的(donggua_open_access)垫着
+        //   <html class="dg-anon">:开放访问 + 没登录 → 「登录」入口出来、「退出登录」藏起来(CSS 见 .dg-anon-only / .dg-auth-only)
+        window.dgIsLoggedIn = function () { try { return !!isAuthenticated(); } catch (e) { return false; } };
+        try { window.dgOpenAccess = localStorage.getItem('donggua_open_access') === '1'; } catch (e) { window.dgOpenAccess = false; }
+        const dgLoginAtLoad = window.dgIsLoggedIn();   // 页面打开时(Vue data() 读到的)登录状态:启动核实后变了就刷新一次(见 dgOpenAccessBoot)
+        dgSyncAnon();
+
         // 🔗 分享落地:链接带 ?s=<分享码> → 趁地址栏还没被改写(syncShareUrl / closeDetail 会去掉它)先存进 sessionStorage。
         //    没登录的访客要先过登录墙,登录后 startApp → initApp 才报 /api/stats/share-open(记"这次分享带来了登录")再删。
         (function () {
@@ -10601,7 +10663,7 @@
                     //   换了别的账号登录时,推送由 _pushRefreshState 的归属检查退掉、收藏缓存按账号认,不会串)
                     console.log('[V2Board] API 确认套餐已过期，自动登出');
                     clearAuthState();
-                    alert('您的机场套餐已到期，请续费后重新登录。\n\n前往续费: domain.ednovas.xyz');
+                    alert('机场套餐到期了，续费后影视会员自动恢复。\n\n前往续费: domain.ednovas.xyz');
                     location.reload();
                 }
             }, 2 * 60 * 60 * 1000); // 每2小时检查
@@ -10827,6 +10889,8 @@
                 }
             }
             localStorage.setItem(AUTH_EXPIRY_KEY, String(Date.now() + 365 * 24 * 60 * 60 * 1000));
+            // 🌐 开放访问:页面早已按访客初始化过(initApp 只跑一次)→ 刷新,账号功能按登录状态重新起来
+            if (window.dgOpenAccess === true) { location.reload(); return; }
             if (window.startApp) await window.startApp();
             hideLoginScreen();
         }
@@ -10907,6 +10971,9 @@
                         const expiry = Date.now() + (24 * 60 * 60 * 1000); // 1天
                         localStorage.setItem(AUTH_EXPIRY_KEY, expiry.toString());
                     }
+
+                    // 🌐 开放访问:页面早已按访客初始化过(initApp 只跑一次)→ 刷新一下,收藏 / 同步 / 去广告等账号功能按登录状态重新起来
+                    if (window.dgOpenAccess === true) { location.reload(); return false; }
 
                     // 启动应用
                     if (window.startApp) {
@@ -11026,6 +11093,9 @@
                         localStorage.setItem(AUTH_EXPIRY_KEY, expiry.toString());
                     }
 
+                    // 🌐 开放访问:同上,刷新让账号功能起来
+                    if (window.dgOpenAccess === true) { location.reload(); return false; }
+
                     if (window.startApp) {
                         await window.startApp();
                     }
@@ -11057,6 +11127,11 @@
                 try { localStorage.setItem('donggua_auth_required', data.requirePassword ? '1' : '0'); } catch (e) { }
                 SHARE_TRIAL_SEC = Math.max(0, Number(data.shareTrial) || 0);
                 QR_LOGIN = data.qrLogin === true;
+                // 🌐 开放访问(OPEN_ACCESS):不出登录墙。有本机凭据照下面同样的规则核实,核实不过就当没登录的访客(见 dgOpenAccessBoot)
+                try { localStorage.setItem('donggua_open_access', data.openAccess === true ? '1' : '0'); } catch (e) { }
+                if (data.openAccess === true) { await dgOpenAccessBoot(); return; }
+                window.dgOpenAccess = false;
+                dgSyncAnon();
 
                 if (!data.requirePassword) {
                     window.startApp && window.startApp();
@@ -11153,6 +11228,15 @@
 
             } catch (e) {
                 console.error('Auth check error:', e);
+                // 🌐 上次问到的是开放访问的站:不出登录墙 —— 有凭据的照常带着(fail-open),没凭据的当访客看,分享 / 片单链接照常打开
+                let openKnown = false;
+                try { openKnown = localStorage.getItem('donggua_open_access') === '1'; } catch (_) { }
+                if (openKnown) {
+                    window.dgOpenAccess = true;
+                    dgSyncAnon();
+                    window.startApp && window.startApp();
+                    return;
+                }
                 // 容错：保持原有 fail-open(后端异常/弱网超时时放行有凭据的用户——他们要能离线看缓存)。
                 // 但【无任何本地凭据】的访客在"已知本站需要登录"(上次成功检查缓存过)或深链场景下不放行——
                 // 否则弱网 8s 超时就成了登录墙的绕过通道。
@@ -11165,6 +11249,106 @@
                     window.startApp && window.startApp();
                 }
             }
+        }
+
+        // 🌐 开放访问的启动(checkAuthStatus 问到 openAccess:true 时调;绝不出登录墙):
+        //   有本机凭据 → 照不开放时同样的规则核实(机场账户 5 天一验 + 到期定时器 / 登录过期自动续期 / 独立密码核验);
+        //   核实不过 = 清掉登录态,当没登录的访客接着看,提示一句(套餐到期用站长定的话);连不上 / 超时 = 按本机登录状态进(同以前的 fail-open)。
+        //   Vue 的 data() 早就按页面打开时的凭据读过 dgIsLoggedIn(),initApp 又只跑一次 → 核实后登录状态变了就刷新一次再进
+        async function dgOpenAccessBoot() {
+            window.dgOpenAccess = true;
+            let note = '';
+            try { note = await dgOpenRevalidate(); } catch (e) { console.error('[开放访问] 核实登录出错，按本机登录状态进入:', e); }
+            try {
+                const n = sessionStorage.getItem('donggua_auth_note');   // 上一页核实不过、刷新前留下的提示
+                if (n) { sessionStorage.removeItem('donggua_auth_note'); if (!note) note = n; }
+            } catch (e) { }
+            dgSyncAnon();
+            if (window.dgIsLoggedIn() !== dgLoginAtLoad && dgReloadOnce(note)) return;
+            try { if (window.startApp) window.startApp(); } catch (e) { console.error('[开放访问] 启动出错:', e); }
+            if (note) dgAuthNote(note);
+        }
+
+        // 返回要提示的话:'' = 本来就没登录 / 核实通过 / 面板连不上按原状态进;非空 = 核实不过,登录态已清掉。断网 / 超时直接抛错(调用方按原状态进)
+        async function dgOpenRevalidate() {
+            const storedHash = localStorage.getItem(AUTH_STORAGE_KEY);
+            const expiry = localStorage.getItem(AUTH_EXPIRY_KEY);
+            if (!storedHash || !expiry) return '';
+            const isExpired = Date.now() > parseInt(expiry);
+            if (localStorage.getItem(AUTH_TYPE_KEY) === 'v2board') {
+                let r;
+                if (!isExpired) {
+                    const lastCheck = parseInt(localStorage.getItem(V2B_LAST_CHECK_KEY) || '0');
+                    const needsCheck = (Date.now() - lastCheck) > V2B_CHECK_INTERVAL;
+                    if (!needsCheck) { startV2boardExpiryTimer(); return ''; }   // 5 天内验过
+                    r = await revalidateV2boardSession();
+                    if (r === true) return '';
+                    // 机场面板连不上(unreachable)≠ 套餐失效:照常进,不更新"上次验证",下次打开再验(同 checkAuthStatus)
+                    if (r && typeof r === 'object' && r.unreachable === true) { startV2boardExpiryTimer(); noteV2boardUnreachable(); return ''; }
+                } else {
+                    r = await revalidateV2boardSession();   // 登录过期(超过 1 年):用面板令牌自动续期
+                    if (r === true) { localStorage.setItem(AUTH_EXPIRY_KEY, String(Date.now() + 365 * 24 * 60 * 60 * 1000)); return ''; }
+                }
+                clearAuthState();
+                if (r && r.expired) return '机场套餐到期了，续费后影视会员自动恢复';
+                return '登录已失效' + (r && r.message ? '（' + String(r.message).slice(0, 60) + '）' : '') + '，重新登录就能恢复账号功能';
+            }
+            if (!isExpired) {
+                const verifyRes = await fetchT('/api/auth/verify', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ passwordHash: storedHash })
+                }, 8000);
+                const verifyData = await verifyRes.json();
+                if (verifyData.success) return '';
+            }
+            clearAuthState();
+            return '登录已失效，重新登录就能恢复账号功能';
+        }
+
+        // <html class="dg-anon"> 跟着「开放访问 + 没登录」走(没有 documentElement 的环境里什么都不做)
+        function dgSyncAnon() {
+            try { document.documentElement.classList.toggle('dg-anon', window.dgOpenAccess === true && !window.dgIsLoggedIn()); } catch (e) { }
+        }
+
+        // 启动核实后登录状态和页面打开时不一样:刷新一次(1 分钟内刷过就不再刷,防万一来回刷);note 留给刷新后的页面提示。返回 true = 正在刷新
+        function dgReloadOnce(note) {
+            try {
+                const last = parseInt(sessionStorage.getItem('donggua_auth_reload') || '0', 10) || 0;
+                if (Math.abs(Date.now() - last) < 60000) return false;
+                sessionStorage.setItem('donggua_auth_reload', String(Date.now()));
+                if (note) sessionStorage.setItem('donggua_auth_note', note);
+            } catch (e) { return false; }
+            location.reload();
+            return true;
+        }
+
+        // 登录态变了的一句提示(不挡操作,几秒后自己消失;和「机场面板连不上」同一个样子)
+        function dgAuthNote(text) {
+            try {
+                const t = document.createElement('div');
+                t.className = 'v2b-unreach-note';   // 推送软询问看到它会等它消失再弹
+                t.textContent = text;
+                t.style.cssText = 'position:fixed;left:50%;bottom:40px;transform:translateX(-50%);max-width:88vw;background:rgba(0,0,0,0.88);color:#fff;padding:10px 18px;border-radius:20px;z-index:2147483600;font-size:13px;line-height:1.5;text-align:center;pointer-events:none;box-shadow:0 6px 24px rgba(0,0,0,.4);';
+                document.body.appendChild(t);
+                setTimeout(() => { t.style.transition = 'opacity .4s'; t.style.opacity = '0'; setTimeout(() => t.remove(), 400); }, 6000);
+            } catch (e) { }
+        }
+
+        // 登录框购买引导里的「已有机场账号？直接登录」:不在机场账户表单(扫码 / 独立密码)就切过去,已经在就把光标放进邮箱框
+        function loginUseV2board() {
+            const f = document.getElementById('v2board-form');
+            if (f && f.style.display === 'none') { switchLoginMode('v2board'); return; }
+            const e = document.getElementById('v2board-email');
+            if (e) e.focus();
+        }
+
+        // 开放访问的登录浮层副标题:登录是可选的,说登录多了什么(扫电视二维码来的照旧说"先登录再确认")
+        function dgLoginSubtitle() {
+            let tv = false;
+            try { tv = !!new URLSearchParams(location.search).get('tvlogin'); } catch (e) { }
+            const el = document.getElementById('login-subtitle-text');
+            if (el) el.textContent = tv ? '先登录，再确认让电视登录' : '登录后自动去广告 · 收藏追剧 · 多端同步';
         }
 
         // 机场面板连不上、按上次的登录状态放行后的提示:不挡操作(pointer-events:none,几秒后自己消失),每个会话最多一次
@@ -11246,6 +11430,8 @@
 
         // 显示登录页面
         function showLoginScreen() {
+            // 🌐 开放访问:没有登录墙 —— 别处要登录(试看离开 / 设置里刷新订阅 / 兜底的 promptLogin……)一律改出可关掉的半透明登录浮层
+            if (window.dgOpenAccess === true) { window.showLoginForDeepLink(); return; }
             const loader = document.getElementById('app-loader');
             const screen = document.getElementById('password-screen');
 
@@ -11324,6 +11510,7 @@
             screen.classList.remove('hidden');
             screen.style.display = 'flex';
             switchLoginMode(loginDefaultMode());
+            if (window.dgOpenAccess === true) dgLoginSubtitle();
         };
 
         // 🔗 关闭深链登录浮层(回看背景框架；仅隐藏浮层，不改变登录状态)
@@ -11636,7 +11823,7 @@
                 },
                 _routeOf(src) {
                     const r = this.$root;
-                    return (r.corsProxyUrl && window.AdFilter && window.AdFilter.isEnabled() && !r._adProxyBad(src.site_key)) ? 'worker' : 'direct';
+                    return (r.corsProxyUrl && !r.dgAnon && window.AdFilter && window.AdFilter.isEnabled() && !r._adProxyBad(src.site_key)) ? 'worker' : 'direct';   // 🔓 开放访问没登录:不去广告,直连
                 },
                 _urlFor(url, route) {
                     const p = this.$root.corsProxyUrl;
@@ -14235,6 +14422,8 @@
             NATIVE_RETRY: [2000, 5000, 12000],
             enabled() {
                 try {
+                    // 🔓 开放访问没登录:去插播是登录后的功能(vue = 根应用,play() 时交进来;还没交时 AdFilter.isEnabled() 也是关的)
+                    if (this.vue && this.vue.dgAnon) return false;
                     return !!(window.AdClipCore && window.AdFilter && window.AdFilter.isEnabled()) &&
                         localStorage.getItem('donggua_adclip_off') !== '1';
                 } catch (e) { return false; }
@@ -17266,6 +17455,12 @@
                     pushMsg: '',
                     // 🔔 「开启更新提醒？」小卡片(软提示,不是浏览器权限框);kind: fav(♥ 后)/ req(求片后);msg 非空 = 结果提示(被拒绝等)。整个对象替换
                     pushAsk: { show: false, kind: '', msg: '' },
+                    // 🔓 开放访问(OPEN_ACCESS):没登录也能看;登录才有的功能(观看历史 / 收藏追剧 / 更新提醒 / 片单 / 去广告 / 自动跳过片头片尾 /
+                    //   离线缓存 / AI 找片)点到时出一条小提示(_dgNeedLogin)。dgAuthed 只读本机登录态(登录后页面会刷新,不用跟着变);
+                    //   dgOpenAccess 在 initApp 开头照 window.dgOpenAccess 再设一次(/api/auth/check 回来才知道)。关闭模式下 dgAnon 恒为 false,一切照旧
+                    dgAuthed: (function () { try { return (typeof window.dgIsLoggedIn === 'function') ? !!window.dgIsLoggedIn() : true; } catch (e) { return true; } })(),
+                    dgOpenAccess: !!window.dgOpenAccess,
+                    dgNl: { show: false, kind: '', msg: '' },   // 那条小提示(整个对象替换)
                     // 📺 直播(IPTV)
                     liveEnabled: false,             // 来自 /api/config(live_enabled)
                     liveChannels: [],               // 全部直播频道(来自 /api/live/channels)
@@ -17750,9 +17945,10 @@
                 // 首页按顺序渲染的块:开着且有内容的板块(随机盲盒就是 randomRow 那一行榜单),后面接其余分类榜单(不参与排序)
                 homeBlocks() {
                     const has = {
-                        history: this.watchHistory.length > 0,
-                        fav: this.favoritesEnabled && this.favList.length > 0,
-                        lists: this.plLists.length > 0,
+                        // 🔓 开放访问没登录:不出继续观看 / 我的收藏 / 片单(登录才有的功能)
+                        history: !this.dgAnon && this.watchHistory.length > 0,
+                        fav: !this.dgAnon && this.favoritesEnabled && this.favList.length > 0,
+                        lists: !this.dgAnon && this.plLists.length > 0,
                         recommend: this.recommendList.length > 0,
                         popular: this.popularShown.length >= 4,
                         live: this.liveEnabled && this.liveChannels.length > 0,
@@ -17929,6 +18125,8 @@
                 // 📅 追更日历:每张卡的「周五更新 / 17/30 · 通常每周三、四更新」那一行 + 「本周更新」条。
                 //   只依赖收藏列表 / TMDB 结果(favAir,一次加载最多写两次)/ 今天(一天一次):滚动、播放都不会触发重算
                 favSched() { return DgFavSched.schedule(this.favSorted, this.favAir, this.favToday); },
+                // 🔓 开放访问没登录(见 data 的 dgAuthed / dgOpenAccess);关闭模式恒为 false
+                dgAnon() { return !!this.dgOpenAccess && !this.dgAuthed; },
                 // 🔔 偏好设置里推送那一行显示什么:hidden / ios-hint(iOS 没添加到主屏幕) / need-sync(没登录同步账号) / ok
                 pushUi() {
                     if (!this.pushEnabled || this.isNativeApp) return 'hidden';   // 安卓 App(Capacitor 壳)内没有 Web Push
@@ -18316,6 +18514,8 @@
                 //   登录后由 _trialFinish → _trialRunDeferred 补上
                 async initApp(opts) {
                     const trial = !!(opts && opts.trial);
+                    // 🔓 开放访问:startApp 在 /api/auth/check 回来之后才调,这时 window.dgOpenAccess 已定(dgAnon 跟着它)
+                    this.dgOpenAccess = !!window.dgOpenAccess;
                     // 防止重复初始化
                     if (this._appInitialized) return;
                     this._appInitialized = true;
@@ -18366,6 +18566,7 @@
                         this._cfgHlsCut = config.hls_cut === true;
                         //    试看(没登录)时不交:那个接口要令牌
                         this.hlsCutEnabled = this._cfgHlsCut && !this.trial.on;
+                        if (this.dgAnon) this.hlsCutEnabled = false;   // 🔓 开放访问没登录:同样不交(去插播是登录后的功能)
                         // 📮 求片开关（服务端配置了 ADMIN_TOKEN 才开启；否则整个功能隐藏）
                         this.requestsEnabled = !!config.requests_enabled;
                         // ⏱️ 实测观看时长 + 分享统计(服务器 sqlite 且没设 STATS_DISABLE 才开;离线用缓存配置时照常累计,联网补发)
@@ -19054,6 +19255,8 @@
                 addToWatchHistory(name, poster, episode, progress, duration, groupData, srcKey) {
                     // 🎟️ 试看(没登录)不记:没加载本机历史,这时写进去会把这台设备原有的历史整个盖掉
                     if (this.trial.on) return;
+                    // 🔓 开放访问没登录:不记观看历史(继续观看 / 历史同步是登录后的功能;每一集看到哪儿照样记在本机 donggua_progress_*)
+                    if (this.dgAnon) return;
                     // 重新观看 → 作废该剧的删除墓碑(否则同步时会被压制成"已删")
                     if (name) { const t = this._loadTombstones(); if (t[name] != null) { delete t[name]; this._saveTombstones(t); } }
                     // 查找是否已存在
@@ -19217,7 +19420,9 @@
                                 this.v2bRefreshing = false;
                                 setTimeout(() => {
                                     clearAuthState();   // 被动登出只清登录态(收藏/推送留着,同一个人续费后重登照旧)
-                                    showLoginScreen();
+                                    // 🌐 开放访问:没有登录墙,刷新后当访客接着看(套餐到期的话刷新后提示一句)
+                                    if (window.dgOpenAccess === true) { try { if (data.expired) sessionStorage.setItem('donggua_auth_note', '机场套餐到期了，续费后影视会员自动恢复'); } catch (e) { } }
+                                    else showLoginScreen();
                                     location.reload();
                                 }, 3000);
                                 return;
@@ -20371,7 +20576,7 @@
                         if (!window.AdClipCore || typeof window.AdClipCore.probeTs !== 'function' || !window.adClipSkip) return false;
                         const viaHlsJs = !window._dgPreferNativeHls && window.Hls && window.Hls.isSupported();
                         if (!viaHlsJs && !(window.fetch && window.Uint8Array)) return false;
-                        if (!(window.AdFilter && window.AdFilter.isEnabled())) return false;
+                        if (this.dgAnon || !(window.AdFilter && window.AdFilter.isEnabled())) return false;   // 🔓 开放访问没登录:不跳插播
                         if (localStorage.getItem('donggua_adclip_off') === '1') return false;
                         return viaHlsJs || !(s && this._clipNativeBad(s.site_key));
                     } catch (e) { return false; }
@@ -20406,6 +20611,7 @@
                 _srcFilterOn(s) {
                     if (!s || !this.corsProxyUrl) return false;
                     if ((s._testType === 'kz' || this._isKzSource(s)) && !this._kzWorkerOk()) return false;
+                    if (this.dgAnon) return false;   // 🔓 开放访问没登录:走代理的线路也只借无过滤通道(?nofilter=1),去广告不在链路里
                     if (s._useProxy) return true;
                     if (!(window.AdFilter && window.AdFilter.isEnabled())) return false;
                     return !this._srcAdBad(s.site_key);
@@ -21427,6 +21633,59 @@
                         history.replaceState(history.state, '', u);
                     } catch (e) { }
                 },
+                // 🔓 开放访问(OPEN_ACCESS)没登录:登录才有的功能点到了 / 播到有插播的线路 / 看完一集 → 底部一条可关掉的小提示 + 「登录」(promptLogin)。
+                //   kind:ads(有插播的线路)/ ended(看完一集)这两种是自动出的,本会话各一次;fav / playlist / offline / ai / voice / push / adfilter 是用户点的,每次都出。
+                //   返回 true = 提示出了(或已改成直接出登录框)。关闭模式 / 已登录什么都不做
+                _dgNeedLogin(kind) {
+                    try {
+                        if (!this.dgAnon) return false;
+                        const MSG = {
+                            ads: '这条线路有插播广告 · 机场用户自动跳过',
+                            ended: '登录后记住看到第几分钟，手机电视接着看',
+                            fav: '登录才能收藏：新集上线提醒你，换手机也在',
+                            playlist: '登录后才能建片单，换设备也在',
+                            offline: '登录后才能离线缓存',
+                            ai: '登录后才能用 AI 找片',
+                            voice: '登录后才能用语音搜索',
+                            push: '登录后才能开更新提醒',
+                            adfilter: '登录后自动跳过插播广告',
+                        };
+                        const msg = Object.prototype.hasOwnProperty.call(MSG, kind) ? MSG[kind] : '';
+                        if (!msg) return false;
+                        const auto = kind === 'ads' || kind === 'ended';
+                        // 登录框已经开着 → 不再叠一条
+                        const ps = document.getElementById('password-screen');
+                        if (ps && ps.style.display !== 'none' && !ps.classList.contains('hidden')) return false;
+                        const fs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+                        if (auto) {
+                            // 看不见的时候(浏览器真全屏 / 标签页在后台)、或已经有一条在了:这次不出,也不算出过
+                            if (fs || document.hidden || this.dgNl.show) return false;
+                            const seen = this._dgNlSeen || (this._dgNlSeen = Object.create(null));
+                            let was = !!seen[kind];
+                            try { was = was || sessionStorage.getItem('donggua_nl_' + kind) === '1'; } catch (e) { }
+                            if (was) return false;
+                            seen[kind] = true;
+                            try { sessionStorage.setItem('donggua_nl_' + kind, '1'); } catch (e) { }
+                        } else {
+                            // 浏览器真全屏时 body 上的提示看不见:用播放器自己的提示说一句
+                            if (fs) { try { if (dp && dp.notice) dp.notice(msg, 3000); } catch (e) { } return true; }
+                            // 📺 TV 模式:遥控器够不着底部那条 → 先用 toast 说一句为什么,直接出登录框
+                            if (this.isTVMode) { this.showMiniToast(msg); this.promptLogin(); return true; }
+                        }
+                        this.dgNl = { show: true, kind, msg };
+                        clearTimeout(this._dgNlTimer);
+                        this._dgNlTimer = setTimeout(() => this.dgNlClose(), 10000);
+                        return true;
+                    } catch (e) { return false; }
+                },
+                dgNlClose() {
+                    clearTimeout(this._dgNlTimer);
+                    if (this.dgNl.show) this.dgNl = { show: false, kind: '', msg: '' };
+                },
+                dgNlLogin() {
+                    this.dgNlClose();
+                    this.promptLogin();
+                },
                 // 轻量 toast（复制成功等提示）
                 showMiniToast(msg) {
                     try {
@@ -21457,13 +21716,24 @@
                         // 📮 ?requests=1:求片结果的推送通知点进来 → 打开"我的求片"(求片关着就忽略)
                         if (p.get('requests') === '1') this._openRequestsDeepLink();
                         // 📱 ?tvlogin=:扫了电视上的登录二维码 → 核对是哪台设备,确认后让它登录
+                        //    🌐 开放访问的站、这台手机还没登录:先出登录浮层(登录后页面刷新,?tvlogin= 还在,再走下面这条)
+                        if (p.get('tvlogin') && window.dgOpenAccess === true && typeof window.dgIsLoggedIn === 'function' && !window.dgIsLoggedIn()) { this.promptLogin(); return; }
                         if (p.get('tvlogin')) { this._tvLoginOpen(p.get('tvlogin')); return; }
                         const liveName = p.get('live');
                         if (liveName) { this._resolveLiveDeepLink(decodeURIComponent(liveName)); return; }  // 📺 ?live=频道名
                         const listId = p.get('list');
                         if (listId) { this.openPlaylist(listId, { link: true }); return; }   // 📚 ?list=片单 id(分享链接;登录门在这之前)
                         const playName = p.get('play');
-                        if (!playName) return;
+                        if (!playName) {
+                            // 🔎 ?search=关键词(SEO 落地页上的搜索链接):按搜索框回车同一条路搜(分类词照样进分类浏览);参数用完就从地址栏去掉,刷新不再搜一遍
+                            const kw = String(p.get('search') || '').trim().slice(0, 100);
+                            if (kw) {
+                                try { const u = new URL(location.href); u.searchParams.delete('search'); history.replaceState(history.state, '', u.pathname + u.search + u.hash); } catch (e) { }
+                                this.keyword = kw;
+                                this.submitSearch(true);
+                            }
+                            return;
+                        }
                         this._openWorkByName(playName, { ep: p.get('ep') || '', t: parseInt(p.get('t'), 10) || 0, w: p.get('w') || '' });
                     } catch (e) { }
                 },
@@ -22326,6 +22596,8 @@
                 voiceStart() {
                     const v = this.voice;
                     if (v.on && v.phase !== 'err') return;
+                    // 🔓 开放访问没登录:服务器转文字(语音模型)是登录后的功能
+                    if (this.dgAnon && this.voiceAsr) { this._dgNeedLogin('voice'); return; }
                     Object.assign(v, { on: true, phase: 'listen', level: 0, text: '', msg: '' });
                     this.$nextTick(() => { const b = this.$refs.voiceOrb; if (b && b.focus) b.focus(); });
                     const rec = navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (window.AudioContext || window.webkitAudioContext);
@@ -22443,6 +22715,7 @@
                 aiFindOpen(q) {
                     const a = this.aiFind;
                     if (!this.aiFindOn) return;
+                    if (this.dgAnon) { this._dgNeedLogin('ai'); return; }   // 🔓 开放访问没登录:AI 找片(文字 / 截图)登录后才能用
                     const fresh = typeof q === 'string' && q.trim();
                     if (!a.open || fresh) Object.assign(a, { image: '', loading: false, done: false, error: '', items: [], unverified: [] });
                     a.open = true;
@@ -22749,6 +23022,8 @@
                 //   本机列表 donggua_favorites 只在"非同步"模式显示/使用(同步模式只把它一次性迁进账号,_favMigrateLocal):
                 //   被动登出不清它,换个同步账号登录也不能把它当成这个账号的收藏显示出来
                 _favBoot(displayOnly) {
+                    // 🔓 开放访问没登录:收藏 / 片单是登录后的功能 —— 不启动(本机列表不拿出来显示、不往本机写;♥ / 加片单点了出登录提示)
+                    if (this.dgAnon) return;
                     this._plBoot(displayOnly);   // 📚 片单跟收藏同一时机启动(同步与否定了才知道存哪边)
                     if (this._favBooted || !this.favoritesEnabled) return;
                     if (displayOnly) {
@@ -22886,6 +23161,7 @@
                     const c = (ctx && ctx.g && ctx.g.name) ? ctx : null;
                     const g = c ? c.g : this.currentGroup;
                     if (!g || !g.name || this.favBusy || !this.favoritesEnabled) return;
+                    if (this.dgAnon) { this._dgNeedLogin('fav'); return; }   // 🔓 开放访问没登录:收藏追剧要登录(新集提醒 / 换设备都在账号上)
                     // 同步状态还没确认(弱网/服务器出错/启动检查还没回来):不知道该写服务器还是本机 → 先不写
                     if (!this._favBooted) { this.showMiniToast('网络异常，稍后再试'); this._favRetryBoot(false); return; }
                     const cur = c ? this._favFind(g) : this.curFav;
@@ -23094,6 +23370,7 @@
                 },
                 // 同步状态还没确认(弱网/服务器出错):不知道该写服务器还是本机 → 先不写
                 _plReady() {
+                    if (this.dgAnon) { this._dgNeedLogin('playlist'); return false; }   // 🔓 开放访问没登录:片单要登录
                     if (this._plBooted) return true;
                     this.showMiniToast('网络异常，稍后再试');
                     this._favRetryBoot(false);
@@ -23218,6 +23495,7 @@
                 },
                 // item = null:只新建片单(首页「新建」)
                 openPlSheet(item) {
+                    if (this.dgAnon) { this._dgNeedLogin('playlist'); return; }   // 🔓 开放访问没登录:「加到片单」/ 新建片单都要登录
                     const it = item ? DgPl.item(item) : null;
                     if (item && !it) return;
                     this._plSheetOpener = document.activeElement;
@@ -25712,7 +25990,8 @@
                     }
                     if ((!directSuccess || directLatency > SLOW_THRESHOLD) && this.corsProxyUrl) {
                         try {
-                            const proxyUrl = `${this.corsProxyUrl}/?url=${encodeURIComponent(videoUrl)}`;
+                            // 🔓 开放访问没登录:播放只借 worker 的无过滤通道(见 play()),测速也测同一条通道
+                            const proxyUrl = `${this.corsProxyUrl}/?${this.dgAnon ? 'nofilter=1&' : ''}url=${encodeURIComponent(videoUrl)}`;
                             const proxyStartTime = Date.now();
                             const proxyController = new AbortController();
                             // 直连已经通了(只是慢)时,代理要快 30% 才会被采用 → 等到直连那么久还没回就不必再等(旧版固定等 6s,白占测速池)
@@ -26063,7 +26342,8 @@
                         finalUrl = new URL(this._activeKz.url, location.href).href;
                         console.log('[播放器] 🎌 Kazumi 源(' + this._activeKz.type + '):', finalUrl.substring(0, 80));
                     } else if (this.currentSource && this.currentSource._useProxy && this.currentSource._proxyUrl) {
-                        finalUrl = `${this.currentSource._proxyUrl}/?url=${encodeURIComponent(url)}`;
+                        // 🔓 开放访问没登录:去广告是登录后的功能 —— 只借 worker 的无过滤通道补 CORS(?nofilter=1,子清单 / 分片也不过滤)
+                        finalUrl = `${this.currentSource._proxyUrl}/?${this.dgAnon ? 'nofilter=1&' : ''}url=${encodeURIComponent(url)}`;
                         console.log('[播放器] 🌐 使用代理播放:', finalUrl.substring(0, 80) + '...');
                     }
 
@@ -26078,7 +26358,8 @@
                     //   worker 从公网拉本站这个端点(无需登录);本地开发(localhost/内网)worker 够不着,不套
                     const kzHls = !!(this._activeKz && this._activeKz.type === 'hls' && this._kzWorkerOk());
                     const isDirectM3U8 = ((url && url.includes('.m3u8')) || kzHls) && !(this.currentSource && this.currentSource._useProxy) && !this._liveActive && !_offCacheRec;
-                    if (window.AdFilter && window.AdFilter.isEnabled() && isDirectM3U8 && this.corsProxyUrl) {
+                    // 🔓 开放访问没登录:不套去广告 worker(去广告是登录后的功能;要代理才通的线路上面已走无过滤通道)
+                    if (!this.dgAnon && window.AdFilter && window.AdFilter.isEnabled() && isDirectM3U8 && this.corsProxyUrl) {
                         // 已确认"过滤代理过不了"的线路(源站封代理IP/URL签名绑IP,3天记账)不再反复试代理:
                         // 直连能看但没有过滤——想要无广告请换线路
                         if (this.currentSource && this._adProxyBad(this.currentSource.site_key)) {
@@ -26088,8 +26369,12 @@
                             adFilterProxyUsed = true;
                             console.log('[播放器] 🛡️ 广告过滤: M3U8 路由到 CF Worker 代理');
                         }
-                    } else if (window.AdFilter && window.AdFilter.isEnabled() && isDirectM3U8 && !this.corsProxyUrl) {
+                    } else if (!this.dgAnon && window.AdFilter && window.AdFilter.isEnabled() && isDirectM3U8 && !this.corsProxyUrl) {
                         console.warn('[播放器] ⚠️ 广告过滤已启用但未配置 CORS_PROXY_URL，无法过滤');
+                    }
+                    // 🔓 开放访问没登录:播的是有插播的线路(含去广告不在链路里、降成有插播的 noburn 站)→ 本会话提示一次「机场用户自动跳过」
+                    if (this.dgAnon && !this._liveActive && !_offCacheRec && this.currentSource) {
+                        try { if (this.srcProfile(this.currentSource).tier === 'insert') this._dgNeedLogin('ads'); } catch (e) { }
                     }
 
                     // ⚠️ setupErrorHandling 只在首次创建播放器时绑定一次，其闭包会冻结"首个 play()"的局部变量
@@ -26683,7 +26968,8 @@
                                             else if (cur.ed > 0 && time >= cur.ed - L && time < dur - 2 && !v._outroSkipped) reg = { start: cur.ed, to: 0, label: v._outroNextEp() ? '下一集' : '跳过片尾', flag: '_outroSkipped', kind: 'outro', ok: IntroCore.outroAuto(cur), notice: '已自动跳过片尾', in: time >= cur.ed };
                                             if (reg) {
                                                 // 自动跳过只信新算法的标记(闸门见 IntroCore.opAuto),旧标记和待确认的只亮按钮
-                                                if (v.introSkipAuto && reg.ok) {
+                                                // 🔓 开放访问没登录:自动跳过是登录后的功能 —— 只亮按钮(点了照样跳)
+                                                if (v.introSkipAuto && reg.ok && !v.dgAnon) {
                                                     // 提前期不亮按钮也不跳(马上就会自动接管,亮一下反而闪烁);到点自动跳
                                                     if (!reg.in) { if (v.introBtn.show) { v.introBtn.show = false; v._introRenderBtn(); } return; }
                                                     v[reg.flag] = true; if (v.introBtn.show) { v.introBtn.show = false; v._introRenderBtn(); }
@@ -28955,6 +29241,8 @@
                                 this.addToWatchHistory(movieName, poster, episodeName, duration, duration, this.currentGroup);
                             }
 
+                            // 🔓 开放访问没登录:看完一集提示一次(进度只记在这台设备上;登录后换手机 / 电视接着看)
+                            if (this.dgAnon) this._dgNeedLogin('ended');
                             // 自动播放下一集（非单曲循环模式下）
                             // 循环开关在 dp.setting.loop(DPlayer 自己的 ended 读的也是它);dp.loop 从来不存在 → 以前开了循环照样切下一集
                             if (!(dp.setting && dp.setting.loop)) {
@@ -29541,6 +29829,8 @@
                 },
 
                 toggleOfflinePanel() {
+                    // 🔓 开放访问没登录:离线缓存要登录(已经开着的面板照样能关)
+                    if (this.dgAnon && !this.showOfflinePanel) { this._dgNeedLogin('offline'); return; }
                     this.showOfflinePanel = !this.showOfflinePanel;
                     if (this.showOfflinePanel) this.refreshOfflineList();
                 },
@@ -29846,6 +30136,7 @@
                 //    ⚠️ 顺序关键：清单文本【最后】写库(全部分段零失败才写)——loader 只认 files 表里的 m3u8，
                 //    若先写清单、中途取消/失败，残缺清单会永久劫持该集播放且 UI 删不掉(孤儿)。
                 async offlineDownloadCurrent() {
+                    if (this.dgAnon && !this._dlActive) { this._dgNeedLogin('offline'); return; }   // 🔓 开放访问没登录:离线缓存要登录
                     if (this._dlActive) {
                         const curKey = this.currentGroup ? (this.currentGroup.name + '|' + this.offlineCurrentEpName()) : '';
                         if (this._dlActive.epKey === curKey) { this._dlActive.cancel = true; }
@@ -30197,8 +30488,8 @@
                         const site = this.currentSource && this.currentSource.site_key;
                         let finalUrl = url;
                         if (this.currentSource && this.currentSource._useProxy && this.currentSource._proxyUrl) {
-                            finalUrl = `${this.currentSource._proxyUrl}/?url=${encodeURIComponent(url)}`;
-                        } else if (window.AdFilter && window.AdFilter.isEnabled() && this.corsProxyUrl && !this._adProxyBad(site)) {
+                            finalUrl = `${this.currentSource._proxyUrl}/?${this.dgAnon ? 'nofilter=1&' : ''}url=${encodeURIComponent(url)}`;   // 🔓 与 play() 同:没登录走无过滤通道
+                        } else if (!this.dgAnon && window.AdFilter && window.AdFilter.isEnabled() && this.corsProxyUrl && !this._adProxyBad(site)) {
                             // 与 play() 同一路由:源站封了 worker 的站(_adProxyBad,如电影天堂)直连 —— 否则预热打到 worker 必 403,预扫的清单也对不上
                             finalUrl = this.corsProxyUrl + '/?url=' + encodeURIComponent(url);
                         }
