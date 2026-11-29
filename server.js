@@ -1768,6 +1768,8 @@ let robotsTxtTemplate = null;
 const DEFAULT_SITE_URL = 'https://ednovas.video';
 // 🔎 SEO 模块(lib/seo,文件后面「SEO」一节创建):首页 / 分享卡片的 canonical 问它这部剧有没有落地页,页底的可抓取链接也从它来。没装 / 加载失败 = null
 let seo = null;
+// 🔔 IndexNow(lib/seo-indexnow,在「SEO」一节创建):落地页新出 / 变了告诉必应等;/<key>.txt 密钥文件也问它。没装 / 加载失败 = null
+let indexNow = null;
 // ?play=剧名 的 canonical:lib/seo 缓存里有这部剧的落地页就给它(只查缓存、不现查),落在 siteUrl 这个站点上;没有 / 模块没开 = null
 function _seoPlayCanonical(name, siteUrl) {
     if (!seo || !name) return null;
@@ -1775,6 +1777,13 @@ function _seoPlayCanonical(name, siteUrl) {
         const u = seo.canonicalForPlaySync(name, siteUrl);
         return typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null;
     } catch (e) { return null; }
+}
+// 同上,但冷缓存时多等一轮事件循环:lib/seo 没查过的剧这次先回 null、把查库(两次带索引的小查询)排到下一轮(setImmediate)——
+//   排在它后面再问一次,搜索引擎第一次抓 /?play= 就能拿到落地页 canonical(而不是先被当成没有落地页、打上 noindex)。→ Promise
+function _seoPlayCanonicalWait(name, siteUrl) {
+    const u = _seoPlayCanonical(name, siteUrl);
+    if (u || !seo || !name) return Promise.resolve(u);
+    return new Promise((resolve) => setImmediate(() => resolve(_seoPlayCanonical(name, siteUrl))));
 }
 
 // 🔗 社交平台 / 聊天软件抓链接预览卡片的 UA(FB/Twitter/Telegram/WhatsApp/Slack/Discord/LinkedIn/LINE/Pinterest/Embedly/Skype/VK/Reddit),
@@ -1810,8 +1819,9 @@ async function renderSharePage(req, res, rawName) {
     // 简介里不写「免费」(标题 / meta description 一律不写「免费」「无广告」)
     const desc = escapeHtml(`在 E视界 在线观看《${name}》，多线路高清播放。`);
     const playUrl = `${siteUrl}/?play=${encodeURIComponent(name)}`;
-    // canonical:这部剧有落地页(lib/seo 缓存里有)就指过去,没有就是规范域名上的 /?play=剧名;og:url 仍是分享出去的播放链接
-    const canonUrl = _seoPlayCanonical(name, siteUrl) || playUrl;
+    // canonical:这部剧有落地页(lib/seo 里有)就指过去,没有就是规范域名上的 /?play=剧名 + noindex(和 SPA 那边一样);og:url 仍是分享出去的播放链接
+    const landing = await _seoPlayCanonicalWait(name, siteUrl);
+    const canonUrl = landing || playUrl;
     // 📊 分享码 s 要跟着跳回 SPA:微信/QQ 内置浏览器的真人也会先落到这一页(isSocialCrawler 把它们算进来了),丢了就记不到"带来登录"
     const shareCode = /^[A-Za-z0-9]{6,16}$/.test(String(req.query.s || '')) ? String(req.query.s) : '';
     const spaUrl = `/?play=${encodeURIComponent(name)}&_spa=1${shareCode ? '&s=' + shareCode : ''}`;
@@ -1822,7 +1832,7 @@ async function renderSharePage(req, res, rawName) {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>${eName} - 在线观看 | E视界</title>
 <meta name="description" content="${desc}">
-<link rel="canonical" href="${escapeHtml(canonUrl)}">
+<link rel="canonical" href="${escapeHtml(canonUrl)}">${landing ? '' : '\n<meta name="robots" content="noindex, follow">'}
 <meta property="og:type" content="video.other">
 <meta property="og:title" content="${eName} - 在线观看">
 <meta property="og:description" content="${desc}">
@@ -1845,16 +1855,22 @@ async function renderSharePage(req, res, rawName) {
     res.type('html').send(html);
 }
 
-// 📄 首页(SPA)整页缓存:index.html 原文 → 换站点地址 → 插站长验证 meta / 页底 SEO 链接 → 记在内存里,
+// 📄 首页(SPA)整页缓存:index.html 原文 → 换站点地址 → 插站长验证 meta + WebSite 结构化数据 / 页底 SEO 链接 → 记在内存里,
 //    再在后台压一份 br(最高档)和 gzip,之后直接发压好的(省掉每次请求现压 2MB,也比现压的小 ~25%),带 ETag。
 //    改了 index.html 不用重启:每次请求 stat 一下,修改时间 / 大小变了就整份重做。
-//    按站点地址分份,最多记 SPA_HOSTS_MAX 份(没设 SITE_URL 时地址取自 Host 头,请求方可以乱填,不能无限记);同一时间只压一份。
-//    ?play= 的 canonical 每部剧不一样 → 不进缓存:拿缓存的整页换掉 canonical,再交给 compression 现压(和以前一样)
+//    按 站点地址 × 哪一种 分份:真首页(没带 ?play= / ?list= / ?search= 这些状态参数)页底放 seo.homeHtml(一个真 <h1> + 四个分类最近更新的片子链接),
+//    别的(打开某部剧 / 片单 / 搜索…)放 seo.footerHtml(列表页 + 今天更新的几部)。最多记 SPA_HOSTS_MAX 份
+//    (没设 SITE_URL 时地址取自 Host 头,请求方可以乱填,不能无限记);同一时间只压一份。
+//    ?play= 的 canonical 每部剧不一样 → 不进缓存:拿缓存的整页换掉 canonical(没有落地页再加 noindex),再交给 compression 现压(和以前一样)
 const _spaZlib = require('zlib');
 const SPA_FILE = path.join(__dirname, 'public/index.html');
-const SPA_HOSTS_MAX = 4;
-const SPA_FOOT_TTL = 60 * 1000;   // 页底链接(lib/seo 按自己的资料刷新)隔这么久问一次,变了才重做整页
+const SPA_HOSTS_MAX = 8;
+const SPA_FOOT_TTL = 60 * 1000;   // 页底链接 / 首页片单(lib/seo 按自己的资料刷新,~10 分钟一换)隔这么久问一次,变了才重做整页
 const SPA_CANON = '<link rel="canonical" href="';
+const SPA_ROBOTS = '<meta name="robots" content="index, follow">';
+// 首页的「状态」参数:带了这些就是 SPA 的某个状态(打开某部剧 / 片单 / 直播 / 搜索 / 扫码登录 / 求片),页底用 footerHtml;
+//   别的参数(?s= 分享码、?tv=0、utm_ / gclid 这类跟踪参数)不算,还是首页(canonical 本来就是首页)
+const SPA_STATE_RE = /^(play|ep|t|w|list|live|search|tvlogin|requests)$/;
 const _spaCache = { mtime: -1, size: -1, tpl: null, hosts: new Map(), busy: false };
 // 把 s 里第一处 mark 换成 val;val 为空就原样不动(不用 String.replace:val 里的 $& / $' 会被当成替换模式)
 function _spaSwap(s, mark, val) {
@@ -1891,15 +1907,52 @@ function _spaFoot(siteUrl) {
     if (!seo) return '';
     try { const h = seo.footerHtml(siteUrl); return typeof h === 'string' ? h : ''; } catch (e) { return ''; }
 }
+// 真首页的页底:seo.homeHtml(真 <h1> + 四个分类最近更新的片子链接 + 今日更新 / 分类入口);lib/seo 没有这个函数 / 回 '' / 出错 → 退回 footerHtml
+function _spaHome(siteUrl) {
+    if (!seo) return '';
+    if (typeof seo.homeHtml === 'function') {
+        try { const h = seo.homeHtml(siteUrl); if (typeof h === 'string' && h) return h; } catch (e) { /* 退回页底链接 */ }
+    }
+    return _spaFoot(siteUrl);
+}
+// 首页没带状态参数(见 SPA_STATE_RE)= 真首页
+function _spaIsHome(query) {
+    return !Object.keys(query || {}).some((k) => SPA_STATE_RE.test(k));
+}
+// 🔎 WebSite + Organization 结构化数据(Google 按 WebSite 定搜索结果里显示的站名「E视界」;SearchAction 指向 SPA 自己会处理的 /?search=关键词)。
+//    siteUrl 在首页路由里已经滤掉了带引号 / 尖括号的;JSON 里的 < 还是一律写成 JSON 的 Unicode 转义(反斜杠 + u003c;反斜杠用 fromCharCode 拼,免得编辑器把转义吃掉),拼进 <script> 收不了尾
+function _spaJsonLd(siteUrl) {
+    const s = String(siteUrl || '').replace(/\/+$/, '');
+    if (!/^https?:\/\/[^\s"'<>`]+$/i.test(s)) return '';
+    let host = '';
+    try { host = new URL(s).hostname.toLowerCase(); } catch (e) { return ''; }
+    const site = {
+        '@type': 'WebSite', '@id': s + '/#website', name: 'E视界', url: s + '/', inLanguage: 'zh-CN', publisher: { '@id': s + '/#organization' },
+        potentialAction: { '@type': 'SearchAction', target: { '@type': 'EntryPoint', urlTemplate: s + '/?search={search_term_string}' }, 'query-input': 'required name=search_term_string' }
+    };
+    if (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) && !/^[\d.]+$/.test(host)) site.alternateName = [host];
+    const org = { '@type': 'Organization', '@id': s + '/#organization', name: 'E视界', url: s + '/', logo: { '@type': 'ImageObject', url: s + '/icon.png' } };
+    const json = JSON.stringify({ '@context': 'https://schema.org', '@graph': [site, org] });
+    return '<script type="application/ld+json">' + json.split('<').join(String.fromCharCode(92) + 'u003c') + '</script>';
+}
+// ?play= 没有落地页:这一页只是 SPA 的一个状态(内容是空壳 + 首页的标题简介),不进索引,链接照跟
+function _spaNoindex(html) {
+    const noindex = '<meta name="robots" content="noindex, follow">';
+    const i = html.indexOf(SPA_ROBOTS);
+    if (i >= 0) return html.slice(0, i) + noindex + html.slice(i + SPA_ROBOTS.length);
+    const c = html.indexOf(SPA_CANON);
+    return c < 0 ? html : html.slice(0, c) + noindex + '\n    ' + html.slice(c);
+}
 // codes = 站长验证码生效值(seoVerifyCodes());不传 = 只看环境变量
 function _spaBuild(tpl, siteUrl, foot, codes) {
     // 替换所有 hardcoded 的默认 URL(当前就是默认地址就不用换)
     let html = siteUrl === DEFAULT_SITE_URL ? tpl : tpl.split(DEFAULT_SITE_URL).join(siteUrl);
-    html = _spaSwap(html, '<!--DG_SEO_VERIFY-->', _spaVerifyMeta(codes));
+    html = _spaSwap(html, '<!--DG_SEO_VERIFY-->', [_spaVerifyMeta(codes), _spaJsonLd(siteUrl)].filter(Boolean).join('\n    '));
     html = _spaSwap(html, '<!--DG_SEO_FOOT-->', foot);
     return html;
 }
-function _spaEntry(siteUrl) {
+// home = 真首页(页底用 homeHtml);两种各记一份
+function _spaEntry(siteUrl, home) {
     const st = fs.statSync(SPA_FILE);
     if (_spaCache.tpl === null || st.mtimeMs !== _spaCache.mtime || st.size !== _spaCache.size) {
         const buf = fs.readFileSync(SPA_FILE);
@@ -1910,19 +1963,20 @@ function _spaEntry(siteUrl) {
         _spaCache.hosts.clear();
     }
     const now = Date.now();
-    let e = _spaCache.hosts.get(siteUrl), foot = null;
+    const key = (home ? 'H ' : 'A ') + siteUrl, footOf = home ? _spaHome : _spaFoot;
+    let e = _spaCache.hosts.get(key), foot = null;
     if (e && now - e.footAt > SPA_FOOT_TTL) {
-        foot = _spaFoot(siteUrl);
+        foot = footOf(siteUrl);
         if (foot === e.foot) e.footAt = now; else e = null;
     }
     if (!e) {
-        if (foot === null) foot = _spaFoot(siteUrl);
+        if (foot === null) foot = footOf(siteUrl);
         const html = _spaBuild(_spaCache.tpl, siteUrl, foot, seoVerifyCodes());
         e = { html, foot, footAt: now, tag: crypto.createHash('sha1').update(html).digest('hex').slice(0, 20), gz: null, br: null, hits: 0, tried: false };
     }
     // 按最近用到排(Map 的顺序 = 插入顺序):删了再放到最后,超出的从最久没用的删
-    _spaCache.hosts.delete(siteUrl);
-    _spaCache.hosts.set(siteUrl, e);
+    _spaCache.hosts.delete(key);
+    _spaCache.hosts.set(key, e);
     while (_spaCache.hosts.size > SPA_HOSTS_MAX) _spaCache.hosts.delete(_spaCache.hosts.keys().next().value);
     return e;
 }
@@ -1976,6 +2030,16 @@ function _spaWithCanonical(html, url) {
 // ⚠️ 关键：动态注入站点 URL 到 index.html
 // 自动将 meta 标签中的 ednovas.video 替换为当前访问的网站地址
 app.get(['/', '/index.html'], async (req, res) => {
+    // 🔁 /index.html → 301 到 /(参数原样带上;同一份页面只留一个网址)。脚本 / Service Worker 预缓存取的(Sec-Fetch-Dest: empty)照旧回页面:
+    //    SW 预缓存了 ./index.html、PWA 的 start_url 也是它 —— 存成跳转过的响应,断网时拿它回导航请求浏览器会报错(redirected response)
+    if (req.path === '/index.html') {
+        res.vary('Sec-Fetch-Dest');
+        if (String(req.headers['sec-fetch-dest'] || '').toLowerCase() !== 'empty') {
+            res.set('Cache-Control', 'no-cache');
+            const qi = req.originalUrl.indexOf('?');
+            return res.redirect(301, '/' + (qi >= 0 ? req.originalUrl.slice(qi) : ''));
+        }
+    }
     // 下面按 UA 分岔(分享卡片页 / 老内核跳电视版),共享缓存要按 UA 分开存
     res.vary('User-Agent');
     // 📊 分享回流:?s=<分享码> → 记一次打开(真人)/预览(平台抓卡片)。放在分支之前 = 爬虫页与 SPA 两条路都覆盖;
@@ -2006,13 +2070,15 @@ app.get(['/', '/index.html'], async (req, res) => {
         let siteUrl = getSiteUrl(req);
         // 没设 SITE_URL 时站点地址取自请求头(请求方可以乱填):带空白 / 引号 / 尖括号的不可能是真域名,当默认站点,不拼进页面
         if (/[\s"'<>`]/.test(siteUrl)) siteUrl = DEFAULT_SITE_URL;
-        const e = _spaEntry(siteUrl);
-        // canonical:?play=剧名 → 这部剧的落地页(lib/seo 缓存里有才给,不现查)/ 没有就是规范域名上的 /?play=剧名;
+        // canonical:?play=剧名 → 这部剧的落地页(lib/seo 里有才给,不现查 TMDB)/ 没有就是规范域名上的 /?play=剧名 + noindex(SPA 空壳,不进索引);
         //   别的参数(?list= / ?live= / ?search= / ?tv= / ?s= …)只是首页的不同状态 → 首页(模板里本来就是首页,直接发整页缓存)
         const play = _spaPlayName(req.query.play);
+        const e = _spaEntry(siteUrl, !play && _spaIsHome(req.query));
         if (play) {
+            const landing = await _seoPlayCanonicalWait(play, siteUrl);
             _spaWarm(e);
-            res.type('html').send(_spaWithCanonical(e.html, _seoPlayCanonical(play, siteUrl) || `${siteUrl}/?play=${encodeURIComponent(play)}`));
+            const html = _spaWithCanonical(e.html, landing || `${siteUrl}/?play=${encodeURIComponent(play)}`);
+            res.type('html').send(landing ? html : _spaNoindex(html));
             return;
         }
         _spaSend(req, res, e);
@@ -2095,6 +2161,16 @@ app.get('/robots.txt', (req, res) => {
         console.error('[Dynamic robots.txt] Error:', err.message);
         res.sendFile(path.join(__dirname, 'public/robots.txt'));
     }
+});
+
+// 🔔 IndexNow 密钥文件 /<key>.txt(lib/seo-indexnow):必应等收到提交后来这里核对是不是站长本人。
+//    只有正好是这串密钥才回(纯文本,就是密钥本身),别的 .txt 交给后面的静态文件
+app.get(/^\/([A-Za-z0-9-]{8,128})\.txt$/, (req, res, next) => {
+    let k = '';
+    try { k = indexNow ? indexNow.key() : ''; } catch (e) { k = ''; }
+    if (!k || req.params[0] !== k) return next();
+    res.set('Cache-Control', 'public, max-age=3600');
+    res.type('text/plain; charset=utf-8').send(k);
 });
 
 // Service Worker 不缓存
@@ -3155,6 +3231,8 @@ function growthState(req) {
     if (seo) { try { seoSt = seo.status() || null; } catch (e) { seoSt = null; } }
     let traffic = null;
     if (trafficStats) { try { traffic = trafficStats.report(30); } catch (e) { traffic = null; } }
+    let inSt = null;
+    if (indexNow) { try { inSt = indexNow.status() || null; } catch (e) { inSt = null; } }
     return {
         openAccess: {
             effective: openAccessOn(),
@@ -3166,7 +3244,9 @@ function growthState(req) {
         verify: seoVerifyCodes(),
         siteUrl: String(getSiteUrl(req) || '').replace(/\/+$/, ''),
         seo: seoSt,
-        traffic: traffic || emptyTrafficReport(30)
+        traffic: traffic || emptyTrafficReport(30),
+        // 🔔 IndexNow 现状(lib/seo-indexnow 的 status():开没开 / 为什么没开、密钥、今天交了多少、最近一次的结果);模块没加载 = null
+        indexnow: inSt
     };
 }
 app.get('/api/admin/growth', (req, res) => {
@@ -3207,6 +3287,54 @@ app.post('/api/admin/growth/settings', (req, res) => {
     // 日志只写改了哪几项,不写验证码本身
     if (ops.length) console.log('[SiteSettings] 站长改了:', ops.map(([k, v]) => k + '=' + (v === null ? '(跟环境变量)' : k === 'open_access' ? v : '已填')).join(', '));
     res.json(growthState(req));
+});
+// 🚫 SEO 下架(版权投诉),都要 ADMIN_TOKEN:
+//   GET  /api/admin/seo/block → seo.blocked() 原样([{ type, id, name, reason, at }])
+//   POST /api/admin/seo/block { action: 'block' | 'unblock', url_or_id: 'https://站点/tv/123' | 'tv/123' | 'movie/456', reason? }
+//        → { ok, action, type, id, items: 下架后的列表 }。下架的片子回 410,从站点地图 / 列表页 / 首页 / 页底 / ?play= 的 canonical 里消失,
+//        也不会再被现查认回来(lib/seo 的 seo_block 表);整部剧下架(贴分集页网址也按整部剧算)。
+//        改完把它的落地页交给 IndexNow(410 也要告诉搜索引擎)、首页整页缓存作废(首页片单 / 页底链接里可能有它)
+// 网址 / 「tv/123」/「movie:456」/ TMDB 网址(…/tv/123-名字)→ { type, id };认不出 = null
+function parseSeoTarget(v) {
+    let s = String(v == null ? '' : v).trim();
+    if (!s || s.length > 500) return null;
+    if (/^https?:\/\//i.test(s)) { try { s = new URL(s).pathname; } catch (e) { return null; } }
+    s = s.split(/[?#]/)[0];
+    const m = /^\/?(tv|movie)[/:](\d{1,9})(?:-[^/]*)?(?:\/(?:season\/)?\d{1,4}(?:\/\d{1,5})?)?\/?$/i.exec(s);
+    const id = m ? Number(m[2]) : 0;
+    return id > 0 ? { type: m[1].toLowerCase(), id } : null;
+}
+const seoCanBlock = () => !!(seo && typeof seo.block === 'function' && typeof seo.unblock === 'function' && typeof seo.blocked === 'function');
+const SEO_NO_BLOCK = 'SEO 模块没加载(或版本太旧),不能下架';
+app.get('/api/admin/seo/block', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!adminAuthed(req)) return res.status(403).json({ error: 'Forbidden' });
+    if (!seoCanBlock()) return res.status(503).json({ error: SEO_NO_BLOCK });
+    try { const a = seo.blocked(); res.json(Array.isArray(a) ? a : []); }
+    catch (e) { res.status(500).json({ error: e.message }); }
+});
+app.post('/api/admin/seo/block', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!adminAuthed(req)) return res.status(403).json({ error: 'Forbidden' });
+    if (!seoCanBlock()) return res.status(503).json({ error: SEO_NO_BLOCK });
+    const b = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    const action = b.action;
+    if (action !== 'block' && action !== 'unblock') return res.status(400).json({ error: "action 只能是 'block'(下架)或 'unblock'(恢复)" });
+    if (b.url_or_id != null && typeof b.url_or_id !== 'string' && typeof b.url_or_id !== 'number') return res.status(400).json({ error: 'url_or_id 要是字符串' });
+    const t = parseSeoTarget(b.url_or_id);
+    if (!t) return res.status(400).json({ error: '认不出是哪部片:填落地页网址(…/tv/123、…/movie/456),或者 tv/123、movie/456' });
+    if (b.reason != null && typeof b.reason !== 'string') return res.status(400).json({ error: 'reason 要是字符串' });
+    const reason = String(b.reason || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    try {
+        if (action === 'block') await seo.block({ type: t.type, id: t.id, reason });
+        else await seo.unblock({ type: t.type, id: t.id });
+    } catch (e) { return res.status(500).json({ error: e && e.message ? e.message : String(e) }); }
+    _spaCache.hosts.clear();
+    if (indexNow) { try { indexNow.addPaths(['/' + t.type + '/' + t.id]); } catch (e) { /* 只是没交 */ } }
+    console.log('[SEO] 站长' + (action === 'block' ? '下架' : '恢复') + '了 ' + t.type + '/' + t.id);
+    let items = [];
+    try { const a = seo.blocked(); items = Array.isArray(a) ? a : []; } catch (e) { items = []; }
+    res.json({ ok: true, action, type: t.type, id: t.id, items });
 });
 // 没登录的人在开放访问下真播了一会儿。永远 204(前端不用管结果);开放访问关着 / 爬虫 / 同一 IP 这个钟点超过 120 次 → 不算。
 //   按 ipKey(真实 IP,IPv6 归到子网)限次,模块里也只认 HMAC
@@ -5925,6 +6053,34 @@ try {
     seo.install(app);
     if (!process.env.VERCEL) seo.start();
 } catch (e) { console.warn('[SEO] 模块加载失败,落地页 / sitemap 已停用:', e.message); seo = null; }
+
+// ==================== 🔔 IndexNow(见 lib/seo-indexnow):落地页新出 / 变了几分钟内告诉必应、Yandex 等(Google 不参加,靠站点地图) ====================
+//   lib/seo 的 onUrls 推来的地址排队,最多每 5 分钟 POST 一次到 api.indexnow.org;列表页每天交一次。
+//   只在 SITE_URL 是公网域名时提交;INDEXNOW_DISABLE=1 或 Vercel 上不交(/<key>.txt 照回)。密钥:INDEXNOW_KEY,没设就自动生成存 site_settings
+// 每天交一次的列表页:首页、今日更新、有片子的分类(lib/seo 的 status() 读不到就四个都交)
+function _indexNowHubs() {
+    let st = null;
+    if (seo) { try { st = seo.status(); } catch (e) { st = null; } }
+    const has = st && Array.isArray(st.titles) ? st.titles.filter((r) => r && +r.n > 0).map((r) => String(r.cat)) : null;
+    return ['/', '/today'].concat(['tv', 'movie', 'anime', 'variety'].filter((c) => !has || has.indexOf(c) >= 0).map((c) => '/category/' + c));
+}
+try {
+    indexNow = require('./lib/seo-indexnow').createIndexNow({
+        settings: siteSettings,
+        envKey: process.env.INDEXNOW_KEY || '',
+        siteUrl: () => String(process.env.SITE_URL || ''),
+        disabled: envFlag('INDEXNOW_DISABLE') ? 'env' : process.env.VERCEL ? 'vercel' : '',
+        // HTTP 错误也回 status(validateStatus 全放行),不跟跳转
+        post: (url, body, o) => axios.post(url, body, { timeout: o.timeout, maxRedirects: 0, validateStatus: () => true, headers: { 'Content-Type': 'application/json; charset=utf-8' } }).then((r) => ({ status: r.status })),
+        hubs: _indexNowHubs,
+        log: (...a) => console.log('[IndexNow]', ...a)
+    });
+    if (seo && typeof seo.onUrls === 'function') seo.onUrls((urls) => { if (indexNow) indexNow.add(urls); });
+    if (!process.env.VERCEL) indexNow.start();
+    const ins = indexNow.status();
+    const why = { env: 'INDEXNOW_DISABLE=1', vercel: 'Vercel', nosite: '没设 SITE_URL', host: 'SITE_URL 不是公网域名' }[ins.reason] || ins.reason;
+    console.log('[IndexNow] ' + (ins.enabled ? '开着:替 ' + ins.host + ' 提交' : '不提交(' + why + ')') + ',密钥文件 ' + ins.keyFile);
+} catch (e) { console.warn('[IndexNow] 模块加载失败,不提交:', e.message); indexNow = null; }
 
 // Helper: Get DB data (Local or Remote)
 // ⚠️ 必须剥 UTF-8 BOM:db.json 若由 PowerShell/记事本保存会带 BOM(EF BB BF),

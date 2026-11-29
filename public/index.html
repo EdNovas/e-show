@@ -8917,7 +8917,7 @@
                     <div class="hero-overlay">
                         <div class="hero-content">
                             <div class="hero-tag">本周 TOP {{ index + 1 }}</div>
-                            <h1 class="hero-title">{{ item.title }}</h1>
+                            <div class="hero-title" v-text="item.title"></div>
                             <p class="hero-desc">{{ item.overview }}</p>
                             <div class="hero-btns" style="display: flex; gap: 15px; flex-wrap: wrap;">
                                 <button class="btn-play" @click="autoSearch(item.title, item.originalTitle)"><i
@@ -8947,7 +8947,7 @@
                 <span>第 {{ magIssue.vol }} 期 · {{ magIssue.date }}</span>
                 <span class="mag-mast-r">E视界出品 · 每周四出刊</span>
             </div>
-            <h1 class="mag-logo" @click="goHome"><img src="icon.png" alt="" class="mag-logo-ic">视界<span class="mag-logo-sub">影像周刊</span></h1>
+            <div class="mag-logo" @click="goHome"><img src="icon.png" alt="" class="mag-logo-ic">视界<span class="mag-logo-sub">影像周刊</span></div>
             <div class="mag-mast-sub">THE WEEKLY SCREEN · 电影 剧集 综艺 动漫</div>
             <nav class="mag-toc" aria-label="本期目录" v-if="magToc.length">
                 <span class="mag-toc-l">本期</span>
@@ -10500,7 +10500,7 @@
                 <div class="video-header">
                     <div>
                         <div class="video-title-row">
-                            <h1 class="video-title">{{ currentGroup.name }}</h1>
+                            <div class="video-title" role="heading" aria-level="1" v-text="currentGroup.name"></div>
                             <!-- ⭐ 收藏(追剧):直播/离线缓存/未登录预览或试看/深链加载中(还没有线路)不显示 -->
                             <button v-if="favoritesEnabled && !previewLocked && !trial.on && !currentGroup._isLive && !currentGroup._offlineCtx && currentGroup.sources && currentGroup.sources.length"
                                 class="fav-heart" :class="{ on: !!curFav }" tabindex="2" :disabled="favBusy"

@@ -3,10 +3,14 @@
 //  ① public/robots.txt:放行 /libs/、不写 Crawl-delay、挡 /api/ /admin /clear-cache.html、不挡 /tv/、Sitemap 指规范域名
 //  ② server.js 的 isSocialCrawler:搜索引擎(Googlebot/必应/百度/搜狗/360/神马/头条/Yandex/DuckDuckGo/Applebot/泛 bot)一律 false,
 //     社交平台抓卡片的 UA + 微信/QQ/微博内置浏览器 true —— 搜索引擎拿到的必须和真人同一份页面
-//  ③ 首页整页缓存的纯函数(从 server.js 抽出来跑):换站点地址、验证 meta 转义、页底链接占位、canonical 改写、Accept-Encoding 解析
+//  ③ 首页整页缓存的纯函数(从 server.js 抽出来跑):换站点地址、验证 meta 转义、WebSite / Organization 结构化数据、页底链接占位、canonical 改写、
+//     noindex 改写、真首页的判定、首页片单(homeHtml,没有就退回 footerHtml)、冷缓存多等一轮的 canonical、Accept-Encoding 解析
 //  ④ 端到端:临时目录起真正的 server.js(lib/seo 换成只管接线的假模块):搜索引擎拿 SPA、社交爬虫拿卡片页、canonical、Vary、
-//     预压 br / gzip + ETag 304、改 index.html 不重启就生效、robots / sitemap 路由;lib/seo 加载失败时首页照常
-//  ⑤ index.html 页头:标题 / 简介没有「免费」、og:image 是 /icon.png、两个占位注释各一处
+//     真首页页底是 homeHtml(带状态参数的是 footerHtml)、首页 JSON-LD、?play= 没落地页 noindex(冷缓存也拿得到落地页)、/index.html 301、
+//     IndexNow 密钥文件 /<key>.txt、预压 br / gzip + ETag 304、改 index.html 不重启就生效、robots / sitemap 路由;
+//     lib/seo 加载失败 / 老版本 lib/seo(没有 homeHtml)时首页照常
+//  ⑤ index.html 页头:标题 / 简介没有「免费」、og:image 是 /icon.png、两个占位注释各一处、robots meta 一处(服务器换 noindex 靠它);
+//     模板里没有 <h1>(H1 由首页片单给,SPA 的 {{ }} 模板标题 / 杂志刊头改成同 class 的 div)、alt 没有写成字面字符串的表达式
 // 改 robots.txt / isSocialCrawler / 首页路由 / index.html 页头 / lib/seo 接线后必跑:node scripts/seo-wire-test.mjs
 import fs from 'fs';
 import os from 'os';
@@ -20,6 +24,9 @@ import { fileURLToPath } from 'url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let pass = 0, fail = 0;
 const ok = (c, msg, extra) => { if (c) pass++; else { fail++; console.log('  ✗ ' + msg + (extra === undefined ? '' : '  ->  ' + JSON.stringify(extra).slice(0, 400))); } };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// 页面里所有 <script type="application/ld+json"> 解析出来(解析不了的记成 null)
+const ldOf = (html) => [...String(html).matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(m => { try { return JSON.parse(m[1]); } catch (e) { return null; } });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const LF = s => s.split('\r\n').join('\n');
 const SERVER = LF(fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8'));
@@ -88,13 +95,16 @@ console.log('① robots.txt');
 }
 
 console.log('② isSocialCrawler');
-const ctx = vm.createContext({ process: { env: {} }, DEFAULT_SITE_URL: 'https://ednovas.video', SPA_CANON: '<link rel="canonical" href="', seo: null });
+const ctx = vm.createContext({ process: { env: {} }, DEFAULT_SITE_URL: 'https://ednovas.video', SPA_CANON: '<link rel="canonical" href="', seo: null, URL, setImmediate });
 {
-    const names = ['escapeHtml', 'isSocialCrawler', '_seoPlayCanonical', '_spaSwap', '_spaVerifyMeta', '_spaFoot', '_spaBuild', '_spaWithCanonical', '_spaPlayName', '_spaAccepts'];
+    const names = ['escapeHtml', 'isSocialCrawler', '_seoPlayCanonical', '_seoPlayCanonicalWait', '_spaSwap', '_spaVerifyMeta', '_spaFoot', '_spaHome', '_spaIsHome', '_spaJsonLd', '_spaNoindex', '_spaBuild', '_spaWithCanonical', '_spaPlayName', '_spaAccepts'];
     const srcs = names.map(fnSrc);
     ok(srcs.every(Boolean), 'server.js 里找得到这些函数', names.filter((n, i) => !srcs[i]));
     ok(/const SPA_CANON = '<link rel="canonical" href="';/.test(SERVER) && /const DEFAULT_SITE_URL = 'https:\/\/ednovas\.video';/.test(SERVER), '常量 SPA_CANON / DEFAULT_SITE_URL 没变');
-    vm.runInContext(srcs.join('\n'), ctx);
+    // 常量原文一起放进沙箱(和 server.js 同步)
+    const consts = ['SPA_ROBOTS', 'SPA_STATE_RE'].map(n => (new RegExp('\\nconst ' + n + ' = [^\\n]*;\\n').exec(SERVER) || [''])[0].trim());
+    ok(consts.every(Boolean) && consts[0] === `const SPA_ROBOTS = '<meta name="robots" content="index, follow">';`, '常量 SPA_ROBOTS / SPA_STATE_RE 在', consts);
+    vm.runInContext(consts.join('\n') + '\n' + srcs.join('\n'), ctx);
     const is = ua => ctx.isSocialCrawler({ headers: ua == null ? {} : { 'user-agent': ua } });
     const bad = k => ENGINES.concat(HUMANS).filter(n => is(UA[n]) !== false).concat(SOCIAL.filter(n => is(UA[n]) !== true));
     ok(!bad().length, '搜索引擎 / 真人浏览器 = false,社交卡片爬虫 + 微信/QQ/微博 = true', bad());
@@ -106,7 +116,21 @@ console.log('③ 首页整页缓存的纯函数');
     const TPL = '<html><head><link rel="canonical" href="https://ednovas.video/">\n    <!--DG_SEO_VERIFY-->\n<meta property="og:image" content="https://ednovas.video/icon.png"></head>'
         + '<body><div id="app"></div>\n    <!--DG_SEO_FOOT-->\n<script>var u="https://ednovas.video/x";</script></body></html>';
     ctx.process.env = {};
-    ok(ctx._spaBuild(TPL, 'https://ednovas.video', '') === TPL, '默认站点、没验证 meta、没页底链接 → 原样(同一个字符串,不多占内存)');
+    const h0 = ctx._spaBuild(TPL, 'https://ednovas.video', '');
+    ok(h0 === TPL.replace('<!--DG_SEO_VERIFY-->', () => ctx._spaJsonLd('https://ednovas.video')) && ldOf(h0).length === 1, '默认站点、没验证 meta、没页底链接 → 只把占位换成 JSON-LD', h0.slice(0, 300));
+    {
+        const g = ldOf(h0)[0], web = g && g['@graph'] && g['@graph'].find(x => x['@type'] === 'WebSite'), org = g && g['@graph'] && g['@graph'].find(x => x['@type'] === 'Organization');
+        ok(g && g['@context'] === 'https://schema.org' && web && web.name === 'E视界' && web.url === 'https://ednovas.video/' && web.inLanguage === 'zh-CN' && same(web.alternateName, ['ednovas.video'])
+            && web.potentialAction && web.potentialAction['@type'] === 'SearchAction' && web.potentialAction.target.urlTemplate === 'https://ednovas.video/?search={search_term_string}'
+            && web.potentialAction['query-input'] === 'required name=search_term_string', 'WebSite:站名 E视界、网址、搜索框 → /?search=(SPA 自己处理)', web);
+        ok(org && org.name === 'E视界' && org.url === 'https://ednovas.video/' && org.logo && org.logo.url === 'https://ednovas.video/icon.png' && web.publisher['@id'] === org['@id'], 'Organization:logo /icon.png、WebSite 的 publisher 指向它', org);
+        ok(h0.indexOf('application/ld+json') < h0.indexOf('</head>'), 'JSON-LD 在 <head> 里');
+        const ip = ldOf(ctx._spaBuild(TPL, 'http://127.0.0.1:3000', ''))[0]['@graph'][0];
+        ok(ip.url === 'http://127.0.0.1:3000/' && !('alternateName' in ip), '站点地址是 IP:不写 alternateName');
+        ok(ctx._spaJsonLd('https://a"b') === '' && ctx._spaJsonLd('javascript:x') === '' && ctx._spaJsonLd('') === '', '站点地址不像网址 → 不出 JSON-LD');
+        const lt = ctx._spaJsonLd('https://x.y/<script>');
+        ok(lt === '', '…带尖括号的同样不出');
+    }
     const h1 = ctx._spaBuild(TPL, 'https://my.site', '');
     ok(!h1.includes('ednovas.video') && h1.includes('href="https://my.site/"') && h1.includes('content="https://my.site/icon.png"') && h1.includes('"https://my.site/x"'), '换站点地址:所有 https://ednovas.video 都换掉', h1);
     ctx.process.env = { GOOGLE_SITE_VERIFICATION: ' g1"<x> , g2 ', BING_SITE_VERIFICATION: 'b$&1', BAIDU_SITE_VERIFICATION: 'codeva-abc' };
@@ -122,6 +146,45 @@ console.log('③ 首页整页缓存的纯函数');
     const c2 = ctx._spaWithCanonical(h1, 'https://x/a"b<c>&d');
     ok(c2.includes('href="https://x/a&quot;b&lt;c&gt;&amp;d">') && !c2.includes('a"b<c>'), 'canonical 地址转义', c2.slice(0, 120));
     ok(ctx._spaWithCanonical('<html>no canon</html>', 'https://x/') === '<html>no canon</html>', '没有 canonical 标签就原样');
+
+    // noindex:换掉模板里那一个 robots meta;模板里没有就插在 canonical 前面
+    const RB = '<meta name="robots" content="index, follow">', NI = '<meta name="robots" content="noindex, follow">';
+    const withRb = '<head>' + RB + '<link rel="canonical" href="https://x/"></head><body>' + RB + '</body>';
+    ok(ctx._spaNoindex(withRb) === '<head>' + NI + '<link rel="canonical" href="https://x/"></head><body>' + RB + '</body>', 'noindex:只换第一处 robots meta');
+    ok(ctx._spaNoindex('<head><link rel="canonical" href="https://x/"></head>') === '<head>' + NI + '\n    <link rel="canonical" href="https://x/"></head>' && ctx._spaNoindex('<p>x</p>') === '<p>x</p>', '…没有 robots meta 就插在 canonical 前面;都没有原样');
+
+    // 真首页:没带状态参数(?s= 分享码 / ?tv=0 / 跟踪参数不算)
+    const home = (q) => ctx._spaIsHome(q);
+    ok(home({}) && home(undefined) && home({ s: 'AbCdEf1234' }) && home({ tv: '0' }) && home({ utm_source: 'x', gclid: 'y', fbclid: 'z' }) && home({ _spa: '1' }), '没参数 / 分享码 / ?tv= / 跟踪参数 → 真首页');
+    ok(['play', 'ep', 't', 'w', 'list', 'live', 'search', 'tvlogin', 'requests'].every(k => !home({ [k]: 'x' })) && !home({ s: 'x', search: '庆余年' }), '打开某部剧 / 片单 / 直播 / 搜索 / 扫码登录 / 求片 → 不是');
+
+    // 首页片单:homeHtml;没有这个函数 / 回空 / 抛错 → 退回 footerHtml;没有模块 → ''
+    const seen2 = [];
+    ctx.seo = { homeHtml: (s) => { seen2.push(s); return '<section class="dg-seo-home">H</section>'; }, footerHtml: () => '<nav>F</nav>' };
+    ok(ctx._spaHome('https://my.site') === '<section class="dg-seo-home">H</section>' && same(seen2, ['https://my.site']), '首页片单 = seo.homeHtml(站点地址)');
+    ctx.seo = { homeHtml: () => '', footerHtml: () => '<nav>F</nav>' };
+    const fb1 = ctx._spaHome('x');
+    ctx.seo = { homeHtml: () => { throw new Error('boom'); }, footerHtml: () => '<nav>F</nav>' };
+    const fb2 = ctx._spaHome('x');
+    ctx.seo = { homeHtml: 42, footerHtml: () => '<nav>F</nav>' };
+    const fb3 = ctx._spaHome('x');
+    ctx.seo = { homeHtml: () => ({ html: 1 }), footerHtml: () => { throw new Error('x'); } };
+    const fb4 = ctx._spaHome('x');
+    ok(fb1 === '<nav>F</nav>' && fb2 === '<nav>F</nav>' && fb3 === '<nav>F</nav>' && fb4 === '', 'homeHtml 回空 / 抛错 / 不是函数(老版本 lib/seo)→ 退回 footerHtml;都不行 → 空', [fb1, fb2, fb3, fb4]);
+    ctx.seo = null;
+    ok(ctx._spaHome('x') === '', '没有 SEO 模块 → 首页也不加东西');
+
+    // 冷缓存:lib/seo 第一次回 null、把查库排到下一轮(setImmediate)→ 多等一轮再问一次就有
+    const memo = Object.create(null);
+    let asked = 0;
+    ctx.seo = { canonicalForPlaySync: (n, s) => { asked++; if (n in memo) return memo[n]; setImmediate(() => { memo[n] = n === '冷剧' ? s + '/tv/7' : null; }); return null; } };
+    const w1 = await ctx._seoPlayCanonicalWait('冷剧', 'https://my.site');
+    const w2 = await ctx._seoPlayCanonicalWait('冷剧', 'https://my.site');
+    const askedHot = asked;
+    const w3 = await ctx._seoPlayCanonicalWait('没有的剧', 'https://my.site');
+    ok(w1 === 'https://my.site/tv/7' && w2 === 'https://my.site/tv/7' && askedHot === 3 && w3 === null && asked === 5, '冷缓存:等一轮再问就拿到落地页;热的直接回(只问一次);真没有 → null', [w1, w2, w3, askedHot, asked]);
+    ctx.seo = null;
+    ok(await ctx._seoPlayCanonicalWait('冷剧', 'x') === null && await ctx._seoPlayCanonicalWait('', 'x') === null, '没有 SEO 模块 / 没剧名 → null');
 
     const pn = ctx._spaPlayName;
     ok(pn('  庆余年 ') === '庆余年' && pn(['甲', '乙']) === '甲' && pn({ a: 1 }) === '' && pn(undefined) === '' && pn('') === '' && pn('x'.repeat(300)).length === 100, '?play= 剧名:去空白、数组取第一个、对象 / 空 = 没有、最长 100 字');
@@ -150,7 +213,10 @@ console.log('④ server.js 接线 + 端到端');
     const iSeo = SERVER.indexOf("require('./lib/seo')"), iStatic = SERVER.indexOf("app.use(express.static('public', {"), iTv = SERVER.indexOf("app.get(['/tv', '/tv/', '/tv/index.html']");
     ok(iSeo > iStatic && iStatic > iTv && iTv > 0, 'SEO 路由注册在静态文件和电视版 /tv/ 路由后面', [iTv, iStatic, iSeo]);
     ok(SERVER.indexOf('let seo = null;') > 0 && SERVER.indexOf('let seo = null;') < SERVER.indexOf("app.get(['/', '/index.html']"), 'seo 变量在首页路由前声明(请求进来时已经有值)');
-    ok(/app\.get\(\['\/', '\/index\.html'\], async \(req, res\) => \{\n[^\n]*\n    res\.vary\('User-Agent'\);/.test(SERVER), '首页一进来先加 Vary: User-Agent');
+    const homeRoute = SERVER.slice(SERVER.indexOf("app.get(['/', '/index.html'], async (req, res) => {"), SERVER.indexOf('\n});', SERVER.indexOf("app.get(['/', '/index.html'], async (req, res) => {")));
+    ok(homeRoute.indexOf("res.vary('User-Agent');") > 0 && homeRoute.indexOf("res.vary('User-Agent');") < homeRoute.indexOf('isSocialCrawler(req)') && homeRoute.indexOf("res.redirect(301, '/'") < homeRoute.indexOf("res.vary('User-Agent');"),
+        '首页:/index.html 先 301;别的一进来先加 Vary: User-Agent(在按 UA 分岔之前)');
+    ok(!/googlebot|bingbot|baiduspider|isSearchBot|isBot\(/i.test(homeRoute), '首页路由不按搜索引擎 UA 分岔(同一份 HTML)');
     ok(/res\.set\('Cache-Control', 'no-cache, no-store, must-revalidate'\);\n    res\.set\('Pragma', 'no-cache'\);/.test(SERVER.slice(SERVER.indexOf("app.get(['/', '/index.html']"))), '首页仍然 no-store');
 }
 
@@ -164,23 +230,30 @@ ok(!!NM, '找到 node_modules(端到端要用)');
 
 const STUB_SEO = `// 测试用假 lib/seo:只管接线
 module.exports = function createSeo(deps) {
-    let started = 0;
+    let started = 0, cold = false, listeners = 0;
     const land = Object.create(null);
     land['庆余年'] = '/tv/12345';
     land['坏地址'] = 'javascript:alert(1)';
     return {
         install(app) {
             app.get('/sitemap.xml', (req, res) => res.type('application/xml').send('<urlset><!-- stub started=' + started + ' db=' + typeof deps.db + ' tmdb=' + (deps.tmdbGet ? 1 : 0)
-                + ' cal=' + (deps.updateCalendar ? 1 : 0) + ' ti=' + (deps.titleIndex ? 1 : 0) + ' site=' + deps.getSiteUrl(req) + ' esc=' + deps.escapeHtml('<') + ' log=' + typeof deps.log + ' --></urlset>'));
+                + ' cal=' + (deps.updateCalendar ? 1 : 0) + ' ti=' + (deps.titleIndex ? 1 : 0) + ' site=' + deps.getSiteUrl(req) + ' esc=' + deps.escapeHtml('<') + ' log=' + typeof deps.log + ' listeners=' + listeners + ' --></urlset>'));
             app.get('/tv/:id(\\\\d+)', (req, res) => res.type('html').send('landing tv ' + req.params.id));
         },
-        // 和真模块一样:第二个参数是站点地址,落地页地址拼在它上面
-        canonicalForPlaySync(name, siteUrl) { const p = land[name]; return !p ? null : p.charAt(0) === '/' ? (siteUrl || 'https://ednovas.video') + p : p; },
+        // 和真模块一样:第二个参数是站点地址,落地页地址拼在它上面;「冷剧」模拟冷缓存:第一次回 null、下一轮事件循环才查到
+        canonicalForPlaySync(name, siteUrl) {
+            if (name === '冷剧') { if (cold) return (siteUrl || 'https://ednovas.video') + '/tv/777'; setImmediate(() => { cold = true; }); return null; }
+            const p = land[name]; return !p ? null : p.charAt(0) === '/' ? (siteUrl || 'https://ednovas.video') + p : p;
+        },
         footerHtml(siteUrl) { return '<nav class="dg-seo-foot"><a href="' + siteUrl + '/today">今日更新</a> $& $\\' $\`</nav>'; },
+        homeHtml(siteUrl) { return '<section class="dg-seo-home"><h1>E视界 - 电视剧、电影、动漫、综艺在线观看</h1><a href="' + siteUrl + '/today">今日更新</a><a href="/tv/12345">庆余年(2019)</a> $& $\\'</section>'; },
+        onUrls(fn) { listeners++; },
         start() { started++; }
     };
 };
 `;
+// 老版本 lib/seo(没有 homeHtml / onUrls / block):真首页退回 footerHtml,下架接口 503
+const STUB_SEO_OLD = STUB_SEO.replace(/\n        homeHtml\(siteUrl\)[^\n]*\n        onUrls\(fn\)[^\n]*/, '');
 
 function mkTmp(seoSrc) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'seo-wire-'));
@@ -237,19 +310,25 @@ function get(p, headers, method) {
     });
 }
 const canonOf = t => { const m = /<link rel="canonical" href="([^"]*)">/.exec(t); return m ? m[1] : null; };
+const robotsOf = t => { const m = /<meta name="robots" content="([^"]*)">/.exec(t); return m ? m[1] : null; };
 const CANON_HOST = { Host: 'ednovas.video', 'X-Forwarded-Proto': 'https' };
 const q = s => encodeURIComponent(s);
 
 if (NM) {
     const tmp = mkTmp(STUB_SEO);
     try {
-        await startServer(tmp, { GOOGLE_SITE_VERIFICATION: 'g-tok"<1>', BING_SITE_VERIFICATION: 'b-tok' });
+        await startServer(tmp, { GOOGLE_SITE_VERIFICATION: 'g-tok"<1>', BING_SITE_VERIFICATION: 'b-tok', INDEXNOW_KEY: 'seo-wire-key-1234' });
 
         const rb = await get('/robots.txt', { Host: 'my.site:8443' });
         const rbRules = LF(rb.text).split('\n').map(l => l.replace(/#.*/, '').trim()).filter(Boolean);
         ok(rb.status === 200 && rbRules.includes('Sitemap: http://my.site:8443/sitemap.xml') && !rbRules.some(r => /^(Crawl-delay|Disallow:\s*\/libs)/i.test(r)),'robots.txt:Sitemap 按站点地址、没有 Crawl-delay、/libs/ 放行', rb.text);
         const sm = await get('/sitemap.xml');
-        ok(sm.status === 200 && sm.text.includes('stub started=1 db=function tmdb=0 cal=0 ti=1 site=http://127.0.0.1:' + port + ' esc=&lt; log=function'), 'sitemap 由 lib/seo 注册,依赖都传进去了、start 过', sm.text);
+        ok(sm.status === 200 && sm.text.includes('stub started=1 db=function tmdb=0 cal=0 ti=1 site=http://127.0.0.1:' + port + ' esc=&lt; log=function listeners=1'), 'sitemap 由 lib/seo 注册,依赖都传进去了、start 过;服务器订阅了 seo.onUrls(IndexNow)', sm.text);
+        // 🔔 IndexNow 密钥文件:INDEXNOW_KEY 设了就回它(纯文本);别的 .txt 照常交给静态文件;没设 SITE_URL → 不提交(日志写原因)
+        const kf = await get('/seo-wire-key-1234.txt'), kf2 = await get('/seo-wire-key-9999.txt'), kf3 = await get('/robots.txt');
+        ok(kf.status === 200 && kf.text === 'seo-wire-key-1234' && /^text\/plain; charset=utf-8/i.test(kf.headers['content-type'] || '') && kf2.status === 404 && kf3.status === 200,
+            '/<key>.txt 回密钥本身(text/plain; utf-8),别的 .txt 不受影响', [kf.status, kf.text, kf.headers['content-type'], kf2.status, kf3.status]);
+        ok(/\[IndexNow\] 不提交\(没设 SITE_URL\),密钥文件 \/seo-wire-key-1234\.txt/.test(log), '…没设 SITE_URL 不提交,启动日志写明', log.slice(-800));
         const tvPage = await get('/tv/');
         ok(tvPage.status === 200 && !tvPage.text.startsWith('landing'), '/tv/ 还是电视版页面');
         const land = await get('/tv/123');
@@ -260,6 +339,7 @@ if (NM) {
             const r = await get('/?play=' + q('庆余年'), Object.assign({ 'User-Agent': UA[n] }, CANON_HOST));
             ok(r.status === 200 && r.text.includes('<div id="app" v-cloak>') && !r.text.includes('http-equiv="refresh"') && canonOf(r.text) === 'https://ednovas.video/tv/12345',
                 n + ':拿 SPA,canonical 指落地页', [r.status, canonOf(r.text)]);
+            ok(robotsOf(r.text) === 'index, follow', n + ':有落地页的 ?play= 不加 noindex(canonical 指过去就够)', robotsOf(r.text));
             ok(/user-agent/i.test(r.headers.vary || '') && /no-store/.test(r.headers['cache-control'] || ''), n + ':Vary 带 User-Agent、仍 no-store', [r.headers.vary, r.headers['cache-control']]);
         }
         for (const n of ['twitter', 'wechat', 'qq', 'telegram']) {
@@ -270,28 +350,54 @@ if (NM) {
                 n + ':卡片页,canonical 指落地页、og:url 仍是播放链接、不写「免费」', [canonOf(r.text), r.text.slice(0, 300)]);
         }
         const sNo = await get('/?play=' + q('没有落地页的剧'), Object.assign({ 'User-Agent': UA.twitter }, CANON_HOST));
-        ok(canonOf(sNo.text) === 'https://ednovas.video/?play=' + q('没有落地页的剧'), '卡片页:没有落地页 → canonical 是 /?play=剧名', canonOf(sNo.text));
+        ok(canonOf(sNo.text) === 'https://ednovas.video/?play=' + q('没有落地页的剧') && robotsOf(sNo.text) === 'noindex, follow', '卡片页:没有落地页 → canonical 是 /?play=剧名 + noindex', [canonOf(sNo.text), robotsOf(sNo.text)]);
+        const sYes = await get('/?play=' + q('庆余年'), Object.assign({ 'User-Agent': UA.twitter }, CANON_HOST));
+        ok(robotsOf(sYes.text) === null, '卡片页:有落地页 → 不加 robots', robotsOf(sYes.text));
 
         const p1 = await get('/?play=' + q('没有落地页的剧') + '&ep=2&_spa=1&s=AbCdEf1234', Object.assign({ 'User-Agent': UA.chrome }, CANON_HOST));
         ok(canonOf(p1.text) === 'https://ednovas.video/?play=' + q('没有落地页的剧'), '?play= 没落地页 → 规范域名上的 /?play=剧名(不带 ep / _spa / s)', canonOf(p1.text));
+        ok(robotsOf(p1.text) === 'noindex, follow' && p1.text.split('<meta name="robots"').length === 2 && /no-store/.test(p1.headers['cache-control'] || ''), '…再加 noindex, follow(只有一个 robots meta)', robotsOf(p1.text));
+        for (const n of ['googlebot', 'bingbot', 'chrome']) {
+            const r = await get('/?play=' + q('没有落地页的剧'), Object.assign({ 'User-Agent': UA[n] }, CANON_HOST));
+            ok(robotsOf(r.text) === 'noindex, follow' && canonOf(r.text) === canonOf(p1.text), n + ':没落地页的 ?play= 一样 noindex(搜索引擎和真人同一份)');
+        }
+        const cold = await get('/?play=' + q('冷剧'), Object.assign({ 'User-Agent': UA.googlebot }, CANON_HOST));
+        ok(canonOf(cold.text) === 'https://ednovas.video/tv/777' && robotsOf(cold.text) === 'index, follow', '冷缓存(lib/seo 第一次只排队查库):第一次抓就拿到落地页 canonical、不误加 noindex', [canonOf(cold.text), robotsOf(cold.text)]);
         const p2 = await get('/?play=' + q('坏地址'), Object.assign({ 'User-Agent': UA.chrome }, CANON_HOST));
         ok(canonOf(p2.text) === 'https://ednovas.video/?play=' + q('坏地址'), '落地页地址不是 http(s) → 不用', canonOf(p2.text));
         const p3 = await get('/?play=' + q('a"b<c>'), Object.assign({ 'User-Agent': UA.chrome }, CANON_HOST));
         ok(canonOf(p3.text) === 'https://ednovas.video/?play=a%22b%3Cc%3E', '剧名里的引号尖括号编码掉', canonOf(p3.text));
-        for (const qs of ['?list=abc', '?live=1', '?search=' + q('庆余年'), '?tv=0', '?s=AbCdEf1234', '?play=', '?play[x]=1', '']) {
+        const homeSec = '<section class="dg-seo-home"><h1>E视界 - 电视剧、电影、动漫、综艺在线观看</h1><a href="https://ednovas.video/today">今日更新</a><a href="/tv/12345">庆余年(2019)</a> $& $\'</section>';
+        const foot = '<nav class="dg-seo-foot"><a href="https://ednovas.video/today">今日更新</a> $& $\' $`</nav>';
+        for (const qs of ['?list=abc', '?live=1', '?search=' + q('庆余年'), '?tv=0', '?s=AbCdEf1234', '?utm_source=x', '?play=', '?play[x]=1', '']) {
             const r = await get('/' + qs, Object.assign({ 'User-Agent': UA.chrome }, CANON_HOST));
-            ok(r.status === 200 && canonOf(r.text) === 'https://ednovas.video/', (qs || '无参数') + ' → canonical 首页', [r.status, canonOf(r.text)]);
+            const isHome = ['?tv=0', '?s=AbCdEf1234', '?utm_source=x', ''].includes(qs);
+            ok(r.status === 200 && canonOf(r.text) === 'https://ednovas.video/' && robotsOf(r.text) === 'index, follow', (qs || '无参数') + ' → canonical 首页、照常收录', [r.status, canonOf(r.text), robotsOf(r.text)]);
+            ok(isHome ? r.text.includes(homeSec) && !r.text.includes('dg-seo-foot') : r.text.includes(foot) && !r.text.includes('dg-seo-home'),
+                (qs || '无参数') + (isHome ? ' 是真首页:页底是首页片单(homeHtml)' : ' 是 SPA 的某个状态:页底是 footerHtml'));
         }
-        const ih = await get('/index.html', Object.assign({ 'User-Agent': UA.googlebot }, CANON_HOST));
-        ok(ih.status === 200 && canonOf(ih.text) === 'https://ednovas.video/', '/index.html → canonical 首页');
+        // /index.html → 301 到 /(参数原样);SW 预缓存 / 脚本取的(Sec-Fetch-Dest: empty)照旧 200
+        for (const [p, loc] of [['/index.html', '/'], ['/index.html?play=' + q('庆余年') + '&ep=2', '/?play=' + q('庆余年') + '&ep=2'], ['/index.html?s=AbCdEf1234', '/?s=AbCdEf1234']]) {
+            for (const n of ['googlebot', 'chrome']) {
+                const r = await get(p, Object.assign({ 'User-Agent': UA[n] }, CANON_HOST));
+                ok(r.status === 301 && r.headers.location === loc && /sec-fetch-dest/i.test(r.headers.vary || ''), n + ':' + p + ' → 301 ' + loc, [r.status, r.headers.location, r.headers.vary]);
+            }
+        }
+        const ihDoc = await get('/index.html', Object.assign({ 'User-Agent': UA.chrome, 'Sec-Fetch-Dest': 'document' }, CANON_HOST));
+        const ihSw = await get('/index.html', Object.assign({ 'User-Agent': UA.chrome, 'Sec-Fetch-Dest': 'empty' }, CANON_HOST));
+        ok(ihDoc.status === 301 && ihSw.status === 200 && canonOf(ihSw.text) === 'https://ednovas.video/' && /sec-fetch-dest/i.test(ihSw.headers.vary || '') && /no-store/.test(ihSw.headers['cache-control'] || ''),
+            '浏览器打开(document)301;SW 预缓存 / 脚本取(empty)照旧 200 页面(断网时 PWA 的 start_url 还能开)', [ihDoc.status, ihSw.status, ihSw.headers.vary]);
 
         const home = (await get('/', Object.assign({ 'User-Agent': UA.chrome }, CANON_HOST))).text;
         const headPart = home.slice(0, home.indexOf('</head>'));
         ok(headPart.includes('<meta name="google-site-verification" content="g-tok&quot;&lt;1&gt;">') && headPart.includes('<meta name="msvalidate.01" content="b-tok">')
             && !headPart.includes('baidu-site-verification') && !home.includes('<!--DG_SEO_VERIFY-->'), '验证 meta 换进页头(转义)、没设的不出', headPart.slice(-800));
         const appEnd = home.indexOf('<!-- 💬 <dg-comments>');
-        const foot = '<nav class="dg-seo-foot"><a href="https://ednovas.video/today">今日更新</a> $& $\' $`</nav>';
-        ok(home.includes(foot) && home.indexOf(foot) < appEnd && home.indexOf(foot) > home.indexOf('<div id="app" v-cloak>') && !home.includes('<!--DG_SEO_FOOT-->'), '页底链接换进 #app 后面的占位', home.slice(appEnd - 400, appEnd));
+        ok(home.includes(homeSec) && home.indexOf(homeSec) < appEnd && home.indexOf(homeSec) > home.indexOf('<div id="app" v-cloak>') && !home.includes('<!--DG_SEO_FOOT-->'), '首页片单换进 #app 后面的占位(原样,$& $\' 不被吃)', home.slice(appEnd - 400, appEnd));
+        ok((home.match(/<h1[\s>]/g) || []).length === 1 && home.indexOf('<h1>') > home.indexOf('<div id="app" v-cloak>'), '首页只有一个 <h1>(首页片单那个)', (home.match(/<h1[^>]*>[^<]{0,40}/g) || []));
+        const lds = ldOf(headPart);
+        ok(lds.length === 1 && lds[0] && lds[0]['@graph'][0]['@type'] === 'WebSite' && lds[0]['@graph'][0].url === 'https://ednovas.video/' && lds[0]['@graph'][0].potentialAction.target.urlTemplate === 'https://ednovas.video/?search={search_term_string}'
+            && lds[0]['@graph'][1]['@type'] === 'Organization' && headPart.indexOf('application/ld+json') > headPart.indexOf('msvalidate.01'), '页头有 WebSite + Organization 结构化数据(规范域名,在验证 meta 后面)', lds);
         ok(home.includes('<meta property="og:image" content="https://ednovas.video/icon.png">'), 'og:image = /icon.png');
 
         // 站点地址跟着 Host 换;乱填的不拼进页面
@@ -330,7 +436,8 @@ if (NM) {
             ok(brq0.headers['content-encoding'] === 'gzip', 'br;q=0 → 不发 br');
             const playBr = await get('/?play=' + q('庆余年'), Object.assign({ 'Accept-Encoding': 'br' }, H));
             const playTxt = playBr.headers['content-encoding'] === 'br' ? zlib.brotliDecompressSync(playBr.buf).toString('utf8') : playBr.text;
-            ok(canonOf(playTxt) === 'https://ednovas.video/tv/12345' && playTxt.length === plain.text.length + 'tv/12345'.length, '?play= 现压(compression),内容 = 整页换掉 canonical', [playBr.headers['content-encoding'], canonOf(playTxt)]);
+            const appPlain = await get('/?search=x', Object.assign({ 'Accept-Encoding': 'identity' }, H));
+            ok(canonOf(playTxt) === 'https://ednovas.video/tv/12345' && playTxt.length === appPlain.text.length + 'tv/12345'.length && playTxt.includes(foot), '?play= 现压(compression),内容 = SPA 状态页(页底 footerHtml)换掉 canonical', [playBr.headers['content-encoding'], canonOf(playTxt)]);
             const head = await get('/', Object.assign({ 'Accept-Encoding': 'br' }, H), 'HEAD');
             ok(head.status === 200 && head.buf.length === 0 && head.headers['content-encoding'] === 'br', 'HEAD 只回头');
         }
@@ -339,7 +446,9 @@ if (NM) {
         await sleep(20);
         fs.appendFileSync(path.join(tmp, 'public', 'index.html'), '\n<!-- changed-by-seo-wire-test -->\n');
         const after = await get('/', Object.assign({ 'Accept-Encoding': 'identity' }, H));
-        ok(after.text.includes('changed-by-seo-wire-test') && after.text.includes(foot), '改了 index.html 下一次请求就是新的(不用重启)');
+        ok(after.text.includes('changed-by-seo-wire-test') && after.text.includes(homeSec), '改了 index.html 下一次请求就是新的(不用重启)');
+        const afterApp = await get('/?list=abc', Object.assign({ 'Accept-Encoding': 'identity' }, H));
+        ok(afterApp.text.includes('changed-by-seo-wire-test') && afterApp.text.includes(foot), '…SPA 状态页那一份也是新的');
         const afterBr = await get('/', Object.assign({ 'Accept-Encoding': 'br' }, H));
         ok(!(afterBr.headers['content-encoding'] === 'br' && /-br"$/.test(afterBr.headers.etag || '') && afterBr.headers.etag === br?.headers.etag), '旧的预压版本作废');
     } catch (e) {
@@ -355,8 +464,9 @@ if (NM) {
         await startServer(tmp2);
         const r = await get('/', { 'User-Agent': UA.googlebot, 'Accept-Encoding': 'identity' });
         ok(r.status === 200 && r.text.includes('<div id="app" v-cloak>') && r.text.includes('<!--DG_SEO_FOOT-->'), 'lib/seo 加载失败:首页照常(占位注释留着)');
+        ok(ldOf(r.text).length === 1 && ldOf(r.text)[0]['@graph'][0].name === 'E视界', '…WebSite 结构化数据照样有(不靠 lib/seo)');
         const r2 = await get('/?play=' + q('庆余年'), { 'User-Agent': UA.chrome, Host: 'ednovas.video', 'X-Forwarded-Proto': 'https' });
-        ok(canonOf(r2.text) === 'https://ednovas.video/?play=' + q('庆余年'), '…?play= 的 canonical 退回 /?play=剧名', canonOf(r2.text));
+        ok(canonOf(r2.text) === 'https://ednovas.video/?play=' + q('庆余年') && robotsOf(r2.text) === 'noindex, follow', '…?play= 的 canonical 退回 /?play=剧名 + noindex', [canonOf(r2.text), robotsOf(r2.text)]);
         const sm = await get('/sitemap.xml');
         ok(sm.status === 404, '…sitemap 没有(404)', sm.status);
         ok(/\[SEO\] 模块加载失败/.test(log) && /boom from test/.test(log), '…日志里有告警', log.slice(-600));
@@ -365,6 +475,24 @@ if (NM) {
     } finally {
         await stopServer();
         fs.rmSync(tmp2, { recursive: true, force: true });
+    }
+
+    // 老版本 lib/seo(没有 homeHtml / onUrls):真首页退回 footerHtml,别的照常
+    const tmp3 = mkTmp(STUB_SEO_OLD);
+    try {
+        await startServer(tmp3);
+        ok(!STUB_SEO_OLD.includes('homeHtml(') && !STUB_SEO_OLD.includes('onUrls('), '(测试自查)老版本假模块确实没有 homeHtml / onUrls');
+        const r = await get('/', Object.assign({ 'User-Agent': UA.chrome, 'Accept-Encoding': 'identity' }, CANON_HOST));
+        ok(r.status === 200 && r.text.includes('<nav class="dg-seo-foot"><a href="https://ednovas.video/today">今日更新</a>') && !r.text.includes('dg-seo-home') && !r.text.includes('<!--DG_SEO_FOOT-->'), '老版本 lib/seo:真首页页底退回 footerHtml');
+        const sm = await get('/sitemap.xml');
+        ok(sm.status === 200 && sm.text.includes('listeners=0') && !/IndexNow\] 模块加载失败/.test(log), '…没有 onUrls 也不报错(IndexNow 照样加载)', sm.text);
+        const p = await get('/?play=' + q('庆余年'), Object.assign({ 'User-Agent': UA.googlebot }, CANON_HOST));
+        ok(canonOf(p.text) === 'https://ednovas.video/tv/12345' && robotsOf(p.text) === 'index, follow', '…?play= canonical 照旧');
+    } catch (e) {
+        ok(false, '老版本 lib/seo 场景出错:' + e.message, log.slice(-1500));
+    } finally {
+        await stopServer();
+        fs.rmSync(tmp3, { recursive: true, force: true });
     }
 }
 
@@ -389,6 +517,14 @@ console.log('⑤ index.html 页头');
     ok(appEnd > appStart && mark > appEnd && !HTML.slice(appEnd, mark).includes('<script') && !HTML.slice(appEnd, mark).includes('<div'), '页底占位紧跟在 #app 结束之后(Vue 挂载不碰它)', [appStart, appEnd, mark]);
     const canon = [...head.matchAll(/<link rel="canonical" href="([^"]*)">/g)].map(m => m[1]);
     ok(canon.length === 1 && canon[0] === 'https://ednovas.video/' && HTML.indexOf('<link rel="canonical" href="') === head.indexOf('<link rel="canonical" href="'), '只有一个 canonical,在页头(服务器换的就是它)');
+    ok(HTML.split('<meta name="robots" content="index, follow">').length === 2 && HTML.indexOf('<meta name="robots" content="index, follow">') < HTML.indexOf('<link rel="canonical"') && !/<meta name="robots"(?! content="index, follow">)/.test(HTML),
+        'robots meta 只有一个、在 canonical 前面(?play= 没落地页时服务器把它换成 noindex)');
+    ok(!/application\/ld\+json/.test(HTML), '模板里不写 JSON-LD(服务器按站点地址注入;写死在模板里 page-syntax-test 会当脚本解析)');
+    // 模板里不放 <h1>:SPA 的标题是 Vue 模板,原始 HTML 里会是「{{ item.title }}」这种字;页面的 H1 由服务器注入的首页片单给
+    ok(!/<h1[\s>]/i.test(HTML), 'index.html 模板里没有 <h1>', (HTML.match(/<h1[^>]*>[^\n]{0,60}/g) || []));
+    ok(/<div class="hero-title" v-text="item\.title"><\/div>/.test(HTML) && /<div class="video-title" role="heading" aria-level="1" v-text="currentGroup\.name"><\/div>/.test(HTML)
+        && /<div class="mag-logo" @click="goHome">[^\n]*影像周刊<\/span><\/div>/.test(HTML), '轮播标题 / 播放页标题 / 杂志刊头:同 class 的 div(播放页标题保留 heading 语义),原始 HTML 里没有 {{ }} 标题');
+    ok(!/(?:^|[^:\w-])alt="[^"]*(?:\|\||&&|\b[a-z_]\w*\.[a-z_]\w*)[^"]*"/i.test(HTML), 'alt 没有写成字面字符串的表达式(要用 :alt 绑定)', (HTML.match(/[^:]alt="[^"]*\.[^"]*"/g) || []).slice(0, 5));
 }
 
 console.log(fail ? `\nFAILED: ${pass} passed, ${fail} failed` : `\nALL PASSED: ${pass} passed, 0 failed`);

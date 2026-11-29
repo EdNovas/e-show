@@ -9,7 +9,12 @@
 //     改了首页立刻换(预压的 br / gzip 也作废);匿名播放计数 + 每 IP 上限;访客去重;机场 / 密码 / 扫码登录各记一次、会话恢复不算;
 //     重启后设置还在(非 Windows 再验:退出时计数写进库)
 //  ⑤ 真服务器端到端(没 sqlite):设置只在内存、照样能开关,重启回到环境变量;没配 ADMIN_TOKEN 后台一律 403
-// 改 lib/site-settings、lib/traffic-stats、server.js 的「开放 / SEO」一节 / openAccessOn / 访客和登录计数后必跑。
+//  ⑥ lib/seo-indexnow(离线,假时钟 + 假 POST):只给公网域名交、密钥(INDEXNOW_KEY / 自动生成存 site_settings)、收地址(只收本站、去重、上限)、
+//     每 5 分钟最多一次 / 一次 ≤ batchMax / 每天 ≤ dailyMax、列表页每天一次、429 / 5xx / 网络错退避重交、403 一小时后重交、400 / 422 丢掉、
+//     状态存 site_settings(重启后接着守间隔)、关着(INDEXNOW_DISABLE / Vercel)不收不交、status() 形状
+//  ⑦ 下架接口端到端(lib/seo 换成按合约写的假模块):要令牌、网址 / tv/123 / movie:456 / TMDB 网址 / 分集页网址都认、认不出 400、
+//     传给 seo.block / unblock 的参数、GET 原样回 seo.blocked()、模块抛错 500、首页整页缓存作废、服务器订阅了 seo.onUrls;IndexNow 密钥文件路由
+// 改 lib/site-settings、lib/traffic-stats、lib/seo-indexnow、server.js 的「开放 / SEO」一节 / 下架接口 / openAccessOn / 访客和登录计数后必跑。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -254,14 +259,30 @@ console.log('③ server.js 接线');
     ok(/siteSettings\.onChange\(\(k\) => \{ if \(\/\^verify_\/\.test\(k\)\) _spaCache\.hosts\.clear\(\); \}\);/.test(SJ) && /_spaBuild\(_spaCache\.tpl, siteUrl, foot, seoVerifyCodes\(\)\)/.test(SJ), '首页整页缓存按生效的验证码做,验证码一变就作废');
     ok(SJ.indexOf("require('./lib/site-settings')") > SJ.indexOf('const REQ_DB_OK = ') && SJ.indexOf("require('./lib/traffic-stats')") > SJ.indexOf('const REQ_DB_OK = '), '两个模块在 REQ_DB_OK 定义之后创建(构造时就能读库)');
     ok(!/site-settings|traffic-stats|\/api\/admin\/growth|anon-play/.test(AJ), 'Vercel 那份(api/index.js)没有这些(开放访问在那边只看环境变量)');
+    // 🚫 下架接口 / 🔔 IndexNow
+    const bg = route("app.get('/api/admin/seo/block', (req, res) => {"), bp = route("app.post('/api/admin/seo/block', async (req, res) => {");
+    ok(!!bg && !!bp && bg.indexOf(guard) > 0 && bg.indexOf(guard) < bg.indexOf('seo.blocked()') && bp.indexOf(guard) > 0 && bp.indexOf(guard) < bp.indexOf('seo.block('), '下架两个接口都先验 ADMIN_TOKEN');
+    ok(/_spaCache\.hosts\.clear\(\);/.test(bp) && /indexNow\.addPaths\(\['\/' \+ t\.type \+ '\/' \+ t\.id\]\)/.test(bp), '下架 / 恢复后:首页整页缓存作废、落地页交给 IndexNow');
+    const iIn = SJ.indexOf("require('./lib/seo-indexnow')"), iSeo = SJ.indexOf("require('./lib/seo')"), iKey = SJ.indexOf("app.get(/^\\/([A-Za-z0-9-]{8,128})\\.txt$/"), iStatic = SJ.indexOf("app.use(express.static('public', {");
+    ok(iIn > iSeo && iSeo > 0 && iKey > 0 && iKey < iStatic, 'IndexNow 在 lib/seo 之后创建(要订阅 onUrls);密钥文件路由在静态文件前面', [iSeo, iIn, iKey, iStatic]);
+    const inSec = SJ.slice(iIn - 400, SJ.indexOf('\n} catch (e) {', iIn) + 120);
+    ok(/disabled: envFlag\('INDEXNOW_DISABLE'\) \? 'env' : process\.env\.VERCEL \? 'vercel' : ''/.test(inSec) && /if \(!process\.env\.VERCEL\) indexNow\.start\(\);/.test(inSec)
+        && /seo\.onUrls\(\(urls\) => \{ if \(indexNow\) indexNow\.add\(urls\); \}\)/.test(inSec) && /indexNow = null; \}/.test(inSec) && /validateStatus: \(\) => true/.test(inSec), 'IndexNow:INDEXNOW_DISABLE(envFlag)/ Vercel 关、包在 try 里、订阅 seo.onUrls、HTTP 错误不抛', inSec.slice(0, 300));
+    ok(!/seo-indexnow|indexnow/i.test(AJ), 'Vercel 那份没有 IndexNow');
 }
 
 console.log('④ 真服务器端到端(sqlite)');
 const NODE_PATH = [path.join(ROOT, 'node_modules'), process.env.NODE_PATH || ''].filter(Boolean).join(path.delimiter);
-function mkTmp() {
+// seoStub:给了就把 lib/seo 换成这段源码(⑦ 用按合约写的假模块验下架接口)
+function mkTmp(seoStub) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dg-growth-'));
     fs.copyFileSync(path.join(ROOT, 'server.js'), path.join(tmp, 'server.js'));
     fs.cpSync(path.join(ROOT, 'lib'), path.join(tmp, 'lib'), { recursive: true });
+    if (seoStub) {
+        fs.rmSync(path.join(tmp, 'lib', 'seo'), { recursive: true, force: true });
+        fs.mkdirSync(path.join(tmp, 'lib', 'seo'), { recursive: true });
+        fs.writeFileSync(path.join(tmp, 'lib', 'seo', 'index.js'), seoStub);
+    }
     for (const f of ['db.template.json', 'package.json']) if (fs.existsSync(path.join(ROOT, f))) fs.copyFileSync(path.join(ROOT, f), path.join(tmp, f));
     fs.mkdirSync(path.join(tmp, 'public', 'tv'), { recursive: true });
     for (const f of ['index.html', 'tv/index.html', 'robots.txt']) if (fs.existsSync(path.join(ROOT, 'public', f))) fs.copyFileSync(path.join(ROOT, 'public', f), path.join(tmp, 'public', f));
@@ -337,8 +358,19 @@ const admSet = (X, body) => req(X, 'POST', '/api/admin/growth/settings', body, {
 const today = async (X) => (await admGet(X)).j.traffic.today;
 const as = (ip, ua) => ({ 'x-real-ip': ip, 'user-agent': ua || UA1 });
 // 合约里回包的形状(值另外验)
+const IN_KEYS = ['enabled', 'reason', 'host', 'key', 'keySource', 'keyFile', 'endpoint', 'queued', 'today', 'total', 'dropped', 'last', 'lastOkAt', 'nextAt', 'hubsDay', 'started'];
+// IndexNow 的 status() 形状(lib/seo-indexnow;后台「开放 / SEO」页读)
+function inShapeOk(n) {
+    if (!n || !same(Object.keys(n), IN_KEYS)) return 'keys';
+    if (typeof n.enabled !== 'boolean' || typeof n.started !== 'boolean' || !['', 'env', 'vercel', 'nosite', 'host', 'nopost'].includes(n.reason)) return 'flags';
+    if (!/^[A-Za-z0-9-]{8,128}$/.test(n.key) || !['env', 'settings', 'memory'].includes(n.keySource) || !n.keyFile.endsWith('/' + n.key + '.txt')) return 'key';
+    if (!same(Object.keys(n.today), ['day', 'sent', 'max']) || !['queued', 'total', 'dropped', 'lastOkAt', 'nextAt'].every(k => Number.isInteger(n[k]) && n[k] >= 0)) return 'nums';
+    if (n.last !== null && !same(Object.keys(n.last), ['at', 'status', 'n', 'ok', 'msg'])) return 'last';
+    return '';
+}
 function stateShapeOk(s) {
-    if (!s || !same(Object.keys(s), ['openAccess', 'verify', 'siteUrl', 'seo', 'traffic'])) return 'top';
+    if (!s || !same(Object.keys(s), ['openAccess', 'verify', 'siteUrl', 'seo', 'traffic', 'indexnow'])) return 'top';
+    if (s.indexnow !== null && inShapeOk(s.indexnow)) return 'indexnow:' + inShapeOk(s.indexnow);
     if (!same(Object.keys(s.openAccess), ['effective', 'env', 'override', 'accounts']) || !['effective', 'env', 'accounts'].every(k => typeof s.openAccess[k] === 'boolean')
         || !(s.openAccess.override === null || typeof s.openAccess.override === 'boolean')) return 'openAccess';
     if (!same(Object.keys(s.verify), ['google', 'bing', 'baidu', 'fromEnv']) || !['google', 'bing', 'baidu'].every(k => typeof s.verify[k] === 'string')
@@ -367,6 +399,33 @@ else {
         ok(same(s0.verify, { google: '', bing: 'bing-env', baidu: '', fromEnv: { google: false, bing: true, baidu: false } }), '验证码:没填后台就是环境变量的(fromEnv)', s0.verify);
         ok(s0.siteUrl === 'https://growth.example.test', 'siteUrl = SITE_URL 去掉结尾斜杠', s0.siteUrl);
         ok(s0.seo && typeof s0.seo.enabled === 'boolean', 'seo = lib/seo 的 status() 原样', s0.seo);
+        // 🔔 IndexNow:SITE_URL 是 .test 保留域名 → 不提交,但密钥照样生成、存进库、/<key>.txt 照回
+        const in0 = s0.indexnow;
+        ok(in0 && !inShapeOk(in0) && in0.enabled === false && in0.reason === 'host' && in0.host === 'growth.example.test' && /^[0-9a-f]{32}$/.test(in0.key) && in0.keySource === 'settings'
+            && in0.keyFile === 'https://growth.example.test/' + in0.key + '.txt' && in0.queued === 0 && in0.last === null, 'IndexNow:保留域名不提交;自动生成 32 位密钥存进库;密钥文件地址在 SITE_URL 上', in0);
+        const kf = await req(X, 'GET', '/' + (in0 && in0.key) + '.txt');
+        ok(kf.status === 200 && kf.text === in0.key && /^text\/plain/.test(kf.headers.get('content-type') || '') && /utf-8/i.test(kf.headers.get('content-type') || ''), '/<key>.txt 回密钥本身(text/plain; utf-8)', [kf.status, kf.text, kf.headers.get('content-type')]);
+        const kf2 = await req(X, 'GET', '/' + (in0 && in0.key.replace(/^./, c => c === 'a' ? 'b' : 'a')) + '.txt'), rb = await req(X, 'GET', '/robots.txt');
+        ok(kf2.status === 404 && rb.status === 200 && /Sitemap:/.test(rb.text), '…别的 .txt 照常(不是密钥 → 404,robots.txt 不受影响)', [kf2.status, rb.status]);
+        ok(/\[IndexNow\] 不提交\(SITE_URL 不是公网域名\),密钥文件 https:\/\/growth\.example\.test\/[0-9a-f]{32}\.txt/.test(X.log()), '…启动日志写明不提交的原因', X.log().slice(-1500));
+        // 🚫 下架:真 lib/seo 有 block() 才做往返(没有 = 503,后台显示「用不了」)
+        const g0 = await req(X, 'GET', '/api/admin/seo/block'), g1 = await req(X, 'POST', '/api/admin/seo/block', { action: 'block', url_or_id: 'tv/1399' });
+        ok(g0.status === 403 && g1.status === 403, '下架接口没令牌 403', [g0.status, g1.status]);
+        const gl = await req(X, 'GET', '/api/admin/seo/block', null, { 'x-admin-token': ADM });
+        if (gl.status === 503) {
+            ok(/SEO 模块没加载/.test(gl.j && gl.j.error), 'lib/seo 还没有 block():下架接口 503 + 说明', gl.j);
+            console.log('  (这一版 lib/seo 还没有 block() / unblock() / blocked(),真模块的下架往返跳过;⑦ 用假模块验了接口)');
+        } else {
+            ok(gl.status === 200 && Array.isArray(gl.j), 'GET 下架列表 = 数组', gl.text.slice(0, 200));
+            const b1 = await req(X, 'POST', '/api/admin/seo/block', { action: 'block', url_or_id: 'https://growth.example.test/tv/1399', reason: '测试投诉' }, { 'x-admin-token': ADM });
+            ok(b1.status === 200 && b1.j.ok === true && b1.j.type === 'tv' && b1.j.id === 1399 && b1.j.items.some(x => x.type === 'tv' && +x.id === 1399 && x.reason === '测试投诉'), '真 lib/seo:下架 tv/1399 → 列表里有', b1.j);
+            const lp = await req(X, 'GET', '/tv/1399');
+            ok(lp.status === 410 && /noindex/.test(lp.text), '…落地页 410 + noindex', [lp.status, lp.text.slice(0, 200)]);
+            const sb = (await admGet(X)).j.seo;
+            ok(sb && sb.blocked === 1, '…status() 的 blocked = 1', sb);
+            const b2 = await req(X, 'POST', '/api/admin/seo/block', { action: 'unblock', url_or_id: 'tv/1399' }, { 'x-admin-token': ADM });
+            ok(b2.status === 200 && !b2.j.items.some(x => +x.id === 1399) && (await req(X, 'GET', '/tv/1399')).status !== 410, '…恢复后列表里没了、不再 410', b2.j);
+        }
         ok(s0.traffic.days.length === 30 && s0.traffic.today.day === cnToday(), '流量:最近 30 天,今天在最前');
         ok((await admGet(X)).headers.get('cache-control') === 'no-store', '后台回包不缓存');
         ok((await req(X, 'GET', '/api/auth/check')).text === CLOSED_PW, '没开:/api/auth/check 老回包');
@@ -471,6 +530,7 @@ else {
         const s8 = (await admGet(X)).j;
         ok(same(s8.openAccess, { effective: true, env: false, override: true, accounts: true }) && s8.verify.google === 'g-keep', '…设置读得回来', s8.openAccess);
         ok((await req(X, 'GET', '/api/auth/check')).text === OPEN_PW && (await home()).includes('content="g-keep"'), '…/api/auth/check 和首页验证码照后台的');
+        ok(s8.indexnow && s8.indexnow.key === s0.indexnow.key && s8.indexnow.keySource === 'settings' && (await req(X, 'GET', '/' + s0.indexnow.key + '.txt')).text === s0.indexnow.key, '…IndexNow 密钥没换(存在库里)', s8.indexnow);
         if (process.platform !== 'win32') {
             const t8 = s8.traffic.today;
             ok(t8.anonPlays === before.anonPlays && t8.loginsPwd === before.loginsPwd && t8.loginsV2b === before.loginsV2b && t8.loginsQr === before.loginsQr && t8.visitors >= before.visitors,
@@ -494,6 +554,8 @@ console.log('⑤ 真服务器端到端(没 sqlite / 没配 ADMIN_TOKEN)');
         const s0 = (await admGet(X)).j;
         ok(!stateShapeOk(s0) && same(s0.openAccess, { effective: true, env: true, override: null, accounts: true }), '没 sqlite:照样回完整现状;环境变量开着', s0 && s0.openAccess);
         ok(s0.siteUrl === X.base, 'siteUrl:没设 SITE_URL 就按请求的站点地址', s0.siteUrl);
+        ok(s0.indexnow && s0.indexnow.enabled === false && s0.indexnow.reason === 'nosite' && s0.indexnow.keySource === 'memory' && s0.indexnow.keyFile === '/' + s0.indexnow.key + '.txt'
+            && (await req(X, 'GET', '/' + s0.indexnow.key + '.txt')).text === s0.indexnow.key, 'IndexNow:没设 SITE_URL 不提交;没 sqlite 密钥只在内存(照样回密钥文件)', s0.indexnow);
         await req(X, 'POST', '/api/stats/anon-play', {}, as('198.51.100.1'));
         ok((await today(X)).anonPlays === 1, '开着:匿名播放算(只在内存)');
         const s1 = (await admSet(X, { openAccess: false })).j;
@@ -509,7 +571,157 @@ console.log('⑤ 真服务器端到端(没 sqlite / 没配 ADMIN_TOKEN)');
         X = await start(tmp, { CACHE_TYPE: 'memory', ADMIN_TOKEN: '' });
         const a = await req(X, 'GET', '/api/admin/growth', null, { 'x-admin-token': ADM }), b = await req(X, 'POST', '/api/admin/growth/settings', { openAccess: true }, { 'x-admin-token': '' });
         ok(a.status === 403 && b.status === 403, '没配 ADMIN_TOKEN:后台一律 403');
+        const c = await req(X, 'GET', '/api/admin/seo/block', null, { 'x-admin-token': ADM }), d = await req(X, 'POST', '/api/admin/seo/block', { action: 'block', url_or_id: 'tv/1' }, { 'x-admin-token': '' });
+        ok(c.status === 403 && d.status === 403, '…下架接口也 403', [c.status, d.status]);
         ok((await req(X, 'POST', '/api/stats/anon-play', {})).status === 204, '匿名播放接口照样 204');
+        await stop(X); X = null;
+    } catch (e) {
+        ok(false, '端到端跑不起来: ' + String(e && e.stack || e).slice(0, 1200));
+        if (X) { try { await stop(X); } catch (e2) { } }
+    }
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { }
+}
+
+console.log('⑥ lib/seo-indexnow(离线)');
+{
+    const { createIndexNow, parseSite, DEF, KEY_RE } = require(path.join(ROOT, 'lib/seo-indexnow/index.js'));
+    const { createSiteSettings } = require(path.join(ROOT, 'lib/site-settings/index.js'));
+    ok(DEF.endpoint === 'https://api.indexnow.org/indexnow' && DEF.minGapMs === 300e3 && DEF.batchMax === 10000 && DEF.dailyMax === 10000 && DEF.firstDelayMs === 120e3, '默认:api.indexnow.org、5 分钟一次、一次 / 每天 ≤ 10000、启动 2 分钟后');
+    const ps = (s) => { const p = parseSite(s); return p.ok ? p.site + '|' + p.host : p.reason; };
+    ok(ps(' https://E.Show/x ') === 'https://e.show|e.show' && ['http://localhost:3000', 'https://127.0.0.1', 'https://e.show:8443', 'https://growth.example.test', 'https://nas.local', 'https://u:p@e.show'].every(s => ps(s) === 'host')
+        && ['', 'e.show', 'ftp://e.show', null].every(s => ps(s) === 'nosite'), '只替公网域名交;本机 / IP / 带端口 / 保留域名 / 带账号 = host,没设 / 不是网址 = nosite');
+    // 假时钟 + 假 POST(按 replies 顺序回状态;'throw' = 网络错)
+    function mk(o) {
+        o = o || {};
+        const X = { T: o.T || Date.parse('2026-11-28T03:00:00Z'), calls: [], replies: (o.replies || []).slice(), logs: [] };
+        X.m = createIndexNow(Object.assign({
+            siteUrl: () => o.site === undefined ? 'https://e.show' : o.site, now: () => X.T, log: (...a) => X.logs.push(a.join(' ')),
+            post: async (url, body, opt) => { X.calls.push({ url, body: JSON.parse(JSON.stringify(body)), opt }); const r = X.replies.length ? X.replies.shift() : 200; if (r === 'throw') throw new Error('ECONNRESET'); return { status: r }; }
+        }, o.deps || {}));
+        return X;
+    }
+    const st = (X) => X.m.status();
+    ok(mk({ deps: { envKey: ' my-key-1234 ' } }).m.status().keySource === 'env' && mk({ deps: { envKey: ' my-key-1234 ' } }).m.keyFile() === 'https://e.show/my-key-1234.txt', 'INDEXNOW_KEY 合格就用它');
+    const e2 = mk({ deps: { envKey: 'bad key!', settings: createSiteSettings({ db: () => null }) } });
+    ok(/^[0-9a-f]{32}$/.test(e2.m.key()) && st(e2).keySource === 'memory' && e2.logs.some(l => /INDEXNOW_KEY 格式不对/.test(l)) && !KEY_RE.test('a'.repeat(7)) && !KEY_RE.test('a_bcdefgh'), '不合格 → 自动生成(记日志);没 sqlite = memory');
+    if (Database) {
+        const d = new Database(':memory:'), s1 = createSiteSettings({ db: () => d }), kk = mk({ deps: { settings: s1 } }).m.key();
+        ok(s1.get('indexnow_key') === kk && mk({ deps: { settings: createSiteSettings({ db: () => d }) } }).m.status().keySource === 'settings'
+            && mk({ deps: { settings: createSiteSettings({ db: () => d }) } }).m.key() === kk, '生成的密钥存进 site_settings,"重启"读回同一个');
+    }
+    const A = mk({ deps: { opts: { queueMax: 4 } } });
+    ok(A.m.add(['https://e.show/tv/1', 'https://e.show/tv/1#x', 'http://E.SHOW/tv/2', 'https://x.com/tv/3', 'https://sub.e.show/tv/4', 'https://u:p@e.show/tv/5', 'javascript:alert(1)', 7, null]) === 2
+        && A.m.add('https://e.show/tv/9') === 0 && A.m.addPaths(['/tv/9', '//evil.com/x', 'tv/10']) === 1 && A.m.addPaths(['/a', '/b', '/c']) === 3 && st(A).queued === 4, 'add 只收本站 http(s)、去 #、去重;addPaths 只收 / 开头;队列有上限');
+    // 第一次:新地址 + 今天的列表页;5 分钟内不再交;北京时间换天列表页再交一次
+    const B = mk();
+    B.m.add(['https://e.show/tv/1']);
+    await B.m.tick();
+    const c0 = B.calls[0];
+    ok(c0 && c0.url === DEF.endpoint && same(Object.keys(c0.body), ['host', 'key', 'keyLocation', 'urlList']) && c0.body.host === 'e.show' && c0.body.keyLocation === 'https://e.show/' + B.m.key() + '.txt'
+        && same(c0.body.urlList, ['https://e.show/tv/1', 'https://e.show/', 'https://e.show/today', 'https://e.show/category/tv', 'https://e.show/category/movie', 'https://e.show/category/anime', 'https://e.show/category/variety']),
+        'POST { host, key, keyLocation, urlList }:新地址在前,当天第一次带上列表页', c0);
+    ok(st(B).today.sent === 7 && st(B).last.ok && st(B).nextAt === B.T + 300e3, '成功:记今天交了几条,下次最早 5 分钟后', st(B));
+    B.m.add(['https://e.show/tv/2']); B.T += 299e3;
+    const g1 = await B.m.tick(); B.T += 1e3; const g2 = await B.m.tick();
+    B.T = Date.parse('2026-11-28T16:00:30Z'); await B.m.tick();
+    ok(!g1 && g2 && same(B.calls[1].body.urlList, ['https://e.show/tv/2']) && B.calls[2].body.urlList.length === 6 && st(B).today.day === '2026-11-29' && st(B).today.sent === 6, '5 分钟内不交;北京时间第二天列表页再交、数从 0 算');
+    const C = mk({ deps: { opts: { batchMax: 3, dailyMax: 7 }, hubs: () => [] } });
+    for (let i = 1; i <= 10; i++) C.m.add(['https://e.show/tv/' + i]);
+    for (let i = 0; i < 4; i++) { await C.m.tick(); C.T += 300e3; }
+    ok(same(C.calls.map(c => c.body.urlList.length), [3, 3, 1]) && st(C).queued === 3, '一次 ≤ batchMax、每天 ≤ dailyMax(剩下的明天交)');
+    // 失败:429 / 5xx / 网络错 → 放回队首、退避 10 分钟起翻倍(≤ 1 小时),成功后归零;403 放回 1 小时后再交;422 / 400 丢掉;202 算成功
+    const D = mk({ replies: [429, 503, 'throw', 'throw', 200, 403, 422, 202], deps: { hubs: () => [] } });
+    D.m.add(['https://e.show/tv/1']);
+    const gaps = [], codes = [];
+    for (let i = 0; i < 5; i++) { await D.m.tick(); gaps.push((st(D).nextAt - D.T) / 60e3); codes.push(st(D).last.status); if (i === 0) D.m.add(['https://e.show/tv/2']); D.T = st(D).nextAt; }
+    ok(same(gaps, [10, 20, 40, 60, 5]) && same(codes, [429, 503, 0, 0, 200]) && same(D.calls[1].body.urlList, ['https://e.show/tv/1', 'https://e.show/tv/2']) && D.logs.some(l => /ECONNRESET/.test(l)) && st(D).today.sent === 2 && st(D).queued === 0,
+        '429 / 503 / 网络错:放回队首、退避 10→20→40→60 分钟;成功后回到 5 分钟', [gaps, codes]);
+    D.m.add(['https://e.show/tv/3']); await D.m.tick();
+    ok(st(D).last.status === 403 && st(D).queued === 1 && st(D).nextAt === D.T + 3600e3 && D.logs.some(l => /403/.test(l) && /\.txt/.test(l)), '403:放回去、1 小时后再交,日志提示看密钥文件');
+    D.T += 3600e3; await D.m.tick();
+    D.m.add(['https://e.show/tv/4']); D.T += 300e3; await D.m.tick();
+    ok(st(D).dropped === 1 && st(D).last.status === 202 && st(D).last.ok && st(D).today.sent === 3, '422:这批丢掉;202 算成功', st(D));
+    let release;
+    const slow = createIndexNow({ siteUrl: () => 'https://e.show', hubs: () => [], post: () => new Promise(r => { release = () => r({ status: 200 }); }) });
+    slow.add(['https://e.show/tv/1']);
+    const p1 = slow.tick(), p2 = await slow.tick();
+    release(); await p1;
+    ok(p2 === false && slow.status().today.sent === 1, '提交还没回来时不并发');
+    // 状态存 site_settings:重启后接着守间隔 / 今天的数;存坏了不当真
+    const mem = createSiteSettings({ db: () => null });
+    const G = mk({ deps: { settings: mem, hubs: () => [] } });
+    G.m.add(['https://e.show/tv/1']); await G.m.tick();
+    const G2 = mk({ T: G.T + 60e3, deps: { settings: mem, hubs: () => [] } });
+    G2.m.add(['https://e.show/tv/2']);
+    const r1 = await G2.m.tick(); G2.T += 240e3; const r2 = await G2.m.tick();
+    mem.set('indexnow_state', '{"nextAt":99999999999999,"sent":"x"}');
+    const G3 = mk({ T: G.T, deps: { settings: mem } });
+    ok(!r1 && r2 && st(G2).today.sent === 2 && G2.m.key() === G.m.key() && st(G3).nextAt === G.T + 300e3 && st(G3).today.sent === 0, '"重启"后接着守 5 分钟、今天的数接着算、密钥不变;存的状态坏了不当真');
+    // 关着 / 不能交:不收不交,密钥照有
+    for (const [o, why] of [[{ deps: { disabled: 'env' } }, 'env'], [{ deps: { disabled: 'vercel' } }, 'vercel'], [{ site: '' }, 'nosite'], [{ site: 'http://localhost:3000' }, 'host']]) {
+        const H = mk(o);
+        const n = H.m.add(['https://e.show/tv/1']) + H.m.addPaths(['/tv/2']), t = await H.m.tick();
+        ok(n === 0 && !t && !H.calls.length && st(H).reason === why && !st(H).enabled && !inShapeOk(st(H)), '不提交(' + why + '):不收不交、照样有密钥', st(H));
+    }
+    const S = mk({ deps: { hubs: () => [] } });
+    S.m.add(['https://e.show/tv/1']); S.m.start();
+    const started = st(S).started && !S.calls.length;
+    S.m.stop();
+    ok(started && !st(S).started && await S.m.tick() === false && !inShapeOk(st(B)), 'start() 不马上交(2 分钟后);stop() 后不再交;status() 形状');
+}
+
+console.log('⑦ 下架接口端到端(假 lib/seo)');
+{
+    const STUB = String.raw`// 测试用假 lib/seo:按合约实现 block / unblock / blocked / homeHtml / onUrls
+module.exports = function createSeo() {
+    const calls = [], list = [];
+    let listeners = 0, homeN = 0, fail = '';
+    return {
+        install(app) {
+            app.get('/__stub/seo', (req, res) => res.json({ calls, listeners, homeN }));
+            app.get('/__stub/fail', (req, res) => { fail = String(req.query.m || ''); res.json({}); });
+        },
+        canonicalForPlaySync() { return null; }, footerHtml() { return ''; }, start() { }, stop() { },
+        homeHtml() { homeN++; return '<section class="dg-seo-home"><h1>E视界</h1>下架:' + list.map((b) => b.type + '/' + b.id).join(',') + '</section>'; },
+        onUrls(fn) { if (typeof fn === 'function') listeners++; },
+        block(o) { calls.push(['block', o]); if (fail) throw new Error(fail); if (!list.some((x) => x.type === o.type && x.id === o.id)) list.unshift({ type: o.type, id: o.id, name: '剧' + o.id, reason: o.reason, at: 1 }); return { ok: true }; },
+        unblock(o) { calls.push(['unblock', o]); const i = list.findIndex((x) => x.type === o.type && x.id === o.id); if (i >= 0) list.splice(i, 1); return { ok: true }; },
+        blocked() { return list.map((x) => Object.assign({}, x)); },
+        status() { return { enabled: true, blocked: list.length }; }
+    };
+};
+`;
+    const tmp = mkTmp(STUB);
+    let X = null;
+    try {
+        X = await start(tmp, { CACHE_TYPE: 'memory', ADMIN_TOKEN: ADM });
+        const H = { 'x-admin-token': ADM };
+        const post = (body) => req(X, 'POST', '/api/admin/seo/block', body, H);
+        const stub = async () => (await req(X, 'GET', '/__stub/seo')).j;
+        const n0 = await req(X, 'GET', '/api/admin/seo/block'), n1 = await req(X, 'POST', '/api/admin/seo/block', { action: 'block', url_or_id: 'tv/1' }, { 'x-admin-token': 'wrong' });
+        const g0 = await req(X, 'GET', '/api/admin/seo/block', null, H);
+        ok((await stub()).listeners === 1 && n0.status === 403 && n1.status === 403 && !(await stub()).calls.length && g0.status === 200 && same(g0.j, []) && g0.headers.get('cache-control') === 'no-store',
+            '订阅了 seo.onUrls;没令牌 403(不调 seo);GET = seo.blocked() 原样、不缓存');
+        await req(X, 'GET', '/'); await req(X, 'GET', '/');
+        const homeN0 = (await stub()).homeN;
+        const goods = [['https://e.show/tv/123', 'tv', 123], ['/movie/456/', 'movie', 456], ['movie:457', 'movie', 457], [' TV/77 ', 'tv', 77],
+            ['https://www.themoviedb.org/tv/1399-game-of-thrones', 'tv', 1399], ['/tv/125/2/5', 'tv', 125], ['https://e.show/tv/126/season/2?x=1#y', 'tv', 126]];
+        const got = [];
+        for (const [u, type, id] of goods) { const r = await post({ action: 'block', url_or_id: u, reason: '  版权方\n投诉 ' }); got.push(r.status === 200 && r.j.ok === true && r.j.type === type && r.j.id === id && r.j.items.some(x => x.type === type && x.id === id)); }
+        ok(got.every(Boolean) && same((await stub()).calls[0], ['block', { type: 'tv', id: 123, reason: '版权方 投诉' }]), '落地页网址 / movie/456/ / movie:457 / 大写 / TMDB 网址 / 分集页 / 季页 → 整部片下架;seo.block({ type, id, reason })', got);
+        const home = (await req(X, 'GET', '/')).text;
+        ok((await stub()).homeN > homeN0 && home.includes('下架:tv/126,tv/125,tv/1399'), '下架后首页整页缓存作废(马上重新问 homeHtml)');
+        const br = [];
+        for (const u of ['abc', 'tv/0', 'person/1', '', 'tv/1234567890', 'https://e.show/tv/12/3/4/5', 'ftp://e.show/tv/1', 123, { a: 1 }]) br.push((await post({ action: 'block', url_or_id: u })).status);
+        for (const b of [{ action: 'delete', url_or_id: 'tv/1' }, { url_or_id: 'tv/1' }, { action: 'block', url_or_id: 'tv/1', reason: 5 }]) br.push((await post(b)).status);
+        ok(br.every(s => s === 400) && (await stub()).calls.length === goods.length && /认不出是哪部片/.test((await post({ action: 'block', url_or_id: 'abc' })).j.error), '认不出 / action 不对 / reason 不是字符串 → 400(带说明),不调 seo', br);
+        await post({ action: 'block', url_or_id: 'tv/9', reason: '长'.repeat(300) });
+        const u1 = await post({ action: 'unblock', url_or_id: 'https://e.show/tv/123' });
+        ok((await stub()).calls.slice(-2)[0][1].reason.length === 200 && u1.status === 200 && !u1.j.items.some(x => x.id === 123) && same((await stub()).calls.slice(-1)[0], ['unblock', { type: 'tv', id: 123 }]), 'reason ≤ 200 字;恢复 = seo.unblock({ type, id }),回恢复后的列表');
+        await req(X, 'GET', '/__stub/fail?m=' + encodeURIComponent('库坏了'));
+        const f1 = await post({ action: 'block', url_or_id: 'tv/5' });
+        ok(f1.status === 500 && f1.j.error === '库坏了' && (await admGet(X)).j.seo.blocked === goods.length, 'seo.block 抛错 → 500 + 原因;现状里 seo.blocked 跟着 status()');
+        ok(/\[SEO\] 站长下架了 tv\/123/.test(X.log()) && /\[SEO\] 站长恢复了 tv\/123/.test(X.log()) && !/版权方/.test(X.log()), '日志写下架 / 恢复了哪部(不写原因)');
         await stop(X); X = null;
     } catch (e) {
         ok(false, '端到端跑不起来: ' + String(e && e.stack || e).slice(0, 1200));

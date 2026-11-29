@@ -312,6 +312,8 @@
         .tbl.gr-tbl th, .tbl.gr-tbl td.num { white-space: normal; }   /* 手机上表头 / 登录明细可以折行,少横向滚 */
         .gr-tbl td .muted { font-size: 12px; margin-left: 2px; white-space: nowrap; }
         .gr-tbl tr.gr-today td { background: rgba(255, 255, 255, .03); }
+        .gr-blk td { vertical-align: top; }
+        .gr-blk .gr-blk-id { font-size: 12px; margin-top: 2px; }
 
         /* 📈 图表 */
         .chart-cap { font-size: 12px; color: var(--text-2); margin: 6px 0 2px; }
@@ -1083,6 +1085,64 @@
                                             <button type="button" class="btn" :disabled="gr.busy || !grVerifyDirty" @click="grSaveVerify">{{ gr.busy ? '保存中…' : '保存' }}</button>
                                             <span class="muted" style="font-size:12.5px;flex:1 1 220px">清空 = 改用 .env 里的(没写就不加)。粘整行 &lt;meta …&gt; 也行，会自动取出 content 里那串；多个用英文逗号隔开</span>
                                         </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="grid-2">
+                                <div class="col">
+                                    <!-- 🔔 IndexNow:新页面几分钟内告诉必应等 -->
+                                    <div class="panel">
+                                        <div class="panel-h"><h2>IndexNow</h2><span class="muted">新出 / 更新了的页面几分钟内告诉必应、Yandex 等；Google 不参加，靠站点地图</span></div>
+                                        <p v-if="!gr.data.indexnow" class="empty-s">IndexNow 没启用(服务器还没升级到这一版，或模块加载失败)</p>
+                                        <template v-else>
+                                            <div class="gr-state" :class="gr.data.indexnow.enabled ? 'on' : 'off'">{{ grInBig }}</div>
+                                            <div class="kpis gr-seo">
+                                                <div v-for="c in grInCards" :key="c.k" class="kpi" :class="{ warn: c.warn }"><div class="k-l">{{ c.label }}</div><div class="k-v sm" :title="c.title || null">{{ c.value }}</div><div class="k-s">{{ c.sub }}</div></div>
+                                            </div>
+                                            <div class="gr-field" style="margin-top:12px">
+                                                <label>密钥<span class="badge b-unk">{{ grInKeySrc }}</span></label>
+                                                <div class="toolbar"><code class="wrapany">{{ gr.data.indexnow.key }}</code><button type="button" class="btn btn-xs btn-ghost" @click="copy(gr.data.indexnow.key, '密钥')">复制</button></div>
+                                                <span class="muted gr-hint">密钥文件 <a v-if="safeHref(gr.data.indexnow.keyFile)" :href="safeHref(gr.data.indexnow.keyFile)" target="_blank" rel="noopener">{{ gr.data.indexnow.keyFile }} ↗</a><span v-else class="wrapany">{{ gr.data.indexnow.keyFile }}</span>。每次提交都带着它的地址，必应自己来核对，站长平台里不用再填；换密钥改 .env 的 <code>INDEXNOW_KEY</code>。</span>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </div>
+                                <div class="col">
+                                    <!-- 🚫 下架(版权投诉) -->
+                                    <div class="panel">
+                                        <div class="panel-h"><h2>下架(版权投诉)</h2><span class="muted">落地页改回 410，从站点地图、列表页、首页里拿掉，也不会再自动收录</span></div>
+                                        <p v-if="gb.unsupported" class="note-banner warn">{{ gb.unsupported }}</p>
+                                        <template v-else>
+                                            <div class="gr-field">
+                                                <label for="gr-blk-u">哪部片</label>
+                                                <input id="gr-blk-u" type="text" v-model.trim="gb.input" placeholder="落地页网址，如 https://e.show/tv/123，或 tv/123、movie/456" spellcheck="false" autocomplete="off" :aria-invalid="gb.err ? 'true' : null" :disabled="gb.busy" @input="gb.err = ''" @keydown.enter.prevent="gbBlock">
+                                                <span v-if="gb.err" class="ti-err" role="alert">{{ gb.err }}</span>
+                                            </div>
+                                            <div class="gr-field">
+                                                <label for="gr-blk-r">原因(只在这里看，可不填)</label>
+                                                <input id="gr-blk-r" type="text" v-model.trim="gb.reason" maxlength="200" placeholder="如：某某公司发函投诉" autocomplete="off" :disabled="gb.busy" @keydown.enter.prevent="gbBlock">
+                                            </div>
+                                            <div class="toolbar" style="margin-top:12px">
+                                                <button type="button" class="btn btn-sm btn-danger" :disabled="gb.busy || !gb.input" @click="gbBlock">{{ gb.busy ? '处理中…' : '下架' }}</button>
+                                                <span class="muted" style="font-size:12.5px;flex:1 1 220px">按整部剧下架(贴分集页的网址也一样)；随时能在下面恢复。</span>
+                                            </div>
+                                            <load-state :st="gb" :has="!!gb.data" label="加载下架列表" @retry="loadSeoBlock"></load-state>
+                                            <div v-if="gb.data" class="table-wrap" style="margin-top:12px">
+                                                <table class="tbl tbl-compact gr-blk">
+                                                    <thead><tr><th>片子</th><th>原因</th><th>下架时间</th><th></th></tr></thead>
+                                                    <tbody>
+                                                        <tr v-for="x in gb.data" :key="x.type + '/' + x.id">
+                                                            <td><a v-if="grBlkHref(x)" :href="grBlkHref(x)" target="_blank" rel="noopener">{{ x.name || (x.type + '/' + x.id) }}</a><span v-else>{{ x.name || (x.type + '/' + x.id) }}</span><div class="muted gr-blk-id">{{ x.type === 'movie' ? '电影' : '剧集' }} · {{ x.type }}/{{ x.id }}</div></td>
+                                                            <td class="wrapany">{{ x.reason || '—' }}</td>
+                                                            <td :title="fmtAbs(x.at) || null">{{ x.at ? fmtRel(x.at) : '—' }}</td>
+                                                            <td class="num"><button type="button" class="btn btn-xs" :disabled="gb.busy" @click="gbUnblock(x)">恢复</button></td>
+                                                        </tr>
+                                                        <tr v-if="!gb.data.length"><td colspan="4" class="empty">还没有下架的片子</td></tr>
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </template>
                                     </div>
                                 </div>
                             </div>
@@ -2071,8 +2131,39 @@
                     verify,
                     siteUrl: String(d.siteUrl || '').trim().replace(/[/]+$/, ''),
                     seo: d.seo && typeof d.seo === 'object' ? d.seo : null,
-                    traffic: { today: grDay(tr.today, bjDay(Date.now())), days }
+                    traffic: { today: grDay(tr.today, bjDay(Date.now())), days },
+                    indexnow: grInNorm(d.indexnow)
                 };
+            }
+            // 🔔 IndexNow 现状归一(老服务器没有这个字段 = null)
+            function grInNorm(x) {
+                if (!x || typeof x !== 'object') return null;
+                const n = k => Math.max(0, Math.floor(+x[k] || 0));
+                const t = x.today && typeof x.today === 'object' ? x.today : {}, l = x.last && typeof x.last === 'object' ? x.last : null;
+                return {
+                    enabled: !!x.enabled, reason: String(x.reason || ''), host: String(x.host || ''),
+                    key: String(x.key || ''), keySource: String(x.keySource || ''), keyFile: String(x.keyFile || ''),
+                    queued: n('queued'), total: n('total'), dropped: n('dropped'), nextAt: normTs(x.nextAt),
+                    today: { day: String(t.day || ''), sent: Math.max(0, Math.floor(+t.sent || 0)), max: Math.max(0, Math.floor(+t.max || 0)) },
+                    last: l ? { at: normTs(l.at), status: Math.floor(+l.status || 0), n: Math.max(0, Math.floor(+l.n || 0)), ok: !!l.ok, msg: String(l.msg || '') } : null
+                };
+            }
+            // 🚫 下架列表归一:[{ type, id, name, reason, at }](也认 { items: [...] })
+            function gbNorm(d) {
+                const a = Array.isArray(d) ? d : d && Array.isArray(d.items) ? d.items : [];
+                return a.filter(x => x && typeof x === 'object' && +x.id > 0).map(x => ({
+                    type: x.type === 'movie' ? 'movie' : 'tv', id: Math.floor(+x.id), name: String(x.name || ''), reason: String(x.reason || ''), at: normTs(x.at)
+                }));
+            }
+            // 和服务器 parseSeoTarget 同一套:落地页 / 分集页网址、tv/123、movie:456、TMDB 网址(/tv/123-名字)→ { type, id };认不出 = null
+            function gbParse(v) {
+                let s = String(v == null ? '' : v).trim();
+                if (!s || s.length > 500) return null;
+                if (/^https?:[/][/]/i.test(s)) { try { s = new URL(s).pathname; } catch (e) { return null; } }
+                s = s.split(/[?#]/)[0];
+                const m = /^[/]?(tv|movie)[/:]([0-9]{1,9})(?:-[^/]*)?(?:[/](?:season[/])?[0-9]{1,4}(?:[/][0-9]{1,5})?)?[/]?$/i.exec(s);
+                const id = m ? Number(m[2]) : 0;
+                return id > 0 ? { type: m[1].toLowerCase(), id } : null;
             }
             // 验证码:粘了整行 <meta … content="…"> 只取 content 里那串(几行就几串,逗号连起来);逗号两边的空格去掉
             function grCleanCode(s) {
@@ -2115,6 +2206,7 @@
                         ai: Object.assign(st0(), aiState0()),
                         ap: Object.assign(st0(), { draft: { enabled: true, link: '', version: '' }, busy: false }),
                         gr: Object.assign(st0(), { busy: false, draft: { google: '', bing: '', baidu: '' }, base: { google: '', bing: '', baidu: '' }, err: {} }),
+                        gb: Object.assign(st0(), { busy: false, input: '', reason: '', err: '', unsupported: '' }),
                         grHover: -1,
                         uc: Object.assign(st0(), { kind: 'c', filter: 'all', qInput: '', q: '', page: 1, busy: {}, words: '', wordsDefault: [], wordsLoaded: false, wordsBusy: false }),
                         dw: Object.assign(st0(), { open: false, token: '', seed: null, sub: 'shows', exp: {}, banBusy: false }),
@@ -2174,13 +2266,38 @@
                         const other = Object.keys(c).filter(k => known.indexOf(k) < 0).reduce((a, k) => a + c[k], 0);
                         const b = s.budget || {}, today = b.day === bjDay(this.now);   // 预算只在用的时候换天:日期不是今天 = 今天还没用过
                         const last = normTs(s.lastTick || s.lastTickAt || s.last_tick || 0);   // status() 有这个字段才显示
-                        return [
+                        const bgMax = +s.dailyBudget > 0 ? +s.dailyBudget : 12000, fgMax = +s.fgDaily > 0 ? +s.fgDaily : 6000;   // status() 没给上限就按 lib/seo 的默认值
+                        const cards = [
                             { k: 'titles', label: '落地页(能播的片子)', value: fmtNum(sum(t)), sub: cats.join(' · ') || '片库还是空的' },
                             { k: 'eps', label: '分集资料', value: fmtNum(s.episodes), sub: '已播出、这一季对上片源的才出分集页' },
                             { k: 'pend', label: '待查片名', value: fmtNum(c['']), sub: '候选共 ' + fmtNum(sum(c)) + ' 个，按热度排队去 TMDB 认' },
                             { k: 'match', label: '已认出', value: fmtNum(c.ok), sub: '没对上 ' + fmtNum(c.none) + ' · 同名分不清 ' + fmtNum(c.amb) + (c.err ? ' · 出错待重试 ' + fmtNum(c.err) : '') + (other ? ' · 其它 ' + fmtNum(other) : '') },
-                            { k: 'tmdb', label: 'TMDB 今日调用', value: fmtNum(today ? b.bg : 0) + ' / 1500', sub: '后台认片名每天最多 1500 次 · 页面现查 ' + fmtNum(today ? b.fg : 0) + ' / 6000' },
+                            { k: 'tmdb', label: 'TMDB 今日调用', value: fmtNum(today ? b.bg : 0) + ' / ' + fmtNum(bgMax), sub: '后台认片名每天最多 ' + fmtNum(bgMax) + ' 次 · 页面现查 ' + fmtNum(today ? b.fg : 0) + ' / ' + fmtNum(fgMax) },
                             { k: 'run', label: '后台', value: s.running ? '正在跑' : '空闲', sub: (last ? '上一轮 ' + this.fmtRel(last) + ' · ' : '') + (s.catalog ? '每 5 分钟一轮 · 只给片库里的片子出页' : '片库还是空的：任意 TMDB id 都出页') }
+                        ];
+                        // 访问时现认(片库里还没有的 id 有人 / 爬虫来访时现查 TMDB)、认不出的(一天内不再查)、下架的:status() 有这些字段才显示
+                        if (s.ondemand != null || s.misses != null) cards.push({ k: 'od', label: '访问时现认', value: fmtNum(s.ondemand), sub: '认不出 ' + fmtNum(s.misses) + ' 个(一天内不再查，不花 TMDB 次数)' });
+                        if (s.blocked != null) cards.push({ k: 'blk', label: '已下架', value: fmtNum(s.blocked), sub: '版权投诉下架的，回 410、不进站点地图' });
+                        return cards;
+                    },
+                    // ---- 🔔 IndexNow ----
+                    grInBig() {
+                        const n = this.gr.data && this.gr.data.indexnow; if (!n) return '';
+                        if (n.enabled) return '在提交：' + n.host;
+                        return ({ env: '已关(.env 里 INDEXNOW_DISABLE=1)', vercel: 'Vercel 上不提交', nosite: '没设 SITE_URL：不知道该替哪个域名提交', host: 'SITE_URL 不是公网域名' + (n.host ? '(' + n.host + ')' : '') + '：不提交' })[n.reason] || '不提交';
+                    },
+                    grInKeySrc() {
+                        const n = this.gr.data && this.gr.data.indexnow; if (!n) return '';
+                        return ({ env: '来自 .env 的 INDEXNOW_KEY', settings: '自动生成，存在库里', memory: '自动生成(没 sqlite，重启会换)' })[n.keySource] || '';
+                    },
+                    grInCards() {
+                        const n = this.gr.data && this.gr.data.indexnow; if (!n) return [];
+                        const l = n.last, t = n.today;
+                        const res = !l ? '' : l.ok ? (l.status === 202 ? '已收下，密钥等核对' : '成功') : ({ 0: '连不上', 400: '格式不对，这批没交', 403: '密钥没核对上，1 小时后重交', 422: '网址和域名对不上，这批没交', 429: '太频繁，稍后自动重交' })[l.status] || (l.status >= 500 ? '对方出错(' + l.status + ')，稍后自动重交' : 'HTTP ' + l.status);
+                        return [
+                            { k: 'today', label: '今天提交', value: fmtNum(t.sent) + ' / ' + fmtNum(t.max || 10000), sub: '累计 ' + fmtNum(n.total) + ' 条' + (n.dropped ? ' · 丢掉 ' + fmtNum(n.dropped) : '') + ' · 按北京时间分天' },
+                            { k: 'queue', label: '排队中', value: fmtNum(n.queued), sub: n.queued && n.nextAt > this.now ? '最早 ' + fmtAbs(n.nextAt).slice(11) + ' 再交' : '最多每 5 分钟交一次' },
+                            { k: 'last', label: '上次提交', value: l ? this.fmtRel(l.at) : '还没交过', title: l ? fmtAbs(l.at) : '', sub: l ? res + ' · ' + fmtNum(l.n) + ' 条' + (l.msg ? ' · ' + l.msg : '') : (n.enabled ? '启动 2 分钟后开始，列表页每天交一次' : '没开'), warn: !!(l && !l.ok) }
                         ];
                     },
                     grLinks() {
@@ -2526,6 +2643,7 @@
                         clearTimeout(this._aiPoll);
                         Object.assign(this.ai, st0(), aiState0());
                         Object.assign(this.gr, st0(), { busy: false, err: {}, draft: { google: '', bing: '', baidu: '' }, base: { google: '', bing: '', baidu: '' } });
+                        Object.assign(this.gb, st0(), { busy: false, input: '', reason: '', err: '', unsupported: '' });
                         this.dw.open = false; this.dw.data = null;
                         if (this.cf.open) this.cfDone(false);
                     },
@@ -2777,7 +2895,45 @@
                     },
                     // ---------- 🌐 开放 / SEO ----------
                     loadGrowth() {
+                        if (this.tab === 'growth' && !this.gb.loading && !this.gb.busy) this.loadSeoBlock();   // 下架列表只在这一页要(概览上的今日卡不用)
                         return runLoad('gr', this.gr, signal => api('/api/admin/growth', { signal }).then(grNorm)).then(d => { if (d) this.grSync(false); });
+                    },
+                    // 🚫 下架列表;服务器没有这个接口(老版本 404)/ SEO 模块没加载(503)→ 整块换成一句说明
+                    loadSeoBlock() {
+                        const g = this.gb;
+                        return runLoad('gb', g, signal => api('/api/admin/seo/block', { signal }).then(d => { g.unsupported = ''; return gbNorm(d); }).catch(e => {
+                            if (e && (e.status === 404 || e.status === 503)) { g.unsupported = e.status === 404 ? '服务器还没升级到能下架的这一版。' : '这台服务器的 SEO 模块没加载(或版本太旧)，用不了下架。'; return []; }
+                            throw e;
+                        }));
+                    },
+                    grBlkHref(x) { const base = (this.gr.data && this.gr.data.siteUrl) || ''; return this.safeHref(base + '/' + x.type + '/' + x.id); },
+                    async gbPost(body, msg) {
+                        const g = this.gb;
+                        g.busy = true;
+                        try {
+                            const d = await api('/api/admin/seo/block', { method: 'POST', body });
+                            g.data = gbNorm(d && d.items); g.at = Date.now(); g.error = '';
+                            this.toast(msg, 'ok');
+                            if (!this.gr.loading) this.loadGrowth();   // SEO 状态里的「已下架」跟着变
+                            return true;
+                        } catch (e) { if (e.code !== 'auth') this.toast((body.action === 'block' ? '下架' : '恢复') + '失败：' + e.message, 'err'); return false; }
+                        finally { g.busy = false; }
+                    },
+                    async gbBlock() {
+                        const g = this.gb;
+                        if (g.busy || !g.input) return;
+                        const t = gbParse(g.input);
+                        if (!t) { g.err = '认不出是哪部片：填落地页网址(…/tv/123、…/movie/456)，或者 tv/123、movie/456'; return; }
+                        g.err = '';
+                        const ok = await this.ask({ title: '下架 ' + t.type + '/' + t.id, danger: true, ok: '下架', message: '这部片的落地页(剧集的分集页也一起)会改回 410，从站点地图、列表页、首页里拿掉，搜索引擎下次来抓就会删掉；访问时也不会再自动收录。之后可以在下面的列表里恢复。' });
+                        if (!ok) return;
+                        if (await this.gbPost({ action: 'block', url_or_id: g.input, reason: g.reason }, '已下架 ' + t.type + '/' + t.id)) { g.input = ''; g.reason = ''; }
+                    },
+                    async gbUnblock(x) {
+                        if (this.gb.busy) return;
+                        const ok = await this.ask({ title: '恢复', ok: '恢复', message: '恢复《' + (x.name || x.type + '/' + x.id) + '》？落地页会重新出现，下一次重算站点地图(最多 1 小时)就带上。' });
+                        if (!ok) return;
+                        await this.gbPost({ action: 'unblock', url_or_id: x.type + '/' + x.id }, '已恢复 ' + (x.name || x.type + '/' + x.id));
                     },
                     // 服务器那份验证码 → base;输入框没改过(或刚保存过)才跟着换,刷新不会冲掉正在填的
                     grSync(force) {
@@ -4000,12 +4156,31 @@
                     const seo = QS.get('noseo') === '1' ? null : {
                         enabled: true, tmdb: true, running: false, budget: { day: GR_DAYS[0].day, bg: 412, fg: 37 }, catalog: true, episodes: 48211,
                         cands: [{ st: 'ok', n: 5321 }, { st: '', n: 812 }, { st: 'none', n: 2210 }, { st: 'amb', n: 133 }, { st: 'err', n: 4 }],
-                        titles: [{ cat: 'tv', n: 3120 }, { cat: 'movie', n: 1702 }, { cat: 'anime', n: 388 }, { cat: 'variety', n: 111 }]
+                        titles: [{ cat: 'tv', n: 3120 }, { cat: 'movie', n: 1702 }, { cat: 'anime', n: 388 }, { cat: 'variety', n: 111 }],
+                        ondemand: 214, misses: 1893, blocked: GB_LIST.length
+                    };
+                    const site = /^https?:/.test(location.origin) ? location.origin : 'https://example.com';
+                    // &noin=1 = IndexNow 没启用(老服务器);&inoff=1 = 没设 SITE_URL
+                    const indexnow = QS.get('noin') === '1' ? null : {
+                        enabled: QS.get('inoff') !== '1', reason: QS.get('inoff') === '1' ? 'nosite' : '', host: 'e.show', key: '3f9c2a7d41be4c0e9a8d5b6f7e1c2d3a', keySource: 'settings',
+                        keyFile: site + '/3f9c2a7d41be4c0e9a8d5b6f7e1c2d3a.txt', queued: 37, total: 18422, dropped: 0, nextAt: Date.now() + 160e3,
+                        today: { day: GR_DAYS[0].day, sent: 1288, max: 10000 }, last: { at: Date.now() - 140e3, status: 200, n: 64, ok: true, msg: '' }
                     };
                     return {
                         openAccess: { effective: !GR_NOACCT && (grOver === null ? GR_ENV.open : grOver), env: GR_ENV.open, override: grOver, accounts: !GR_NOACCT },
-                        verify: v, siteUrl: /^https?:/.test(location.origin) ? location.origin : 'https://example.com', seo, traffic: { today: GR_DAYS[0], days: GR_DAYS }
+                        verify: v, siteUrl: site, seo, traffic: { today: GR_DAYS[0], days: GR_DAYS }, indexnow
                     };
+                }
+                // 🚫 下架示例
+                const GB_LIST = [{ type: 'tv', id: 94796, name: '示例剧 · 版权方投诉', reason: '某某公司发函 11-20', at: Date.now() - 6 * DAY }];
+                function gbSet(body) {
+                    const t = gbParse(body.url_or_id);
+                    if (body.action !== 'block' && body.action !== 'unblock') return { status: 400, data: { error: 'action 只能是 block / unblock' } };
+                    if (!t) return { status: 400, data: { error: '认不出是哪部片' } };
+                    const i = GB_LIST.findIndex(x => x.type === t.type && x.id === t.id);
+                    if (body.action === 'block' && i < 0) GB_LIST.unshift({ type: t.type, id: t.id, name: '(示例)' + t.type + '/' + t.id, reason: String(body.reason || '').slice(0, 200), at: Date.now() });
+                    if (body.action === 'unblock' && i >= 0) GB_LIST.splice(i, 1);
+                    return ok({ ok: true, action: body.action, type: t.type, id: t.id, items: clone(GB_LIST) });
                 }
                 function grSettings(body) {
                     if (body.openAccess !== undefined && body.openAccess !== null && typeof body.openAccess !== 'boolean') return { status: 400, data: { error: 'openAccess 只能是 true / false / null' } };
@@ -4036,6 +4211,7 @@
                         if (route === '/api/admin/requests') return ok(requestsList(p));
                         if (route === '/api/admin/title-index') return ok(tiMock());
                         if (route === '/api/admin/growth') return ok(grOut());
+                        if (route === '/api/admin/seo/block') return QS.get('noseo') === '1' ? { status: 503, data: { error: 'SEO 模块没加载' } } : ok(clone(GB_LIST));
                         if (route === '/api/admin/ai') return ok(aiOut());
                         if (route === '/api/admin/ucomm') return ok(ucList(p));
                         if (route === '/api/admin/ucomm/words') return ok({ available: true, words: ucWords, defaults: ['加微信', '加我微信', '加v', '薇信', '博彩', '菠菜', '棋牌', '裸聊', '约炮'] });
@@ -4046,6 +4222,7 @@
                     } else if (method === 'POST') {
                         body = body || {};
                         if (route === '/api/admin/growth/settings') return grSettings(body);
+                        if (route === '/api/admin/seo/block') return gbSet(body);
                         if (route === '/api/admin/ai/refresh') { aiCatAt = Date.now(); return ok(aiOut()); }
                         if (route === '/api/admin/ai/settings') return aiSettings(body);
                         if (route === '/api/admin/ai/bench') return aiBenchStart(body);
