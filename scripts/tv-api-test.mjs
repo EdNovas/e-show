@@ -269,7 +269,7 @@ console.log('① 移植的纯函数 ↔ index.html 原文');
     same(VIS.map(v => [P.catalog.visible(v, true), P.catalog.visible(v, false)]), VIS.map(v => [WebCat.visible(v, true), WebCat.visible(v, false)]), 'DgCatalog.visible 与网页版一致');
 
     // 选线 / 线路顺序:网页版的 _pickPreferred / _autoPick / availableSources 装进桩对象,和电视版跑同一批线路
-    const methods = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_srcUnreach', '_kzWorkerOk', '_srcAdBad', 'srcTierRank', '_srcResRankOf', '_resTagOf', '_srcResMemo', '_srcRealRes', '_srcResOf', '_srcReachClass', '_pickPreferred', '_autoPick', '_isKzSource'];
+    const methods = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_srcUnreach', '_kzWorkerOk', '_srcAdBad', 'srcTierRank', '_srcResRankOf', '_resTagOf', '_srcResLieLow', '_srcResMemo', '_srcRealRes', '_srcResOf', '_srcReachClass', '_pickPreferred', '_autoPick', '_isKzSource'];
     let objSrc = '{\n' + methods.map(n => { const m = extractMember(n); return '  ' + n + '(' + m.params + ') ' + m.body; }).join(',\n');
     objSrc += ',\n' + ['playableSources', 'sourceGroups', 'availableSources'].map(n => '  get ' + n + '() ' + extractMember(n).body).join(',\n') + '\n}';
     const factory = new Function('stubs', 'window', 'localStorage', 'location', CONSTS + '\nlet _navSeq = 1;\nreturn Object.assign(' + objSrc + ', stubs);');
@@ -313,6 +313,11 @@ console.log('① 移植的纯函数 ↔ index.html 原文');
     ok(ap === 0, '_autoPick(含历史回放的 3000ms 上限)与网页版一致', ap);
     ok(od === 0, 'availableSources:线路显示顺序 / 自动换线顺序与网页版一致', od);
     same([[3840, 1600], [1920, 800], [1080, 1920], [1280, 720], [640, 360], [0, 0]].map(x => P.resTagOf(x[0], x[1])), [[3840, 1600], [1920, 800], [1080, 1920], [1280, 720], [640, 360], [0, 0]].map(x => webVm({ sources: [] })._resTagOf(x[0], x[1])), '_resTagOf 与网页版一致');
+    // 清单写的分辨率不可信的站(档案 resLie):写的 1080P 以下不认,电视版和网页版同一条
+    const LIE = [[{ tier: 'noburn', res: '1080p', resLie: true }, 1080, 608], [{ tier: 'noburn', res: '1080p', resLie: true }, 1920, 800], [{ tier: 'noburn', rl: 1 }, 2592, 1080], [{ tier: 'ads', res: '1080p' }, 1080, 608], [null, 1080, 608]];
+    const lieTv = LIE.map(x => P.resLieLow({ key: 'k', vodId: 1, raw: { site_profile: x[0] } }, x[1], x[2]));
+    same(lieTv, [true, false, false, false, false], 'resLieLow:只有标了 resLie 且写的低于 1080P 才不认', lieTv);
+    same(lieTv, LIE.map(x => webVm({ sources: [], profiles: {} })._srcResLieLow({ site_key: 'k', vod_id: 1, site_profile: x[0] }, x[1], x[2])), 'resLieLow 与网页版 _srcResLieLow 一致');
 }
 
 console.log('② 电视页里跑 api.js');

@@ -43,7 +43,7 @@ const cEnd = html.indexOf('const EARLY_SETTLE_MS = 1200;');
 if (cStart < 0 || cEnd < 0) throw new Error('SRC_* consts not found');
 const consts = html.slice(cStart, cEnd + 'const EARLY_SETTLE_MS = 1200;'.length);
 
-const methods = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_clipNativeSet', '_srcUnreach', '_kzWorkerOk', 'srcGroupOf', '_srcAdBad', 'srcTierRank', '_srcResRankOf', 'srcResRank', 'srcResLabel', 'srcTierLabel', 'srcTitle', '_resTagOf', '_srcResMemo', '_srcRealRes', '_srcResOf', '_srcSetRes', '_srcNoteRes',
+const methods = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_clipNativeSet', '_srcUnreach', '_kzWorkerOk', 'srcGroupOf', '_srcAdBad', 'srcTierRank', '_srcResRankOf', 'srcResRank', 'srcResLabel', 'srcTierLabel', 'srcTitle', '_resTagOf', '_srcResLieLow', '_srcResMemo', '_srcRealRes', '_srcResOf', '_srcSetRes', '_srcNoteRes',
     '_srcReachClass', '_pickPreferred', '_autoPick', '_earlyPick', '_srcLogTag', '_failoverNext', '_isKzSource', '_srcLenId', '_srcLenPub', '_srcLenDem', 'srcLongSec', 'srcLenNote'];
 const computed = ['playableSources', 'sourceGroups', 'availableSources', 'fastSources', 'slowSources'];
 let objSrc = '{\n';
@@ -628,6 +628,36 @@ console.log('[5b] 真实分辨率(4K/2K/1080P/720P/标清)');
     eq(vm._pickPreferred([p1080, p4k]).site_key, 'x1080', '自动选源:4K 只当 1080P 比,同档按延迟(4K 不自动抢)');
     const p720 = S('x720', 'direct', 200, 'ads', '720p', { vod_id: 3 });
     eq(vm._pickPreferred([p720, p4k]).site_key, 'x4k', '自动选源:4K(按 1080P 算)仍优先于 720P');
+
+    // 清单写的分辨率不可信的站(档案 resLie:如意 / 西瓜写 1080x608、实际多是 1080P):写的 1080P 以下不认,先按档案,播放实测后按画面
+    const master = (res, bw) => ['#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=' + bw + ',RESOLUTION=' + res, 'index.m3u8', ''].join(String.fromCharCode(10));
+    const ry = S('rycj', 'direct', 66, 'noburn', '1080p', { vod_id: 5 });
+    ry.site_profile.resLie = true;
+    vm._srcNoteRes(ry, master('1080x608', 800000));
+    eq(vm._srcRealRes(ry), null, '如意:清单写 1080x608 → 不记');
+    eq(vm.srcResLabel(ry), '1080P', '如意:先按档案显示 1080P,不再是标清');
+    vm._srcSetRes(ry, 1920, 800, 'play');
+    eq(vm.srcResLabel(ry), '1080P', '如意:播放实测 1920×800 → 1080P');
+    const ry2 = S('rycj', 'direct', 66, 'noburn', '1080p', { vod_id: 6 });
+    ry2.site_profile.resLie = true;
+    vm._srcSetRes(ry2, 1280, 720, 'play');
+    eq(vm.srcResLabel(ry2), '720P', '如意:真是 720P 的,播放实测照样显示 720P');
+    const ry3 = S('rycj', 'direct', 66, 'noburn', '1080p', { vod_id: 7 });
+    ry3.site_profile.resLie = true;
+    vm._srcNoteRes(ry3, master('2592x1080', 5000000));
+    eq(vm.srcResLabel(ry3), '2K', '写 1080P 及以上的照认(只会往低了写):2592×1080 → 2K');
+    const old = JSON.parse(ls.donggua_src_res || '{}');
+    old['rycj|8'] = { w: 1080, h: 608, from: 'm3u8', ts: Date.now() };
+    ls.donggua_src_res = JSON.stringify(old);
+    const { vm: vm3 } = mk({ ls });
+    const ry4 = S('rycj', 'direct', 66, 'noburn', '1080p', { vod_id: 8 });
+    ry4.site_profile.resLie = true;
+    eq(vm3.srcResLabel(ry4), '1080P', '以前本机记下的「清单写 1080x608」不再显示标清');
+    vm3._srcSetRes(ry4, 1920, 1080, 'play');
+    eq(vm3._srcRealRes(ry4) && vm3._srcRealRes(ry4).from, 'play', '播放实测能盖掉以前记的假值');
+    const plain = S('myzy2', 'direct', 66, 'ads', '1080p', { vod_id: 9 });
+    vm._srcNoteRes(plain, master('1080x608', 800000));
+    eq(vm.srcResLabel(plain), '标清', '没标 resLie 的站照旧信清单(真是 1080x608 的就是标清)');
 }
 
 console.log('\n' + (fail ? 'FAILED' : 'ALL PASSED') + ': ' + pass + ' passed, ' + fail + ' failed');
