@@ -68,7 +68,7 @@ const SCHED_METHODS = ['_favSchedKick', '_favDayTick', '_favSchedRun'];
 const FAV_METHODS = ['_favIdOf', '_favWorkSig', '_favIsSync', '_favFind', 'favHasUpdate', 'favBadgeText', 'favSubText', '_favEpCountOf', '_favBuildItem',
     '_favLocalAdd', '_favMergeStatus', '_favLocalLoad', '_favLocalSave', '_favCacheLoad', '_favCacheSave', '_favBoot', 'loadFavorites', '_favLocalStatus',
     'toggleFavorite', 'removeFavorite', '_favOnPlay', '_favMarkSeen', '_b64uToU8', '_pushSameKey', '_pushErrText',
-    'onFavPopRowScroll', '_favRetryBoot', '_favMigrateLocal', '_favRefreshMaybe', 'initHistorySync', '_syncConfigFetch',
+    'onFavPopRowScroll', '_rowArrowsSoon', '_homeDone', '_favRetryBoot', '_favMigrateLocal', '_favRefreshMaybe', 'initHistorySync', '_syncConfigFetch',
     '_pushSupport', '_swReady', '_pushPost', '_pushKey', '_pushOwnerTag', '_pushOwnedByMe', '_pushStartupSync', '_pushRefreshState', 'pushSubscribe',
     'fetchPopular', '_popularPosters', 'confirmLogout', 'refreshV2boardInfo',
     // 🔔 推送默认打开 + 软提示
