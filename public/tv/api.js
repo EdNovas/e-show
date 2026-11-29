@@ -969,7 +969,7 @@
         if (!hasOwn(SRC_TIER_RANK, tier)) tier = 'unknown';
         var clip = !!p.clip, downgraded = false;
         if (tier === 'noburn' && (clip ? !(env && env.clipOn ? env.clipOn() : clipOn()) : !(env && env.filterOn ? env.filterOn(l) : filterOn(l)))) { tier = 'insert'; downgraded = true; }
-        return { tier: tier, res: String(p.res || p.r || ''), geo: !!p.geo, note: String(p.note || p.n || ''), codec: String(p.codec || p.c || ''), clip: clip, downgraded: downgraded };
+        return { tier: tier, res: String(p.res || p.r || ''), geo: !!p.geo, note: String(p.note || p.n || ''), codec: String(p.codec || p.c || ''), clip: clip, downgraded: downgraded, resLie: !!(p.resLie || p.rl) };
     }
     P.profileOf = profileOf;
     function resRankOf(res) {
@@ -988,10 +988,14 @@
     // 实测分辨率(donggua_src_res,站点|vod_id,30 天,600 条;与网页版共用)
     var resMemo = null;
     function resMemoGet() { if (!resMemo) { var m = lsJSON('donggua_src_res', null); resMemo = (m && typeof m === 'object' && !isArr(m)) ? m : {}; } return resMemo; }
+    // 站的主清单写的分辨率不可信(档案 resLie,如意 / 西瓜:写 1080x608、实际多是 1080P),写的又低于 1080P → 不认(和网页版 _srcResLieLow 同一条)
+    function resLieLow(l, w, h) { return resRankOf(resTagOf(w, h)) < 2 && !!profileOf(l).resLie; }
+    P.resLieLow = resLieLow;
     function realRes(l) {
         if (!l || !l.key || l.vodId == null) return null;
         var r = resMemoGet()[l.key + '|' + l.vodId];
-        return (r && r.w && r.h) ? r : null;
+        if (!(r && r.w && r.h)) return null;
+        return (r.from === 'm3u8' && resLieLow(l, r.w, r.h)) ? null : r;
     }
     function setRes(l, w, h, from) {
         w = Math.round(+w || 0); h = Math.round(+h || 0);
@@ -1664,7 +1668,7 @@
         return TV.http(url, { raw: true, noAuth: true, timeout: ms }).then(function (txt) {
             var tBody = now() - t0;
             var r = masterRes(txt);
-            if (r) setRes(l, r.w, r.h, 'm3u8');
+            if (r && !resLieLow(l, r.w, r.h)) setRes(l, r.w, r.h, 'm3u8');
             return hasFragments(txt, url).then(function (ok) {
                 var all = now() - t0;
                 return { ok: ok, latency: (all - tBody < 1000) ? tBody : all };

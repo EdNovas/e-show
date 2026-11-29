@@ -21678,7 +21678,7 @@
                     //   其余 noburn 站靠 CF Worker 删清单里的插播,worker 不在链路里就是有插播
                     let downgraded = false;
                     if (tier === 'noburn' && (clip ? !this._srcClipOn(s) : !this._srcFilterOn(s))) { tier = 'insert'; downgraded = true; }
-                    return { tier: tier, res: String(p.res || p.r || ''), geo: !!p.geo, note: String(p.note || p.n || ''), codec: String(p.codec || p.c || ''), clip: clip, downgraded: downgraded };
+                    return { tier: tier, res: String(p.res || p.r || ''), geo: !!p.geo, note: String(p.note || p.n || ''), codec: String(p.codec || p.c || ''), clip: clip, downgraded: downgraded, resLie: !!(p.resLie || p.rl) };
                 },
                 // 本机播放器能不能按"分辨率突变 / 时间戳重启"跳插播(window.adClipSkip):hls.js 通道收它的事件;浏览器原生 HLS
                 //   (iOS/iPadOS/Safari)由 attachNative 自己拉清单 + 读每组首片头(要 fetch);判定核心已加载(且是 v3:有 probeTs,
@@ -21794,11 +21794,17 @@
                 },
                 _srcRealRes(s) {
                     if (!s) return null;
-                    if (s._realRes && s._realRes.w) return s._realRes;
-                    if (!s.site_key || s.vod_id == null) return null;
-                    const r = this._srcResMemo()[s.site_key + '|' + s.vod_id];
-                    return (r && r.w && r.h) ? r : null;
+                    let r = (s._realRes && s._realRes.w) ? s._realRes : null;
+                    if (!r) {
+                        if (!s.site_key || s.vod_id == null) return null;
+                        r = this._srcResMemo()[s.site_key + '|' + s.vod_id];
+                        if (!(r && r.w && r.h)) return null;
+                    }
+                    return (r.from === 'm3u8' && this._srcResLieLow(s, r.w, r.h)) ? null : r;   // 以前记下的「清单写的标清」(30 天内)也不认
                 },
+                // 这条线路的站主清单写的分辨率不可信(档案 resLie,如意 / 西瓜:写 1080x608、实际多是 1080P),写的又低于 1080P → 不认,
+                //   先按档案显示,播放实测(_srcResSniffPlay)后按画面算。写 1080P 及以上的照认(它们只会往低了写)
+                _srcResLieLow(s, w, h) { return this._srcResRankOf(this._resTagOf(w, h)) < 2 && !!this.srcProfile(s).resLie; },
                 _srcResOf(s, p) {
                     const r = this._srcRealRes(s);
                     return r ? this._resTagOf(r.w, r.h) : (p || this.srcProfile(s)).res;
@@ -21829,7 +21835,7 @@
                         const re = /#EXT-X-STREAM-INF:[^\n]*?RESOLUTION=(\d+)x(\d+)/gi;
                         let m, best = null;
                         while ((m = re.exec(text))) { const w = +m[1], h = +m[2]; if (!best || w * h > best.w * best.h) best = { w: w, h: h }; }
-                        if (best) this._srcSetRes(s, best.w, best.h, 'm3u8');
+                        if (best && !this._srcResLieLow(s, best.w, best.h)) this._srcSetRes(s, best.w, best.h, 'm3u8');
                     } catch (e) { }
                 },
                 // hls.js 的 MANIFEST_PARSED:主清单各档宽高 → 记到正在播的线路。地址要对得上 currentUrl(直连或代理里编码的),
@@ -21840,7 +21846,7 @@
                     if (url !== cur && url.indexOf(encodeURIComponent(cur)) < 0) return;
                     let best = null;
                     levels.forEach(l => { const w = +(l && l.width) || 0, h = +(l && l.height) || 0; if (w && h && (!best || w * h > best.w * best.h)) best = { w: w, h: h }; });
-                    if (best) this._srcSetRes(s, best.w, best.h, 'm3u8');
+                    if (best && !this._srcResLieLow(s, best.w, best.h)) this._srcSetRes(s, best.w, best.h, 'm3u8');   // hls.js 的档宽高也是照抄主清单写的
                 },
                 // 测速缓存命中的线路没拉过清单 → 没有分辨率。起播稳定后(8s)在后台补读它们的首集主清单:搜索结果自带选集,
                 //   每条只多一个几百字节的文本请求,2 并发、5s 超时;换剧即停;媒体清单(没写分辨率)本会话不再问
