@@ -10,6 +10,8 @@
 //  ⑦ 综艺变体:真实集名拆成 期号/部分/变体词(第20201217(上)期 里单独的"期"不算残留);配对只用正片,期号不同、部分相同,由近及远;普通电视剧配对不变;变体集不分析;找不到配对不学、不下载、不进 LEARN_BLOCK,借来的包络定位不中才记墓碑(解码失败不记);不分析都留一行判定;上中下不共用
 //  ⑧ 第三集确认(真 learnOrDetect):学习对待确认只亮按钮,包络带 pid;学习对之外定位命中才转正,确认绑定这条包络;两个学习对凑集数不能确认;学习对的集再定位不算确认;不多下载
 //  ⑨ 开头贴片(真实包络切片 + 真 learnOrDetect + 真 check()):假贴片不中不写(乘风2024 ikun、隐秘的角落 1080zyk、咒术回战 zy360、奔跑吧第八季 jisu);真贴片保住且落点不切正片;只在集首 30s;bmv:2 的旧贴片只亮按钮,集首之外的不亮,不为它重算
+//  ⑩ 小档先抓 + 预定位下一集:片头在开头的集只抓两分钟上下;正在看的这集做完分析就把下一集的片头先算好,下一集开播按钮就在
+//  ⑪ 学过一次片尾以后,同一会话后面的集照样定位片尾(以前要刷新页面)
 // 改片头精修、定位阈值、包络格式后必跑。阈值变动要再回放真实 m3u8(见 memory 的 skip-intro 笔记),这里只防回退。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -492,7 +494,7 @@ console.log('⑤ 全流程');
     const eg4 = makeFlow({ c: shift(J.C, 130) });
     eg4.A._st['T|S'] = { phase: 'learned', tries: 0, intro: saved, outroTries: 0, mb: 0 };
     await eg4.run(23, 'c');
-    ok(eg4.ups[0] && near(eg4.ups[0].oe, 231.02, 0.25) && eg4.fetchCalls.length === 1 && eg4.fetchCalls[0].to === 240, '离窗口尾巴够远:不补抓(不多花流量)', eg4.fetchCalls);
+    ok(eg4.ups[0] && near(eg4.ups[0].oe, 231.02, 0.25) && Math.max(...eg4.fetchCalls.map(c => c.to)) === 240 && eg4.fetchCalls.every(c => c.url === 'u:c'), '离窗口尾巴够远:不补抓(先抓的小档没中,扩到 240s 为止,不多花流量)', eg4.fetchCalls);
 
     // 定位时顺带定位开头贴片(只在前 150s 找):片头前放一段响度独特的 20s,切出来当贴片包络
     const bumpR = Array.from({ length: 10 }, (_, j) => Array.from({ length: 19 }, (_, i) => 3000 + ((j * 19 + i) * 7919 % 997) * 20));
@@ -1406,6 +1408,136 @@ console.log('⑨ 开头贴片');
         const v = await fl.run(23, 'c');
         ok(fl.fetchCalls.length === 0 && fl.ups.length === 0 && fl.marks['23|r'].bmv === 2 && fl.marks['23|r'].bs === 109.8, '有值的 mv:2 旧标记:不抓、不上报、不改(不为贴片重算)', { calls: fl.fetchCalls.length, ups: fl.ups });
     }
+}
+
+console.log('⑩ 小档先抓 + 预定位下一集');
+{
+    // 先学出嫁金钗第 21/22 集的包络(片头在开头一百秒内)
+    const lf = makeFlow({ a: J.A, b: J.B, c: J.C });
+    await lf.run(21, 'a', 22, 'b');
+    const saved = lf.A._st['T|S'].intro;
+    ok(saved && saved.env && Number.isFinite(saved.maxStart), '学出包络,带最晚片头起点', saved && saved.maxStart);
+    const caps = lf.A._locStages(saved);
+    ok(caps.length === 4 && caps[0] >= 60 && caps[0] < 240 && caps.slice(1).join() === '240,480,600', '定位档位:先抓 最晚起点 + 片头长 + 30s 一档,再按 240/480/600', caps);
+    ok(lf.A._locStages({ env: saved.env, sec: saved.sec, dur: saved.dur }).join() === '240,480,600', '没有最晚起点(老记录):照旧 240 起', lf.A._locStages({ sec: saved.sec }));
+    ok(lf.A._locStages({ env: saved.env, sec: 200, dur: 200, maxStart: 30 }).join() === '240,480,600', '小档算出来 ≥240:不加小档');
+
+    // 当前集定位:片头在开头,只抓小档就出结果,和抓 240s 的结果一样
+    const sm = makeFlow({ c: J.C });
+    sm.A._st['T|S'] = { phase: 'learned', tries: 0, intro: saved, outroTries: 0, mb: 0 };
+    await sm.run(23, 'c');
+    const smU = sm.ups.find(u => u.ep === 23);
+    ok(smU && near(smU.oe, 101.02, 0.25) && smU.mv === 2, '小档命中:片头落点不变', smU);
+    ok(Math.max(...sm.fetchCalls.map(c => c.to)) === caps[0], '片头在开头:只抓到小档就停(原来要抓满 240s)', sm.fetchCalls);
+    const big = makeFlow({ c: J.C });
+    big.A._st['T|S'] = { phase: 'learned', tries: 0, intro: { ...saved, maxStart: undefined }, outroTries: 0, mb: 0 };
+    await big.run(23, 'c');
+    const bigU = big.ups.find(u => u.ep === 23);
+    ok(bigU && smU && bigU.os === smU.os && bigU.oe === smU.oe, '和直接抓 240s 定出来的一样', { small: smU, big: bigU });
+
+    // 预定位:正在看第 22 集(有标记),下一集第 23 集没标记 → 先把第 23 集算好
+    const pre = (opts = {}) => {
+        const fl = makeFlow({ a: J.A, b: J.B, c: J.C }, { marks: opts.marks });
+        if (opts.st !== false) fl.A._st['T|S'] = { phase: 'learned', tries: 0, intro: opts.intro || saved, outroTries: 0, mb: 0 };
+        fl.dp.video.currentTime = 200;   // 本集已经看过 2 分钟(预定位要等这个)
+        const epList = [{ name: '第21集', url: 'u:a' }, { name: '第22集', url: 'u:b' }, { name: '第23集', url: 'u:c' }];
+        const V = {
+            _playToken: 7, _liveActive: false, currentSource: { site_key: 'S' }, currentGroup: { name: 'T' }, currentUrl: 'u:b', _introCur: null,
+            _introMarks: { key: 'T|S', at: Date.now(), marks: fl.marks },
+            _introMarkGet(e, p) { return fl.marks[e + '|r' + (p ? '|' + p : '')] || null; }, _introMarkSet(e, r, p) { fl.marks[e + '|r' + (p ? '|' + p : '')] = r; },
+            _introEpNum() { return 22; }, _introEpPart() { return 0; }, _introChannel() { return 'r'; }, _isKzUrl: () => false,
+            _introUpload(t, s, e, os, oe, bump, ed, dur, extra) { fl.ups.push({ ep: e, os, oe, ...(extra ? JSON.parse(JSON.stringify(extra)) : {}) }); },
+        };
+        return { fl, V, epList, go: () => fl.A.preNext({ vue: V, title: 'T', site: 'S', ep: 22, epList, token: opts.token || 7 }) };
+    };
+    const p1 = pre();
+    await p1.go();
+    const u23 = p1.fl.ups.find(u => u.ep === 23);
+    ok(u23 && near(u23.oe, 101.02, 0.25) && u23.mv === 2 && !u23.pend, '预定位:第 23 集片头算好上报,学习对之外的集不再待确认', u23);
+    ok(p1.fl.marks['23|r'] && p1.fl.marks['23|r'].mv === 2 && near(p1.fl.marks['23|r'].oe, u23.oe, 0.01), '写进本地共享标记:第 23 集开播直接有按钮', p1.fl.marks['23|r']);
+    ok(p1.V._introCur === null, '不动当前集(第 22 集)的按钮');
+    ok(p1.fl.fetchCalls.length > 0 && p1.fl.fetchCalls.every(c => c.url === 'u:c') && Math.max(...p1.fl.fetchCalls.map(c => c.to)) === caps[0], '只抓下一集的开头(小档就停)', p1.fl.fetchCalls);
+    ok(p1.fl.A._epDone['T|S|23'] === 1 && !p1.fl.A._busy && !p1.fl.A._pre, '记下第 23 集本会话算过;做完把 _busy / _pre 放开', { busy: p1.fl.A._busy, pre: p1.fl.A._pre });
+    ok(p1.fl.conLog.some(s => /预定位第23集: 片头/.test(s)), '控制台写了预定位结果', p1.fl.conLog.slice(-3));
+    // 第 23 集开播:已有 mv:2 → learnOrDetect 不再为片头抓
+    const n0 = p1.fl.fetchCalls.length;
+    const V23 = { ...p1.V, currentUrl: 'u:c', _introEpNum() { return 23; }, _introMarkGet: (e, p) => p1.fl.marks[e + '|r' + (p ? '|' + p : '')] || null };
+    await p1.fl.A.learnOrDetect({ vue: V23, title: 'T', site: 'S', ep: 23, epList: p1.epList });
+    ok(!p1.fl.fetchCalls.slice(n0).some(c => c.url === 'u:c' && c.from === 0), '第 23 集开播:片头已有值,不再抓开头', p1.fl.fetchCalls.slice(n0));
+
+    // 不做的情况
+    const p2 = pre({ token: 6 });
+    await p2.go();
+    ok(!p2.fl.fetchCalls.length && !p2.fl.ups.length, '排的时候和现在不是同一次播放(换过集):不做');
+    const p3 = pre({ marks: { '23|r': { os: 0, oe: 101, mv: 2, ed: 2000 } } });
+    await p3.go();
+    ok(!p3.fl.fetchCalls.length, '下一集已有新算法的值:不做');
+    const p4 = pre({ intro: { ...saved, iB: 1 } });
+    await p4.go();
+    ok(!p4.fl.fetchCalls.length, '包络是借来还没验证的:不做(不为下一集冷启动)');
+    const p5 = pre({ st: false });
+    await p5.go();
+    ok(!p5.fl.fetchCalls.length && p5.fl.A._st['T|S'] && p5.fl.A._st['T|S'].envFetched === 1, '本机没有包络:查一次云端,云端也没有就不做', p5.fl.A._st['T|S']);
+    const p6 = pre();
+    p6.V.currentUrl = 'u:c';
+    await p6.go();
+    ok(!p6.fl.fetchCalls.length, '最后一集:没有下一集,不做');
+    const p7 = pre();
+    p7.fl.dp.video.currentTime = 5;
+    p7.fl.dp.video.buffered = { length: 1, start: () => 0, end: () => 8 };
+    let p7done = false;
+    const p7run = p7.go().then(() => { p7done = true; });
+    for (let i = 0; i < 30; i++) await new Promise(r => setImmediate(r));
+    ok(!p7done && !p7.fl.fetchCalls.length, '本集刚开播、缓冲不够:先等,不抓');
+    const p9 = pre();
+    p9.fl.dp.video.currentTime = 90;
+    let p9done = false;
+    const p9run = p9.go().then(() => { p9done = true; });
+    for (let i = 0; i < 30; i++) await new Promise(r => setImmediate(r));
+    ok(!p9done && !p9.fl.fetchCalls.length, '本集才看了 90 秒:先不抓(看一眼就走的不白下)');
+    p9.fl.dp.video.currentTime = 130;
+    await p9run;
+    ok(p9.fl.ups.some(u => u.ep === 23), '看过 2 分钟:开始预定位');
+    p7.V._playToken = 8;   // 换集
+    await p7run;
+    ok(!p7.fl.fetchCalls.length && !p7.fl.A._busy, '等的时候换了集:作废');
+
+    // 预定位还在跑时用户点了下一集:本集(第 23 集)自己的分析叫停它,接着照常定位,不会"另一轮分析还没结束"
+    const p8 = pre();
+    const orig = p8.fl.A._fetchEnvTo;
+    p8.fl.A._fetchEnvTo = async (sess, F, cap) => {
+        if (p8.fl.A._pre) { while (!p8.fl.A._abort) await new Promise(r => setImmediate(r)); throw new Error('播放需要带宽,分析已让路'); }
+        return orig(sess, F, cap);
+    };
+    const p8run = p8.go();
+    for (let i = 0; i < 50 && !p8.fl.A._pre; i++) await new Promise(r => setImmediate(r));
+    ok(p8.fl.A._pre === true, '预定位开跑了');
+    p8.V._playToken = 8;   // 用户点了下一集
+    const V23b = { ...p8.V, _playToken: 8, currentUrl: 'u:c', _introEpNum() { return 23; }, _introMarkGet: (e, p) => p8.fl.marks[e + '|r' + (p ? '|' + p : '')] || (p ? null : { os: 0, oe: 0, ed: 99999 }) };
+    await p8.fl.A.learnOrDetect({ vue: V23b, title: 'T', site: 'S', ep: 23, epList: p8.epList });
+    await p8run;
+    const u23b = p8.fl.ups.find(u => u.ep === 23);
+    ok(u23b && near(u23b.oe, 101.02, 0.25), '第 23 集自己的分析照常定位出来', p8.fl.ups);
+    ok(!p8.fl.conLog.some(s => /另一轮分析还没结束/.test(s)) && !p8.fl.A._pre && !p8.fl.A._busy, '没被预定位挡住;两边都收尾干净', p8.fl.conLog.filter(s => /AFP/.test(s)).slice(-4));
+}
+
+console.log('⑪ 本会话学过片尾,后面的集照样定位片尾');
+{
+    const lf = makeFlow({ a: J.A, b: J.B });
+    await lf.run(21, 'a', 22, 'b');
+    const saved = lf.A._st['T|S'].intro;
+    const ot = makeFlow({ c: J.C }, { needOutro: true, marks: { '23|r': { os: 6.6, oe: 101, mv: 2, ed: 0 } } });
+    ot.A._st['T|S'] = { phase: 'learned', tries: 0, intro: { ...saved, oenv: new Float32Array(300), odur: 30 }, outroTries: 1, mb: 0 };
+    let det = 0;
+    ot.A._detectOutro = async () => { det++; return true; };
+    await ot.run(23, 'c');
+    ok(det === 1, '学过一次片尾(outroTries=1)、手上有片尾包络:第 23 集照样定位片尾(以前要刷新页面才有)', det);
+    const ot2 = makeFlow({ c: J.C }, { needOutro: true, marks: { '23|r': { os: 6.6, oe: 101, mv: 2, ed: 0 } } });
+    ot2.A._st['T|S'] = { phase: 'learned', tries: 0, intro: saved, outroTries: 1, mb: 0 };
+    let det2 = 0;
+    ot2.A._detectOutro = async () => { det2++; return true; };
+    await ot2.run(23, 'c');
+    ok(det2 === 0 && !ot2.fetchCalls.length && ot2.conLog.some(s => /片尾本线路这次会话试过一次/.test(s)), '学过一次没学出(没有片尾包络):本会话不再为片尾抓', ot2.conLog.slice(-2));
 }
 
 console.log(`\n${fail ? '✗' : '✓'} ${pass} 通过, ${fail} 失败`);
