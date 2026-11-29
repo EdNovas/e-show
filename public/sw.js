@@ -44,7 +44,9 @@
 // v45: 首页加了启动检测(老内核 / 电视 → 电视版 /tv/),升版让 install 重新预缓存外壳(老盒子上 4s 竞速输了会回旧外壳,又卡在「正在初始化」);
 //      电视版 /tv/ 的页面按 './tv/' 一份存(不按 ?参数 分开存),它的脚本 / 样式不进 SW(带指纹 ?v=,浏览器自己缓存)。
 // v47: 页内小图标换成 libs/img/logo-128.jpg + favicon-64.png(icon.png 是 2048x2048、约 400KB 的大图,不再预缓存;通知图标 / 分享卡片照旧用它)。
-const CACHE_VERSION = 'v47';   // v47: 预缓存小图标代替 icon.png
+// v48: 首页大段 CSS / JS 抽成带指纹的 /assets/*(先查缓存;存外壳前先把它引用的 /assets 存好,再清掉不再引用的旧文件);
+//      Font Awesome 换成只含用到图标的子集(fa-sub.css + fa-solid-sub.woff2,预缓存)。
+const CACHE_VERSION = 'v48';   // v48: /assets 外部文件 + Font Awesome 子集
 const STATIC_CACHE = 'donggua-static-' + CACHE_VERSION;
 const IMAGE_CACHE = 'donggua-images-' + CACHE_VERSION;
 const LIVE_IMG_CACHE = 'donggua-live-img-' + CACHE_VERSION;   // 📺 直播台标(跨域，多域名)
