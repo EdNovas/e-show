@@ -1753,16 +1753,28 @@ function getSiteUrl(req) {
     return 'https://ednovas.video';
 }
 
-// 缓存读取的 index.html 原始内容（避免每次请求都读磁盘）
-let indexHtmlTemplate = null;
+// robots.txt 原文(避免每次请求都读磁盘);首页的整页缓存见下面 _spaCache
 let robotsTxtTemplate = null;
 
 const DEFAULT_SITE_URL = 'https://ednovas.video';
+// 🔎 SEO 模块(lib/seo,文件后面「SEO」一节创建):首页 / 分享卡片的 canonical 问它这部剧有没有落地页,页底的可抓取链接也从它来。没装 / 加载失败 = null
+let seo = null;
+// ?play=剧名 的 canonical:lib/seo 缓存里有这部剧的落地页就给它(只查缓存、不现查),落在 siteUrl 这个站点上;没有 / 模块没开 = null
+function _seoPlayCanonical(name, siteUrl) {
+    if (!seo || !name) return null;
+    try {
+        const u = seo.canonicalForPlaySync(name, siteUrl);
+        return typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null;
+    } catch (e) { return null; }
+}
 
-// 🔗 社交平台抓取卡片的爬虫 UA（微信/Twitter/FB/Telegram/Google 等）
+// 🔗 社交平台 / 聊天软件抓链接预览卡片的 UA(FB/Twitter/Telegram/WhatsApp/Slack/Discord/LinkedIn/LINE/Pinterest/Embedly/Skype/VK/Reddit),
+//    外加微信 / QQ / 微博的内置浏览器(真人也会先落到卡片页,再跳回 SPA)。
+//    ⚠️ 不认搜索引擎(Googlebot/Bingbot/百度/搜狗/360/神马/头条/Yandex/DuckDuckGo/Applebot…),也不再拿 bot/crawl/spider 泛匹配:
+//    搜索引擎必须拿到和真人一模一样的页面(给它另一份 = cloaking),它们该收录的是 lib/seo 的落地页(/movie/:id、/tv/:id …)
 function isSocialCrawler(req) {
-    const ua = (req.headers['user-agent'] || '').toLowerCase();
-    return /bot|crawl|spider|facebookexternalhit|twitterbot|whatsapp|telegram|slackbot|discordbot|linkedinbot|embedly|pinterest|redditbot|googlebot|bingbot|baiduspider|bytespider|sogou|yisou|360spider|micromessenger|qqbrowser|qq\/|weibo|line-poker|skypeuripreview/i.test(ua);
+    const ua = String(req.headers['user-agent'] || '');
+    return /facebookexternalhit|twitterbot|telegram|whatsapp|slackbot|discordbot|linkedinbot|line-poker|pinterest|embedly|skypeuripreview|vkshare|redditbot|micromessenger|qqbrowser|qq\/|weibo/i.test(ua);
 }
 
 // 🔗 分享深链富预览页：按剧名输出 OG/Twitter 卡片，再 JS 跳转回 SPA。
@@ -1786,8 +1798,11 @@ async function renderSharePage(req, res, rawName) {
 
     const eName = escapeHtml(name);
     const ePoster = escapeHtml(poster);
-    const desc = escapeHtml(`在 E视界 免费在线观看《${name}》，多线路高清播放。`);
+    // 简介里不写「免费」(标题 / meta description 一律不写「免费」「无广告」)
+    const desc = escapeHtml(`在 E视界 在线观看《${name}》，多线路高清播放。`);
     const playUrl = `${siteUrl}/?play=${encodeURIComponent(name)}`;
+    // canonical:这部剧有落地页(lib/seo 缓存里有)就指过去,没有就是规范域名上的 /?play=剧名;og:url 仍是分享出去的播放链接
+    const canonUrl = _seoPlayCanonical(name, siteUrl) || playUrl;
     // 📊 分享码 s 要跟着跳回 SPA:微信/QQ 内置浏览器的真人也会先落到这一页(isSocialCrawler 把它们算进来了),丢了就记不到"带来登录"
     const shareCode = /^[A-Za-z0-9]{6,16}$/.test(String(req.query.s || '')) ? String(req.query.s) : '';
     const spaUrl = `/?play=${encodeURIComponent(name)}&_spa=1${shareCode ? '&s=' + shareCode : ''}`;
@@ -1798,7 +1813,7 @@ async function renderSharePage(req, res, rawName) {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>${eName} - 在线观看 | E视界</title>
 <meta name="description" content="${desc}">
-<link rel="canonical" href="${escapeHtml(playUrl)}">
+<link rel="canonical" href="${escapeHtml(canonUrl)}">
 <meta property="og:type" content="video.other">
 <meta property="og:title" content="${eName} - 在线观看">
 <meta property="og:description" content="${desc}">
@@ -1821,14 +1836,127 @@ async function renderSharePage(req, res, rawName) {
     res.type('html').send(html);
 }
 
+// 📄 首页(SPA)整页缓存:index.html 原文 → 换站点地址 → 插站长验证 meta / 页底 SEO 链接 → 记在内存里,
+//    再在后台压一份 br(最高档)和 gzip,之后直接发压好的(省掉每次请求现压 2MB,也比现压的小 ~25%),带 ETag。
+//    改了 index.html 不用重启:每次请求 stat 一下,修改时间 / 大小变了就整份重做。
+//    按站点地址分份,最多记 SPA_HOSTS_MAX 份(没设 SITE_URL 时地址取自 Host 头,请求方可以乱填,不能无限记);同一时间只压一份。
+//    ?play= 的 canonical 每部剧不一样 → 不进缓存:拿缓存的整页换掉 canonical,再交给 compression 现压(和以前一样)
+const _spaZlib = require('zlib');
+const SPA_FILE = path.join(__dirname, 'public/index.html');
+const SPA_HOSTS_MAX = 4;
+const SPA_FOOT_TTL = 60 * 1000;   // 页底链接(lib/seo 按自己的资料刷新)隔这么久问一次,变了才重做整页
+const SPA_CANON = '<link rel="canonical" href="';
+const _spaCache = { mtime: -1, size: -1, tpl: null, hosts: new Map(), busy: false };
+// 把 s 里第一处 mark 换成 val;val 为空就原样不动(不用 String.replace:val 里的 $& / $' 会被当成替换模式)
+function _spaSwap(s, mark, val) {
+    const i = val ? s.indexOf(mark) : -1;
+    return i < 0 ? s : s.slice(0, i) + val + s.slice(i + mark.length);
+}
+// 站长验证 meta(Google Search Console / 必应 / 百度站长平台):值来自环境变量,逗号分隔可填多个,一律转义
+function _spaVerifyMeta() {
+    const out = [];
+    const add = (name, v) => String(v || '').split(',').map(x => x.trim()).filter(Boolean).slice(0, 5)
+        .forEach(x => out.push(`<meta name="${name}" content="${escapeHtml(x.slice(0, 200))}">`));
+    add('google-site-verification', process.env.GOOGLE_SITE_VERIFICATION);
+    add('msvalidate.01', process.env.BING_SITE_VERIFICATION);
+    add('baidu-site-verification', process.env.BAIDU_SITE_VERIFICATION);
+    return out.join('\n    ');
+}
+function _spaFoot(siteUrl) {
+    if (!seo) return '';
+    try { const h = seo.footerHtml(siteUrl); return typeof h === 'string' ? h : ''; } catch (e) { return ''; }
+}
+function _spaBuild(tpl, siteUrl, foot) {
+    // 替换所有 hardcoded 的默认 URL(当前就是默认地址就不用换)
+    let html = siteUrl === DEFAULT_SITE_URL ? tpl : tpl.split(DEFAULT_SITE_URL).join(siteUrl);
+    html = _spaSwap(html, '<!--DG_SEO_VERIFY-->', _spaVerifyMeta());
+    html = _spaSwap(html, '<!--DG_SEO_FOOT-->', foot);
+    return html;
+}
+function _spaEntry(siteUrl) {
+    const st = fs.statSync(SPA_FILE);
+    if (_spaCache.tpl === null || st.mtimeMs !== _spaCache.mtime || st.size !== _spaCache.size) {
+        const buf = fs.readFileSync(SPA_FILE);
+        _spaCache.tpl = buf.toString('utf-8');
+        // 读的时候文件正在被覆盖(部署中)→ 长度对不上:这次照用,下次请求再读
+        _spaCache.mtime = buf.length === st.size ? st.mtimeMs : -1;
+        _spaCache.size = st.size;
+        _spaCache.hosts.clear();
+    }
+    const now = Date.now();
+    let e = _spaCache.hosts.get(siteUrl), foot = null;
+    if (e && now - e.footAt > SPA_FOOT_TTL) {
+        foot = _spaFoot(siteUrl);
+        if (foot === e.foot) e.footAt = now; else e = null;
+    }
+    if (!e) {
+        if (foot === null) foot = _spaFoot(siteUrl);
+        const html = _spaBuild(_spaCache.tpl, siteUrl, foot);
+        e = { html, foot, footAt: now, tag: crypto.createHash('sha1').update(html).digest('hex').slice(0, 20), gz: null, br: null, hits: 0, tried: false };
+    }
+    // 按最近用到排(Map 的顺序 = 插入顺序):删了再放到最后,超出的从最久没用的删
+    _spaCache.hosts.delete(siteUrl);
+    _spaCache.hosts.set(siteUrl, e);
+    while (_spaCache.hosts.size > SPA_HOSTS_MAX) _spaCache.hosts.delete(_spaCache.hosts.keys().next().value);
+    return e;
+}
+// 后台压 br + gzip(zlib 异步接口在线程池里跑,不卡主线程;br 最高档压 2MB 约 2 秒)。同一份第二次被请求才压,同一时间只压一份
+function _spaWarm(e) {
+    e.hits++;
+    if (e.tried || _spaCache.busy || e.hits < 2) return;
+    e.tried = _spaCache.busy = true;
+    const buf = Buffer.from(e.html, 'utf8');
+    _spaZlib.gzip(buf, { level: 9 }, (err, gz) => {
+        if (!err) e.gz = gz;
+        const C = _spaZlib.constants;
+        _spaZlib.brotliCompress(buf, { params: { [C.BROTLI_PARAM_QUALITY]: 11, [C.BROTLI_PARAM_MODE]: C.BROTLI_MODE_TEXT, [C.BROTLI_PARAM_SIZE_HINT]: buf.length } }, (err2, br) => {
+            if (!err2) e.br = br;
+            _spaCache.busy = false;
+        });
+    });
+}
+// 请求头 Accept-Encoding 里有没有 enc(q=0 算不要)
+function _spaAccepts(req, enc) {
+    return String(req.headers['accept-encoding'] || '').toLowerCase().split(',').some(part => {
+        const bits = part.split(';').map(x => x.trim());
+        if (bits[0] !== enc) return false;
+        const q = bits.find(x => x.startsWith('q='));
+        return !q || Number(q.slice(2)) > 0;
+    });
+}
+function _spaSend(req, res, e) {
+    _spaWarm(e);
+    res.type('html');
+    const enc = e.br && _spaAccepts(req, 'br') ? 'br' : e.gz && _spaAccepts(req, 'gzip') ? 'gzip' : '';
+    if (!enc) return res.send(e.html);   // 还没压好 / 客户端不收:原样交给 compression 现压(和以前一样)
+    res.vary('Accept-Encoding');
+    res.set('Content-Encoding', enc);   // compression 看到已经有 Content-Encoding 就不再压
+    res.set('ETag', `"${e.tag}-${enc === 'br' ? 'br' : 'gz'}"`);   // express 遇到 If-None-Match 对上会回 304
+    return res.send(enc === 'br' ? e.br : e.gz);
+}
+// ?play= 的剧名(数组取第一个,对象 / 空 = 没有)
+function _spaPlayName(v) {
+    if (Array.isArray(v)) v = v[0];
+    return typeof v === 'string' ? v.trim().slice(0, 100) : '';
+}
+// 把整页里 <link rel="canonical" href="…"> 的地址换成 url(转义后)
+function _spaWithCanonical(html, url) {
+    const i = html.indexOf(SPA_CANON);
+    if (i < 0) return html;
+    const a = i + SPA_CANON.length, b = html.indexOf('"', a);
+    return b < 0 ? html : html.slice(0, a) + escapeHtml(url) + html.slice(b);
+}
+
 // ⚠️ 关键：动态注入站点 URL 到 index.html
 // 自动将 meta 标签中的 ednovas.video 替换为当前访问的网站地址
 app.get(['/', '/index.html'], async (req, res) => {
+    // 下面按 UA 分岔(分享卡片页 / 老内核跳电视版),共享缓存要按 UA 分开存
+    res.vary('User-Agent');
     // 📊 分享回流:?s=<分享码> → 记一次打开(真人)/预览(平台抓卡片)。放在分支之前 = 爬虫页与 SPA 两条路都覆盖;
     //    同步的几次索引小查询,异常在模块里吞掉,这里再包一层,绝不影响页面返回。
-    //    打开/预览由模块按 UA 自己判:isSocialCrawler 连微信/QQ/搜狗的真人浏览器都算(为了出卡片页),不能拿来区分。
+    //    打开/预览由模块按 UA 自己判:isSocialCrawler 连微信/QQ/微博的真人浏览器都算(为了出卡片页),不能拿来区分。
     if (req.query.s && userStats) { try { userStats.recordShareOpen(req); } catch (e) { } }
-    // 🔗 分享深链：社交爬虫请求 /?play=剧名 时返回富预览卡片；真实用户(无 bot UA 或带 _spa)照常拿 SPA
+    // 🔗 分享深链：社交平台抓卡片的爬虫(和微信/QQ/微博内置浏览器)请求 /?play=剧名 时返回富预览卡片；搜索引擎、真人(或带 _spa)照常拿 SPA
     if (req.query.play && !req.query._spa && isSocialCrawler(req)) {
         try { return await renderSharePage(req, res, req.query.play); }
         catch (e) { console.error('[SharePage] error:', e.message); /* 失败则继续返回 SPA */ }
@@ -1849,28 +1977,25 @@ app.get(['/', '/index.html'], async (req, res) => {
     res.set('Expires', '0');
 
     try {
-        // 懒加载模板
-        if (!indexHtmlTemplate) {
-            indexHtmlTemplate = fs.readFileSync(path.join(__dirname, 'public/index.html'), 'utf-8');
-        }
-
-        const siteUrl = getSiteUrl(req);
-
-        // 如果当前就是默认地址，不需要替换
-        if (siteUrl === DEFAULT_SITE_URL) {
-            res.type('html').send(indexHtmlTemplate);
+        let siteUrl = getSiteUrl(req);
+        // 没设 SITE_URL 时站点地址取自请求头(请求方可以乱填):带空白 / 引号 / 尖括号的不可能是真域名,当默认站点,不拼进页面
+        if (/[\s"'<>`]/.test(siteUrl)) siteUrl = DEFAULT_SITE_URL;
+        const e = _spaEntry(siteUrl);
+        // canonical:?play=剧名 → 这部剧的落地页(lib/seo 缓存里有才给,不现查)/ 没有就是规范域名上的 /?play=剧名;
+        //   别的参数(?list= / ?live= / ?search= / ?tv= / ?s= …)只是首页的不同状态 → 首页(模板里本来就是首页,直接发整页缓存)
+        const play = _spaPlayName(req.query.play);
+        if (play) {
+            _spaWarm(e);
+            res.type('html').send(_spaWithCanonical(e.html, _seoPlayCanonical(play, siteUrl) || `${siteUrl}/?play=${encodeURIComponent(play)}`));
             return;
         }
-
-        // 替换所有 hardcoded 的默认 URL
-        const html = indexHtmlTemplate.replace(
-            new RegExp(DEFAULT_SITE_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'),
-            siteUrl
-        );
-        res.type('html').send(html);
+        _spaSend(req, res, e);
     } catch (err) {
         console.error('[Dynamic HTML] Error:', err.message);
-        // 回退到静态文件
+        // 回退到静态文件(先撤掉给预压版本设的头)
+        if (res.headersSent) return;
+        res.removeHeader('Content-Encoding');
+        res.removeHeader('ETag');
         res.sendFile(path.join(__dirname, 'public/index.html'));
     }
 });
@@ -5626,244 +5751,25 @@ app.post('/api/auth/verify', (req, res) => {
     }
 });
 
-// ==================== SEO 优化：影片详情页 ====================
-
-/**
- * 生成 SEO 友好的影片/剧集详情页
- * 路由格式：/movie/:id 或 /tv/:id
- * 包含完整的 meta 标签和 JSON-LD 结构化数据
- */
-app.get('/movie/:id', async (req, res) => {
-    await renderMediaPage(req, res, 'movie');
-});
-
-// 只认纯数字:/tv/ 下面是电视版的页面和脚本(public/tv),别的路径走静态文件 / 404,不能被这里改成跳首页
-app.get('/tv/:id(\\d+)', async (req, res) => {
-    await renderMediaPage(req, res, 'tv');
-});
-
-async function renderMediaPage(req, res, mediaType) {
-    const id = req.params.id;
-    const TMDB_API_KEY = process.env.TMDB_API_KEY;
-
-    // 🔒 TMDB ID 必须是纯数字，拒绝任何含特殊字符的 id（防注入到 TMDB URL 与 HTML）
-    if (!/^\d+$/.test(id)) {
-        return res.redirect('/');
-    }
-
-    if (!TMDB_API_KEY) {
-        return res.redirect('/');
-    }
-
-    try {
-        // 服务器端调用：根据 SERVER_IN_CHINA 环境变量决定是否使用代理
-        const TMDB_PROXY_URL = process.env['TMDB_PROXY_URL'];
-        const serverInChina = process.env['SERVER_IN_CHINA'] === 'true';
-
-        const baseUrl = (TMDB_PROXY_URL && serverInChina)
-            ? `${TMDB_PROXY_URL.replace(/\/$/, '')}/api/3`  // 国内服务器使用代理
-            : 'https://api.themoviedb.org/3';  // 海外服务器直连
-
-        const detailUrl = `${baseUrl}/${mediaType}/${id}?api_key=${TMDB_API_KEY}&language=zh-CN`;
-
-        const response = await axios.get(detailUrl, { timeout: 10000 });
-        const data = response.data;
-
-        const title = data.title || data.name || '未知影片';
-        const overview = data.overview || '暂无简介';
-        const posterPath = data.poster_path ? `https://image.tmdb.org/t/p/w500${data.poster_path}` : '';
-        const backdropPath = data.backdrop_path ? `https://image.tmdb.org/t/p/original${data.backdrop_path}` : '';
-        const releaseDate = data.release_date || data.first_air_date || '';
-        const year = releaseDate ? releaseDate.split('-')[0] : '';
-        const rating = data.vote_average ? data.vote_average.toFixed(1) : 'N/A';
-        const genres = (data.genres || []).map(g => g.name).join(', ');
-        const runtime = data.runtime || (data.episode_run_time && data.episode_run_time[0]) || 0;
-        const siteUrl = getSiteUrl(req);
-
-        // JSON-LD 结构化数据（让 Google 理解这是电影/电视剧）
-        const jsonLd = {
-            "@context": "https://schema.org",
-            "@type": mediaType === 'movie' ? "Movie" : "TVSeries",
-            "name": title,
-            "description": overview,
-            "image": posterPath,
-            "datePublished": releaseDate,
-            "aggregateRating": data.vote_average ? {
-                "@type": "AggregateRating",
-                "ratingValue": rating,
-                "bestRating": "10",
-                "ratingCount": data.vote_count || 0
-            } : undefined,
-            "genre": genres
-        };
-
-        // 🔒 预先 HTML 转义所有要插入页面的不可信文本（TMDB 数据可被社区编辑）
-        const eTitle = escapeHtml(title);
-        const eOverview = escapeHtml(overview);
-        const eOverview160 = escapeHtml(overview.substring(0, 160));
-        const eOverview200 = escapeHtml(overview.substring(0, 200));
-        const eGenres = escapeHtml(genres);
-        const eYear = escapeHtml(year);
-        const eRating = escapeHtml(rating);
-        const eRuntime = escapeHtml(runtime);
-        const ePoster = escapeHtml(posterPath);
-        const eBackdrop = escapeHtml(backdropPath || posterPath);
-        // JSON-LD 注入 <script> 时必须转义 '<'，否则简介里的 </script> 可闭合标签造成 XSS
-        const jsonLdSafe = JSON.stringify(jsonLd).replace(/</g, '\\u003c');
-
-        // 生成完整的 HTML 页面
-        const html = `<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>${eTitle} (${eYear}) - 在线观看 | E视界</title>
-    <meta name="description" content="${eOverview160}">
-    <meta name="keywords" content="${eTitle},${eYear},在线观看,免费电影,高清${mediaType === 'movie' ? '电影' : '电视剧'}">
-    <meta name="robots" content="index, follow">
-    <link rel="canonical" href="${siteUrl}/${mediaType}/${id}">
-    
-    <!-- Open Graph -->
-    <meta property="og:type" content="${mediaType === 'movie' ? 'video.movie' : 'video.tv_show'}">
-    <meta property="og:url" content="${siteUrl}/${mediaType}/${id}">
-    <meta property="og:title" content="${eTitle} (${eYear}) - 在线观看">
-    <meta property="og:description" content="${eOverview200}">
-    <meta property="og:image" content="${ePoster}">
-    <meta property="og:locale" content="zh_CN">
-
-    <!-- Twitter Card -->
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="${eTitle} (${eYear})">
-    <meta name="twitter:description" content="${eOverview200}">
-    <meta name="twitter:image" content="${eBackdrop}">
-
-    <!-- JSON-LD 结构化数据 -->
-    <script type="application/ld+json">${jsonLdSafe}</script>
-    
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #141414; color: #fff; min-height: 100vh; }
-        .hero { position: relative; height: 60vh; background-size: cover; background-position: center; }
-        .hero::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, #141414 0%, transparent 50%, rgba(0,0,0,0.5) 100%); }
-        .content { position: relative; z-index: 1; max-width: 1200px; margin: 0 auto; padding: 20px; margin-top: -200px; display: flex; gap: 40px; }
-        .poster { width: 300px; flex-shrink: 0; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
-        .info { flex: 1; }
-        h1 { font-size: 2.5rem; margin-bottom: 10px; }
-        .meta { color: #aaa; margin-bottom: 20px; }
-        .meta span { margin-right: 20px; }
-        .rating { color: #ffd700; }
-        .overview { line-height: 1.8; color: #ccc; margin-bottom: 30px; }
-        .btn-play { background: #e50914; color: #fff; border: none; padding: 15px 40px; font-size: 1.2rem; border-radius: 5px; cursor: pointer; text-decoration: none; display: inline-block; }
-        .btn-play:hover { background: #f40612; }
-        @media (max-width: 768px) { .content { flex-direction: column; margin-top: -100px; } .poster { width: 200px; margin: 0 auto; } h1 { font-size: 1.5rem; text-align: center; } }
-    </style>
-</head>
-<body>
-    <div class="hero" style="background-image: url('${eBackdrop}')"></div>
-    <div class="content">
-        ${posterPath ? `<img src="${ePoster}" alt="${eTitle}" class="poster">` : ''}
-        <div class="info">
-            <h1>${eTitle}</h1>
-            <div class="meta">
-                <span>${eYear}</span>
-                ${runtime ? `<span>${eRuntime} 分钟</span>` : ''}
-                <span class="rating">★ ${eRating}</span>
-                ${genres ? `<span>${eGenres}</span>` : ''}
-            </div>
-            <p class="overview">${eOverview}</p>
-            <a href="/?search=${encodeURIComponent(title)}" class="btn-play">▶ 立即观看</a>
-        </div>
-    </div>
-    
-    <!-- 自动跳转到主站搜索 (3秒后) -->
-    <script>
-        // 用户点击播放按钮或等待3秒后跳转到主站
-        setTimeout(function() {
-            // 不自动跳转，让用户主动点击
-        }, 3000);
-    </script>
-</body>
-</html>`;
-
-        res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        res.setHeader('Cache-Control', 'public, max-age=86400'); // 缓存1天
-        res.send(html);
-
-    } catch (error) {
-        console.error(`[SEO Page Error] ${mediaType}/${id}:`, error.message);
-        res.redirect('/');
-    }
-}
-
-/**
- * 动态生成 sitemap.xml
- * 包含热门电影和电视剧的 URL
- */
-app.get('/sitemap.xml', async (req, res) => {
-    const TMDB_API_KEY = process.env.TMDB_API_KEY;
-    const siteUrl = getSiteUrl(req);
-    const today = new Date().toISOString().split('T')[0];
-
-    let urls = [
-        // 首页
-        `<url><loc>${siteUrl}/</loc><lastmod>${today}</lastmod><changefreq>daily</changefreq><priority>1.0</priority></url>`
-    ];
-
-    if (TMDB_API_KEY) {
-        try {
-            // 服务器端调用：根据 SERVER_IN_CHINA 环境变量决定是否使用代理
-            // 如果服务器在国内，设置 SERVER_IN_CHINA=true
-            const TMDB_PROXY_URL = process.env['TMDB_PROXY_URL'];
-            const serverInChina = process.env['SERVER_IN_CHINA'] === 'true';
-
-            const baseUrl = (TMDB_PROXY_URL && serverInChina)
-                ? `${TMDB_PROXY_URL.replace(/\/$/, '')}/api/3`  // 国内服务器使用代理
-                : 'https://api.themoviedb.org/3';  // 海外服务器直连
-
-            // 获取热门电影 (前 40 部)
-            const movieUrl = `${baseUrl}/movie/popular?api_key=${TMDB_API_KEY}&language=zh-CN&page=1`;
-            const movieUrl2 = `${baseUrl}/movie/popular?api_key=${TMDB_API_KEY}&language=zh-CN&page=2`;
-
-            const [movieRes1, movieRes2] = await Promise.all([
-                axios.get(movieUrl, { timeout: 10000 }).catch(() => ({ data: { results: [] } })),
-                axios.get(movieUrl2, { timeout: 10000 }).catch(() => ({ data: { results: [] } }))
-            ]);
-
-            const movies = [...(movieRes1.data.results || []), ...(movieRes2.data.results || [])];
-            movies.forEach(m => {
-                urls.push(`<url><loc>${siteUrl}/movie/${m.id}</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>`);
-            });
-
-            // 获取热门电视剧 (前 40 部)
-            const tvUrl = `${baseUrl}/tv/popular?api_key=${TMDB_API_KEY}&language=zh-CN&page=1`;
-            const tvUrl2 = `${baseUrl}/tv/popular?api_key=${TMDB_API_KEY}&language=zh-CN&page=2`;
-
-            const [tvRes1, tvRes2] = await Promise.all([
-                axios.get(tvUrl, { timeout: 10000 }).catch(() => ({ data: { results: [] } })),
-                axios.get(tvUrl2, { timeout: 10000 }).catch(() => ({ data: { results: [] } }))
-            ]);
-
-            const tvShows = [...(tvRes1.data.results || []), ...(tvRes2.data.results || [])];
-            tvShows.forEach(t => {
-                urls.push(`<url><loc>${siteUrl}/tv/${t.id}</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>`);
-            });
-
-            console.log(`[Sitemap] Generated with ${movies.length} movies and ${tvShows.length} TV shows`);
-
-        } catch (error) {
-            console.error('[Sitemap Error]', error.message);
-        }
-    }
-
-    const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urls.join('\n')}
-</urlset>`;
-
-    res.setHeader('Content-Type', 'application/xml');
-    res.setHeader('Cache-Control', 'public, max-age=3600'); // 缓存1小时
-    res.send(sitemap);
-});
+// ==================== 🔎 SEO:落地页 / sitemap / 今日更新 / 分类(见 lib/seo) ====================
+//   每部片一个服务器直出的落地页(/movie/:id、/tv/:id,TMDB 有分集简介的还有 /tv/:id/:season/:ep);
+//   sitemap(/sitemap.xml + /sitemaps/*.xml)只收站里真能播的片;/today、/category/:slug 是可抓取的汇总页。
+//   搜索引擎和真人拿到同一份页面(不按 UA 分);canonical / sitemap 一律用 getSiteUrl(设了 SITE_URL 就全是它)。
+//   注册位置和以前的 /movie/:id、/tv/:id 一样在静态文件后面:/tv/ 下电视版的页面和脚本先被上面的 /tv 路由 / 静态文件接走
+try {
+    const createSeo = require('./lib/seo');
+    seo = (typeof createSeo === 'function' ? createSeo : createSeo.createSeo)({
+        db: () => REQ_DB_OK() ? cacheManager.db : null,
+        tmdbGet: process.env.TMDB_API_KEY ? tmdbGetServer : null,
+        getSiteUrl,
+        escapeHtml,
+        updateCalendar,
+        titleIndex,
+        log: (...a) => console.log('[SEO]', ...a)
+    });
+    seo.install(app);
+    if (!process.env.VERCEL) seo.start();
+} catch (e) { console.warn('[SEO] 模块加载失败,落地页 / sitemap 已停用:', e.message); seo = null; }
 
 // Helper: Get DB data (Local or Remote)
 // ⚠️ 必须剥 UTF-8 BOM:db.json 若由 PowerShell/记事本保存会带 BOM(EF BB BF),

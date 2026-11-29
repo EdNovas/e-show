@@ -198,7 +198,10 @@ node server.js                       # 或 pm2 start server.js --name donggua-tv
 | `CACHE_TYPE` | `json` | `sqlite`（推荐）/ `json` / `memory` / `none`。SQLite 起不来时退回 `memory` |
 | `ACCESS_PASSWORD` | — | 访问密码，逗号分隔多个：第 1 个是共用主密码（不同步），其余每个是独立用户 |
 | `ADMIN_TOKEN` | — | 站长令牌。设了才有 `/admin` 后台和求片 |
-| `SITE_URL` | 按请求推断 | 分享卡片、SEO、sitemap 用的站点地址 |
+| `SITE_URL` | 按请求推断 | 分享卡片、SEO、sitemap 用的站点地址（多个域名时填官方那个，canonical 都指向它） |
+| `GOOGLE_SITE_VERIFICATION` | — | Google Search Console 的 HTML 标记验证码（只填 content 里的值，多个用逗号隔开） |
+| `BING_SITE_VERIFICATION` | — | 必应站长工具验证码（msvalidate.01） |
+| `BAIDU_SITE_VERIFICATION` | — | 百度搜索资源平台验证码 |
 | `SHARE_TRIAL_MINUTES` | `5` | 未登录打开分享链接可试看几分钟；`0` = 不试看 |
 | `TRUSTED_PROXY_CIDRS` | — | 前面是别家 CDN / 负载均衡直连 node 时填它的回源网段（逗号分隔），才读它写的真实 IP 头；本机 nginx、docker、Cloudflare 不用填 |
 | `TMDB_RPS` | `30` | 全站每秒最多请求 TMDB 几次 |

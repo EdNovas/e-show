@@ -4,12 +4,12 @@
 User-agent: *
 Allow: /
 
-# 不索引 API 端点
+# 不索引:接口 / 站长后台 / 清缓存页。/libs/ 放行(页面用的脚本和样式,搜索引擎渲染页面要读)
+# 落地页的海报走 /api/tmdb-image/,放行(写在 Disallow: /api/ 前面:Google / 必应按最长规则,百度等按先匹配的,两种都放行)
+Allow: /api/tmdb-image/
 Disallow: /api/
-Disallow: /libs/
+Disallow: /admin
+Disallow: /clear-cache.html
 
 # 站点地图
 Sitemap: https://ednovas.video/sitemap.xml
-
-# 爬虫延迟（可选，防止过度请求）
-Crawl-delay: 1

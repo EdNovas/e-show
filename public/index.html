@@ -7,28 +7,35 @@
         content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <!-- 核心：不发送 Referrer -->
     <meta name="referrer" content="no-referrer">
-    <title>E视界 - 免费在线观看电影电视剧 | 高清影视聚合播放器</title>
+    <title>E视界 - 电影电视剧在线观看 | 高清影视聚合</title>
 
-    <!-- SEO Meta Tags -->
-    <meta name="description" content="E视界是一个现代化的流媒体聚合播放器，免费在线观看最新电影、电视剧、综艺、动漫。支持多线路切换、智能测速、4K高清播放。">
-    <meta name="keywords" content="在线观看,免费电影,电视剧,综艺,动漫,高清视频,流媒体,影视聚合,E视界">
+    <!-- SEO Meta Tags(标题 / 简介里不写「免费」「无广告」) -->
+    <meta name="description" content="E视界聚合全网影视资源，电视剧、电影、动漫、综艺在线观看，每日更新，多线路高清播放。">
+    <meta name="keywords" content="电视剧,电影,综艺,动漫,在线观看,高清影视,影视聚合,每日更新,E视界">
     <meta name="author" content="E视界">
     <meta name="robots" content="index, follow">
+    <!-- 百度:手机 / 电脑同一个自适应页面,不要转码 -->
+    <meta name="applicable-device" content="pc,mobile">
+    <meta http-equiv="Cache-Control" content="no-transform">
+    <meta http-equiv="Cache-Control" content="no-siteapp">
     <link rel="canonical" href="https://ednovas.video/">
+    <!-- 站长验证:服务器按 GOOGLE_SITE_VERIFICATION / BING_SITE_VERIFICATION / BAIDU_SITE_VERIFICATION 把下一行换成验证 meta(没设就留着这行注释) -->
+    <!--DG_SEO_VERIFY-->
 
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://ednovas.video/">
-    <meta property="og:title" content="E视界 - 免费在线观看电影电视剧">
-    <meta property="og:description" content="现代化流媒体聚合播放器，免费观看最新电影、电视剧、综艺、动漫。">
-    <meta property="og:image" content="https://ednovas.video/icons/icon-512.png">
+    <meta property="og:title" content="E视界 - 电影电视剧在线观看">
+    <meta property="og:description" content="聚合全网影视资源，电视剧、电影、动漫、综艺在线观看，每日更新，多线路高清播放。">
+    <meta property="og:image" content="https://ednovas.video/icon.png">
+    <meta property="og:site_name" content="E视界">
     <meta property="og:locale" content="zh_CN">
 
     <!-- Twitter Card -->
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="E视界 - 免费在线观看电影电视剧">
-    <meta name="twitter:description" content="现代化流媒体聚合播放器，免费观看最新电影、电视剧、综艺、动漫。">
-    <meta name="twitter:image" content="https://ednovas.video/icons/icon-512.png">
+    <meta name="twitter:title" content="E视界 - 电影电视剧在线观看">
+    <meta name="twitter:description" content="聚合全网影视资源，电视剧、电影、动漫、综艺在线观看，每日更新，多线路高清播放。">
+    <meta name="twitter:image" content="https://ednovas.video/icon.png">
 
     <!-- 兼容性检测 + 电视版分流 (必须在所有脚本之前;只写 ES5,老内核也要能跑这一段)
          电视 / 盒子 → 独立的电视版 /tv/(public/tv,ES5 写的,老盒子也能跑);?tv=0 / ?tv=1 记住选择(force_tv_mode,和 detectTVMode 同一个键),
@@ -10266,6 +10273,9 @@
         </div>
 
     </div>
+
+    <!-- 🔎 页底的可抓取链接(今日更新 / 分类 / 片的落地页):服务器把下一行换成 lib/seo 的 footerHtml;放在 #app 外面,Vue 挂载不会动它。静态部署没人换就只是一行注释 -->
+    <!--DG_SEO_FOOT-->
 
     <!-- 💬 <dg-comments>:播放页的评论 + 用户弹幕(服务器 lib/comments;剧/集的键见 libs/js/ucomm-key.js)。
          自成一块:状态全在组件里,不进根实例的 data;要用根实例的只有 play / promptLogin / showMiniToast / ucSeekTo / episodeList(经 $root)。 -->
