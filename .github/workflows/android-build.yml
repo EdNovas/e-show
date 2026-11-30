@@ -196,6 +196,12 @@ jobs:
             KEY_ALIAS="${{ secrets.ALIAS }}"
             KEY_PASS="${{ secrets.KEY_PASSWORD }}"
           else
+            # 打 tag 发版时必须用固定的发布密钥:1.1.195 起 R2 / 下载页上的 App 都是它签的(密钥在维护者本机 ~/.android-keys/),
+            # 换成临时密钥签出来的包装不上去(签名冲突),用户只能先卸载 —— 宁可这一步失败也别发出去。手动 Run workflow 仍可用临时密钥试包
+            if [ "${{ github.event_name }}" = "push" ]; then
+              echo "::error::没有配置 SIGNING_KEY 等 Secrets:发版包必须用固定发布密钥签名,见 ~/.android-keys/README.txt"
+              exit 1
+            fi
             echo "⚠️ No Secrets found. Generating Debug Key for signing..."
             # 生成临时 Debug 密钥 (Java 21 兼容格式)
             keytool -genkeypair -v \
