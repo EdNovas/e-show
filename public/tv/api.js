@@ -1994,7 +1994,7 @@
     // 增量推送(只推和"服务器已确认"不一样的)
     function doPush() {
         if (!isSync()) return Promise.resolve();
-        if (H.pushing) return H.pushing;
+        if (H.pushing) { H.again = true; return H.pushing; }   // 正在推:推完再补一次(退出播放时存的最后位置别被吞掉)
         H.lastPush = now();
         var pend = histPending();
         if (!pend.items.length && !pend.tombs.length) return Promise.resolve();
@@ -2015,7 +2015,7 @@
             var tombNow = tombLoad();
             keysOf(st.tombs).forEach(function (k) { if (tombNow[k] == null) delete st.tombs[k]; });
             syncSave(st);
-        }, function () { }).then(function () { H.pushing = null; });
+        }, function () { }).then(function () { H.pushing = null; if (H.again) { H.again = false; doPush(); } });
         return H.pushing;
     }
     // 1 分钟最多推一次(同网页版);immediate = 删除 / 退出播放

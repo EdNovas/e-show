@@ -1166,7 +1166,7 @@
                 S.cur.started = true;
                 clearTimeout(S.wd);
                 var i = S.cur.i;
-                S.cur.next = function () { go(i + 1, srcs.length - 2, 1); };   // 播起来过:失败后其余源再各试一遍
+                S.cur.next = function () { go(i + 1, srcs.length - 2, 1); };   // 播起来过:失败后其余源再各试一遍(不绕回这条:每次播起来预算都重置,绕回去会一直重连下去)
                 call(opts.onStarted);
             },
             timeupdate: function () { if (mine()) { var t = video.currentTime; if (t !== S.lastT) { S.lastT = t; S.lastProg = now(); } } },
@@ -1214,7 +1214,7 @@
                 if (S.dead) return;
                 dir = dir < 0 ? -1 : 1;
                 S.halted = false;
-                go(S.idx + (srcs.length > 1 ? dir : 0), Math.max(0, srcs.length - 2), dir);
+                go(S.idx + (srcs.length > 1 ? dir : 0), Math.max(0, srcs.length - 1), dir);   // 别的都放不了就绕回原来那条,别停在「放不了」
             },
             index: function () { return S.idx; },
             _state: S

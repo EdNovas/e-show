@@ -23,7 +23,16 @@
             return g;
         }
         function channelsOf(g) {
-            if (g === '最近看过') return TV.api.liveRecent();
+            if (g === '最近看过') {
+                // 最近看过存的是当时的快照(最多 6 个源;别的设备同步来的可能一个源都没有):能对上现在的频道就用现在的源
+                var byId = {};
+                TV.each(data.channels, function (c) { if (c.id != null) byId['$' + c.id] = c; });
+                return TV.api.liveRecent().map(function (r) {
+                    var c = r.id != null && byId['$' + r.id];
+                    if (!c) TV.each(data.channels, function (x) { if (!c && x.name === r.name && x.group === r.group) c = x; });
+                    return c || r;
+                }).filter(function (c) { return c.sources && c.sources.length; });
+            }
             return data.channels.filter(function (c) { return c.group === g; });
         }
         function paintGroups() {
@@ -43,6 +52,7 @@
             if (g && g !== group) { group = g; TV.each(TV.$$('.chip', gBox), function (c) { c.classList.toggle('on', c === e.target); }); paintList(); }
         });
         TV.on(wBox, 'tvok', function (e) {
+            if (e.target.hasAttribute('data-retry')) { load(); return; }
             var c = e.target.closest ? e.target.closest('.lc') : e.target;
             if (!c) return;
             var i = +c.getAttribute('data-i');
@@ -50,18 +60,38 @@
         });
         pg.innerHTML = '';
         pg.appendChild(gBox); pg.appendChild(wBox);
-        wBox.innerHTML = TV.ui.loading('正在读取频道');
-        TV.api.liveChannels().then(function (d) {
-            data = d;
-            if (!d || d.enabled === false || !d.channels.length) { wBox.innerHTML = TV.ui.empty('直播暂不可用'); return; }
-            var gs = groupsOf();
-            group = gs[0];
-            paintGroups();
-            paintList();
-        }, function () { wBox.innerHTML = TV.ui.empty('频道读取失败,稍后再试'); });
+        // 读不到(服务器刚重启冷缓存超过 15 秒 / 网络抖一下)给个「重试」,下次进直播页也自动再读一次
+        var loading = false;
+        function load() {
+            if (loading) return;
+            loading = true;
+            wBox.innerHTML = TV.ui.loading('正在读取频道');
+            TV.api.liveChannels().then(function (d) {
+                loading = false;
+                if (d && d.enabled === false) { data = d; wBox.innerHTML = TV.ui.empty('直播暂不可用'); return; }
+                if (!d || !d.channels || !d.channels.length) { data = null; failed('直播频道还没准备好'); return; }
+                data = d;
+                var gs = groupsOf();
+                group = gs[0];
+                paintGroups();
+                paintList();
+            }, function () { loading = false; data = null; failed('频道读取失败'); });
+        }
+        function failed(t) { gBox.innerHTML = ''; wBox.innerHTML = '<div class="empty">' + TV.esc(t) + '<br><br><span class="btn f" data-retry data-first>重试</span></div>'; }
+        load();
         return {
             el: pg,
-            onShow: function () { if (data && group === '最近看过') paintList(); }
+            onShow: function () {
+                if (!data) { if (!loading) load(); return; }
+                if (!data.channels) return;
+                // 第一次看直播回来:「最近看过」分组要出现(分组只在第一次读完时画过)
+                if (groupsOf().join('|') !== TV.$$('.chip', gBox).map(function (c) { return c.getAttribute('data-g'); }).join('|')) paintGroups();
+                if (group !== '最近看过') return;
+                // 最近看过换了顺序:重画后焦点放回刚才那个台(不然掉到顶栏)
+                var s = TV.current(), lf = s && s.name === 'home' && s.lastFocus, name = lf && wBox.contains(lf) && TV.$('.lc-n', lf) ? TV.$('.lc-n', lf).textContent : '';
+                paintList();
+                if (name) { var c = null; TV.each(TV.$$('.lc', wBox), function (x) { if (!c && TV.$('.lc-n', x).textContent === name) c = x; }); if (c) TV.focus(c); }
+            }
         };
     };
 
