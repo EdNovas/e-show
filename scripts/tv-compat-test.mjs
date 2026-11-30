@@ -97,5 +97,13 @@ if (fs.existsSync(page)) {
     }
 }
 
+// 卡片墙 / 卡片行回调拿到的是卡片({ kind:'work', work } 之类),不是 Work 本身:要走 TV.openItem / TV.resume。
+// 搜索结果墙直接 TV.openWork(卡片) → 详情页拿到没有 lines 的对象,点进去全是「这部片子暂时没有能播的线路」(11-27 ~ 11-30)
+for (const f of files) {
+    const src = fs.readFileSync(path.join(DIR, f), 'utf8');
+    const bad = [...src.matchAll(/TV\.ui\.(?:wall|row)\([^;]*?function\s*\((\w+)\)\s*\{\s*TV\.openWork\(\1\)/g)].map(m => m[0].slice(0, 80));
+    ok(!bad.length, `${f} 卡片墙 / 行的回调不把卡片直接当 Work 打开(用 TV.openItem)`, bad);
+}
+
 console.log(fail ? `\nFAILED: ${pass} passed, ${fail} failed` : `\nALL PASSED: ${pass} passed, 0 failed`);
 process.exit(fail ? 1 : 0);
