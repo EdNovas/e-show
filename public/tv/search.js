@@ -15,7 +15,8 @@
             '<div class="srch-l">' +
             '  <div class="srch-in"><span class="srch-q"></span><span class="srch-ph">输入片名首字母,例如 庆余年 → QYN</span><span class="srch-caret"></span></div>' +
             '  <div class="kb" data-fg="kb"></div>' +
-            '  <div class="kb-ops"><div class="btn f" data-op="clear">清空</div><div class="btn f" data-op="del">删除</div><div class="btn f" data-op="ime">输入法</div></div>' +
+            '  <div class="kb-ops"><div class="btn f" data-op="clear">清空</div><div class="btn f" data-op="del">删除</div><div class="btn f" data-op="ime">输入法</div>' +
+            (TV.noBackKey ? '<div class="btn f" data-op="back">返回</div>' : '') + '</div>' +   // 旧版 App 返回键用不了(见 core.js TV.noBackKey)
             '  <input class="srch-ime" type="text" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="用输入法打片名,按确定搜索">' +
             '</div>' +
             '<div class="srch-r sy"></div>' +
@@ -40,6 +41,7 @@
             if (op === 'clear') setQ('');
             else if (op === 'del') setQ(q.slice(0, -1));
             else if (op === 'ime') openIme();
+            else if (op === 'back') TV.back();   // 和返回键同一条路:结果页先回到联想,再按退出搜索
         });
 
         // 盒子自带输入法:把真输入框露出来并聚焦,OK 键弹出输入法;回车 = 直接按这个词搜

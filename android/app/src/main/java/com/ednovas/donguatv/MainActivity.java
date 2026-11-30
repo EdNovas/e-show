@@ -4,12 +4,14 @@ import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsetsController;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
+import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -22,6 +24,16 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        // 📺 返回键(遥控器 / 手机返回键 / 侧滑返回)都走这里,见 handleBack()。
+        //    用 OnBackPressedCallback 而不是重写 onBackPressed():安卓 16 起(targetSdk 36)系统不再调 onBackPressed()
+        backCallback = new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                handleBack();
+            }
+        };
+        getOnBackPressedDispatcher().addCallback(this, backCallback);
 
         Window window = getWindow();
         
@@ -66,6 +78,8 @@ public class MainActivity extends BridgeActivity {
             
             // 添加 JavaScript 接口用于全屏控制（所有版本都需要）
             webView.addJavascriptInterface(new FullscreenInterface(), "AndroidFullscreen");
+            // 网页靠 window.DgApp 认出「返回键能用的新版 App」(旧版只有 AndroidFullscreen,电视版会在界面上补「返回」按钮)
+            webView.addJavascriptInterface(new AppInterface(), "DgApp");
         }
     }
     
@@ -177,53 +191,81 @@ public class MainActivity extends BridgeActivity {
         }
     }
     
-    // 📺 TV 遥控器返回键处理
-    @SuppressWarnings("deprecation")
-    @Override
-    public void onBackPressed() {
-        WebView webView = getBridge().getWebView();
-        if (webView != null) {
-            // 通过 JavaScript 处理完整的导航状态机：弹窗 → 播放页 → 搜索结果 → 退出
-            webView.evaluateJavascript(
-                "(function() {" +
-                "  try {" +
-                "    // 1. 关闭选集弹窗" +
-                "    var popup = document.getElementById('tv-episode-popup');" +
-                "    if (popup) {" +
-                "      popup.remove();" +
-                "      var epBtn = document.getElementById('tv-select-episode');" +
-                "      if (epBtn) epBtn.focus();" +
-                "      return 'closed_popup';" +
-                "    }" +
-                "    // 2. 关闭播放页面（先退出全屏）" +
-                "    if (window.vueApp && window.vueApp.showDetail) {" +
-                "      if (typeof dp !== 'undefined' && dp && dp.fullScreen) {" +
-                "        try { dp.fullScreen.cancel('web'); } catch(e) {}" +
-                "      }" +
-                "      window.vueApp.closeDetail();" +
-                "      return 'closed_detail';" +
-                "    }" +
-                "    // 3. 从搜索结果返回首页" +
-                "    if (window.vueApp && window.vueApp.searched) {" +
-                "      window.vueApp.goHome();" +
-                "      return 'went_home';" +
-                "    }" +
-                "    // 4. 已在首页，交给系统退出" +
-                "    return 'exit';" +
-                "  } catch(e) { return 'exit'; }" +
-                "})()",
-                result -> {
-                    if (result != null && result.contains("exit")) {
-                        runOnUiThread(() -> {
-                            // 首页按返回，退出应用
-                            MainActivity.super.onBackPressed();
-                        });
-                    }
-                }
-            );
-        } else {
-            super.onBackPressed();
+    // 网页认 App 用的接口
+    public class AppInterface {
+        @JavascriptInterface
+        public String version() {
+            try {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (Exception e) {
+                return "";
+            }
         }
+    }
+
+    // ---------- 📺 返回键 ----------
+    // 先问网页 window.__dgAppBack()(电视版、网页版自己定义):返回 'handled' = 网页处理了;'exit' = 退出 App;
+    // 别的(没定义、出错、页面还没加载出来)= 按浏览器历史后退,退不了就退出 App。
+    // 网页没定义 __dgAppBack 时照旧版的约定问 window.vueApp(showDetail → closeDetail()、searched → goHome())。
+    // ⚠️ 这段 JS 是拼成一整行交给 WebView 的,里面绝对不能写 // 注释:2026-11-30 之前的版本第一行就是 // 注释,
+    //    把后面全注释掉了,一直是语法错误 → 所有版本的 App 按返回键都没反应。改完跑 node scripts/apk-back-test.mjs
+    static final String BACK_JS =
+        "(function(){try{" +
+        "var h=window.__dgAppBack;" +
+        "if(typeof h==='function'){var r=h();return r==null?'':String(r);}" +
+        "var v=window.vueApp;" +
+        "if(v&&v.showDetail&&typeof v.closeDetail==='function'){" +
+        "if(typeof dp!=='undefined'&&dp&&dp.fullScreen){try{dp.fullScreen.cancel('web');}catch(e){}}" +
+        "v.closeDetail();return 'handled';}" +
+        "if(v&&v.searched&&typeof v.goHome==='function'){v.goHome();return 'handled';}" +
+        "return v?'exit':'history';" +
+        "}catch(e){return 'history';}})()";
+
+    private OnBackPressedCallback backCallback;
+    private int backGen = 0;           // 网页卡住时作废还没回话的那几次
+    private int backPending = 0;       // 问了网页、还没回话的次数
+    private long backPendingSince = 0;
+
+    private void handleBack() {
+        final WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+        if (webView == null) {
+            exitApp();
+            return;
+        }
+        long now = SystemClock.uptimeMillis();
+        // 上一次问网页过了 2 秒还没回话(网页卡死 / 白屏):这一下直接按浏览器历史退,退不了就退出 —— 不能让人困在里面
+        if (backPending > 0 && now - backPendingSince > 2000) {
+            backGen++;
+            backPending = 0;
+            historyOrExit(webView);
+            return;
+        }
+        if (backPending == 0) backPendingSince = now;
+        backPending++;
+        final int gen = backGen;
+        webView.evaluateJavascript(BACK_JS, result -> {
+            if (gen != backGen) return;
+            if (backPending > 0) backPending--;
+            String r = result == null ? "" : result.replace("\"", "");
+            if ("handled".equals(r)) return;
+            if ("exit".equals(r)) {
+                exitApp();
+                return;
+            }
+            historyOrExit(webView);
+        });
+    }
+
+    private void historyOrExit(WebView webView) {
+        if (webView.canGoBack()) webView.goBack();
+        else exitApp();
+    }
+
+    // 系统默认的返回:安卓 11 及以下关掉 App,12 起退到后台
+    private void exitApp() {
+        if (backCallback != null) backCallback.setEnabled(false);
+        getOnBackPressedDispatcher().onBackPressed();
+        if (backCallback != null) backCallback.setEnabled(true);
     }
 }
 

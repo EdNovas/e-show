@@ -91,7 +91,7 @@
                 '<div class="btn pri f" data-act="play" data-first>' + TV.esc(playLabel()) + '</div>' +
                 '<div class="btn f' + (fav ? ' on' : '') + '" data-act="fav">' + (fav ? '♥ 已追剧' : '♡ 追剧') + '</div>' +
                 '<div class="btn f" data-act="lines">' + TV.esc(lineLabel()) + '</div>' +
-                (work.lines.length ? '' : '');
+                (TV.noBackKey ? '<div class="btn f" data-act="back">返回</div>' : '');   // 旧版 App 返回键用不了(见 core.js TV.noBackKey)
             if (focusAct) { var b = TV.$('[data-act="' + focusAct + '"]', btnsEl); if (b) TV.focus(b, { noScroll: true }); }
         }
         TV.on(btnsEl, 'tvok', function (e) {

@@ -26,9 +26,20 @@
         try { return decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch (e) { return m[1]; }
     }
 
+    // 旧版 App(返回键用不了,见 core.js TV.noBackKey):下载页上已经是修好的版本(1.1.195 起)才提示去装 —— 没传上去之前不提
+    function oldAppNote() {
+        if (!TV.noBackKey) return;
+        TV.http('/api/app/latest', { noAuth: true, timeout: 8000 }).then(function (d) {
+            var m = d && d.enabled && /(\d+)\.(\d+)\.(\d+)/.exec(String(d.version || ''));
+            if (!m || (+m[1]) * 1e6 + (+m[2]) * 1e3 + (+m[3]) < 1001195) return;
+            TV.toast('这个版本的 App 遥控器返回键不起作用 · 新版在 ' + location.host + '/app(要先卸载旧版再装)', 9000);
+        }, function () { });
+    }
+
     function startHome() {
         TV.boot('home');
         TV.started = true;
+        setTimeout(oldAppNote, 3000);
         var play = param('play');
         if (play) setTimeout(function () { TV.go('detail', { title: play }); }, 50);
         // 后台:v2board 令牌重新登记(服务器重启后要)、拉账号里的观看记录、追剧

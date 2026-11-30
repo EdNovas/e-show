@@ -37,6 +37,10 @@
         var ua = navigator.userAgent || '';
         return /iphone|ipod|ipad|android.*mobile|windows phone/i.test(ua) || (/Macintosh/.test(ua) && (navigator.maxTouchPoints || 0) > 1);
     })();
+    // 旧版安卓 App(2026-11-30 之前装的,没有 window.DgApp):遥控器返回键根本到不了网页 —— MainActivity 那段 JS 拼成一行后
+    // 第一个 // 注释把后面全注释掉了,一直是语法错误。这种 App 里界面上要给出口:详情页「返回」、播放器控制栏「退出播放」、
+    // 搜索键盘「返回」、直播频道列表「退出直播」、叠上来的登录页「返回」。新版 App 有 window.DgApp,返回键正常(见 __dgAppBack)
+    TV.noBackKey = !!window.AndroidFullscreen && !window.DgApp;
     // 关闭 TV 模式 → 网页版(记住;手机顶栏的「手机版」和「我的」里的按钮共用)
     TV.leaveTV = function () {
         var back = TV.isPhone
@@ -403,6 +407,11 @@
     shim.closeDetail = function () { TV.userBack(); };
     shim.goHome = function () { TV.userBack(); };
     window.vueApp = shim;
+    // 新版 App(带 window.DgApp)按返回先问这个:'handled' = 接住了(走 TV.userBack,和按键事件同一条路);'exit' = 让 App 退出
+    window.__dgAppBack = function () {
+        if (shim.showDetail) { TV.userBack(); return 'handled'; }
+        return 'exit';
+    };
     TV.on(window, 'popstate', onPop);
 
     // ---------- 弹层(菜单 / 确认 / 面板)----------
