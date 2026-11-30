@@ -41,7 +41,7 @@ function extractMember(name) {
 }
 const cStart = HTML.indexOf('const SRC_TIER_RANK = {'), cEnd = HTML.indexOf('const EARLY_SETTLE_MS = 1200;');
 const consts = HTML.slice(cStart, cEnd + 'const EARLY_SETTLE_MS = 1200;'.length);
-const methods = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_clipNativeSet', '_srcUnreach', '_kzWorkerOk', 'srcGroupOf', '_srcAdBad', 'srcTierRank', '_srcResRankOf', 'srcResRank', 'srcResLabel', 'srcTierLabel', 'srcTitle', '_resTagOf', '_srcResMemo', '_srcRealRes', '_srcResOf', '_srcSetRes', '_srcNoteRes',
+const methods = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_clipNativeSet', '_srcUnreach', '_kzWorkerOk', 'srcGroupOf', '_srcAdBad', 'srcTierRank', '_srcResRankOf', 'srcResRank', 'srcResLabel', 'srcTierLabel', 'srcTitle', '_resTagOf', '_srcResMemo', '_srcRealRes', '_srcResLieLow', '_srcResOf', '_srcSetRes', '_srcNoteRes',
     '_srcReachClass', '_pickPreferred', '_autoPick', '_earlyPick', '_srcLogTag', '_failoverNext', '_isKzSource', '_srcLenId', '_srcLenPub', '_srcLenDem', 'srcLongSec', 'srcLenNote',
     'srcHdLocked', '_srcHdPrune', '_hdGuardTick', '_hdMasterChild', 'pickSourceManual', '_srcResSniffPlay'];
 const computed = ['playableSources', 'sourceGroups', 'availableSources', 'fastSources', 'slowSources'];

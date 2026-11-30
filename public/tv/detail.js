@@ -103,6 +103,7 @@
                     TV.confirm('登录才能收藏', '新集上线提醒你，换手机也在', '去登录', function () {
                         if (TV.openLogin) TV.openLogin(function () { if (dead || !work) return; if (TV.api.refreshTags) TV.api.refreshTags(work.lines); paintBtns(); });
                     });
+                    if (window.dgVisit) { try { window.dgVisit.prompt('fav'); } catch (x) { } }   // 访客记录:因为追剧问过登录
                     return;
                 }
                 TV.api.toggleFav(work).then(function (on) { TV.toast(on ? '已加入追剧,有更新会出现在首页「我的追剧」' : '已取消追剧'); paintBtns(); }, function () { TV.toast('操作失败,稍后再试'); });
@@ -254,6 +255,7 @@
         // ---------- 数据 ----------
         function setWork(w) {
             work = w;
+            visitOpen(work.title);
             if (!work.lines.length) { stateEl.innerHTML = '<div class="dt-warn">这部片子暂时没有能播的线路</div>'; return; }
             TV.api.orderLines(work);
             // 起始线路:历史里上次用的 > 测速最好的(先按顺序第一条,测完再换,除非用户自己选过)
@@ -283,7 +285,10 @@
             setTimeout(function () { picked = true; }, 3500);   // 3.5 秒后不再自动换线路,免得用户正要按 OK 时按钮变了
             if (params.autoplay) { params.autoplay = false; playResume(); }
         }
+        // 访客记录(站长后台「访客」):没登录的人点开了哪部片(找不到片源的也算点开过;同名只记第一次,见 lib/visitor-log/client.js)
+        function visitOpen(t) { if (window.dgVisit && t) { try { window.dgVisit.open(t); } catch (e) { } } }
         function notFound(title) {
+            visitOpen(title);
             stateEl.innerHTML = '<div class="dt-warn">没找到「' + TV.esc(title) + '」的片源</div>';
             btnsEl.innerHTML = '<div class="btn pri f" data-act="research" data-first>换个名字搜</div><div class="btn f" data-act="back">返回</div>';
             TV.focusFirst(btnsEl);

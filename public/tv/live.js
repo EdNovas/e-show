@@ -92,6 +92,7 @@
         function tune(i) {
             if (!list.length) return;
             idx = (i + list.length) % list.length;
+            vsKey = '';   // 换台 / 重连:访客计时从新画面重新起算
             if (session) { session.destroy(); session = null; }
             var ch = list[idx];
             showOsd();
@@ -107,6 +108,20 @@
         }
         TV.on(v, 'playing', function () { waitEl.style.display = 'none'; });
         TV.on(v, 'waiting', function () { waitEl.style.display = ''; waitT.textContent = '缓冲中'; });
+        // 访客记录(站长后台「访客」):没登录看直播,只认自然往前走的播放秒数(暂停、卡住、跳动都不算),记到这个台上(live = 1)
+        //   登录了 dgVisit 自己不记,这里不用管
+        var vsKey = '', vsCt = 0;
+        TV.on(v, 'timeupdate', function () {
+            if (!window.dgVisit) return;
+            try {
+                var ch = list[idx], key = ch && ch.name ? ch.name : '', c = v.currentTime || 0;
+                if (key !== vsKey) { vsKey = key; vsCt = c; return; }
+                var d = c - vsCt;
+                vsCt = c;
+                if (dead || !key || v.paused || !(d > 0) || d > 3) return;
+                window.dgVisit.tick(key, '', d, 1);
+            } catch (e) { }
+        });
 
         // 频道列表:左分组右频道(只列当前这一组,够用)
         function openList() {

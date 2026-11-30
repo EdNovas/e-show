@@ -63,7 +63,10 @@
                 paintRows(true); TV.toast('已清空');
             });
             else if (a === 'login') openLogin();
-            else if (a === 'perk') TV.confirm('登录后自动去广告、跳过片头片尾', '买 VPN，送影视站 · 翻墙、回国节点都有', '去登录', openLogin);
+            else if (a === 'perk') {
+                TV.confirm('登录后自动去广告、跳过片头片尾', '买 VPN，送影视站 · 翻墙、回国节点都有', '去登录', openLogin);
+                if (window.dgVisit) { try { window.dgVisit.prompt('perk'); } catch (x) { } }   // 访客记录:点了「去广告、跳过片头:登录后开启」
+            }
             else if (a === 'web') TV.leaveTV();
             else if (a === 'reload') location.reload();
             else if (a === 'app') showAppQr();

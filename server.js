@@ -202,6 +202,7 @@ const LIVE_VALIDATE = !envFlag('LIVE_NO_VALIDATE');
 const OPEN_ACCESS_ENV = envFlag('OPEN_ACCESS');
 let siteSettings = null;    // lib/site-settings(在站长后台「开放 / SEO」一节创建;没建 / 加载失败 = null → 只看环境变量)
 let trafficStats = null;    // lib/traffic-stats(同上;null = 不计数)
+let visitorLog = null;      // lib/visitor-log(没登录访客的逐次访问记录;同上一节创建,上报接口注册得早、用的时候现取;null = 不记)
 function openAccessOn() {
     let o = null;
     try { o = siteSettings ? siteSettings.get('open_access') : null; } catch (e) { o = null; }
@@ -1043,6 +1044,25 @@ app.use(compression({
 }));
 
 app.use(cors());
+// 👣 没登录访客逐次记录的上报(lib/visitor-log;模块和后台接口在「开放 / SEO」一节):这个接口永远 204、不回内容 ——
+//    所以注册在全局 JSON 解析和通用限流前面:body 写坏了 / 超过 16KB / 每 IP 每分钟超过 120 次,都只是这一条不记,不变成 400 / 413 / 429。
+//    sendBeacon 发 text/plain,这里不管什么类型一律按文本读(≤ 16KB)交给模块 JSON.parse。
+//    IP = getClientIP(信任链同限流),限次按 ipKey(IPv6 归到子网);国家 / 地区 / 城市只读 Cloudflare 加的头(开了「Add visitor location headers」才有)
+const visitBeaconLimiter = require('express-rate-limit')({
+    windowMs: 60 * 1000, max: 120, standardHeaders: false, legacyHeaders: false, keyGenerator: (req) => ipKey(req),
+    handler: (req, res) => { res.set('Cache-Control', 'no-store'); res.status(204).end(); }
+});
+const visitBeaconText = express.text({ type: () => true, limit: '16kb' });
+app.post('/api/stats/visit', visitBeaconLimiter, (req, res, next) => visitBeaconText(req, res, (err) => { if (err) req.body = null; next(); }), (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (visitorLog) {
+        try {
+            const h = req.headers;
+            visitorLog.record({ ip: getClientIP(req), key: ipKey(req), country: h['cf-ipcountry'], region: h['cf-region'], city: h['cf-ipcity'], ua: h['user-agent'], host: h['x-forwarded-host'] || h.host }, req.body);
+        } catch (e) { /* 记不上就算了 */ }
+    }
+    res.status(204).end();
+});
 app.use(bodyParser.json({ limit: '5mb' }));  // 增大限制以支持历史记录同步
 
 // ========== API 速率限制 ==========
@@ -3410,6 +3430,65 @@ app.post('/api/stats/anon-play', (req, res) => {
     if (trafficStats && openAccessOn()) trafficStats.anonPlay(ipKey(req), String(req.headers['user-agent'] || ''));
     res.status(204).end();
 });
+// 👣 没登录访客的逐次访问记录(lib/visitor-log,站长后台「访客」页):每次访问一行 —— IP / 地区 / 设备 / 域名 / 从哪来 / 落地页 / 看了哪些页、
+//    点开了哪些剧、哪集看了多久 / 待了多久 / 弹没弹登录框 / 点没点「开通 VPN」/ 后来登录没有。登录了的人不记。
+//    上报接口 POST /api/stats/visit 注册在全局 JSON 解析前面(见那里,永远 204)。IP 原文存,最后活动超过 visitor_log_days 天(默认 30,1~180)
+//    每小时删一次;site_settings.visitor_log = '0' 关掉。没 sqlite = 不记,后台接口回 dbOk:false。四个后台接口都要 ADMIN_TOKEN:
+//   GET  /api/admin/visitors?range=1|7|30&source=all|search|<来源>&f=watched,buy,login,prompt&q=&page=&size=  → 列表 + 汇总(汇总只按 range)
+//   GET  /api/admin/visitor?sid=                    → 一次访问的全部 + 同一访客(vid)/ 同一 IP 的别的访问
+//   POST /api/admin/visitors/settings { enabled?, days? } → { enabled, days }
+//   POST /api/admin/visitors/clear                  → { ok, deleted }
+// 登录转化认的令牌:现在认得、没被封 —— 配置里的密码 / 内存里的机场令牌;或者重启后还没 /check 回来、但 user_stats 里真登录过
+//   (有 last_login 或邮箱)的机场令牌(同 lib/user-stats 的 statsAuth)。记成谁:机场账号 = 邮箱;
+//   密码用户只记「主密码 / 独立密码 #序号」(ACCESS_PASSWORD 里的位置,从 0 数)—— userIdentity 会带出密码原文,不往库里写
+function visitorLoginOf(token) {
+    if (typeof token !== 'string' || !token || token.length > 200 || isBanned(token)) return null;
+    let row = null;
+    if (REQ_DB_OK()) { try { row = cacheManager.db.prepare('SELECT last_login, label FROM user_stats WHERE user_token = ?').get(token) || null; } catch (e) { row = null; } }
+    const label = row && row.label && String(row.label).trim() ? String(row.label).trim() : '';
+    if (!ownToken(token) && !(V2B_TOKEN_RE.test(token) && row && (row.last_login != null || label))) return null;
+    if (token.startsWith('v2board_')) return { kind: 'v2b', label: userIdentity(token, label) };
+    const info = PASSWORD_HASH_MAP[token];
+    return { kind: 'pwd', label: info && info.index === 0 ? '主密码' : '独立密码 #' + (info && info.index > 0 ? info.index : '?') };
+}
+try {
+    visitorLog = require('./lib/visitor-log').createVisitorLog({
+        db: () => REQ_DB_OK() ? cacheManager.db : null,
+        settings: siteSettings,
+        log: (...a) => console.warn('[Visitors]', ...a),
+        isBot: require('./lib/traffic-stats').isBot,
+        deviceOf: require('./lib/user-stats').deviceOf,
+        loginOf: visitorLoginOf
+    });
+    if (!process.env.VERCEL) visitorLog.start();   // 每小时删一次超期的(定时器 unref,不拖住退出)
+} catch (e) { console.warn('[Visitors] 模块加载失败,不记访客:', e.message); visitorLog = null; }
+function visitorAdmin(fn) {
+    return (req, res) => {
+        res.set('Cache-Control', 'no-store');
+        if (!adminAuthed(req)) return res.status(403).json({ error: 'Forbidden' });
+        try { fn(req, res); }
+        catch (e) { if (!res.headersSent) res.status(500).json({ error: String(e && e.message || e).slice(0, 200) }); }
+    };
+}
+function visitorEmptyList(q) {
+    try { return require('./lib/visitor-log').emptyList(q); }
+    catch (e) { return { dbOk: false, enabled: false, days: 30, range: 1, total: 0, page: 1, size: 30, summary: null, rows: [] }; }
+}
+app.get('/api/admin/visitors', visitorAdmin((req, res) => res.json(visitorLog ? visitorLog.list(req.query || {}) : visitorEmptyList(req.query || {}))));
+app.get('/api/admin/visitor', visitorAdmin((req, res) => res.json(visitorLog ? visitorLog.detail(String(req.query.sid || '')) : { dbOk: false, row: null, sameVid: [], sameIp: [] })));
+app.post('/api/admin/visitors/settings', visitorAdmin((req, res) => {
+    if (!visitorLog) return res.status(503).json({ error: '访客记录模块没加载' });
+    const r = visitorLog.saveSettings(req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {});
+    if (r.error) return res.status(400).json(r);
+    console.log('[Visitors] 站长改了访客记录设置:', JSON.stringify(r));
+    res.json(r);
+}));
+app.post('/api/admin/visitors/clear', visitorAdmin((req, res) => {
+    if (!visitorLog) return res.json({ ok: false, dbOk: false, deleted: 0 });
+    const r = visitorLog.clear();
+    if (r.ok) console.log('[Visitors] 站长清空了访客记录:', r.deleted, '条');
+    res.json(r);
+}));
 
 // 用户统计列表/概览/详情 → 见 lib/user-stats(GET /api/admin/users|overview|user|shares|requests,SQL 聚合 + 20s 缓存)。
 // 旧实现同步 JSON.parse 最多 20 万行 user_history 估算时长,会阻塞事件循环把全站一起卡死,已删除。

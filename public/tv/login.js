@@ -98,6 +98,7 @@
 
         // 开放访问:电视上点不了链接 —— 出购买页的二维码,手机扫了去开通,开通后回来用 VPN 账号登录
         function buyQr() {
+            if (window.dgVisit) { try { window.dgVisit.buy('tv-qr'); } catch (e) { } }   // 访客记录(站长后台「访客」):出了购买二维码(立刻发一次)
             var url = 'https://ednovas.me', img = '';
             try { var q = window.qrcode(0, 'M'); q.addData(url); q.make(); img = '<img alt="" src="' + q.createDataURL(8, 0) + '">'; } catch (e) { }
             var box = TV.el('<div class="mnu"><div class="mnu-box cfm appq"><div class="mnu-t">开通 VPN · 送影视会员</div>' +
@@ -160,6 +161,8 @@
         }
 
         paintVals();
+        // 访客记录:出了登录页 —— 开放访问下从「我的」/ 追剧 / 倍速等叠上来的记 'tv',没开开放访问、一进来就要登录的记 'wall'
+        if (window.dgVisit) { try { window.dgVisit.prompt(params.open ? 'tv' : 'wall'); } catch (e) { } }
         if (params.qr) startQr();
         else { TV.$('.lg-qr', el).style.display = 'none'; el.classList.add('noqr'); }
 

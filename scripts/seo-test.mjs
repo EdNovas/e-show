@@ -426,7 +426,11 @@ try {
         ok(h.includes('<span>第12集</span>') && !h.includes('<span>第13集</span>'), '集数列到资源站更新到的那一集');
         ok(h.includes('href="/tv/102"') && !h.includes('/tv/999'), '相关推荐只留片库里有的');
         ok(h.includes('登录 VPN 账号后自动跳过插播广告、换设备接着看') && h.split('登录 VPN 账号').length === 2, '登录提示只出现一次(页脚不再重复)');
-        ok(h.includes('<html lang="zh-CN">') && !/<script(?! type="application\/ld\+json")/.test(h), '简体中文、没有外部 / 内联 JS');
+        // 除了 JSON-LD,只许 </body> 前那一段访客记录脚本(lib/visitor-log/client.js,以 /*dg-visit*/ 开头);不许外部脚本
+        const js = [...h.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].filter((m) => m[1] !== ' type="application/ld+json"');
+        ok(h.includes('<html lang="zh-CN">') && !/<script[^>]*\bsrc\s*=/i.test(h) && js.length === 1 && js[0][1] === '' && js[0][2].startsWith('/*dg-visit*/')
+            && h.indexOf(js[0][0]) + js[0][0].length === h.indexOf('</body>') && !/<!--/.test(js[0][2]),
+            '简体中文、没有外部 JS;内联 JS 只有 JSON-LD + </body> 前的访客记录脚本', js.map((m) => m[0].slice(0, 80)));
         ok(T.calls.length === 0, '热的时候 0 次 TMDB', T.calls);
     }
     {

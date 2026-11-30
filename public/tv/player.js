@@ -59,13 +59,15 @@
         function guestPing() {
             try {
                 if (!isGuest()) return;
-                var e = eps()[epIdx], key = '$' + work.title + '|' + (e ? e.name : '');
-                if (guestPinged.hasOwnProperty(key)) return;
+                var e = eps()[epIdx], epName = e ? e.name : '', key = '$' + work.title + '|' + epName;
                 var c = v.currentTime || 0;
                 if (key !== pingKey) { pingKey = key; pingCt = c; pingAcc = 0; return; }
                 var d = c - pingCt;
                 pingCt = c;
                 if (v.paused || !(d > 0) || d > 3) return;
+                // 访客记录(站长后台「访客」):每一小段真播的秒数都记到这一集上,不受下面「30 秒只发一次」的限制
+                if (window.dgVisit) { try { window.dgVisit.tick(work.title, epName, d, 0); } catch (x1) { } }
+                if (guestPinged.hasOwnProperty(key)) return;
                 pingAcc += d;
                 if (pingAcc < 30) return;
                 guestPinged[key] = 1;
@@ -83,6 +85,7 @@
                     try { var p = v.play(); if (p && p.catch) p.catch(function () { }); } catch (e) { }
                 });
             });
+            if (window.dgVisit) { try { window.dgVisit.prompt('speed'); } catch (e) { } }   // 访客记录:因为倍速问过登录
         }
         // 别的路子改了倍速(盒子自带的播放菜单之类):没登录一律拉回 1
         TV.on(v, 'ratechange', function () {

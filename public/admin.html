@@ -227,19 +227,26 @@
         @media (max-width: 820px) {
             .top-in { flex-wrap: wrap; gap: 8px 10px; padding: 8px 12px; }
             .brand { flex: 1; }
-            .tabs { order: 3; flex: 1 1 100%; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }   /* 9 个分区:5 + 4 两行(一行 9 个在 800px 左右会挤出去) */
+            .tabs { order: 3; flex: 1 1 100%; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }   /* 10 个分区:5 × 2 两行(一行 10 个在 800px 左右会挤出去) */
             .tabs button { justify-content: center; padding: 7px 2px; font-size: 13px; gap: 4px; }
             .hide-narrow { display: none; }
         }
-        /* 手机：9 个分区排成 3 × 3(一行 5 个时「开放 / SEO」放不下) */
-        @media (max-width: 520px) { .tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-        /* 821~1240px：9 个分区和品牌、按钮挤一行会溢出 → 分区单独占第二行(还是一行排开) */
-        @media (min-width: 821px) and (max-width: 1240px) {
+        /* 手机：还是 5 × 2,图标放到字上面、字缩小(「开放 / SEO」最长,320px 宽时折成两行);待处理数改成右上角小角标 */
+        @media (max-width: 520px) {
+            .tabs { gap: 3px; }
+            .tabs button { flex-direction: column; gap: 1px; padding: 5px 1px; font-size: 11.5px; line-height: 1.2; white-space: normal; text-align: center; word-break: keep-all; }
+            .tabs .t-ic { font-size: 15px; line-height: 1.1; }
+            .tabs .tab-count { position: absolute; top: 1px; right: 1px; min-width: 16px; height: 16px; line-height: 16px; font-size: 10px; padding: 0 4px; }
+        }
+        /* 821~1320px：10 个分区和品牌、按钮挤一行会溢出 → 分区单独占第二行(还是一行排开) */
+        @media (min-width: 821px) and (max-width: 1320px) {
             .top-in { flex-wrap: wrap; gap: 8px 16px; }
             .brand { flex: 1; }
             .tabs { order: 3; flex: 1 1 100%; }
         }
-        @media (min-width: 821px) and (max-width: 960px) { .tabs button { padding: 7px 10px; font-size: 13px; gap: 4px; } }
+        @media (min-width: 961px) and (max-width: 1100px) { .tabs button { padding: 7px 10px; gap: 5px; } }
+        @media (min-width: 1321px) { .tabs button { padding: 7px 11px; gap: 5px; } }   /* 和品牌、按钮同一行时分区只剩 ~935px */
+        @media (min-width: 821px) and (max-width: 960px) { .tabs button { padding: 7px 7px; font-size: 13px; gap: 4px; } }
 
         .wrap { max-width: 1280px; margin: 0 auto; padding: 16px 16px 90px; }
         @media (max-width: 480px) { .wrap { padding: 12px 12px 90px; } }
@@ -503,6 +510,49 @@
         .ds-item .chips + .chips { margin-top: 5px; }
         .lbl-s { font-size: 11.5px; color: var(--muted); margin-right: 2px; }
 
+        /* 👣 访客(没登录的每次访问) */
+        .vi-head .sp { flex: 1; }
+        .vi-head .chk { min-height: 34px; }
+        .vs-search { background: rgba(134, 239, 172, .13); color: var(--good); }
+        .vs-social { background: rgba(140, 196, 255, .13); color: #b8dbff; }
+        .vs-share { background: rgba(251, 191, 36, .14); color: #fcd34d; }
+        .vs-utm { background: rgba(185, 168, 255, .15); color: #d4caff; }
+        .vs-app { background: rgba(25, 158, 112, .2); color: #7ee2bd; }
+        .vs-site { background: rgba(253, 186, 116, .13); color: var(--serious); }
+        .vi-tbl td { font-size: 13px; }
+        .vi-tbl .vi-c-time { white-space: nowrap; width: 1%; }
+        .vi-tbl .vi-c-who { min-width: 170px; max-width: 240px; }
+        .vi-tbl .vi-c-src { min-width: 150px; max-width: 240px; }
+        .vi-tbl .vi-c-what { min-width: 180px; max-width: 320px; }
+        .vi-tbl .vi-c-conv { min-width: 110px; }
+        .vi-ip code, code.vi-ip { color: var(--text); font-size: 12.5px; overflow-wrap: anywhere; }
+        .vi-who-h { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+        .vi-chips { gap: 4px; }
+        .vi-chips .chip-s { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+        .chip-op { background: rgba(255, 255, 255, .07); color: var(--text-2); }
+        .chip-lv { background: rgba(25, 158, 112, .16); color: #9ff0d1; }
+        .vi-conv { margin-top: 0; }
+        .badge.vb { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; text-align: left; }   /* 转化徽章里可能是很长的邮箱 */
+        .vi-when { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
+        .hbars .hb-x { color: var(--muted); font-size: 12px; margin-left: 4px; }
+        .vi-land-tbl td { font-size: 13px; }
+        .vi-land-tbl .vl-p { max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+        .metrics.m3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        @media (max-width: 420px) { .metrics.m3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        .vd-kv { display: grid; grid-template-columns: 5.5em minmax(0, 1fr); gap: 7px 12px; margin: 0; font-size: 13px; }
+        .vd-kv dt { color: var(--muted); }
+        .vd-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+        .vd-kv dd code { color: var(--text-2); }
+        .vd-tl li { display: grid; grid-template-columns: 4.6em 1.5em minmax(0, 1fr); gap: 6px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
+        .vd-tl li:first-child { border-top: 0; }
+        .vd-tl .tl-t { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; font-size: 12px; }
+        .vd-tl .tl-x { min-width: 0; overflow-wrap: anywhere; }
+        .vd-tl .tl-s { display: block; font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
+        .vd-other { display: flex; flex-direction: column; gap: 3px; width: 100%; background: none; border: 0; padding: 9px 4px; text-align: left; cursor: pointer; color: var(--text); border-radius: 8px; font-size: 13px; }
+        .vd-other:hover { background: rgba(255, 255, 255, .03); }
+        .vd-other .vo-h { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+        .vd-other .vo-s { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+
         /* 💬 确认框 / toast */
         .modal-mask { position: fixed; inset: 0; background: rgba(0, 0, 0, .62); z-index: 80; display: flex; align-items: center; justify-content: center; padding: 16px; animation: fade .12s; }
         .modal { width: 100%; max-width: 420px; background: #18181e; border: 1px solid var(--line-2); border-radius: 14px; padding: 20px; box-shadow: 0 24px 70px rgba(0, 0, 0, .6); animation: pop .15s ease-out; }
@@ -571,7 +621,7 @@
             <li v-for="it in items" :key="it.label" :title="it.label + '：' + fmtv(it.value) + (it.extra ? '（' + it.extra + '）' : '')">
                 <span class="hb-l">{{ it.label }}</span>
                 <span class="hb-track" aria-hidden="true"><i :style="{ width: w(it.value), background: color }"></i></span>
-                <span class="hb-v">{{ fmtv(it.value) }}</span>
+                <span class="hb-v">{{ fmtv(it.value) }}<span v-if="showExtra && it.extra" class="hb-x">{{ it.extra }}</span></span>
             </li>
         </ul>
         <p v-else class="empty-s">{{ empty || '暂无数据' }}</p>
@@ -612,7 +662,7 @@
                         <div class="brand"><span aria-hidden="true">🛡️</span>站长后台<span v-if="mock" class="badge b-mock">MOCK</span></div>
                         <nav class="tabs" aria-label="后台分区">
                             <button v-for="t in K.TABS" :key="t.id" type="button" :class="{ on: tab === t.id }" :aria-current="tab === t.id ? 'page' : null" @click="setTab(t.id)">
-                                <span aria-hidden="true">{{ t.icon }}</span>{{ t.label }}<span v-if="t.id === 'requests' && pendingCount" class="tab-count" :aria-label="pendingCount + ' 条待处理'">{{ pendingCount > 99 ? '99+' : pendingCount }}</span>
+                                <span class="t-ic" aria-hidden="true">{{ t.icon }}</span>{{ t.label }}<span v-if="t.id === 'requests' && pendingCount" class="tab-count" :aria-label="pendingCount + ' 条待处理'">{{ pendingCount > 99 ? '99+' : pendingCount }}</span>
                             </button>
                         </nav>
                         <div class="top-acts">
@@ -1148,7 +1198,7 @@
                             </div>
 
                             <div class="panel">
-                                <div class="panel-h"><h2>访问情况</h2><span class="muted">访客按每天独立设备算，不存 IP</span></div>
+                                <div class="panel-h"><h2>访问情况</h2><span class="muted">每天按独立设备数人头，这里只存人数、不存 IP；没登录的人每次访问的明细见 <button type="button" class="linkish" @click="setTab('visitors')">👣 访客</button></span></div>
                                 <div class="kpis gr-kpis">
                                     <div class="kpi"><div class="k-l">今日访客</div><div class="k-v">{{ fmtNum(grToday.visitors) }}</div><div class="k-s">近 7 天 {{ fmtNum(grSums.d7.visitors) }} · 30 天 {{ fmtNum(grSums.d30.visitors) }}</div></div>
                                     <div class="kpi"><div class="k-l">今日没登录播放</div><div class="k-v">{{ fmtNum(grToday.anonPlays) }}</div><div class="k-s">近 7 天 {{ fmtNum(grSums.d7.anonPlays) }} · 30 天 {{ fmtNum(grSums.d30.anonPlays) }}</div></div>
@@ -1170,8 +1220,153 @@
                                         </tbody>
                                     </table>
                                 </div>
-                                <p class="sub" style="margin-top:8px">访客：打开网站(含电视版)的设备，已登录的也算，同一台设备一天只算 1 个；服务器只存每天的人数，不存 IP。没登录播放：没登录的人一集真看满 30 秒算 1 次(开放访问开着才有)。登录：机场账号 / 访问密码 / 扫码登录成功的次数。都按北京时间分天。</p>
+                                <p class="sub" style="margin-top:8px">访客：打开网站(含电视版)的设备，已登录的也算，同一台设备一天只算 1 个；这里只存每天的人数，不存 IP。想看没登录的人每次从哪来、看了什么、有没有点开通，去「<button type="button" class="linkish" @click="setTab('visitors')">👣 访客</button>」页(那边按次记，带 IP，{{ vi.data && vi.data.days ? vi.data.days : 30 }} 天后自动删除)。没登录播放：没登录的人一集真看满 30 秒算 1 次(开放访问开着才有)。登录：机场账号 / 访问密码 / 扫码登录成功的次数。都按北京时间分天。</p>
                             </div>
+                        </template>
+                    </section>
+
+                    <!-- ======================= 👣 访客(没登录的每次访问) ======================= -->
+                    <section v-show="tab === 'visitors'" class="sec" aria-label="访客">
+                        <div class="toolbar vi-head">
+                            <div class="seg" role="group" aria-label="时间范围">
+                                <button v-for="r in K.VI_RANGES" :key="r[0]" type="button" :class="{ on: vi.range === r[0] }" :aria-pressed="vi.range === r[0]" @click="vi.range = r[0]">{{ r[1] }}</button>
+                            </div>
+                            <span class="sp"></span>
+                            <template v-if="vi.data && vi.data.dbOk">
+                                <label class="chk"><input type="checkbox" :checked="vi.data.enabled" :disabled="vi.busy" @change="viToggleRec($event)"> 记录访客明细</label>
+                                <select :value="String(vi.data.days)" :disabled="vi.busy" aria-label="明细保留天数" @change="viSetDays($event)">
+                                    <option v-for="d in viDayOpts" :key="d" :value="String(d)">保留 {{ d }} 天</option>
+                                </select>
+                                <button type="button" class="btn btn-sm btn-danger-ghost" :disabled="vi.busy" @click="viClear">清空明细</button>
+                            </template>
+                        </div>
+                        <p class="since">只记没登录的访客；IP 等明细 {{ viDays }} 天后自动删除。一次访问 = 同一个标签页里连着逛(停了 30 分钟以上再来算新的一次)；停留只算页面在前台的时间，观看按真实播放秒数；登录了的人不再记，只在那次访问上记一笔「后来登录了」。</p>
+
+                        <load-state :st="vi" :has="!!vi.data" label="加载访客" @retry="loadVisitors"></load-state>
+                        <template v-if="vi.data">
+                            <div v-if="!vi.data.dbOk" class="note-banner warn">访客明细要服务器用 sqlite 缓存库(<code>CACHE_TYPE=sqlite</code>)才能记；现在没有，这页一直是空的。每天的访客人数照样在「开放 / SEO」页。</div>
+                            <div v-else-if="!vi.data.enabled" class="note-banner warn">「记录访客明细」关着：不再记新的访问，下面是关之前记下的(到期照常自动删除)。</div>
+
+                            <div class="kpis">
+                                <component :is="k.go ? 'button' : 'div'" v-for="k in viKpis" :key="k.k" class="kpi" :type="k.go ? 'button' : null" :title="k.go ? '只看这一类' : null" @click="k.go && viKpiGo(k.go)">
+                                    <div class="k-l">{{ k.label }}<span v-if="k.go" class="go" aria-hidden="true">›</span></div>
+                                    <div class="k-v">{{ k.value }}</div>
+                                    <div class="k-s">{{ k.sub }}</div>
+                                </component>
+                            </div>
+
+                            <div class="grid-2">
+                                <div class="col">
+                                    <div class="panel">
+                                        <div class="panel-h"><h2>来源</h2><span class="muted">先看来路(搜索引擎 / 社交 / 别的网站)，没有来路再看落地页带的参数</span></div>
+                                        <hbars :items="viSourceItems" color="var(--series-1)" empty="这段时间还没有访问"></hbars>
+                                    </div>
+                                    <div class="panel">
+                                        <div class="panel-h"><h2>国家 / 地区</h2><span class="muted">按 Cloudflare 给的访客位置</span></div>
+                                        <div v-if="viCountries.length" class="chips">
+                                            <span v-for="c in viCountries" :key="c[0]" class="chip-s" :title="c[0]">{{ ccName(c[0]) }} <b>{{ fmtNum(c[1]) }}</b></span>
+                                        </div>
+                                        <p v-else class="empty-s">暂无数据</p>
+                                    </div>
+                                </div>
+                                <div class="col">
+                                    <div class="panel">
+                                        <div class="panel-h"><h2>看得最多</h2><span class="muted">按几次访问看过，后面是合计时长</span></div>
+                                        <hbars :items="viTitleItems" color="var(--series-2)" show-extra empty="这段时间没登录的人还没看过剧"></hbars>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="panel">
+                                <div class="panel-h"><h2>落地页 Top</h2><span class="muted">进站的第一页</span></div>
+                                <div v-if="viLandings.length" class="table-wrap">
+                                    <table class="tbl tbl-compact vi-land-tbl">
+                                        <thead><tr><th>页面</th><th>网址</th><th class="num">访问</th></tr></thead>
+                                        <tbody>
+                                            <tr v-for="(l, i) in viLandings" :key="i + '|' + l.land">
+                                                <td class="wrapany"><a v-if="l.href" :href="l.href" target="_blank" rel="noopener">{{ l.title }}</a><span v-else>{{ l.title }}</span></td>
+                                                <td><div class="vl-p" :title="l.path">{{ l.path }}</div></td>
+                                                <td class="num">{{ fmtNum(l.n) }}</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <p v-else class="empty-s">暂无数据</p>
+                            </div>
+                        </template>
+
+                        <div class="toolbar">
+                            <select v-model="vi.source" aria-label="来源">
+                                <option value="all">全部来源</option>
+                                <option value="search">搜索引擎</option>
+                                <option v-for="s in viSourceOpts" :key="s" :value="s">{{ s }}</option>
+                            </select>
+                            <div class="seg" role="group" aria-label="筛选">
+                                <button v-for="f in K.VI_FILTERS" :key="f.id" type="button" :class="{ on: vi.f[f.id] }" :aria-pressed="!!vi.f[f.id]" @click="vi.f[f.id] = !vi.f[f.id]">{{ f.label }}</button>
+                            </div>
+                            <input class="search" type="search" v-model="vi.qInput" placeholder="🔍 搜 IP / 片名 / 落地页" aria-label="搜索访客" @keydown.enter="flushVisitorSearch">
+                            <span v-if="vi.data" class="muted count">共 {{ fmtNum(vi.data.total) }} 次访问</span>
+                            <button v-if="viFiltered" type="button" class="btn btn-sm btn-ghost" @click="viResetFilters">清除筛选</button>
+                        </div>
+
+                        <template v-if="vi.data">
+                            <div v-if="!vi.data.rows.length" class="empty">{{ viFiltered ? '没有匹配的访问' : '这段时间还没有没登录的访客' }}</div>
+
+                            <!-- 桌面：表格 -->
+                            <div v-else-if="!narrow" class="panel p0 table-wrap" :class="{ dim: vi.loading }">
+                                <table class="tbl vi-tbl">
+                                    <thead><tr><th>时间</th><th>访客</th><th>来源</th><th>看了什么</th><th class="num">停留</th><th>转化</th></tr></thead>
+                                    <tbody>
+                                        <tr v-for="r in vi.data.rows" :key="r.sid" class="u-row" @click="openVisitor(r.sid, r)">
+                                            <td class="vi-c-time"><div :title="fmtAbs(r.started)">{{ fmtRel(r.started) }}</div><div class="sub">{{ viEntryLabel(r.entry) }}</div></td>
+                                            <td class="vi-c-who">
+                                                <div class="vi-who-h">
+                                                    <button type="button" class="linkish vi-ip" :aria-label="'查看 ' + (r.ip || '这次访问') + ' 的详情'" @click.stop="openVisitor(r.sid, r)"><code>{{ r.ip || '没有 IP' }}</code></button>
+                                                    <span v-if="r.visits > 1" class="badge b-new" :title="'同一个浏览器还留着 ' + r.visits + ' 次访问的记录'">回访 {{ r.visits }} 次</span>
+                                                </div>
+                                                <div v-if="r.loc" class="sub">{{ r.loc }}</div>
+                                                <div class="sub">{{ r.device || '—' }}<template v-if="viAppLabel(r.app)"> · {{ viAppLabel(r.app) }}</template><template v-if="viHostShow(r)"> · {{ r.host }}</template></div>
+                                            </td>
+                                            <td class="vi-c-src">
+                                                <span class="badge" :class="viSrcClass(r.source)">{{ r.source }}</span>
+                                                <div v-if="r.kw" class="sub wrapany">搜「{{ r.kw }}」</div>
+                                                <div class="sub clip2" :title="viPath(r.land)">{{ r.landTitle || viPath(r.land) || '—' }}</div>
+                                            </td>
+                                            <td class="vi-c-what">
+                                                <div v-if="r.what.length" class="chips vi-chips">
+                                                    <span v-for="(c, i) in r.what" :key="i" class="chip-s" :class="c.cls">{{ c.text }}</span>
+                                                </div>
+                                                <span v-else class="muted">—</span>
+                                            </td>
+                                            <td class="num"><div>{{ fmtSec(r.dwell) }}</div><div class="sub">{{ r.pages }} 页<template v-if="r.watch"> · 看 {{ fmtSec(r.watch) }}</template></div></td>
+                                            <td class="vi-c-conv">
+                                                <div v-if="r.conv.length" class="u-badges vi-conv"><span v-for="b in r.conv" :key="b[0]" class="badge" :class="b[1]" :title="b[2] || null">{{ b[0] }}</span></div>
+                                                <span v-else class="muted">—</span>
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <!-- 手机：卡片 -->
+                            <div v-else class="cards" :class="{ dim: vi.loading }">
+                                <article v-for="r in vi.data.rows" :key="r.sid" class="ucard" tabindex="0" role="button" :aria-label="'查看 ' + (r.ip || '这次访问') + ' 的详情'" @click="openVisitor(r.sid, r)" @keydown.enter.prevent="openVisitor(r.sid, r)" @keydown.space.prevent="openVisitor(r.sid, r)">
+                                    <div class="uc-h">
+                                        <code class="uc-name vi-ip">{{ r.ip || '没有 IP' }}</code>
+                                        <span class="badge" :class="viSrcClass(r.source)">{{ r.source }}</span>
+                                        <span v-if="r.visits > 1" class="badge b-new">回访 {{ r.visits }} 次</span>
+                                        <span class="vi-when" :title="fmtAbs(r.started)">{{ fmtRel(r.started) }}</span>
+                                    </div>
+                                    <div class="uc-line muted">{{ [r.loc, r.device, viAppLabel(r.app), viHostShow(r) ? r.host : ''].filter(Boolean).join(' · ') || '—' }}</div>
+                                    <div class="uc-line">{{ r.landTitle || viPath(r.land) || '—' }}<template v-if="r.kw"> · 搜「{{ r.kw }}」</template></div>
+                                    <div v-if="r.what.length" class="chips vi-chips" style="margin-top:6px">
+                                        <span v-for="(c, i) in r.what" :key="i" class="chip-s" :class="c.cls">{{ c.text }}</span>
+                                    </div>
+                                    <div class="uc-line muted">停留 {{ fmtSec(r.dwell) }} · {{ r.pages }} 页<template v-if="r.watch"> · 看 {{ fmtSec(r.watch) }}</template><template v-if="viEntryLabel(r.entry)"> · {{ viEntryLabel(r.entry) }}</template></div>
+                                    <div v-if="r.conv.length" class="u-badges"><span v-for="b in r.conv" :key="b[0]" class="badge" :class="b[1]">{{ b[0] }}</span></div>
+                                </article>
+                            </div>
+
+                            <pager :page="vi.data.page || vi.page" :pages="viPages" @go="goVisitorsPage"></pager>
                         </template>
                     </section>
 
@@ -1689,6 +1884,128 @@
                 </aside>
             </template>
 
+            <!-- ======================= 👣 访客详情抽屉(一次访问) ======================= -->
+            <template v-if="vd.open">
+                <div class="dw-mask" @click="closeVisitor"></div>
+                <aside class="drawer" role="dialog" aria-modal="true" :aria-label="'访客详情：' + (vdRow && vdRow.ip ? vdRow.ip : '')" @keydown="trapTab">
+                    <header class="dw-h">
+                        <div class="dw-id">
+                            <h2 class="wrapany">{{ vdRow && vdRow.ip ? vdRow.ip : '访客详情' }}</h2>
+                            <div v-if="vdRow" class="dw-line">
+                                <span class="badge" :class="viSrcClass(vdRow.source)">{{ vdRow.source }}</span>
+                                <span v-if="vdRow.visits > 1" class="badge b-new">回访 {{ vdRow.visits }} 次</span>
+                                <span v-if="vdRow.loc">{{ vdRow.loc }}</span>
+                                <span v-if="vdRow.device" class="muted">{{ vdRow.device }}</span>
+                                <button v-if="vdRow.ip" type="button" class="btn btn-xs" @click="copy(vdRow.ip, ' IP')">复制 IP</button>
+                                <a v-if="ipHref(vdRow.ip)" class="btn btn-xs btn-ghost" :href="ipHref(vdRow.ip)" target="_blank" rel="noopener noreferrer">查 IP ↗</a>
+                            </div>
+                        </div>
+                        <div class="dw-acts">
+                            <button ref="vdClose" type="button" class="btn btn-icon" aria-label="关闭详情" @click="closeVisitor">✕</button>
+                        </div>
+                    </header>
+                    <div class="dw-b" ref="vdBody">
+                        <load-state :st="vd" :has="!!vd.data" label="加载访客详情" @retry="loadVisitor"></load-state>
+                        <template v-if="vd.data && vd.data.row">
+                            <div class="metrics m3">
+                                <div v-for="m in vdMetrics" :key="m[0]" class="metric">
+                                    <div class="m-l">{{ m[0] }}</div>
+                                    <div class="m-v" :title="m[3] || null">{{ m[1] }}</div>
+                                    <div v-if="m[2]" class="m-s">{{ m[2] }}</div>
+                                </div>
+                            </div>
+                            <div v-if="vd.data.row.conv.length" class="u-badges"><span v-for="b in vd.data.row.conv" :key="b[0]" class="badge" :class="b[1]" :title="b[2] || null">{{ b[0] }}</span></div>
+
+                            <div class="panel">
+                                <div class="panel-h"><h2>来路</h2></div>
+                                <dl class="vd-kv">
+                                    <dt>来源</dt>
+                                    <dd><span class="badge" :class="viSrcClass(vd.data.row.source)">{{ vd.data.row.source }}</span><template v-if="vd.data.row.kw"> 搜「{{ vd.data.row.kw }}」</template></dd>
+                                    <dt>来路网址</dt>
+                                    <dd>
+                                        <a v-if="safeHref(vd.data.row.ref)" :href="safeHref(vd.data.row.ref)" target="_blank" rel="noopener noreferrer">{{ vd.data.row.ref }}</a>
+                                        <span v-else-if="vd.data.row.ref">{{ vd.data.row.ref }}</span>
+                                        <span v-else class="muted">没有(直接打开，或浏览器没给来路)</span>
+                                    </dd>
+                                    <dt>落地页</dt>
+                                    <dd>
+                                        <div v-if="vd.data.row.landTitle">{{ vd.data.row.landTitle }}</div>
+                                        <a v-if="safeHref(vd.data.row.land)" :href="safeHref(vd.data.row.land)" target="_blank" rel="noopener">{{ viPath(vd.data.row.land) }}</a>
+                                        <span v-else>{{ viPath(vd.data.row.land) || '—' }}</span>
+                                    </dd>
+                                    <dt>入口</dt>
+                                    <dd>{{ viEntryLabel(vd.data.row.entry) || '—' }}<template v-if="vd.data.row.host"> · {{ vd.data.row.host }}</template></dd>
+                                </dl>
+                            </div>
+
+                            <div class="panel">
+                                <div class="panel-h"><h2>设备</h2></div>
+                                <dl class="vd-kv">
+                                    <dt>设备</dt>
+                                    <dd>{{ vd.data.row.device || '—' }} · {{ viAppLabel(vd.data.row.app) || '浏览器' }}</dd>
+                                    <dt>UA</dt>
+                                    <dd><code class="wrapany">{{ vd.data.row.ua || '—' }}</code></dd>
+                                    <dt>屏幕</dt>
+                                    <dd>{{ vd.data.row.screen || '—' }}</dd>
+                                    <dt>时区</dt>
+                                    <dd>{{ vd.data.row.tz || '—' }}</dd>
+                                    <dt>语言</dt>
+                                    <dd>{{ vd.data.row.lang || '—' }}</dd>
+                                </dl>
+                            </div>
+
+                            <div class="panel">
+                                <div class="panel-h"><h2>时间线</h2><span class="muted">「+3分」= 这次访问开始后多久；看剧时长只有合计、没有时间点，排在打开那部剧后面</span></div>
+                                <ol v-if="vdTimeline.length" class="vd-tl">
+                                    <li v-for="x in vdTimeline" :key="x.i">
+                                        <span class="tl-t">{{ x.t || '·' }}</span>
+                                        <span aria-hidden="true">{{ x.icon }}</span>
+                                        <span class="tl-x">{{ x.text }}<span v-if="x.sub" class="tl-s">{{ x.sub }}</span></span>
+                                    </li>
+                                </ol>
+                                <p v-else class="empty-s">没有记下页面和观看</p>
+                            </div>
+
+                            <div class="panel">
+                                <div class="panel-h"><h2>同一访客的其它访问</h2><span class="muted">同一个浏览器(还在保留期里的)</span></div>
+                                <ul v-if="vd.data.sameVid.length" class="dlist">
+                                    <li v-for="x in vd.data.sameVid" :key="x.sid">
+                                        <button type="button" class="vd-other" @click="openVisitor(x.sid, x)">
+                                            <span class="vo-h">
+                                                <span :title="fmtAbs(x.started)">{{ fmtRel(x.started) }}</span>
+                                                <span class="badge" :class="viSrcClass(x.source)">{{ x.source }}</span>
+                                                <span v-for="b in x.conv" :key="b[0]" class="badge" :class="b[1]">{{ b[0] }}</span>
+                                                <span v-if="x.ip && x.ip !== vd.data.row.ip" class="muted">{{ x.ip }}</span>
+                                            </span>
+                                            <span class="vo-s">{{ x.landTitle || viPath(x.land) || '—' }} · 停留 {{ fmtSec(x.dwell) }}<template v-if="x.watch"> · 看 {{ fmtSec(x.watch) }}</template></span>
+                                        </button>
+                                    </li>
+                                </ul>
+                                <p v-else class="empty-s">没有别的访问</p>
+                            </div>
+
+                            <div class="panel">
+                                <div class="panel-h"><h2>同一 IP 的其它访客</h2><span class="muted">同一个 IP、别的浏览器 / 设备(可能是同一家人，也可能是同一个公司 / 机场出口)</span></div>
+                                <ul v-if="vd.data.sameIp.length" class="dlist">
+                                    <li v-for="x in vd.data.sameIp" :key="x.sid">
+                                        <button type="button" class="vd-other" @click="openVisitor(x.sid, x)">
+                                            <span class="vo-h">
+                                                <span :title="fmtAbs(x.started)">{{ fmtRel(x.started) }}</span>
+                                                <span class="badge" :class="viSrcClass(x.source)">{{ x.source }}</span>
+                                                <span v-for="b in x.conv" :key="b[0]" class="badge" :class="b[1]">{{ b[0] }}</span>
+                                                <span v-if="x.device" class="muted">{{ x.device }}</span>
+                                            </span>
+                                            <span class="vo-s">{{ x.landTitle || viPath(x.land) || '—' }} · 停留 {{ fmtSec(x.dwell) }}<template v-if="x.watch"> · 看 {{ fmtSec(x.watch) }}</template></span>
+                                        </button>
+                                    </li>
+                                </ul>
+                                <p v-else class="empty-s">没有别的访客</p>
+                            </div>
+                        </template>
+                    </div>
+                </aside>
+            </template>
+
             <!-- 💬 确认框(替代 confirm()) -->
             <div v-if="cf.open" class="modal-mask" @click.self="cfDone(false)">
                 <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="cf-t" aria-describedby="cf-m" @keydown="trapTab">
@@ -1732,7 +2049,7 @@
             const CH_LABEL = Object.fromEntries(CHANNELS);
             const SOURCE_PRESET = ['微信', '企业微信', 'QQ', 'QQ浏览器', '微博', '钉钉', '飞书', '抖音/TikTok', '小红书', '百度App', 'Telegram', 'Facebook', 'Instagram', 'LINE', 'X', 'Google', '百度', 'Bing', '直接打开'];
             const K = Object.freeze({
-                TABS: [{ id: 'overview', label: '概览', icon: '📊' }, { id: 'users', label: '用户', icon: '👥' }, { id: 'requests', label: '求片', icon: '📮' }, { id: 'shares', label: '分享', icon: '🔗' }, { id: 'library', label: '片库', icon: '🗂️' }, { id: 'growth', label: '开放 / SEO', icon: '🌐' }, { id: 'ucomm', label: '评论', icon: '💬' }, { id: 'ai', label: 'AI 模型', icon: '🤖' }, { id: 'app', label: 'App', icon: '📱' }],
+                TABS: [{ id: 'overview', label: '概览', icon: '📊' }, { id: 'users', label: '用户', icon: '👥' }, { id: 'requests', label: '求片', icon: '📮' }, { id: 'shares', label: '分享', icon: '🔗' }, { id: 'library', label: '片库', icon: '🗂️' }, { id: 'growth', label: '开放 / SEO', icon: '🌐' }, { id: 'visitors', label: '访客', icon: '👣' }, { id: 'ucomm', label: '评论', icon: '💬' }, { id: 'ai', label: 'AI 模型', icon: '🤖' }, { id: 'app', label: 'App', icon: '📱' }],
                 AI_ROLES: [
                     { id: 'text', label: '文字找片', hint: '最多 4 个 · 用户描述剧情/台词找片', max: 4 },
                     { id: 'image', label: '截图找片', hint: '最多 3 个 · 只能选能看图的', max: 3 },
@@ -1765,6 +2082,10 @@
                     { id: 'bing', label: '必应站长工具', env: 'BING_SITE_VERIFICATION', url: 'https://www.bing.com/webmasters', hint: '在必应站长工具添加网站，选『HTML Meta 标记』验证方式，复制 content="…" 里的那串(也可以直接从 Google Search Console 导入，那样这里不用填)' },
                     { id: 'baidu', label: '百度搜索资源平台', env: 'BAIDU_SITE_VERIFICATION', url: 'https://ziyuan.baidu.com/site/index', hint: '在百度搜索资源平台「站点管理」添加网站，选『HTML 标签验证』，复制 content="…" 里的那串(一般是 codeva- 开头)' }
                 ],
+                // 👣 访客:时间范围是滚动窗口(24 小时 = 现在往前 1 天),f= 的筛选键和服务器同一套
+                VI_RANGES: [['1', '24 小时'], ['7', '7 天'], ['30', '30 天']],
+                VI_FILTERS: [{ id: 'watched', label: '看了剧' }, { id: 'buy', label: '点了开通' }, { id: 'login', label: '登录了' }, { id: 'prompt', label: '弹过登录框' }],
+                VI_DAYS: [7, 30, 90, 180],
                 CHANNELS
             });
 
@@ -2093,7 +2414,7 @@
 
             // ========== 🧩 组件：横向条形 ==========
             const HBars = {
-                props: { items: Array, color: { type: String, default: 'var(--series-1)' }, fmt: Function, empty: String },
+                props: { items: Array, color: { type: String, default: 'var(--series-1)' }, fmt: Function, empty: String, showExtra: Boolean },   // showExtra:把 extra 灰字写在数值后面(默认只在悬停提示里)
                 computed: { max() { let m = 0; (this.items || []).forEach(it => { if (+it.value > m) m = +it.value; }); return m; } },
                 methods: {
                     fmtv(v) { return this.fmt ? this.fmt(v) : fmtNum(v); },
@@ -2106,6 +2427,7 @@
 
             // ========== 🛡️ 主应用 ==========
             let qTimerU = null, qTimerR = null, lastFocus = null, cfResolve = null, toastSeq = 0;
+            let qTimerV = null, vdFocus = null;   // 👣 访客:搜索防抖 / 详情抽屉关掉后焦点回到哪
             const st0 = () => ({ loading: false, error: '', data: null, at: 0 });
             // AI 分区的界面状态(登出时整个重置)：draft = 「正在使用」里还没保存的编辑；baseJson = 服务器上已保存(或默认)的那份
             const aiState0 = () => ({ filter: 'all', q: '', sort: 'grade', order: 'desc', sel: {}, draft: { text: [], image: [], asr: '', review: '' }, baseJson: '', busy: {}, saving: false, pend: {}, pollFails: 0 });
@@ -2181,6 +2503,114 @@
                 if (!GR_CODE_RE.test(s)) return '只能有字母、数字和 _ - = . , : + /(多个用英文逗号隔开)';
                 return '';
             }
+            // 👣 访客明细(没登录的每次访问):来源标签和服务器 lib/visitor-log 的分类同一套;搜索引擎这 12 个 = 筛选里的「搜索引擎」
+            const VI_SEARCH = ['Google', 'Bing', '百度', '搜狗', '360搜索', '神马', 'DuckDuckGo', 'Yandex', 'Yahoo', 'Naver', 'Ecosia', 'Brave'];
+            const VI_SOCIAL = ['X', 'Facebook', 'Instagram', 'Telegram', 'Reddit', 'YouTube', '微博', '微信', 'QQ'];
+            const CC_NAME = { CN: '中国', HK: '香港', TW: '台湾', MO: '澳门', US: '美国', CA: '加拿大', JP: '日本', KR: '韩国', SG: '新加坡', MY: '马来西亚', AU: '澳大利亚', GB: '英国', DE: '德国', FR: '法国', NL: '荷兰', RU: '俄罗斯', TH: '泰国', VN: '越南', PH: '菲律宾', ID: '印尼', IN: '印度', NZ: '新西兰', IT: '意大利', ES: '西班牙', AE: '阿联酋', XX: '未知', T1: 'Tor' };
+            // 登录框为什么出:index.html 的 dgVisitPrompt(nav / wall / trial)和 _dgNeedLogin 那几种功能名;电视版 = tv
+            const VI_PROMPT = { nav: '点了登录', wall: '登录墙', trial: '试看到点', tv: '电视版', ads: '有插播的线路', adfilter: '跳过插播', skip: '跳过广告', ended: '看完一集', fav: '收藏', playlist: '片单', offline: '离线缓存', ai: 'AI 找片', hd: '高清线路', voice: '语音搜索', push: '更新提醒', speed: '倍速', cast: '投屏', danmaku: '弹幕' };
+            const VI_ENTRY = { seo: '落地页', spa: '网页版', tv: '电视版' };
+            const VI_APP = { app: 'App', pwa: '主屏 / 桌面应用', tv: '电视版' };
+            const VI_LOGIN = { v2b: '机场账号', pwd: '访问密码' };
+            const VI_BUY_AT = { link: '页面上的链接', login: '登录框', tv: '电视版' };
+            const ccName = c => CC_NAME[c] || c || '';
+            const viTitle = t => String(t || '').replace(/\s*[-|·–—]\s*E视界\s*$/, '');   // 页面标题末尾的「 - E视界」不用每行都写
+            // 网址里的 %E7%B9%81 这种转义还原成中文再显示(只是显示,链接照旧用原串)
+            function viPath(p) { p = String(p || ''); try { return decodeURI(p); } catch (e) { return p; } }
+            // 访客这边停留常常只有几十秒 → 不到 1 分钟写秒数(fmtDur 会写成「<1分」)
+            function fmtSec(sec) {
+                sec = Math.max(0, Math.round(Number(sec) || 0));
+                if (sec < 60) return sec + '秒';
+                if (sec < 3600) return Math.floor(sec / 60) + '分钟';
+                const m = Math.floor(sec / 60);
+                return Math.floor(m / 60) + '小时' + (m % 60 ? m % 60 + '分' : '');
+            }
+            // 时间线上的「访问开始后多久」:+45秒 / +3分 / +1时05分
+            function fmtOff(sec) {
+                sec = Math.max(0, Math.round(Number(sec) || 0));
+                if (sec < 60) return '+' + sec + '秒';
+                const m = Math.floor(sec / 60);
+                return m < 60 ? '+' + m + '分' : '+' + Math.floor(m / 60) + '时' + p2(m % 60) + '分';
+            }
+            const viEp = ep => (/^[0-9]{1,4}$/.test(ep) ? '第' + ep + '集' : ep);
+            // plays 一项 = [片名, 集, 秒, 直播 0/1] →「片名 · 第2集 · 12分钟」
+            const viPlayText = p => p[0] + (p[3] ? ' · 直播' : p[1] ? ' · ' + viEp(p[1]) : '') + ' · ' + fmtSec(p[2]);
+            function viLocOf(r) {
+                const L = [];
+                if (r.country) L.push(ccName(r.country));
+                if (r.region && r.region !== r.city) L.push(r.region);
+                if (r.city) L.push(r.city);
+                return L.join(' · ');
+            }
+            // 列表「看了什么」:看得最久的 3 集;没看只打开过详情页的列片名;都没有 = []
+            function viWhatOf(r) {
+                const more = n => ({ text: '另 ' + n + (r.plays.length ? ' 集' : ' 部'), cls: 'chip-op' });
+                if (r.plays.length) {
+                    const top = r.plays.slice().sort((a, b) => b[2] - a[2]);
+                    const out = top.slice(0, 3).map(p => ({ text: viPlayText(p), cls: p[3] ? 'chip-lv' : '' }));
+                    if (top.length > 3) out.push(more(top.length - 3));
+                    return out;
+                }
+                const out = r.opens.slice(0, 3).map(o => ({ text: '打开《' + o[0] + '》', cls: 'chip-op' }));
+                if (r.opens.length > 3) out.push(more(r.opens.length - 3));
+                return out;
+            }
+            // 转化徽章 [文字, class, 悬停说明]
+            function viConvOf(r) {
+                const out = [];
+                if (r.buy > 0) out.push(['点了开通', 'b-rec vb', (r.buyAt ? fmtAbs(r.buyAt) + ' ' : '') + '点了 ' + r.buy + ' 次开通 VPN' + (r.buyWhere ? '(' + (VI_BUY_AT[r.buyWhere] || r.buyWhere) + ')' : '')]);
+                if (r.loginAt) out.push([r.loginLabel ? '登录 ' + r.loginLabel : '登录了', 'b-ok vb', '这次访问后来登录了' + (r.loginKind ? '(' + (VI_LOGIN[r.loginKind] || r.loginKind) + ')' : '') + ' · ' + fmtAbs(r.loginAt)]);
+                if (r.promptN > 0) out.push(['弹框×' + r.promptN, 'b-soon vb', '弹过登录框：' + (Object.keys(r.prompts).map(k => (VI_PROMPT[k] || k) + ' ' + r.prompts[k] + ' 次').join('、') || r.promptN + ' 次')]);
+                return out;
+            }
+            // 一行访问记录归一(列表行 / 详情 row / 同访客 · 同 IP 的精简行都走这里)
+            function viRow(x) {
+                x = x && typeof x === 'object' ? x : {};
+                const s = (v, n) => String(v == null ? '' : v).slice(0, n || 500);
+                const n = v => Math.max(0, Math.floor(+v || 0));
+                const arr = v => (Array.isArray(v) ? v.filter(a => Array.isArray(a)) : []);
+                const prompts = {};
+                if (x.prompts && typeof x.prompts === 'object') Object.keys(x.prompts).forEach(k => { const c = n(x.prompts[k]); if (c) prompts[String(k).slice(0, 20)] = c; });
+                const r = {
+                    sid: s(x.sid, 40), vid: s(x.vid, 40), started: normTs(x.started), last: normTs(x.last),
+                    host: s(x.host, 200).toLowerCase(), ip: s(x.ip, 64), country: s(x.country, 8).toUpperCase(), region: s(x.region, 80), city: s(x.city, 80),
+                    device: s(x.device, 60), app: s(x.app, 10), source: s(x.source, 40) || '直接打开', ref: s(x.ref), kw: s(x.kw, 100),
+                    land: s(x.land), landTitle: viTitle(s(x.landTitle, 200)), entry: s(x.entry, 10),
+                    pages: n(x.pages), dwell: n(x.dwell), watch: n(x.watch),
+                    opens: arr(x.opens).map(a => [s(a[0], 120), n(a[1])]).filter(a => a[0]),
+                    pageViews: arr(x.pageViews).map(a => [s(a[0], 300), viTitle(s(a[1], 120)), n(a[2])]).filter(a => a[0] || a[1]),
+                    plays: arr(x.plays).map(a => [s(a[0], 120), s(a[1], 60), n(a[2]), +a[3] ? 1 : 0]).filter(a => a[0]),
+                    buy: n(x.buy), buyAt: normTs(x.buyAt), buyWhere: s(x.buyWhere, 30), prompts,
+                    promptN: x.promptN != null ? n(x.promptN) : Object.keys(prompts).reduce((t, k) => t + prompts[k], 0),
+                    loginKind: s(x.loginKind, 12), loginLabel: s(x.loginLabel, 200), loginAt: normTs(x.loginAt), visits: n(x.visits) || 1,
+                    ua: s(x.ua, 1000), screen: s(x.screen, 20), tz: s(x.tz, 60), lang: s(x.lang, 40)
+                };
+                r.loc = viLocOf(r); r.what = viWhatOf(r); r.conv = viConvOf(r);
+                return r;
+            }
+            function viNorm(d) {
+                d = d && typeof d === 'object' ? d : {};
+                const sm = d.summary && typeof d.summary === 'object' ? d.summary : {};
+                const n = v => Math.max(0, Math.floor(+v || 0));
+                const s = (v, k) => String(v == null ? '' : v).slice(0, k || 500);
+                const obj = o => { const r = {}; if (o && typeof o === 'object') Object.keys(o).forEach(k => { const c = n(o[k]); if (c) r[k] = c; }); return r; };
+                const arr = v => (Array.isArray(v) ? v.filter(a => Array.isArray(a)) : []);
+                return {
+                    dbOk: d.dbOk !== false, enabled: d.enabled !== false, days: n(d.days) || 30, range: s(d.range, 4), total: n(d.total), page: n(d.page) || 1, size: n(d.size) || PAGE_SIZE,
+                    summary: {
+                        sessions: n(sm.sessions), visitors: n(sm.visitors), search: n(sm.search), watched: n(sm.watched), buy: n(sm.buy), login: n(sm.login), prompted: n(sm.prompted),
+                        avgDwell: n(sm.avgDwell), avgWatch: n(sm.avgWatch), sources: obj(sm.sources), countries: obj(sm.countries),
+                        titles: arr(sm.titles).map(a => [s(a[0], 120), n(a[1]), n(a[2])]).filter(a => a[0]),
+                        landings: arr(sm.landings).map(a => [s(a[0]), viTitle(s(a[1], 200)), n(a[2])]).filter(a => a[0] || a[1])
+                    },
+                    rows: (Array.isArray(d.rows) ? d.rows : []).map(viRow).filter(r => r.sid)
+                };
+            }
+            function vdNorm(d) {
+                d = d && typeof d === 'object' ? d : {};
+                const list = v => (Array.isArray(v) ? v : []).map(viRow).filter(r => r.sid).slice(0, 20);
+                return { dbOk: d.dbOk !== false, row: d.row && typeof d.row === 'object' ? viRow(d.row) : null, sameVid: list(d.sameVid), sameIp: list(d.sameIp) };
+            }
             // 隐私模式/禁用站点数据时 sessionStorage 可能抛异常 → 一律兜住，只是不记住令牌
             const ssGet = k => { try { return sessionStorage.getItem(k) || ''; } catch (e) { return ''; } };
             const ssSet = (k, v) => { try { if (v) sessionStorage.setItem(k, v); else sessionStorage.removeItem(k); } catch (e) { } };
@@ -2208,6 +2638,8 @@
                         gr: Object.assign(st0(), { busy: false, draft: { google: '', bing: '', baidu: '' }, base: { google: '', bing: '', baidu: '' }, err: {} }),
                         gb: Object.assign(st0(), { busy: false, input: '', reason: '', err: '', unsupported: '' }),
                         grHover: -1,
+                        vi: Object.assign(st0(), { range: '1', source: 'all', f: { watched: false, buy: false, login: false, prompt: false }, qInput: '', q: '', page: 1, busy: false }),
+                        vd: Object.assign(st0(), { open: false, sid: '', seed: null }),
                         uc: Object.assign(st0(), { kind: 'c', filter: 'all', qInput: '', q: '', page: 1, busy: {}, words: '', wordsDefault: [], wordsLoaded: false, wordsBusy: false }),
                         dw: Object.assign(st0(), { open: false, token: '', seed: null, sub: 'shows', exp: {}, banBusy: false }),
                         cf: { open: false, title: '', message: '', ok: '确定', danger: false },
@@ -2328,7 +2760,63 @@
                         if (!d.saved) return d.defaultSource === 'env' ? '默认:环境变量' : '默认:官方清单';
                         return /\.json(\?|#|$)/i.test(d.source) ? '清单(自动读版本)' : '直接安装包';
                     },
-                    curLoading() { const m = { overview: this.ov, users: this.us, requests: this.rq, shares: this.sh, library: this.ti, growth: this.gr, ucomm: this.uc, ai: this.ai }; return !!(m[this.tab] && m[this.tab].loading); },
+                    curLoading() { const m = { overview: this.ov, users: this.us, requests: this.rq, shares: this.sh, library: this.ti, growth: this.gr, visitors: this.vi, ucomm: this.uc, ai: this.ai }; return !!(m[this.tab] && m[this.tab].loading); },
+                    bodyLock() { return !!(this.dw.open || this.vd.open || this.cf.open); },
+                    // ---- 👣 访客 ----
+                    viDays() { return (this.vi.data && this.vi.data.days) || 30; },
+                    viDayOpts() { const d = this.vi.data && this.vi.data.days; return K.VI_DAYS.concat(d && K.VI_DAYS.indexOf(d) < 0 ? [d] : []).sort((a, b) => a - b); },   // 别处设过的天数(如 14)也列出来
+                    viFKey() { return K.VI_FILTERS.filter(f => this.vi.f[f.id]).map(f => f.id).join(','); },
+                    viFiltered() { const v = this.vi; return v.source !== 'all' || !!this.viFKey || !!v.q || !!v.qInput.trim(); },
+                    viPages() { const d = this.vi.data; return d ? Math.max(1, Math.ceil((d.total || 0) / (d.size || PAGE_SIZE))) : 1; },
+                    viKpis() {
+                        const d = this.vi.data; if (!d) return [];
+                        const s = d.summary, n = s.sessions, pct = x => (n ? Math.round(x / n * 100) + '%' : '—');
+                        return [
+                            { k: 'ses', label: '访问', value: fmtNum(n), sub: '独立访客 ' + fmtNum(s.visitors), go: {} },
+                            { k: 'search', label: '来自搜索', value: fmtNum(s.search), sub: '占 ' + pct(s.search) + ' · Google / Bing / 百度…', go: { source: 'search' } },
+                            { k: 'watch', label: '看了剧', value: fmtNum(s.watched), sub: '占 ' + pct(s.watched) + ' · 真看满 30 秒', go: { f: 'watched' } },
+                            { k: 'dwell', label: '平均停留', value: fmtSec(s.avgDwell), sub: '平均观看 ' + fmtSec(s.avgWatch) + '(看了剧的)' },
+                            { k: 'buy', label: '点了开通 VPN', value: fmtNum(s.buy), sub: '占 ' + pct(s.buy), go: { f: 'buy' } },
+                            { k: 'login', label: '登录了', value: fmtNum(s.login), sub: '弹过登录框 ' + fmtNum(s.prompted) + '(' + pct(s.prompted) + ')', go: { f: 'login' } }
+                        ];
+                    },
+                    viSourceItems() { return this.objItems(this.vi.data && this.vi.data.summary.sources, k => k); },
+                    viTitleItems() { return ((this.vi.data && this.vi.data.summary.titles) || []).map(t => ({ label: t[0], value: t[1], extra: fmtSec(t[2]) })); },
+                    viLandings() { return ((this.vi.data && this.vi.data.summary.landings) || []).map(l => ({ land: l[0], path: viPath(l[0]), title: l[1] || viPath(l[0]) || '—', n: l[2], href: this.safeHref(l[0]) })); },
+                    viCountries() { const o = this.vi.data && this.vi.data.summary.countries; return o ? Object.keys(o).map(k => [k, o[k]]).sort((a, b) => b[1] - a[1]) : []; },
+                    // 来源下拉:这段时间出现过的(多的在前),正选着的那个就算这次没有也留着
+                    viSourceOpts() {
+                        const s = (this.vi.data && this.vi.data.summary.sources) || {}, cur = this.vi.source;
+                        const L = Object.keys(s).sort((a, b) => s[b] - s[a]);
+                        if (cur !== 'all' && cur !== 'search' && L.indexOf(cur) < 0) L.push(cur);
+                        return L;
+                    },
+                    vdRow() { return (this.vd.data && this.vd.data.row) || this.vd.seed || null; },
+                    vdMetrics() {
+                        const r = this.vd.data && this.vd.data.row; if (!r) return [];
+                        const live = r.plays.filter(p => p[3]).length;
+                        return [
+                            ['来源', r.source, r.kw ? '搜「' + r.kw + '」' : this.viEntryLabel(r.entry)],
+                            ['停留', fmtSec(r.dwell), '页面在前台的时间'],
+                            ['观看', fmtSec(r.watch), r.plays.length ? (r.plays.length - live ? r.plays.length - live + ' 集' : '') + (live ? (r.plays.length - live ? ' · ' : '') + '直播 ' + live + ' 个' : '') : '没看'],
+                            ['页面数', fmtNum(r.pages), r.opens.length ? '打开过 ' + r.opens.length + ' 部剧' : ''],
+                            ['开始', fmtAbs(r.started) || '—', this.fmtRel(r.started)],
+                            ['结束', fmtAbs(r.last) || '—', r.last && r.started && r.last > r.started ? '前后 ' + fmtSec((r.last - r.started) / 1000) : '']
+                        ];
+                    },
+                    // 时间线:页面 / 打开剧 / 点开通 / 登录 按「开始后多久」排;看剧时长和登录框没有时间点 → 看剧排在打开那部剧后面(没打开过就放最后),登录框放最后
+                    vdTimeline() {
+                        const r = this.vd.data && this.vd.data.row; if (!r) return [];
+                        const L = [], openAt = Object.create(null), sinceStart = ts => (ts && r.started ? Math.max(0, Math.round((ts - r.started) / 1000)) : Infinity);
+                        const add = (off, ord, icon, text, sub, noT) => L.push({ off, ord, icon, text, sub: sub || '', noT: !!noT, i: L.length });
+                        r.pageViews.forEach((p, k) => add(p[2], 0, k ? '📄' : '🛬', (k ? '浏览 ' : '进入 ') + (p[1] || viPath(p[0])), p[1] && p[0] ? viPath(p[0]) : ''));
+                        r.opens.forEach(o => { if (!(o[0] in openAt)) openAt[o[0]] = o[1]; add(o[1], 1, '🎬', '打开 《' + o[0] + '》'); });
+                        r.plays.forEach(p => add(p[0] in openAt ? openAt[p[0]] : Infinity, 2, p[3] ? '📺' : '▶️', p[3] ? '看直播 《' + p[0] + '》 ' + fmtSec(p[2]) : '看 《' + p[0] + '》' + (p[1] ? viEp(p[1]) : '') + ' ' + fmtSec(p[2]), '', true));   // 观看没有时间点:只借打开时间排序,不标「+N」
+                        if (r.buy > 0) add(sinceStart(r.buyAt), 3, '💳', '点了 开通 VPN' + (r.buy > 1 ? ' ×' + r.buy : ''), r.buyWhere ? '从' + (VI_BUY_AT[r.buyWhere] || r.buyWhere) : '');
+                        if (r.loginAt) add(sinceStart(r.loginAt), 5, '✅', '登录了' + (r.loginLabel ? ' ' + r.loginLabel : ''), VI_LOGIN[r.loginKind] || r.loginKind);
+                        Object.keys(r.prompts).forEach(k => add(Infinity, 4, '🔒', '弹出登录框（' + (VI_PROMPT[k] || k) + '）' + (r.prompts[k] > 1 ? ' ×' + r.prompts[k] : '')));
+                        return L.sort((a, b) => (a.off === b.off ? 0 : a.off < b.off ? -1 : 1) || a.ord - b.ord || a.i - b.i).map(x => Object.assign(x, { t: isFinite(x.off) && !x.noT ? fmtOff(x.off) : '' }));
+                    },
                     // ---- AI 模型 ----
                     aiByName() { const o = Object.create(null); ((this.ai.data && this.ai.data.models) || []).forEach(m => { o[m.name] = m; }); return o; },
                     aiRunning() { return aiIsRunning(this.ai.data); },
@@ -2524,8 +3012,12 @@
                         qTimerR = setTimeout(() => { if (this.rq.q !== v.trim()) { this.rq.q = v.trim(); this.loadRequests(); } }, 300);
                     },
                     'rq.sort'() { this.loadRequests(); },
-                    'dw.open'(v) { document.body.classList.toggle('lock', !!v || this.cf.open); },
-                    'cf.open'(v) { document.body.classList.toggle('lock', !!v || this.dw.open); }
+                    'vi.qInput'(v) {
+                        clearTimeout(qTimerV);
+                        qTimerV = setTimeout(() => { if (this.vi.q !== v.trim()) { this.vi.q = v.trim(); this.vi.page = 1; this.loadVisitors(); } }, 300);
+                    },
+                    // 用户抽屉 / 访客抽屉 / 确认框任一开着 → 锁住底下页面的滚动
+                    bodyLock(v) { document.body.classList.toggle('lock', !!v); }
                 },
                 created() {
                     // 用户筛选：任一变化 → 回第 1 页重新拉
@@ -2536,6 +3028,11 @@
                     this.$watch(() => this.sh.channel + '|' + this.sh.source, () => {
                         this.sh.page = 1;
                         if (this.authed) this.loadShares();
+                    });
+                    // 👣 访客:时间范围 / 来源 / 筛选任一变化 → 回第 1 页重新拉(搜索词走上面的防抖)
+                    this.$watch(() => this.vi.range + '|' + this.vi.source + '|' + this.viFKey, () => {
+                        this.vi.page = 1;
+                        if (this.authed) this.loadVisitors();
                     });
                     onAuthFail = () => this.kickOut('令牌无效或已失效，请重新登录');
                 },
@@ -2553,7 +3050,7 @@
                 methods: {
                     // ---------- 格式化(模板用) ----------
                     fmtRel(ts) { return fmtRelAt(ts, this.now); },
-                    fmtAbs, fmtDur, fmtNum, fmtClock,
+                    fmtAbs, fmtDur, fmtNum, fmtClock, fmtSec, ccName, viPath,
                     typeLabel(t) { return TYPE_LABEL[t] || t || '未知'; },
                     statusLabel(s) { return STATUS_LABEL[s] || s; },
                     // 当前分类下刚被单条处理成别的状态、还没刷新掉的卡
@@ -2644,6 +3141,9 @@
                         Object.assign(this.ai, st0(), aiState0());
                         Object.assign(this.gr, st0(), { busy: false, err: {}, draft: { google: '', bing: '', baidu: '' }, base: { google: '', bing: '', baidu: '' } });
                         Object.assign(this.gb, st0(), { busy: false, input: '', reason: '', err: '', unsupported: '' });
+                        clearTimeout(qTimerV);
+                        Object.assign(this.vi, st0(), { page: 1, busy: false });
+                        this.vd.open = false; this.vd.data = null; vdFocus = null;
                         this.dw.open = false; this.dw.data = null;
                         if (this.cf.open) this.cfDone(false);
                     },
@@ -2677,11 +3177,12 @@
                         else if (id === 'library' && !this.ti.loading) this.loadTitleIndex();
                         else if (id === 'ai' && !this.ai.loading) this.loadAi();
                         else if (id === 'app' && !this.ap.loading) this.loadApp();
+                        else if (id === 'visitors' && !this.vi.loading) this.loadVisitors();   // 访客一直在来:每次打开都重拉
                         else if (id === 'ucomm' && !this.uc.data && !this.uc.loading) { this.loadUcomm(); this.loadUcWords(); }
                     },
                     refresh() {
                         if (this.tab === 'overview') { this.loadOverview(); this.loadGrowth(); }
-                        else { this.ov.stale = true; ({ users: this.loadUsers, requests: this.loadRequests, shares: this.loadShares, library: this.loadTitleIndex, ucomm: this.loadUcomm, ai: this.loadAi, app: this.loadApp, growth: this.loadGrowth })[this.tab].call(this); }
+                        else { this.ov.stale = true; ({ users: this.loadUsers, requests: this.loadRequests, shares: this.loadShares, library: this.loadTitleIndex, ucomm: this.loadUcomm, ai: this.loadAi, app: this.loadApp, growth: this.loadGrowth, visitors: this.loadVisitors })[this.tab].call(this); }
                     },
                     goKpi(go) {
                         if (go.tab === 'users') {
@@ -2990,6 +3491,102 @@
                         if (Object.keys(err).length) { this.toast('验证码格式不对，看输入框下面的提示', 'err'); return; }
                         if (!Object.keys(verify).length) return;
                         await this.grPost({ verify }, () => '验证码已保存，网页里马上就有了，回站长平台点「验证」');
+                    },
+                    // ---------- 👣 访客(没登录的每次访问) ----------
+                    viSrcClass(src) {
+                        if (VI_SEARCH.indexOf(src) >= 0) return 'vs-search';
+                        if (VI_SOCIAL.indexOf(src) >= 0) return 'vs-social';
+                        if (src === '分享链接') return 'vs-share';
+                        if (src === 'App') return 'vs-app';
+                        if (src === '其它网站') return 'vs-site';
+                        return /^utm:/.test(src || '') ? 'vs-utm' : '';
+                    },
+                    viEntryLabel(e) { return VI_ENTRY[e] || e || ''; },
+                    viAppLabel(a) { return VI_APP[a] || ''; },
+                    viHostShow(r) { return !!r.host && !/^(www\.)?e\.show$/.test(r.host); },   // 主站域名不写,别的(ednovas.video 等)才标出来
+                    // 「查 IP」只给像 IP 的串(数字 / 十六进制 . :)拼 ipinfo 链接
+                    ipHref(ip) { ip = String(ip || ''); return /^[0-9a-fA-F:.]{2,45}$/.test(ip) && /[0-9]/.test(ip) ? this.safeHref('https://ipinfo.io/' + ip) : ''; },
+                    loadVisitors() {
+                        const v = this.vi;
+                        const qs = new URLSearchParams({ range: v.range, source: v.source, page: String(v.page), size: String(PAGE_SIZE) });
+                        if (this.viFKey) qs.set('f', this.viFKey);
+                        if (v.q) qs.set('q', v.q);
+                        return runLoad('vi', v, signal => api('/api/admin/visitors?' + qs.toString(), { signal }).then(viNorm));
+                    },
+                    flushVisitorSearch() { clearTimeout(qTimerV); const v = this.vi.qInput.trim(); if (v !== this.vi.q) { this.vi.q = v; this.vi.page = 1; this.loadVisitors(); } },
+                    goVisitorsPage(p) { this.vi.page = p; this.loadVisitors(); window.scrollTo(0, 0); },
+                    // KPI 卡 = 「这段时间里的某一类」:来源 / 筛选 / 搜索全部换掉;键没变(只清了搜索词)时手动重拉一次
+                    viKpiGo(go) {
+                        const v = this.vi, key = () => v.source + '|' + this.viFKey;
+                        const before = key(), hadQ = !!v.q;
+                        clearTimeout(qTimerV);
+                        v.source = go.source || 'all';
+                        K.VI_FILTERS.forEach(f => { v.f[f.id] = f.id === go.f; });
+                        v.qInput = ''; v.q = '';
+                        if (key() === before && hadQ) { v.page = 1; this.loadVisitors(); }
+                    },
+                    viResetFilters() { this.viKpiGo({}); },
+                    async viPostSettings(patch, msg) {
+                        const v = this.vi, d = v.data;
+                        if (!d || v.busy) return false;
+                        v.busy = true;
+                        try {
+                            const r = await api('/api/admin/visitors/settings', { method: 'POST', body: { enabled: patch.enabled != null ? !!patch.enabled : d.enabled, days: patch.days != null ? patch.days : d.days } });
+                            d.enabled = r.enabled !== false;
+                            d.days = Math.floor(+r.days) || d.days;
+                            this.toast(msg, 'ok');
+                            return true;
+                        } catch (e) { if (e.code !== 'auth') this.toast('保存失败：' + e.message, 'err'); return false; }
+                        finally { v.busy = false; }
+                    },
+                    // 开关 / 下拉直接存;没存成(或取消)把控件拨回服务器那份(:checked 不会自己回弹)
+                    async viToggleRec(e) {
+                        const el = e.target, on = !!el.checked;
+                        const ok = await this.viPostSettings({ enabled: on }, on ? '已开始记录访客明细' : '已停止记录：不再记新的访问(已记下的到期照常删除)');
+                        if (!ok) el.checked = !!(this.vi.data && this.vi.data.enabled);
+                    },
+                    async viSetDays(e) {
+                        const el = e.target, d = this.vi.data, days = Math.floor(+el.value);
+                        if (!d || !days || days === d.days) return;
+                        if (days < d.days) {
+                            const ok = await this.ask({ title: '改成保留 ' + days + ' 天', danger: true, ok: '改成 ' + days + ' 天', message: '超过 ' + days + ' 天的访客明细会在下一次自动清理(1 小时内)删掉，删了找不回来。' });
+                            if (!ok) { el.value = String(d.days); return; }
+                        }
+                        if (!await this.viPostSettings({ days }, '访客明细改成保留 ' + days + ' 天')) el.value = String(d.days);
+                    },
+                    async viClear() {
+                        if (!this.vi.data || this.vi.busy) return;
+                        const ok = await this.ask({ title: '清空访客明细', danger: true, ok: '清空', message: '删掉全部访客明细(IP、来路、看了什么、点没点开通……)？删了找不回来。\n「开放 / SEO」页里每天的访客人数不受影响。' });
+                        if (!ok) return;
+                        this.vi.busy = true;
+                        try {
+                            const r = await api('/api/admin/visitors/clear', { method: 'POST', body: {} });
+                            this.toast('已清空 ' + fmtNum(r && r.deleted) + ' 条访问记录', 'ok');
+                            if (this.vd.open) this.closeVisitor();
+                            this.vi.page = 1;
+                            this.loadVisitors();
+                        } catch (e) { if (e.code !== 'auth') this.toast('清空失败：' + e.message, 'err'); }
+                        finally { this.vi.busy = false; }
+                    },
+                    // 详情抽屉:seed = 列表里那一行(详情回来前先拿它显示顶栏);抽屉里点「同一访客 / 同一 IP」直接换成那一次
+                    openVisitor(sid, seed) {
+                        if (!sid) return;
+                        if (!this.vd.open) vdFocus = document.activeElement;
+                        Object.assign(this.vd, { open: true, sid, seed: seed || null, data: null, error: '' });
+                        this.loadVisitor();
+                        this.$nextTick(() => { if (this.$refs.vdClose) this.$refs.vdClose.focus(); if (this.$refs.vdBody) this.$refs.vdBody.scrollTop = 0; });
+                    },
+                    loadVisitor() {
+                        const sid = this.vd.sid;
+                        return runLoad('vd', this.vd, signal => api('/api/admin/visitor?sid=' + encodeURIComponent(sid), { signal }).then(vdNorm)).then(d => {
+                            if (d && !d.row) { this.vd.data = null; this.vd.error = d.dbOk ? '没找到这次访问(过了保留期被自动删掉，或刚被清空)' : '访客明细要服务器用 sqlite 缓存库(CACHE_TYPE=sqlite)'; }
+                        });
+                    },
+                    closeVisitor() {
+                        if (RUNS.vd) RUNS.vd.ctrl.abort();
+                        this.vd.open = false;
+                        const f = vdFocus; vdFocus = null;
+                        if (f && document.contains(f) && f.focus) this.$nextTick(() => f.focus());
                     },
                     loadAi() {
                         clearTimeout(this._aiPoll);
@@ -3502,6 +4099,7 @@
                     onGlobalKey(e) {
                         if (e.key !== 'Escape') return;
                         if (this.cf.open) { e.preventDefault(); this.cfDone(false); }
+                        else if (this.vd.open) { e.preventDefault(); this.closeVisitor(); }
                         else if (this.dw.open) { e.preventDefault(); this.closeUser(); }
                     },
                     // 弹层内 Tab 循环(抽屉 / 确认框)
@@ -4196,6 +4794,143 @@
                     return ok(grOut());
                 }
 
+                // 👣 访客明细示例:近 30 天 42 次没登录的访问(Google / Bing / 百度 / 直接打开 / 分享链接 / 社交…),有的看了剧、点了开通、后来登录了。
+                //    IP 全用文档保留段(203.0.113.x / 198.51.100.x / 192.0.2.x / 2001:db8::);&novis=1 = 服务器没 sqlite(dbOk:false)
+                const VI_SET = { enabled: true, days: 30 };
+                const VI_NODB = QS.get('novis') === '1';
+                const VI_GEO = [['US', 'California', 'Los Angeles', 'America/Los_Angeles', 'zh-CN', 6], ['US', 'New York', 'New York', 'America/New_York', 'zh-CN', 3], ['CA', 'British Columbia', 'Vancouver', 'America/Vancouver', 'zh-CN', 5], ['CA', 'Ontario', 'Toronto', 'America/Toronto', 'zh-TW', 3],
+                    ['HK', '', 'Hong Kong', 'Asia/Hong_Kong', 'zh-HK', 3], ['TW', 'Taipei City', 'Taipei', 'Asia/Taipei', 'zh-TW', 3], ['CN', 'Guangdong', 'Shenzhen', 'Asia/Shanghai', 'zh-CN', 2], ['JP', 'Tokyo', 'Tokyo', 'Asia/Tokyo', 'ja-JP', 2], ['SG', '', 'Singapore', 'Asia/Singapore', 'zh-CN', 2],
+                    ['MY', 'Kuala Lumpur', 'Kuala Lumpur', 'Asia/Kuala_Lumpur', 'zh-CN', 2], ['AU', 'New South Wales', 'Sydney', 'Australia/Sydney', 'zh-CN', 2], ['GB', 'England', 'London', 'Europe/London', 'zh-CN', 2], ['XX', '', '', '', 'en-US', 1]];
+                const VI_DEV = [
+                    ['iPhone · Safari', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1', '393x852', 30],
+                    ['Android · Chrome', 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36', '412x915', 20],
+                    ['Windows · Chrome', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', '1920x1080', 20],
+                    ['Mac · Safari', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15', '1512x982', 10],
+                    ['iPad · Safari', 'Mozilla/5.0 (iPad; CPU OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1', '820x1180', 6],
+                    ['Windows · Edge', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0', '1536x864', 6],
+                    ['Android App', 'Mozilla/5.0 (Linux; Android 13; SM-S911B Build/TP1A.220624.014; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36', '360x780', 4],
+                    ['电视', 'Mozilla/5.0 (Linux; Android 9; MiTV-MSSP1 Build/PTT; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/83.0.4103.101 Mobile Safari/537.36 Android TV', '1920x1080', 3]];
+                const VI_SRC = [['Google', 30], ['直接打开', 18], ['Bing', 10], ['百度', 8], ['分享链接', 8], ['Telegram', 5], ['X', 3], ['其它网站', 4], ['utm:tg_channel', 3], ['DuckDuckGo', 2], ['Yandex', 1]];
+                const VI_OTHER_REF = ['https://www.douban.com/group/topic/312345678/', 'https://www.v2ex.com/t/1081234', 'https://forum.example.org/thread-88.html'];
+                const VI_PROMPTS = [['ads', 5], ['ended', 4], ['danmaku', 3], ['speed', 3], ['nav', 3], ['fav', 2], ['hd', 2], ['cast', 1], ['trial', 1]];
+                const b36 = n => { let s = ''; for (let i = 0; i < n; i++) s += '0123456789abcdefghijklmnopqrstuvwxyz'[Math.floor(rnd() * 36)]; return s; };
+                const viIp = () => rnd() < 0.15 ? '2001:db8:' + hex(4) + '::' + hex(3) : pick(['203.0.113.', '198.51.100.', '192.0.2.']) + ri(2, 254);
+                const VI_ROWS = [], VI_EXTRA = Object.create(null);
+                for (let i = 0; i < 42; i++) {
+                    const prev = i > 2 && rnd() < 0.22 ? VI_ROWS[ri(0, VI_ROWS.length - 1)] : null;   // 同一个浏览器又来了(回访)
+                    const dev = prev ? VI_DEV.find(d => d[0] === prev.device) : wpick(VI_DEV.map(d => [d, d[3]]));
+                    const geo = prev ? VI_GEO.find(g => g[0] === prev.country && g[2] === prev.city) || VI_GEO[0] : wpick(VI_GEO.map(g => [g, g[5]]));
+                    const vid = prev ? prev.vid : b36(16);
+                    const ip = prev && rnd() < 0.7 ? prev.ip : (i === 6 && VI_ROWS[2] ? VI_ROWS[2].ip : viIp());   // 第 7 次和第 3 次同一个 IP、不同浏览器
+                    let source = dev[0] === 'Android App' ? 'App' : wpick(VI_SRC);
+                    const app = dev[0] === 'Android App' ? 'app' : dev[0] === '电视' ? 'tv' : (dev[0] === 'iPhone · Safari' && rnd() < 0.15 ? 'pwa' : '');
+                    if (app === 'tv') source = '直接打开';
+                    const si = Math.floor(Math.pow(rnd(), 1.3) * 16), s = SHOWS[si];
+                    const seoLand = (s.eps === 1 ? '/movie/' : '/tv/') + (90000 + si * 1373), seoTitle = s.t + (s.eps === 1 ? ' 在线观看' : ' 全集在线观看') + ' - E视界';
+                    let land, landTitle, ref = '', kw = '';
+                    if (app === 'tv') { land = '/tv/'; landTitle = 'E视界 电视版'; }
+                    else if (source === 'App' || (source === '直接打开' && rnd() < 0.5)) { land = '/'; landTitle = 'E视界'; }
+                    else if (source === '分享链接') { land = '/?play=' + encodeURIComponent(s.t) + '&s=' + b62(6); landTitle = s.t + ' - E视界'; }
+                    else if (source === 'utm:tg_channel') { land = seoLand + '?utm_source=tg_channel'; landTitle = seoTitle; }
+                    else if (rnd() < 0.15) { land = pick(['/today', '/category/tv', '/category/movie']); landTitle = land === '/today' ? '今日更新 - E视界' : (land === '/category/tv' ? '电视剧' : '电影') + ' - E视界'; }
+                    else { land = seoLand; landTitle = seoTitle; }
+                    if (source === 'Google') ref = 'https://www.google.com/';
+                    else if (source === 'Bing') { kw = s.t + pick([' 在线看', ' 全集', ' 免费']); ref = 'https://www.bing.com/search?q=' + encodeURIComponent(kw); }
+                    else if (source === '百度') { kw = s.t + pick([' 免费观看', ' 在线播放']); ref = 'https://www.baidu.com/link?url=' + b62(24) + '&wd=' + encodeURIComponent(kw); }
+                    else if (source === 'Yandex') { kw = s.t; ref = 'https://yandex.com/search/?text=' + encodeURIComponent(kw); }
+                    else if (source === 'DuckDuckGo') ref = 'https://duckduckgo.com/';
+                    else if (source === 'Telegram') ref = 'https://t.me/';
+                    else if (source === 'X') ref = 'https://t.co/' + b62(10);
+                    else if (source === '其它网站') ref = pick(VI_OTHER_REF);
+                    // 页面 / 打开 / 观看
+                    const pv = [[land.split('#')[0], landTitle, 0]], opens = [], plays = [];
+                    let t = 0;
+                    const watched = rnd() < 0.55;
+                    if (watched || rnd() < 0.5) {
+                        t += ri(6, 90);
+                        if (!/^\/(\?|$)/.test(land) && land !== '/tv/') pv.push(['/?play=' + encodeURIComponent(s.t), s.t + ' - E视界', t]);
+                        opens.push([s.t, t + ri(1, 4)]);
+                        if (watched) {
+                            const n = s.eps === 1 ? 1 : ri(1, 4), e0 = ri(1, Math.max(1, s.eps - n + 1));
+                            for (let k = 0; k < n; k++) plays.push([s.t, s.eps === 1 ? '正片' : epName(s, e0 + k), k === n - 1 && rnd() < 0.4 ? ri(8, 120) : ri(Math.round(s.len * 0.3), s.len), 0]);
+                        }
+                        if (rnd() < 0.3) { const s2 = SHOWS[ri(0, 20)]; if (s2.t !== s.t) { t += ri(60, 900); opens.push([s2.t, t]); if (rnd() < 0.5) plays.push([s2.t, s2.eps === 1 ? '正片' : epName(s2, 1), ri(20, 900), 0]); } }
+                        if (rnd() < 0.08) plays.push([pick(LIVE), '', ri(120, 2400), 1]);
+                    }
+                    for (let k = 0, extra = ri(0, 3); k < extra; k++) { t += ri(15, 300); const pg = pick([['/today', '今日更新'], ['/category/tv', '电视剧'], ['/?q=' + encodeURIComponent(pick(SHOWS).t), '搜索']]); pv.push([pg[0], pg[1] + ' - E视界', t]); }
+                    const watch = plays.reduce((a, p) => a + p[2], 0), dwell = watch + t + ri(8, 240);
+                    let started = i < 12 ? NOW - ri(2 * MIN, 23 * HOUR) : NOW - ri(1, 29) * DAY - ri(0, DAY);
+                    if (started + dwell * 1000 > NOW) started = NOW - dwell * 1000 - ri(MIN, 10 * MIN);
+                    const buy = rnd() < 0.2 ? (rnd() < 0.2 ? 2 : 1) : 0;
+                    const prompts = {};
+                    if (rnd() < 0.45) { prompts[wpick(VI_PROMPTS)] = ri(1, 2); if (rnd() < 0.3) prompts[wpick(VI_PROMPTS)] = 1; }
+                    const login = (buy && rnd() < 0.55) || rnd() < 0.06;
+                    const v2b = rnd() < 0.8;
+                    const row = {
+                        sid: b36(16), vid, started, last: Math.min(NOW, started + dwell * 1000 + ri(0, 2 * MIN)), host: rnd() < 0.9 ? 'e.show' : 'ednovas.video', ip,
+                        country: geo[0], region: geo[1], city: geo[2], device: dev[0], app, source, ref, kw, land, landTitle, entry: land === '/tv/' ? 'tv' : /^\/(\?|$)/.test(land) ? 'spa' : 'seo',
+                        pages: pv.length, dwell, watch, opens, pageViews: pv, plays,
+                        buy, buyAt: buy ? Math.round(started + dwell * 700) : null, buyWhere: buy ? 'link' : '',
+                        prompts, promptN: Object.keys(prompts).reduce((a, k) => a + prompts[k], 0),
+                        loginKind: login ? (v2b ? 'v2b' : 'pwd') : '', loginLabel: login ? (v2b ? pick(NAMES) + '.' + pick(NAMES) + ri(1, 999) + '@' + pick(MAILS) : '独立密码: family-' + pick(NAMES) + ri(1, 99)) : '',
+                        loginAt: login ? Math.min(NOW, Math.round(started + dwell * 950)) : null
+                    };
+                    VI_ROWS.push(row);
+                    VI_EXTRA[row.sid] = { ua: dev[1], screen: dev[2], tz: geo[3], lang: geo[4] };
+                }
+                VI_ROWS.sort((a, b) => b.started - a.started);
+                const viVisits = r => VI_ROWS.filter(x => x.vid === r.vid).length;
+                const viOut = r => Object.assign(clone(r), { visits: viVisits(r) });
+                const viLite = r => ({ sid: r.sid, started: r.started, source: r.source, land: r.land, landTitle: r.landTitle, dwell: r.dwell, watch: r.watch, buy: r.buy, loginAt: r.loginAt, device: r.device, ip: r.ip });
+                function viSum(rows) {
+                    const cnt = f => rows.filter(f).length, dw = rows.filter(r => r.dwell > 0), wt = rows.filter(r => r.watch >= 30);
+                    const s = {
+                        sessions: rows.length, visitors: new Set(rows.map(r => r.vid)).size, search: cnt(r => VI_SEARCH.includes(r.source)), watched: wt.length,
+                        buy: cnt(r => r.buy > 0), login: cnt(r => !!r.loginAt), prompted: cnt(r => r.promptN > 0),
+                        avgDwell: dw.length ? Math.round(dw.reduce((a, r) => a + r.dwell, 0) / dw.length) : 0, avgWatch: wt.length ? Math.round(wt.reduce((a, r) => a + r.watch, 0) / wt.length) : 0,
+                        sources: {}, countries: {}, titles: [], landings: []
+                    };
+                    const tt = {}, ll = {};
+                    rows.forEach(r => {
+                        s.sources[r.source] = (s.sources[r.source] || 0) + 1;
+                        if (r.country) s.countries[r.country] = (s.countries[r.country] || 0) + 1;
+                        const seen = new Set();
+                        r.plays.forEach(p => { const x = tt[p[0]] || (tt[p[0]] = [p[0], 0, 0]); x[2] += p[2]; if (!seen.has(p[0])) { seen.add(p[0]); x[1]++; } });
+                        const l = ll[r.land] || (ll[r.land] = [r.land, r.landTitle, 0]); l[2]++;
+                    });
+                    s.titles = Object.values(tt).sort((a, b) => b[1] - a[1] || b[2] - a[2]).slice(0, 10);
+                    s.landings = Object.values(ll).sort((a, b) => b[2] - a[2]).slice(0, 10);
+                    return s;
+                }
+                function viList(p) {
+                    const range = ['1', '7', '30'].indexOf(p.get('range')) >= 0 ? +p.get('range') : 1;
+                    const size = Math.min(100, Math.max(1, +p.get('size') || 30)), page = Math.max(1, +p.get('page') || 1);
+                    const base = { dbOk: !VI_NODB, enabled: VI_SET.enabled, days: VI_SET.days, range, page, size };
+                    if (VI_NODB) return Object.assign(base, { total: 0, summary: viSum([]), rows: [] });
+                    const inRange = VI_ROWS.filter(r => r.started >= Date.now() - range * DAY);
+                    const src = p.get('source') || 'all', f = String(p.get('f') || '').split(',').filter(Boolean), q = String(p.get('q') || '').trim().toLowerCase();
+                    let list = src === 'all' ? inRange : src === 'search' ? inRange.filter(r => VI_SEARCH.includes(r.source)) : inRange.filter(r => r.source === src);
+                    f.forEach(k => { list = list.filter(r => k === 'watched' ? r.watch >= 30 : k === 'buy' ? r.buy > 0 : k === 'login' ? !!r.loginAt : k === 'prompt' ? r.promptN > 0 : true); });
+                    if (q) list = list.filter(r => r.ip.toLowerCase().indexOf(q) === 0 || [r.land, r.landTitle, r.ref].concat(r.plays.map(x => x[0]), r.opens.map(x => x[0])).some(x => String(x || '').toLowerCase().indexOf(q) >= 0));
+                    return Object.assign(base, { total: list.length, summary: viSum(inRange), rows: list.slice((page - 1) * size, page * size).map(viOut) });
+                }
+                function viDetail(sid) {
+                    const r = VI_NODB ? null : VI_ROWS.find(x => x.sid === sid);
+                    if (!r) return ok({ dbOk: !VI_NODB, row: null, sameVid: [], sameIp: [] });
+                    return ok({
+                        dbOk: true, row: Object.assign(viOut(r), VI_EXTRA[r.sid] || {}),
+                        sameVid: VI_ROWS.filter(x => x.vid === r.vid && x.sid !== r.sid).slice(0, 20).map(viLite),
+                        sameIp: VI_ROWS.filter(x => x.ip === r.ip && x.vid !== r.vid).slice(0, 20).map(viLite)
+                    });
+                }
+                function viSettings(body) {
+                    const days = Math.floor(+body.days);
+                    if (body.days != null && !(days >= 1 && days <= 180)) return { status: 400, data: { error: 'days 只能是 1~180' } };
+                    if (body.enabled != null) VI_SET.enabled = !!body.enabled;
+                    if (body.days != null) VI_SET.days = days;
+                    return ok({ enabled: VI_SET.enabled, days: VI_SET.days });
+                }
+
                 async function handle(path, method, body, signal) {
                     await sleep(SLOW ? 20000 : 120 + Math.random() * 380, signal);
                     const url = new URL(path, location.origin), p = url.searchParams, route = url.pathname;
@@ -4211,6 +4946,8 @@
                         if (route === '/api/admin/requests') return ok(requestsList(p));
                         if (route === '/api/admin/title-index') return ok(tiMock());
                         if (route === '/api/admin/growth') return ok(grOut());
+                        if (route === '/api/admin/visitors') return ok(viList(p));
+                        if (route === '/api/admin/visitor') return viDetail(p.get('sid'));
                         if (route === '/api/admin/seo/block') return QS.get('noseo') === '1' ? { status: 503, data: { error: 'SEO 模块没加载' } } : ok(clone(GB_LIST));
                         if (route === '/api/admin/ai') return ok(aiOut());
                         if (route === '/api/admin/ucomm') return ok(ucList(p));
@@ -4222,6 +4959,8 @@
                     } else if (method === 'POST') {
                         body = body || {};
                         if (route === '/api/admin/growth/settings') return grSettings(body);
+                        if (route === '/api/admin/visitors/settings') return viSettings(body);
+                        if (route === '/api/admin/visitors/clear') { const n = VI_NODB ? 0 : VI_ROWS.length; VI_ROWS.length = 0; return ok({ ok: true, deleted: n }); }
                         if (route === '/api/admin/seo/block') return gbSet(body);
                         if (route === '/api/admin/ai/refresh') { aiCatAt = Date.now(); return ok(aiOut()); }
                         if (route === '/api/admin/ai/settings') return aiSettings(body);
