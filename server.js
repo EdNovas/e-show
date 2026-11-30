@@ -136,6 +136,20 @@ function userIdentity(token, label) {
     if (token && String(token).startsWith('v2board_')) return 'v2board用户#' + String(token).slice(8, 16);
     return (token ? String(token).slice(0, 12) : '匿名');
 }
+// 后台显示用的邮箱(label)只认机场令牌自己的:机场令牌 = 'v2board_' + sha256(登录邮箱小写),算得上才收,其它一律不记。
+//   以前照收客户端发来的 label:同一台设备退出机场账号、再用独立密码登录,浏览器里残留的邮箱跟着历史同步/求片发上来,
+//   别人的邮箱就贴到了独立密码那一行(后台显示成「某某邮箱 · 独立密码」);也能随手给自己那行冒充任意邮箱。
+function v2bLabelOf(token, label) {
+    if (typeof token !== 'string' || !token.startsWith('v2board_') || label == null) return '';
+    const raw = String(label), t = raw.trim();
+    if (!t || raw.length > 320) return '';
+    const h = token.slice(8);
+    // 账密登录按输入原样(没 trim)小写算令牌,/check 按面板返回的邮箱 trim 后算 —— 两种都认
+    for (const s of (t === raw ? [t] : [t, raw])) {
+        if (crypto.createHash('sha256').update(s.toLowerCase()).digest('hex') === h) return t;
+    }
+    return '';
+}
 
 // v2board 用户 token 是运行时动态加入 PASSWORD_HASH_MAP 的，永不删除 → 长跑会无限增长。
 // 这里只对“运行时加入的 v2board token”做容量上限+FIFO 淘汰，绝不淘汰启动时配置的密码哈希。
@@ -3142,23 +3156,45 @@ const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
 const REQ_DB_OK = () => cacheManager.type === 'sqlite' && cacheManager.db;
 
 // ========== 用户统计/封禁 助手 ==========
-// 记录用户活跃(last_active)、登录(last_login)、身份标签(label=email)。在历史同步/求片/登录处调用。
+// 记录用户活跃(last_active)、登录(last_login)、身份标签(label=email,只收和机场令牌对得上的,见 v2bLabelOf)。在历史同步/求片/登录处调用。
 function touchUser(token, opts) {
     opts = opts || {};
     if (!REQ_DB_OK() || !token) return;
     try {
         const now = Date.now();
+        const label = v2bLabelOf(token, opts.label) || null;
         const exists = cacheManager.db.prepare('SELECT 1 FROM user_stats WHERE user_token = ?').get(token);
         if (exists) {
             // first_seen 可能为空(后台封禁时给没记录的 token 插的行),第一次真活跃时补上
             cacheManager.db.prepare('UPDATE user_stats SET last_active = ?, first_seen = COALESCE(first_seen, ?), last_login = COALESCE(?, last_login), label = COALESCE(?, label) WHERE user_token = ?')
-                .run(now, now, opts.login ? now : null, (opts.label && String(opts.label).trim()) ? String(opts.label).trim() : null, token);
+                .run(now, now, opts.login ? now : null, label, token);
         } else {
             cacheManager.db.prepare('INSERT INTO user_stats (user_token, label, first_seen, last_login, last_active, banned) VALUES (?, ?, ?, ?, ?, 0)')
-                .run(token, (opts.label && String(opts.label).trim()) ? String(opts.label).trim() : null, now, opts.login ? now : null, now);
+                .run(token, label, now, opts.login ? now : null, now);
         }
     } catch (e) { /* 统计失败不影响主流程 */ }
 }
+// 清掉以前贴错的身份标签:和令牌对不上的 user_stats.label / content_requests.user_label 置空,
+//   后台回落成「独立密码: xxx」/「v2board用户#…」,真机场用户下次同步/登录会按自己的邮箱补回。幂等,每次启动扫一遍(只看有标签的行)。
+function cleanMismatchedLabels() {
+    if (!REQ_DB_OK()) return;
+    try {
+        const db = cacheManager.db;
+        const clrUser = db.prepare('UPDATE user_stats SET label = NULL WHERE user_token = ?');
+        const clrReq = db.prepare('UPDATE content_requests SET user_label = NULL WHERE id = ?');
+        let nu = 0, nr = 0;
+        db.transaction(() => {
+            for (const r of db.prepare("SELECT user_token, label FROM user_stats WHERE label IS NOT NULL AND label != ''").all()) {
+                if (!v2bLabelOf(r.user_token, r.label)) { clrUser.run(r.user_token); nu++; }
+            }
+            for (const r of db.prepare("SELECT id, user_token, user_label FROM content_requests WHERE user_label IS NOT NULL AND user_label != ''").all()) {
+                if (!v2bLabelOf(r.user_token, r.user_label)) { clrReq.run(r.id); nr++; }
+            }
+        })();
+        if (nu || nr) console.log(`[身份标签] 清掉和令牌对不上的: 用户 ${nu} 行, 求片 ${nr} 行`);
+    } catch (e) { console.warn('[身份标签] 清理失败:', e.message); }
+}
+setImmediate(cleanMismatchedLabels);
 function isBanned(token) {
     if (!REQ_DB_OK() || !token) return false;
     try { const r = cacheManager.db.prepare('SELECT banned FROM user_stats WHERE user_token = ?').get(token); return !!(r && r.banned); }
@@ -3198,7 +3234,7 @@ app.post('/api/requests', (req, res) => {
         const now = Date.now();
         const info = cacheManager.db.prepare(`INSERT INTO content_requests (user_token, user_label, name, tmdb_id, poster, note, year, aka, cast_info, status, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`).run(
-            token, String(label || '').slice(0, 120), String(name).trim().slice(0, 200),
+            token, v2bLabelOf(token, label).slice(0, 120), String(name).trim().slice(0, 200),
             String(tmdb_id || '').slice(0, 40), tmdbPosterPath(poster), String(note || '').slice(0, 500),
             String(year || '').slice(0, 20), String(aka || '').slice(0, 200), String(cast || '').slice(0, 200), now, now);
         if (userStats) userStats.invalidate();   // 📊 后台概览/用户列表的求片数有 20s 缓存
