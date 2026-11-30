@@ -7,6 +7,7 @@
 //  ③ /check 面板不可达(R4/V3):所有域名都没答上来 → {success:false, unreachable:true};
 //     403 只有回包是 v2board 的 JSON(带字符串 message 的对象)才算令牌失效;Cloudflare 质询/1020(HTML、cf-mitigated)= 没答上来、试下一个域名;
 //     404/405 = 没答上来(旧域名不再指向面板);业务 500/套餐过期/流量用尽/其它 4xx = 确定答复,形状不变、不带 unreachable。
+//  ③b 后台身份标签:user_stats.label / 求片 user_label 只收和机场令牌对得上的邮箱(sha256 小写);启动时清掉以前贴错的(独立密码行挂着别人邮箱)。
 //  端到端:临时目录起真正的 server.js,用 -r 预加载一个 axios 桩把"机场面板"的请求在进程内答掉(全程不碰外网),
 //  走真实的 /api/auth/v2board 与 /api/auth/v2board/check。
 import { createRequire } from 'module';
@@ -251,6 +252,49 @@ try {
         ok(j && j.success === false && j.trafficExhausted === true && !('unreachable' in j), '流量用尽 → trafficExhausted', j);
     }
     ok(!/TypeError|ReferenceError/.test(srvLog), '服务端日志无异常', srvLog.slice(-800));
+    await stopServer();
+
+    console.log('③b 后台身份标签(邮箱)只认机场令牌自己的');
+    {
+        // 线上出过的串名:同一台设备先登录机场账号 alice、退出、再用访问密码登录 → 浏览器残留的邮箱跟着同步/求片发上来,
+        //   被贴到了密码令牌那一行(后台显示「alice 的邮箱 · 独立密码」)。另造一行:机场令牌挂着别人的邮箱。
+        const P = sha('mainpw'), C = v2t('carol@example.com');
+        const d = new Database(dbFile);
+        const up = d.prepare('INSERT INTO user_stats (user_token, label, first_seen, last_active, banned) VALUES (?, ?, ?, ?, 0) ON CONFLICT(user_token) DO UPDATE SET label = excluded.label');
+        up.run(P, 'alice@example.com', Date.now(), Date.now());
+        up.run(C, 'mallory@evil.com', Date.now(), Date.now());
+        up.run(Bt, 'Bob@Example.com', Date.now(), Date.now());   // 大小写和令牌不一样但对得上 → 留着
+        const insR = d.prepare("INSERT INTO content_requests (user_token, user_label, name, status, created_at, updated_at) VALUES (?, ?, ?, 'fulfilled', ?, ?)");
+        insR.run(P, 'alice@example.com', '串名的求片', Date.now(), Date.now());
+        insR.run(A, 'alice@example.com', 'alice 自己的求片', Date.now(), Date.now());
+        d.close();
+    }
+    await startServer();
+    await sleep(300);
+    const labelOf = (tk) => { const d = new Database(dbFile, { readonly: true }); try { const x = d.prepare('SELECT label FROM user_stats WHERE user_token = ?').get(tk); return x ? x.label : undefined; } finally { d.close(); } };
+    const reqLabel = (name) => { const d = new Database(dbFile, { readonly: true }); try { return d.prepare('SELECT user_label l FROM content_requests WHERE name = ? ORDER BY id DESC').get(name).l; } finally { d.close(); } };
+    {
+        const P = sha('mainpw'), C = v2t('carol@example.com');
+        ok(labelOf(P) === null, '启动时清掉:密码令牌上的邮箱', labelOf(P));
+        ok(labelOf(C) === null, '启动时清掉:机场令牌挂着别人的邮箱', labelOf(C));
+        ok(labelOf(A) === 'alice@example.com' && labelOf(Bt) === 'Bob@Example.com', '对得上的留着(大小写不同也算)', [labelOf(A), labelOf(Bt)]);
+        ok(!reqLabel('串名的求片') && reqLabel('alice 自己的求片') === 'alice@example.com', '求片的 user_label 同样只留对得上的', [reqLabel('串名的求片'), reqLabel('alice 自己的求片')]);
+        ok(/\[身份标签\] 清掉和令牌对不上的: 用户 2 行, 求片 1 行/.test(srvLog), '启动日志报清理行数', srvLog.slice(-600));
+        // 之后的写入:密码令牌带着残留邮箱提交求片 → 不记
+        r = await api('POST', '/api/requests', { token: P, name: '密码用户的求片', label: 'alice@example.com' });
+        ok(r.j && r.j.ok === true, '密码用户提交求片', r.j);
+        ok(labelOf(P) === null && !reqLabel('密码用户的求片'), '密码令牌带来的邮箱不记(统计行 + 求片行)', [labelOf(P), reqLabel('密码用户的求片')]);
+        // 机场用户冒充别人的邮箱 → 不记,自己的照旧
+        r = await api('POST', '/api/auth/v2board/check', { v2boardToken: 'tok-alice' });
+        ok(r.j && r.j.userToken === A, 'alice 复查登记', r.j);
+        r = await api('POST', '/api/requests', { token: A, name: 'alice 冒名的求片', label: 'mallory@evil.com' });
+        ok(r.j && r.j.ok === true && labelOf(A) === 'alice@example.com' && !reqLabel('alice 冒名的求片'), '机场令牌带别人的邮箱:不覆盖、不记', [labelOf(A), reqLabel('alice 冒名的求片')]);
+        r = await api('POST', '/api/history/push', { token: A, history: [], label: ' alice@example.com ' });
+        ok(r.status === 200 && labelOf(A) === 'alice@example.com', '自己的邮箱(带空格)照常收、去掉空格', labelOf(A));
+        r = await api('POST', '/api/auth/v2board', { email: 'Bob@Example.com', password: 'pw' });
+        ok(r.j && r.j.success === true && labelOf(Bt) === 'Bob@Example.com', '账密登录照常记邮箱', labelOf(Bt));
+    }
+    ok(!/TypeError|ReferenceError|清理失败/.test(srvLog), '服务端日志无异常', srvLog.slice(-800));
     await stopServer();
 
     console.log('④ 没有 SQLite:同样只活在内存');

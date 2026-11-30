@@ -11655,6 +11655,7 @@
                 }, 8000);
                 const d = await r.json();
                 if (!d.success) throw new Error('这个密码已经失效，请在手机上重新登录后再扫');
+                clearAuthState();   // 先清掉上一个机场账号残留的邮箱/面板令牌,别让同步把它当成这个账号的身份带上去
                 localStorage.setItem(AUTH_STORAGE_KEY, d.passwordHash);
                 localStorage.setItem(AUTH_TYPE_KEY, 'password');
             } else {
@@ -11863,6 +11864,7 @@
                 const data = await res.json();
 
                 if (data.success) {
+                    clearAuthState();   // 先清掉上一个机场账号残留的邮箱/面板令牌,别让同步把它当成这个账号的身份带上去
                     localStorage.setItem(AUTH_STORAGE_KEY, data.passwordHash);
                     localStorage.setItem(AUTH_TYPE_KEY, 'password');
 
@@ -20238,8 +20240,8 @@
                                 token: this.syncToken,
                                 history: historyToSync,
                                 deleted: tombs,
-                                // 顺带上报自己的邮箱，让站长后台能显示是谁(否则只有登录时才有，老用户一直缺)
-                                label: localStorage.getItem('emax_v2board_email') || ''
+                                // 顺带上报自己的邮箱，让站长后台能显示是谁(否则只有登录时才有，老用户一直缺)。只有机场账号登录时才带
+                                label: localStorage.getItem('emax_auth_type') === 'v2board' ? (localStorage.getItem('emax_v2board_email') || '') : ''
                             })
                         });
                         if (!res.ok) { console.warn('[同步] 推送失败 HTTP', res.status, '(下次重试)'); return; }
@@ -20270,7 +20272,7 @@
                     try {
                         const { items, tombs } = this._histPending();
                         if (!items.length && !tombs.length) return;
-                        const base = { token: this.syncToken, history: [], deleted: tombs, label: localStorage.getItem('emax_v2board_email') || '' };
+                        const base = { token: this.syncToken, history: [], deleted: tombs, label: localStorage.getItem('emax_auth_type') === 'v2board' ? (localStorage.getItem('emax_v2board_email') || '') : '' };
                         let size = JSON.stringify(base).length;
                         const sorted = items.slice().sort((a, b) => new Date(b.watchedAt || 0).getTime() - new Date(a.watchedAt || 0).getTime());
                         for (const item of sorted) {
@@ -20520,9 +20522,9 @@
                     if (confirm('确定要退出登录吗？\n退出后需要重新输入密码。\n\n⚠️ 为防止观看历史混淆，本地历史将被清除。')) {
                         let storedToken = '';
                         try { storedToken = localStorage.getItem('emax_auth_hash') || ''; } catch (e) { }
-                        // 清除认证信息
-                        localStorage.removeItem('emax_auth_hash');
-                        localStorage.removeItem('emax_auth_expiry');
+                        // 清除认证信息(机场账号的邮箱/面板令牌/套餐一并清:以前只删令牌,换独立密码登录后同步还带着上一个人的邮箱)
+                        ['emax_auth_hash', 'emax_auth_expiry', 'emax_auth_type', 'emax_v2board_email', 'emax_v2board_token',
+                            'emax_v2board_plan', 'emax_v2board_last_check', 'emax_v2board_expires'].forEach(k => localStorage.removeItem(k));
                         sessionStorage.removeItem('emax_session_only');
 
                         // 清除本地观看历史（防止不同用户数据交叉）
@@ -25700,7 +25702,7 @@
                     if (!this.syncToken || !this.reqForm.name.trim() || this.reqSubmitting) return;
                     this.reqSubmitting = true;
                     try {
-                        const label = localStorage.getItem('emax_v2board_email') || '';
+                        const label = localStorage.getItem('emax_auth_type') === 'v2board' ? (localStorage.getItem('emax_v2board_email') || '') : '';
                         const f = this.reqForm;
                         const r = await fetch('/api/requests', {
                             method: 'POST', headers: { 'Content-Type': 'application/json' },
