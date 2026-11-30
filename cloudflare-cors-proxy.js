@@ -184,9 +184,22 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
             const m3u8Content = await response.text();
             // nofilter 模式:代理前缀带上 nofilter=1,让子清单/分段链接也走无过滤通道
             const proxyPrefix = noFilter ? currentOrigin + '/?nofilter=1&url=' : currentOrigin + '/?url=';
-            const rewrittenContent = noFilter
+            const plan = {};
+            let rewrittenContent = noFilter
                 ? rewriteNoFilter(m3u8Content, targetURL, proxyPrefix)
-                : rewriteM3u8(m3u8Content, targetURL, currentOrigin);
+                : rewriteM3u8(m3u8Content, targetURL, currentOrigin, plan);
+            // 场景切块的假断点:抽几片核对 PTS 真连续才换成去掉标记的版本(核不了 / 超时 / 核不上 → 原样)
+            if (plan.sceneMerge) {
+                const sm = plan.sceneMerge, ac = new AbortController();
+                const timer = setTimeout(() => ac.abort(), SCENE_PROBE_MS);
+                const head = url => fetchTsHead(url, ac.signal);
+                const res = await Promise.all(sm.runs.map(r => verifySceneMerge(r.probes, head).catch(e => ({ ok: false, why: e.name || 'error' }))));
+                clearTimeout(timer);
+                const skip = new Set();
+                sm.runs.forEach((r, k) => { if (res[k].ok) for (const gi of r.gis) skip.add(gi); });
+                if (skip.size) rewrittenContent = sm.build(skip);
+                console.log(`[AdFilter] scene-cut: dropped ${skip.size}/${sm.of} DISCONTINUITY (${res.map((x, k) => `run ${sm.runs[k].gis.length}: ${x.why}`).join('; ')})`);
+            }
 
             responseHeaders.set('Content-Type', 'application/vnd.apple.mpegurl');
             responseHeaders.delete('Content-Length'); // 长度已变化
@@ -235,8 +248,11 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
  *   - 广告域名后缀(.vip/.top…)只对【不在清单主域名上】的分段生效(比的是注册域 adfg8.vip,不是 v5.adfg8.vip 这种子域)
  *     —— 无尽(adfg8.vip)/稀饭(playxf.top)整片就在这类 CDN 上;且这类"组内单片删除"超过 20% 时一律不删(只删追踪像素)
  *   - ?nofilter=1 → 完全跳过广告判定，只做 CORS/URL 重写（前端兜底通道）
+ *   - v2.5 场景切块的假断点:正片碎块之间的 DISCONTINUITY 去掉(iPad / Safari 原生 HLS 每个断点顿一下声音)。
+ *     rewriteM3u8 只出计划(plan.sceneMerge),handleProxyRequest 按"连成一串"的边界每串抽首尾 2 片核对 PTS 真连续,核上的串才去掉标记,
+ *     核不了就原样 —— 见第三步 C 与 verifySceneMerge。nofilter / 直播 / 主清单 / 保险丝放行 都不碰。
  */
-function rewriteM3u8(content, baseUrl, proxyOrigin) {
+function rewriteM3u8(content, baseUrl, proxyOrigin, plan) {
     const baseOrigin = baseUrl.origin;
     const basePath = baseUrl.pathname.substring(0, baseUrl.pathname.lastIndexOf('/') + 1);
     const lines = content.split('\n');
@@ -279,9 +295,11 @@ function rewriteM3u8(content, baseUrl, proxyOrigin) {
         bodyStartIdx = i + 1;
     }
 
-    // 第二步：按 DISCONTINUITY 分组(每组额外记下各分段时长 durs 与"host+目录" locs,供下面的打包豁免判定)
+    // 第二步：按 DISCONTINUITY 分组(每组额外记下各分段时长 durs 与"host+目录" locs,供下面的打包豁免判定;
+    //    discLines = 这组前面那几行 DISCONTINUITY 的行号、firstUrl = 首片绝对地址,供下面"去掉假断点"用)
     const groups = [];
-    let currentGroup = { segments: [], duration: 0, segCount: 0, durs: [], locs: [] };
+    const newGroup = () => ({ segments: [], duration: 0, segCount: 0, durs: [], locs: [], discLines: [], firstUrl: '' });
+    let currentGroup = newGroup();
 
     for (let i = bodyStartIdx; i < lines.length; i++) {
         const trimmed = lines[i].trim();
@@ -297,8 +315,9 @@ function rewriteM3u8(content, baseUrl, proxyOrigin) {
         if (trimmed === '#EXT-X-DISCONTINUITY') {
             if (currentGroup.segCount > 0) {
                 groups.push(currentGroup);
+                currentGroup = newGroup();
             }
-            currentGroup = { segments: [], duration: 0, segCount: 0, durs: [], locs: [] };
+            currentGroup.discLines.push(i);
             continue;
         }
 
@@ -318,7 +337,9 @@ function rewriteM3u8(content, baseUrl, proxyOrigin) {
                 i++;
                 currentGroup.segments.push(lines[i]);
                 const u = lines[i].trim();
-                currentGroup.locs.push(u && !u.startsWith('#') ? segLocation(resolveUrl(u, baseOrigin, basePath)) : null);
+                const abs = u && !u.startsWith('#') ? resolveUrl(u, baseOrigin, basePath) : '';
+                if (currentGroup.segCount === 1) currentGroup.firstUrl = abs;
+                currentGroup.locs.push(abs ? segLocation(abs) : null);
             } else {
                 currentGroup.locs.push(null);
             }
@@ -335,6 +356,8 @@ function rewriteM3u8(content, baseUrl, proxyOrigin) {
     if (currentGroup.segCount > 0) {
         groups.push(currentGroup);
     }
+    // oi = 原清单里的组序号、start = 这组首片在原清单(含被删的组)里的累计时长:判"相邻"和核对 PTS 用
+    for (let gi = 0, acc = 0; gi < groups.length; gi++) { groups[gi].oi = gi; groups[gi].start = acc; acc += groups[gi].duration; }
 
     // 如果只有一组或无组，不需要过滤
     if (groups.length <= 1) {
@@ -503,6 +526,7 @@ function rewriteM3u8(content, baseUrl, proxyOrigin) {
                     // 跳过这个 EXTINF 和下一行的 URL
                     adsRemoved++;
                     adDuration += inlineSegs[k].dur;
+                    g.inlineDropped = true;
                     i++; // 跳过 URL 行
                     continue;
                 }
@@ -513,8 +537,49 @@ function rewriteM3u8(content, baseUrl, proxyOrigin) {
         g.segments = cleanedSegments;
     }
 
+    // 第三步 C：场景切块的假断点(v2.5)。qwe132456 系(纯净/最大/鸭鸭/闪电…同一后端)按镜头切块转码后拼回一条流再切片,
+    //    每集 ~140 个 DISCONTINUITY,可标记前后 PTS 一帧不差、音频也是连着的(2026-11-30 抽 3 部剧 18 个断点逐片 ffprobe +
+    //    解码比对)。只是每个断点后音频都比画面早 60-78ms 开始 —— Safari / iPad 原生 HLS 在这种断点上会把声音顿一下
+    //    (零点几秒,画面照常、不跑同步;WebKit bug 256038 一类),hls.js 按每个 cc 的最早 PTS 重新对齐,所以电脑上没事。
+    //    这里只挑"两组在原清单里紧挨着(中间没删过组)、都是正片碎块、组内也没删过单片"的边界,交给 handleProxyRequest
+    //    先按串抽片核对 PTS 确实连续(verifySceneMerge)再去掉标记;核不了 / 核不上就原样输出,和以前一模一样。
+    //    定长切块(如意/dytt/模都)不碰:那边的插播是真断点(PTS 重启 / 时钟架桥)。
+    const mergeAt = [];   // keptGroups 下标 gi:它前面的 DISCONTINUITY 可以去掉
+    if (plan && !chunkMode && !lines.some(l => /^#EXT-X-(KEY|MAP)\b/.test(l.trim()) && !/METHOD=NONE/.test(l))) {
+        for (let gi = 1; gi < keptGroups.length; gi++) {
+            const a = keptGroups[gi - 1], b = keptGroups[gi];
+            if (b.oi === a.oi + 1 && !a.inlineDropped && !b.inlineDropped && b.discLines.length &&
+                isScenePiece(a, false) && isScenePiece(b, b.oi === groups.length - 1)) mergeAt.push(gi);
+        }
+    }
+    // 按"连成一串"分段核对:一串 = 连续可去的边界,串里没删过任何东西,首片 PTS 之差必须正好等于串内累计时长。
+    //    不能拿整集首尾比:删掉的插播处正片时钟常常"架桥"(停一个插播长,2026-11-30 实测纯净 3 集都差 15s / 38s),
+    //    那里的标记本来就保留,不该连累别处。每集通常 2 串(被删的插播 / 余数短片隔开),最多核对 SCENE_RUNS_MAX 串,其余照旧标。
+    const sceneMergePlan = (build) => {
+        if (mergeAt.length < SCENE_MERGE_MIN) return;
+        const runs = [];
+        for (const gi of mergeAt) {
+            const r = runs[runs.length - 1];
+            if (r && r.gis[r.gis.length - 1] === gi - 1) r.gis.push(gi); else runs.push({ gis: [gi] });
+        }
+        const pick = runs.filter(r => r.gis.length >= 2).sort((x, y) => y.gis.length - x.gis.length).slice(0, SCENE_RUNS_MAX)
+            .map(r => ({ gis: r.gis, probes: [keptGroups[r.gis[0] - 1], keptGroups[r.gis[r.gis.length - 1]]].map(g => ({ url: g.firstUrl, at: g.start })) }))
+            .filter(r => r.probes.every(p => /^https?:\/\//i.test(p.url)));
+        const n = pick.reduce((s, r) => s + r.gis.length, 0);
+        if (n < SCENE_MERGE_MIN) return;
+        plan.sceneMerge = { n, of: groups.length - 1, runs: pick, build };
+    };
+
     // 如果没有过滤掉任何组，直接做 URL 重写
     if (adsRemoved === 0) {
+        if (mergeAt.length) {
+            // 这条路径没删任何东西:keptGroups 就是原清单的全部组,去掉对应的 DISCONTINUITY 行再走同一个 URL 重写
+            sceneMergePlan((skip) => {
+                const drop = new Set();
+                for (const gi of skip) for (const li of keptGroups[gi].discLines) drop.add(li);
+                return rewriteUrlsOnly(lines.filter((_, li) => !drop.has(li)), baseOrigin, basePath, proxyOrigin);
+            });
+        }
         return rewriteUrlsOnly(lines, baseOrigin, basePath, proxyOrigin);
     }
 
@@ -550,41 +615,142 @@ function rewriteM3u8(content, baseUrl, proxyOrigin) {
     }
 
     // 输出保留的分段组（TS 分段直连 CDN，不走代理）
-    // 组与组之间保留 DISCONTINUITY，告知解码器重置时间戳（防止音画不同步）
-    for (let gi = 0; gi < keptGroups.length; gi++) {
-        if (gi > 0) {
-            output.push('#EXT-X-DISCONTINUITY');
-        }
-        const g = keptGroups[gi];
-        for (const line of g.segments) {
-            const trimmed = line.trim();
-            if (trimmed === '' || trimmed.startsWith('#')) {
-                if (trimmed.includes('URI="')) {
-                    output.push(line.replace(/URI="([^"]+)"/g, (match, uri) => {
-                        const absoluteUrl = resolveUrl(uri, baseOrigin, basePath);
-                        return `URI="${proxyOrigin}/?url=${encodeURIComponent(absoluteUrl)}"`;
-                    }));
+    // 组与组之间保留 DISCONTINUITY，告知解码器重置时间戳（防止音画不同步）;skip = 核对过 PTS 连续、可以不标的边界(见第三步 C)
+    const headLen = output.length;
+    const emit = (skip) => {
+        const out = output.slice(0, headLen);
+        for (let gi = 0; gi < keptGroups.length; gi++) {
+            if (gi > 0 && !skip.has(gi)) {
+                out.push('#EXT-X-DISCONTINUITY');
+            }
+            const g = keptGroups[gi];
+            for (const line of g.segments) {
+                const trimmed = line.trim();
+                if (trimmed === '' || trimmed.startsWith('#')) {
+                    if (trimmed.includes('URI="')) {
+                        out.push(line.replace(/URI="([^"]+)"/g, (match, uri) => {
+                            const absoluteUrl = resolveUrl(uri, baseOrigin, basePath);
+                            return `URI="${proxyOrigin}/?url=${encodeURIComponent(absoluteUrl)}"`;
+                        }));
+                    } else {
+                        out.push(line);
+                    }
                 } else {
-                    output.push(line);
+                    const absoluteUrl = resolveUrl(trimmed, baseOrigin, basePath);
+                    out.push(absoluteUrl);
                 }
-            } else {
-                const absoluteUrl = resolveUrl(trimmed, baseOrigin, basePath);
-                output.push(absoluteUrl);
             }
         }
-    }
-
-    output.push('#EXT-X-ENDLIST');
+        out.push('#EXT-X-ENDLIST');
+        return out;
+    };
+    const full = emit(new Set());
 
     // 🔒 最后一道闸:无论上面怎么判,绝不返回一份 0 分片的清单(那等于给播放器一个"合法的空"——静默死亡)。
-    if (!output.some(l => l.trim().startsWith('#EXTINF:'))) {
+    if (!full.some(l => l.trim().startsWith('#EXTINF:'))) {
         console.log(`[AdFilter] SKIP: filtered result has 0 segments (${groups.length} groups) → passing playlist through unfiltered`);
         return rewriteUrlsOnly(lines, baseOrigin, basePath, proxyOrigin);
     }
 
+    if (mergeAt.length) sceneMergePlan((skip) => emit(skip).join('\n'));
     console.log(`[AdFilter] Removed ${adsRemoved} ad groups (${adDuration.toFixed(1)}s), kept ${keptGroups.length} content groups (${groups.length} total)`);
 
-    return output.join('\n');
+    return full.join('\n');
+}
+
+// 场景切块去假断点(v2.5):至少这么多个边界才值得多花几个子请求去核对;核对总时限(超时 = 不去,原样输出)
+const SCENE_MERGE_MIN = 5;
+const SCENE_RUNS_MAX = 3;   // 最多核对几串(每串 2 个子请求)
+const SCENE_PROBE_MS = 2000;
+const TS_HEAD_BYTES = 16384;
+
+/**
+ * TS 分片开头里第一个视频 / 音频 PES 的 PTS(90kHz,33 位)。PAT → PMT → 流 PID → PES 头。
+ * 认不出(不是 TS、16KB 里没有视频 PES)返回 null;没有音频轨时 a = -1。
+ */
+function tsFirstPts(u8) {
+    let s = 0;
+    while (s + 188 < u8.length && !(u8[s] === 0x47 && u8[s + 188] === 0x47)) s++;
+    let pmt = -1, vpid = -1, apid = -1, v = -1, a = -1;
+    const pts = (q) => ((u8[q] >> 1) & 7) * 1073741824 + ((u8[q + 1] << 7) | (u8[q + 2] >> 1)) * 32768 + ((u8[q + 3] << 7) | (u8[q + 4] >> 1));
+    for (let i = s; i + 188 <= u8.length; i += 188) {
+        if (u8[i] !== 0x47) break;
+        const pusi = (u8[i + 1] & 0x40) !== 0, pid = ((u8[i + 1] & 0x1f) << 8) | u8[i + 2], afc = (u8[i + 3] >> 4) & 3, end = i + 188;
+        if (afc === 0 || afc === 2) continue;
+        let p = i + 4;
+        if (afc === 3) p += 1 + u8[i + 4];
+        if (p >= end) continue;
+        if (pid === 0 && pusi && pmt < 0) {
+            p += 1 + u8[p];
+            const secEnd = Math.min(end, p + 3 + (((u8[p + 1] & 0x0f) << 8) | u8[p + 2]) - 4);
+            for (let q = p + 8; q + 4 <= secEnd; q += 4) {
+                if (((u8[q] << 8) | u8[q + 1]) !== 0) { pmt = ((u8[q + 2] & 0x1f) << 8) | u8[q + 3]; break; }
+            }
+        } else if (pid === pmt && pusi && vpid < 0) {
+            p += 1 + u8[p];
+            const secEnd = Math.min(end, p + 3 + (((u8[p + 1] & 0x0f) << 8) | u8[p + 2]) - 4);
+            for (let q = p + 12 + (((u8[p + 10] & 0x0f) << 8) | u8[p + 11]); q + 5 <= secEnd; q += 5 + (((u8[q + 3] & 0x0f) << 8) | u8[q + 4])) {
+                const st = u8[q], ep = ((u8[q + 1] & 0x1f) << 8) | u8[q + 2];
+                if (vpid < 0 && (st === 0x1b || st === 0x24 || st === 0x02 || st === 0x01 || st === 0x10)) vpid = ep;
+                else if (apid < 0 && (st === 0x0f || st === 0x11 || st === 0x03 || st === 0x04 || st === 0x81)) apid = ep;
+            }
+        } else if (pusi && (pid === vpid || pid === apid) && p + 14 <= end &&
+            u8[p] === 0 && u8[p + 1] === 0 && u8[p + 2] === 1 && (u8[p + 7] & 0x80)) {
+            if (pid === vpid && v < 0) v = pts(p + 9);
+            if (pid === apid && a < 0) a = pts(p + 9);
+            if (v >= 0 && (a >= 0 || apid < 0)) break;
+        }
+    }
+    return v >= 0 ? { v, a } : null;
+}
+
+/**
+ * 核对场景切块计划里抽的几片:相对第一片,每片首帧 PTS 之差 ≈ 清单累计时长之差(视频必须、有音频也要)。
+ *   容差 0.3s + 0.15% 跨度(EXTINF 写 2.000、实际 2.002 这类累计漂移);真断点差的是整片长(PTS 重启)或一段插播长(时钟架桥),
+ *   远超容差。任何一片取不到 / 认不出 → false(不去标记,原样输出)。head(url) → Promise<Uint8Array|null>。
+ */
+async function verifySceneMerge(probes, head) {
+    const W = 8589934592;   // 2^33
+    const heads = await Promise.all(probes.map(p => head(p.url).catch(() => null)));
+    const t = heads.map(h => (h ? tsFirstPts(h) : null));
+    if (t.some(x => !x)) return { ok: false, why: 'probe failed' };
+    const d = (x, y) => { let r = (x - y) % W; if (r < 0) r += W; if (r > W / 2) r -= W; return r / 90000; };
+    for (let k = 1; k < probes.length; k++) {
+        const want = probes[k].at - probes[0].at, tol = 0.3 + 0.0015 * Math.abs(want);
+        const dv = d(t[k].v, t[0].v);
+        if (Math.abs(dv - want) > tol) return { ok: false, why: `video pts ${dv.toFixed(3)}s vs list ${want.toFixed(3)}s` };
+        if (t[k].a >= 0 && t[0].a >= 0) {
+            const da = d(t[k].a, t[0].a);
+            if (Math.abs(da - want) > tol) return { ok: false, why: `audio pts ${da.toFixed(3)}s vs list ${want.toFixed(3)}s` };
+        }
+    }
+    return { ok: true, why: `${probes.length} probes match` };
+}
+
+/** 取 TS 分片前 TS_HEAD_BYTES 字节(Range;CDN 不认 Range 回 200 也只读这么多就断开) */
+async function fetchTsHead(url, signal) {
+    const u = new URL(url);
+    const r = await fetch(url, {
+        signal,
+        headers: {
+            'Range': `bytes=0-${TS_HEAD_BYTES - 1}`,
+            'Referer': u.origin + '/',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        },
+    });
+    if (!r.ok || !r.body) return null;
+    const reader = r.body.getReader();
+    const buf = new Uint8Array(TS_HEAD_BYTES);
+    let n = 0;
+    while (n < TS_HEAD_BYTES) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const take = Math.min(value.length, TS_HEAD_BYTES - n);
+        buf.set(value.subarray(0, take), n);
+        n += take;
+    }
+    reader.cancel().catch(() => { });
+    return buf.subarray(0, n);
 }
 
 /**
