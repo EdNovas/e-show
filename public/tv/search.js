@@ -127,7 +127,7 @@
             }
             if (!resultWall) {
                 right.innerHTML = '<div class="sres-t">「' + TV.esc(word) + '」<span class="dim">' + (final ? '' : '还在找…') + '</span></div>';
-                resultWall = TV.ui.wall(function (w) { TV.openWork(w); });
+                resultWall = TV.ui.wall(function (it) { TV.openItem(it); });   // 墙上是 workCard 卡片({ kind:'work', work }),不是 Work 本身
                 resultWall.classList.add('w4');
                 right.appendChild(resultWall);
             }
