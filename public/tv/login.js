@@ -22,7 +22,8 @@
             '    <div class="btn pri f" data-act="login">登录</div>' +
             '    <div class="lg-msg"></div>' +
             '    <div class="lg-alt"><span class="chip f" data-act="pwdonly">我只有访问密码</span></div>' +
-            (params.open ? '    <div class="lg-buy"><span class="chip f" data-act="buy">开通 VPN · 送影视会员</span></div>' : '') +
+            (params.open ? '    <div class="lg-buy"><span class="chip f" data-act="buy">开通 VPN · 送影视会员</span>' +
+                (TV.noBackKey ? '<span class="chip f" data-act="back">返回</span>' : '') + '</div>' : '') +   // 旧版 App 返回键用不了(见 core.js TV.noBackKey)
             '  </div>' +
             '</div>' +
             '<input class="lg-ime" type="text" autocomplete="off" autocorrect="off" spellcheck="false">' +
@@ -94,6 +95,7 @@
             else if (act === 'pwdonly') { pwdOnly = !pwdOnly; vals.pwd = ''; paintVals(); msg(''); }
             else if (act === 'qrretry') { renewN = 0; startQr(); }
             else if (act === 'buy') buyQr();
+            else if (act === 'back') TV.back();
         });
 
         // 开放访问:电视上点不了链接 —— 出购买页的二维码,手机扫了去开通,开通后回来用 VPN 账号登录

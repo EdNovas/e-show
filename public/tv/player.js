@@ -23,7 +23,7 @@
             '<div class="ply-top"><div class="ply-ttl"></div><div class="ply-clock"></div></div>' +
             '<div class="ply-bot">' +
             '  <div class="ply-seek"><span class="ply-cur">0:00</span><div class="ply-bar"><i class="ply-buf"></i><i class="ply-pos"></i><b class="ply-dot"></b></div><span class="ply-dur">--:--</span></div>' +
-            '  <div class="ply-hint">OK 暂停 · ←→ 快退快进(按住更快)· ↓ 选集 / 线路 / 倍速 · 返回 退出</div>' +
+            '  <div class="ply-hint">OK 暂停 · ←→ 快退快进(按住更快)· ' + (TV.noBackKey ? '↓ 选集 / 线路 / 退出播放' : '↓ 选集 / 线路 / 倍速 · 返回 退出') + '</div>' +
             '</div>' +
             '<div class="ply-jump"></div>' +
             '<div class="ply-big"></div>' +
@@ -35,7 +35,7 @@
         var ttlEl = TV.$('.ply-ttl', el), clockEl = TV.$('.ply-clock', el);
         var session = null, panel = null, nextCard = null;
         var osdT = 0, seekTarget = -1, seekT = 0, seekSeqAt = 0, seekLastAt = 0, saveT = 0, clockT = 0, msgT = 0, nextT = 0;
-        var destroyed = false, rate = 1, started = false;
+        var destroyed = false, rate = 1, started = false, quitting = false;
 
         function line() { return work.lines[lineIdx]; }
         function isGuest() { return !!(TV.api && TV.api.isGuest && TV.api.isGuest()); }
@@ -251,7 +251,8 @@
             if (work.lines.length > 1) acts.push(['lines', '线路']);
             acts.push(['speed', '倍速' + (rate !== 1 ? ' ' + rate + 'x' : '')]);
             acts.push(['skip', '片头片尾']);
-            var h = '<div class="pnl"><div class="pnl-tabs" data-fg="ptabs">';
+            if (TV.noBackKey) acts.push(['quit', '退出播放']);   // 旧版 App 返回键用不了(见 core.js TV.noBackKey)
+            var h ='<div class="pnl"><div class="pnl-tabs" data-fg="ptabs">';
             TV.each(acts, function (a) { h += '<div class="pnl-tab f" data-t="' + a[0] + '">' + a[1] + '</div>'; });
             h += '</div><div class="pnl-body sx" data-fg="pbody"></div></div>';
             var p = TV.el(h), body = TV.$('.pnl-body', p), shown = '';
@@ -274,6 +275,7 @@
                     else b += '<div class="chip f' + (on ? ' on' : '') + '" data-skip="1">自动跳过片头:' + (on ? '开' : '关') + '</div>';
                     b += '<div class="chip f" data-skipnow="1">快进 90 秒</div>';
                 }
+                else if (t === 'quit') b += '<div class="chip">按 OK 退出播放</div>';
                 body.innerHTML = b;
                 body.scrollLeft = 0;
                 var on0 = TV.$('.chip.on', body);
@@ -292,6 +294,7 @@
                 var x = e.target, t = x.getAttribute('data-t');
                 if (t === 'prev') { panel.close(); prevEp(); return; }
                 if (t === 'next') { panel.close(); nextEp(); return; }
+                if (t === 'quit') { quitting = true; panel.close(); TV.back(); return; }   // 关控制栏 + 退出播放:两次后退排队(TV.back);quitting 让 onBack 别只收起控制栏
                 if (t === 'speed' && isGuest()) { askRateLogin(); return; }
                 if (t) { var f = TV.$('.chip.on', body) || TV.$('.chip', body); if (f) TV.focus(f); return; }
                 if (x.hasAttribute('data-ep')) { var ei = +x.getAttribute('data-ep'); panel.close(); if (ei !== epIdx) gotoEp(ei); return; }
@@ -322,6 +325,7 @@
         return {
             el: el,
             onBack: function () {
+                if (quitting) return false;
                 if (seekTarget >= 0) { cancelSeek(); return true; }
                 if (el.classList.contains('osd') && !v.paused) { hideOsd(); return true; }
                 return false;

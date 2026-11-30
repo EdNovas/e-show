@@ -125,13 +125,16 @@
 
         // 频道列表:左分组右频道(只列当前这一组,够用)
         function openList() {
-            var h = '<div class="lvl"><div class="lvl-box"><div class="lvl-t">频道列表</div><div class="lvl-l sy">';
-            TV.each(list, function (c, i) { h += '<div class="lvl-i f' + (i === idx ? ' on' : '') + '" data-i="' + i + '"><span class="lvl-no">' + (i + 1) + '</span>' + TV.esc(c.name) + '</div>'; });
+            // 旧版 App 返回键用不了(见 core.js TV.noBackKey):标题旁放「← 退出直播」,列表里任何一行按 ← 都到它
+            var nb = TV.noBackKey;
+            var h = '<div class="lvl"><div class="lvl-box"><div class="lvl-t">频道列表' + (nb ? ' <span class="chip f lvl-q">← 退出直播</span>' : '') + '</div><div class="lvl-l sy">';
+            TV.each(list, function (c, i) { h += '<div class="lvl-i f' + (i === idx ? ' on' : '') + '" data-i="' + i + '"' + (nb ? ' data-left=".lvl-q"' : '') + '><span class="lvl-no">' + (i + 1) + '</span>' + TV.esc(c.name) + '</div>'; });
             h += '</div></div></div>';
             var p = TV.el(h);
             listL = TV.layer(p, { onClose: function () { listL = null; } });
             var on = TV.$('.lvl-i.on', p); if (on) TV.focus(on);
             TV.on(p, 'tvok', function (e) {
+                if (e.target.classList.contains('lvl-q')) { listL.close(); TV.back(); return; }   // 关列表 + 退出直播:两次后退排队
                 var x = e.target.closest ? e.target.closest('.lvl-i') : e.target;
                 if (!x) return;
                 var i = +x.getAttribute('data-i');
