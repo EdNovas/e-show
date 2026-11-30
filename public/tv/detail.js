@@ -201,19 +201,21 @@
                 if (i !== lineIdx) { lineChosenByUser = true; switchLine(i); }
             });
         }
-        function switchLine(i) {
-            var oldEpName = eps[epIdx] ? eps[epIdx].name : '';
+        // epName:按这一集对位(从播放器回来时用历史里记的那集);不给 = 当前选中的那集
+        function switchLine(i, epName) {
+            var oldEpName = epName || (eps[epIdx] ? eps[epIdx].name : '');
+            var my = ++epsSeq;   // 和 paintEps 共用序号:前一次没读完的集数晚到了也不会盖掉这条线路的
             lineIdx = i;
             var line = curLine();
             paintBtns();
             epsEl.innerHTML = TV.ui.loading('正在读取集数');
             TV.api.loadEps(line).then(function (list) {
-                if (dead) return;
+                if (dead || my !== epsSeq) return;
                 eps = list || [];
                 epIdx = Math.max(0, TV.api.matchEp(line, oldEpName, 0));
                 drawEps();
                 paintBtns();
-            }, function () { eps = []; drawEps(); paintBtns(); });
+            }, function () { if (dead || my !== epsSeq) return; eps = []; drawEps(); paintBtns(); });
         }
 
         // ---------- 播放 ----------
@@ -223,14 +225,14 @@
             if (!line) { TV.toast('没有可用的线路'); return; }
             if (!eps.length) { TV.toast('这条线路读不到集数,换一条试试'); openLines(); return; }
             epIdx = Math.max(0, Math.min(eps.length - 1, i));
-            var at = TV.api.getResume(work, eps[epIdx].name);
+            var at = TV.api.getResume(work, eps[epIdx].name, eps.length === 1);   // 单集与否按这条线路算(同 saveProgress)
             TV.go('player', { work: work, line: lineIdx, ep: epIdx, at: at });
         }
         function playResume() {
             if (!work) return;
             if (!eps.length && curLine()) {
                 // 集数还没读完:读完马上播
-                TV.api.loadEps(curLine()).then(function (list) { eps = list || []; if (eps.length) playResume(); else { TV.toast('这条线路读不到集数,换一条试试'); openLines(); } });
+                TV.api.loadEps(curLine()).then(function (list) { if (dead) return; eps = list || []; if (eps.length) playResume(); else { TV.toast('这条线路读不到集数,换一条试试'); openLines(); } });   // 读的时候退出了详情:别再弹出播放器
                 return;
             }
             var lw = TV.api.lastWatch(work), i = 0;
@@ -334,9 +336,12 @@
             },
             onShow: function (back) {
                 if (back && work) {
-                    // 从播放器回来:进度、当前集都可能变了
-                    paintBtns();
-                    if (eps.length > 1) drawRange();
+                    // 从播放器回来:进度、当前集都可能变了;播放器里换过线路(手动 / 放不了自动换)→ 详情页跟着换,
+                    // 否则「▶ 继续」又回到刚换掉的旧线路(常常就是放不了的那条)
+                    var lw = TV.api.lastWatch(work), li = -1;
+                    if (lw && lw.lineKey && curLine() && curLine().key !== lw.lineKey) TV.each(work.lines, function (l, i) { if (l.key === lw.lineKey) li = i; });
+                    if (li >= 0) { lineChosenByUser = true; switchLine(li, lw.epName); }
+                    else { paintBtns(); if (eps.length > 1) drawRange(); }
                     var b = TV.$('[data-act="play"]', btnsEl);
                     if (b) TV.focus(b, { noScroll: true });
                 }

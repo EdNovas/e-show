@@ -66,20 +66,36 @@
         var PAGES = {
             home: function () {
                 var pg = TV.el('<div class="pg sy" data-sy-top=".row">' + TV.ui.loading() + '</div>');
-                var loaded = false, rowsBox = null, personalKey = '';
+                var rowsBox = null, personalKey = '';
+                // 焦点(或首页被盖住前最后的焦点)在哪一排的哪张卡上:重画后按片名找回来(看完的那部会排到第一个)
+                function focusedCard(box) {
+                    var f = TV.focused(), s = TV.current();
+                    if (!(f && box.contains(f)) && s && s.name === 'home' && s.lastFocus && box.contains(s.lastFocus)) f = s.lastFocus;
+                    if (!f || !box.contains(f)) return null;
+                    var r = f.parentNode;
+                    while (r && r !== box && !(r.classList && r.classList.contains('row'))) r = r.parentNode;
+                    var i = +f.getAttribute('data-i');
+                    return { row: r && r !== box ? r.getAttribute('data-row') : '', key: r && r._items && r._items[i] ? r._items[i].key : null };
+                }
                 function paintPersonal() {
                     // 继续观看 / 我的追剧:每次回到首页都重画(看完一集回来进度要更新)
                     var hist = TV.api.historyCards(20), favs = TV.api.favoriteCards(20);
-                    var key = JSON.stringify([hist.length && hist[0].key, hist.length && hist[0].progress, favs.length]);
+                    // 集数也算进去:连着看完第 N、N+1 集(都是 100%)时第一张要从「看到 第N集」改过来
+                    var key = JSON.stringify([hist.length && hist[0].key, hist.length && hist[0].progress, hist.length && hist[0].sub, hist.length, favs.length && favs[0].key, favs.length]);
                     if (key === personalKey) return;
-                    personalKey = key;
                     var box = TV.$('.hm-personal', pg);
                     if (!box) return;
-                    var had = TV.focused() && box.contains(TV.focused());
+                    personalKey = key;
+                    var was = focusedCard(box);
                     box.innerHTML = '';
                     if (hist.length) box.appendChild(TV.ui.row('继续观看', hist, function (it) { TV.resume(it); }, { id: 'hist', hint: '按 OK 接着看' }));
                     if (favs.length) box.appendChild(TV.ui.row('我的追剧', favs, function (it) { TV.openItem(it); }, { id: 'fav' }));
-                    if (had) TV.focusFirst(box);
+                    if (was) {
+                        var r = was.row && TV.$('.row[data-row="' + was.row + '"]', box), c = null;
+                        if (r && r._items) TV.each(r._items, function (it, i) { if (!c && it.key === was.key) c = TV.$('.card[data-i="' + i + '"]', r); });
+                        c = c || (r && TV.$('.card', r));
+                        if (c) TV.focus(c); else TV.focusFirst(box);
+                    }
                 }
                 function load() {
                     pg.innerHTML = '<div class="hm-personal"></div><div class="hm-rows"></div>';
@@ -91,15 +107,19 @@
                         if (!row || !row.items || !row.items.length) return;
                         rowsBox.appendChild(TV.ui.row(row.title, row.items, function (it) { TV.openItem(it); }, { id: row.id }));
                     }).then(function () {
-                        loaded = true;
                         if (!pg.querySelector('.card')) pg.innerHTML = TV.ui.empty('推荐没加载出来,按 OK 重试') ;
                     }, function () {
                         if (!pg.querySelector('.card')) { pg.innerHTML = '<div class="empty">推荐没加载出来<br><br><span class="btn f" data-retry>重试</span></div>'; }
                     });
                 }
                 TV.on(pg, 'tvok', function (e) { if (e.target.hasAttribute('data-retry')) load(); });
+                // 开机从服务器拉回的历史、追剧:正停在首页就马上补上(不用等离开再回来);播放器里每 15 秒的保存不在首页,回来时 onShow 再画
+                function onSync() { var s = TV.current(); if (s && s.name === 'home' && pg.style.display !== 'none') paintPersonal(); }
+                TV.on(window, 'tv:hist', onSync);
+                TV.on(window, 'tv:favs', onSync);
                 load();
-                return { el: pg, onShow: function () { if (loaded) paintPersonal(); } };
+                // 推荐没加载成功也照样刷新(之前要等推荐加载完,推荐挂了「继续观看」就一直停在开机时的样子)
+                return { el: pg, onShow: function () { paintPersonal(); } };
             },
             movie: function () { return catPage('movie'); },
             tv: function () { return catPage('tv'); },
