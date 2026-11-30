@@ -25,7 +25,8 @@ const COMPARE_ONLY = !!argWorker;
 const logs = [];
 const fakeConsole = { log: (...a) => logs.push(a.join(' ')), warn: () => {}, error: () => {} };
 const src = fs.readFileSync(WORKER, 'utf8').split('\r').join('').replace('export default {', 'const __workerDefault = {');
-const W = new Function('console', src + '\nreturn { rewriteM3u8, rewriteNoFilter };')(fakeConsole);
+const W = new Function('console', src + '\nreturn { rewriteM3u8, rewriteNoFilter,' +
+    ' tsFirstPts: typeof tsFirstPts === "function" ? tsFirstPts : null, verifySceneMerge: typeof verifySceneMerge === "function" ? verifySceneMerge : null };')(fakeConsole);
 
 const BASE = new URL('https://example.com/a/b/index.m3u8');
 const PROXY = 'https://w.example';
@@ -313,6 +314,123 @@ if (!COMPARE_ONLY) {
         }
         const r = run(build(groups));
         ok(r.removedSec === 0 && r.outS.length === 1000, '复审: 分桶 CDN 每 5 片切块,末尾小桶全保留', { out: r.outS.length });
+    }
+}
+
+// ============ v2.5 场景切块的假断点 ============
+// qwe132456 系(纯净/最大/鸭鸭/闪电…)每集 ~140 个 DISCONTINUITY,标记前后 PTS 连续 —— iPad / Safari 原生 HLS 每个都顿一下声音。
+// rewriteM3u8 只出计划,handleProxyRequest 每串抽首尾 2 片核对 PTS 后,核上的串才去掉标记。
+if (!COMPARE_ONLY) {
+    const fx = f => fs.readFileSync(path.join(FIX, f), 'utf8').split('\r').join('');
+    const discN = t => t.split('\n').filter(l => l.trim() === '#EXT-X-DISCONTINUITY').length;
+    const urls = t => t.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'));
+    const withPlan = t => { const plan = {}; const out = W.rewriteM3u8(t, BASE, PROXY, plan); return { out, plan }; };
+    const allGis = sm => new Set(sm.runs.flatMap(r => r.gis));
+    // M1 三份场景切块:有计划;去掉标记后分段一片不差、顺序不变;不传 plan 时输出和以前逐字一样
+    for (const [f, maxLeft] of [['qwe_zuid_e1.m3u8', 6], ['qwe_zuid_e2.m3u8', 6], ['wsyzy_fhl1.m3u8', 1]]) {
+        const t = fx(f), { out, plan } = withPlan(t), sm = plan.sceneMerge;
+        ok(!!sm && sm.n >= 60, `假断点: ${f} 有去标记计划`, sm && { n: sm.n, of: sm.of });
+        if (!sm) continue;
+        const merged = sm.build(allGis(sm));
+        ok(urls(merged).join('\n') === urls(out).join('\n'), `假断点: ${f} 去标记后分段与原输出完全一致`);
+        ok(discN(merged) <= maxLeft && discN(merged) < discN(out), `假断点: ${f} 标记 ${discN(out)} → ≤${maxLeft}`, { left: discN(merged) });
+        ok(out === W.rewriteM3u8(t, BASE, PROXY), `假断点: ${f} 默认输出不受影响`);
+        // 每串抽首尾 2 片:串首片在前、地址是绝对的;串与串不重叠;最多 3 串
+        ok(sm.runs.length >= 1 && sm.runs.length <= 3 && sm.runs.every(r => r.probes.length === 2 && r.probes[0].at < r.probes[1].at &&
+            r.probes.every(p => /^https?:\/\//.test(p.url))) && allGis(sm).size === sm.n, `假断点: ${f} 每串抽首尾 2 片`, sm.runs.map(r => r.probes));
+        // 只核上一串:另一串的标记照留
+        if (sm.runs.length >= 2) {
+            // (原清单有的边界连写两行标记,所以只比大小:比全去的多、比原样的少,分段照旧一片不差)
+            const part = sm.build(new Set(sm.runs[0].gis));
+            ok(discN(merged) < discN(part) && discN(part) < discN(out) && urls(part).join('\n') === urls(out).join('\n'),
+                `假断点: ${f} 只核上一串 → 只去这一串的标记`, { part: discN(part), all: discN(merged), out: discN(out) });
+        }
+        ok(/#EXT-X-ENDLIST/.test(merged), `假断点: ${f} 去标记版保留 ENDLIST`);
+    }
+    // M2 wsyzy 删掉的 12s 棋牌中插两边是真断点:剩下的那 1 个标记必须正好在删广告的地方
+    {
+        const t = fx('wsyzy_fhl1.m3u8'), orig = urls(t), pos = new Map(orig.map((u, i) => [new URL(u, BASE).href, i]));
+        const sm = withPlan(t).plan.sceneMerge;
+        ok(sm.runs.length === 2, 'wsyzy: 删掉的插播把可去的边界隔成 2 串(插播处时钟可能架桥,不能拿整集首尾比)', sm.runs.map(r => r.gis.length));
+        const L = sm.build(allGis(sm)).split('\n').map(l => l.trim());
+        const at = [];
+        for (let i = 0; i < L.length; i++) {
+            if (L[i] !== '#EXT-X-DISCONTINUITY') continue;
+            let a = i - 1; while (a >= 0 && (!L[a] || L[a].startsWith('#'))) a--;
+            let b = i + 1; while (b < L.length && (!L[b] || L[b].startsWith('#'))) b++;
+            if (a >= 0 && b < L.length) at.push(pos.get(L[b]) - pos.get(L[a]));
+        }
+        ok(at.length === 1 && at[0] === 7, '假断点: wsyzy 只在删掉的 6 片广告处留标记', at);
+    }
+    // M3 别的清单一律没有计划:SSAI / 定长切块(如意/dytt/模都 的插播是真断点)/ 单组 / 外站贴片
+    for (const f of fs.readdirSync(FIX)) {
+        if (/^(qwe_zuid_e[12]|wsyzy_fhl1)\.m3u8$/.test(f)) continue;
+        ok(!withPlan(fx(f)).plan.sceneMerge, `假断点: ${f} 不出计划`);
+    }
+    // M4 加密 / fMP4 / 保险丝放行 / 边界太少 → 不出计划;nofilter 通道不受影响
+    {
+        const t = fx('qwe_zuid_e1.m3u8');
+        const key = t.replace('#EXT-X-PLAYLIST-TYPE:VOD', '#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-KEY:METHOD=AES-128,URI="k.key"');
+        ok(!withPlan(key).plan.sceneMerge, '假断点: AES-128 加密(抽的片解不了)不出计划');
+        const none = t.replace('#EXT-X-PLAYLIST-TYPE:VOD', '#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-KEY:METHOD=NONE');
+        ok(!!withPlan(none).plan.sceneMerge, '假断点: METHOD=NONE 照常出计划');
+        const map = t.replace('#EXT-X-PLAYLIST-TYPE:VOD', '#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-MAP:URI="init.mp4"');
+        ok(!withPlan(map).plan.sceneMerge, '假断点: fMP4(EXT-X-MAP)不出计划');
+        const few = [];
+        for (let gi = 0; gi < 5; gi++) few.push(Array.from({ length: 40 }, (_, k) => [2, `f${gi}_${k}.ts`]));
+        ok(!withPlan(build(few)).plan.sceneMerge, '假断点: 只有 4 个边界不值得核对');
+        const live = withPlan(build([[[2, 'l1.ts'], [2, 'l2.ts']], [[2, 'l3.ts']]], { endlist: false }));
+        ok(!live.plan.sceneMerge, '假断点: 直播不出计划');
+    }
+
+    // —— PTS 读取 + 核对 ——
+    const pkt = (pid, pusi, payload) => {
+        const b = new Uint8Array(188).fill(0xff);
+        b[0] = 0x47; b[1] = (pusi ? 0x40 : 0) | ((pid >> 8) & 0x1f); b[2] = pid & 0xff; b[3] = 0x10;
+        b.set(payload.slice(0, 184), 4);
+        return b;
+    };
+    const ptsBytes = (pts) => {
+        const hi = Math.floor(pts / 1073741824), mid = Math.floor(pts / 32768) % 32768, lo = pts % 32768;
+        return [0x21 | (hi << 1), mid >> 7, ((mid & 0x7f) << 1) | 1, lo >> 7, ((lo & 0x7f) << 1) | 1];
+    };
+    const pes = (sid, pts) => [0, 0, 1, sid, 0, 0, 0x80, 0x80, 5, ...ptsBytes(pts), 0, 0, 0, 1, 0x09, 0xf0];
+    const PAT = [0, 0x00, 0xb0, 13, 0, 1, 0xc1, 0, 0, 0, 1, 0xf0, 0x00, 0, 0, 0, 0];
+    const PMT = [0, 0x02, 0xb0, 23, 0, 1, 0xc1, 0, 0, 0xe1, 0x00, 0xf0, 0x00, 0x1b, 0xe1, 0x00, 0xf0, 0x00, 0x0f, 0xe1, 0x01, 0xf0, 0x00, 0, 0, 0, 0];
+    const tsHead = (v, a, junk = 0) => {
+        const parts = [new Uint8Array(junk).fill(0x11), pkt(0, true, PAT), pkt(0x1000, true, PMT)];
+        if (a >= 0) parts.push(pkt(0x101, true, pes(0xc0, a)));
+        parts.push(pkt(0x100, true, pes(0xe0, v)), pkt(0x100, false, [1, 2, 3]));
+        const n = parts.reduce((s, p) => s + p.length, 0), out = new Uint8Array(n);
+        let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
+        return out;
+    };
+    {
+        const r = W.tsFirstPts(tsHead(133200, 127080));
+        ok(r && r.v === 133200 && r.a === 127080, 'PTS: 读出首个视频 / 音频 PTS', r);
+        const big = 8589934592 - 900;   // 33 位上限附近:不能按 32 位整数截断
+        const r2 = W.tsFirstPts(tsHead(big, big - 6000, 37));
+        ok(r2 && r2.v === big && r2.a === big - 6000, 'PTS: 33 位大值 + 开头有杂字节', r2);
+        ok(W.tsFirstPts(new Uint8Array(4096)) === null, 'PTS: 不是 TS → null');
+        const r3 = W.tsFirstPts(tsHead(90000, -1));
+        ok(r3 && r3.v === 90000 && r3.a === -1, 'PTS: 没有音频 PES 时 a = -1', r3);
+    }
+    {
+        // 纯净资源实测形态:片首视频 PTS = 1.48s + 累计时长,音频比视频早 ~68ms
+        const probes = [{ url: 'u0', at: 0 }, { url: 'u1', at: 20 }, { url: 'u2', at: 2837 }];
+        const cont = (at) => tsHead(Math.round((1.48 + at) * 90000), Math.round((1.412 + at) * 90000));
+        const run2 = async (mk) => W.verifySceneMerge(probes, async (u) => mk(probes.find(p => p.url === u).at));
+        ok((await run2(cont)).ok, '核对: PTS 与清单累计时长一致 → 去标记');
+        ok(!(await run2(at => (at === 20 ? tsHead(1.48 * 90000, 1.412 * 90000) : cont(at)))).ok, '核对: 每块 PTS 重启 → 不去');
+        ok(!(await run2(at => (at === 2837 ? tsHead(Math.round((1.48 + at - 12) * 90000), Math.round((1.412 + at - 12) * 90000)) : cont(at)))).ok,
+            '核对: 中途有 12s 时钟架桥 → 不去');
+        ok(!(await run2(at => (at === 20 ? tsHead(Math.round(21.48 * 90000), 1.412 * 90000) : cont(at)))).ok, '核对: 只有音频重启 → 不去');
+        ok(!(await run2(at => (at === 2837 ? null : cont(at)))).ok, '核对: 有一片取不到 → 不去');
+        ok(!(await W.verifySceneMerge(probes, async () => { throw new Error('403'); })).ok, '核对: 抓取出错 → 不去');
+        const wrap = (at) => { const W33 = 8589934592, base = W33 - 10 * 90000; return tsHead((base + Math.round(at * 90000)) % W33, (base - 6120 + Math.round(at * 90000)) % W33); };
+        ok((await run2(wrap)).ok, '核对: PTS 中途回绕(33 位)照样算连续');
+        ok((await run2(at => tsHead(Math.round((1.48 + at * 1.001) * 90000), Math.round((1.412 + at * 1.001) * 90000)))).ok,
+            '核对: EXTINF 写 2.000 实际 2.002 的累计漂移在容差内');
     }
 }
 
