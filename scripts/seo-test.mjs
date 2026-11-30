@@ -106,6 +106,21 @@ console.log('① 纯函数');
     ok(pm([R('tv', 9, '庆余年后传', '2019-11-26')], { baseNk: '庆余年', year: 2019 }).reason === 'none', '只是包含不算同名');
     ok(pm([R('tv', 9, 'Nirvana in Fire', '2015-09-19', { original_name: '琅琊榜' })], { baseNk: '琅琊榜', year: 2015 }).hit.id === 9, '中文原名对上也认');
     ok(pm([R('tv', 9, '琅琊榜', '2015-09-19', { adult: true })], { baseNk: '琅琊榜', year: 2015 }).reason === 'none', '成人条目不要');
+    // splitWide:splitName 认不出时多切一层
+    const sw = (s, c) => M.splitWide(s, c || 'tv');
+    ok(sw('黑白森林2024').baseNk === '黑白森林' && sw('黑白森林2024').year === 2024 && sw('黑白森林(2024)').year === 2024, '宽:片名尾年份切掉、当年份用');
+    ok(sw('侠医粤语').baseNk === '侠医' && sw('侠医粤语4K').baseNk === '侠医' && sw('某剧国语版').baseNk === '某剧', '宽:不带括号的语言 / 4K 一层层切');
+    ok(sw('你好，种地少年2', 'variety').baseNk === '你好种地少年' && sw('你好，种地少年2', 'variety').season === 2 && sw('你好，种地少年2', 'variety').digit === true, '宽:剧 / 综艺尾数字当季号(digit)');
+    ok(sw('唐人街探案2', 'movie').baseNk === '唐人街探案2' && sw('1917', 'movie').baseNk === '1917' && sw('赛博朋克2077', 'anime').baseNk === '赛博朋克2077', '宽:电影的尾数字、纯数字片名、不像年份的数字不切');
+    ok(sw('鬼灭之刃剧场版', 'anime').want === 'movie' && sw('鬼灭之刃剧场版', 'anime').baseNk === '鬼灭之刃' && sw('海贼王真人版').baseNk === '海贼王' && sw('海贼王真人版').want === '', '宽:剧场版只认电影;真人版不限类型');
+    ok(sw('某剧2024第二季').season === 2 && sw('某剧2024第二季').year === 2024 && sw('某剧2024第二季').baseNk === '某剧', '宽:年份 + 季号叠着的');
+    ok(sw('庆余年第二季').baseNk === sp('庆余年第二季').baseNk && sw('繁花').baseNk === '繁花', '宽:没东西可切时和 splitName 一样');
+    ok(M.MOTION_RE.test('某某 动态漫画') && !M.MOTION_RE.test('某某动画'), '动态漫画认得出');
+    ok(M.areaCc('大陆').join() === 'CN' && M.areaCc('香港,台湾').join() === 'HK,TW' && M.areaCc('中国香港').join() === 'HK' && M.areaCc('').length === 0, 'areaCc');
+    const twoRose = [R('tv', 11, '红玫瑰', '2021-01-01', { origin_country: ['CN'], popularity: 50 }), R('tv', 12, '红玫瑰', '2021-06-01', { origin_country: ['HK'], popularity: 5 })];
+    ok(pm(twoRose, { baseNk: '红玫瑰', year: 2021 }).hit.id === 11 && pm(twoRose, { baseNk: '红玫瑰', year: 2021, cc: ['HK'] }).hit.id === 12 && pm(twoRose, { baseNk: '红玫瑰', year: 2021, cc: ['JP'] }).hit.id === 11,
+        '同名同年:资源站地区对得上的先挑,都对不上照旧按热度');
+    ok(pm([R('tv', 21, '鬼灭之刃', '2019-04-06'), R('movie', 22, '鬼灭之刃', '2020-10-16')], { baseNk: '鬼灭之刃', cat: 'anime', want: 'movie', year: 2020 }).hit.id === 22, 'want = movie 只认电影');
     ok(M.catFor('tv', [16], 'tv') === 'anime' && M.catFor('tv', [10764], '') === 'variety' && M.catFor('movie', [28], 'movie') === 'movie' && M.catFor('tv', [18], 'tv') === 'tv', 'catFor');
     ok(M.catOfType('伦理片') === null && M.catOfType('短剧') === null && M.catOfType('纪录片') === null && M.catOfType('国产剧') === 'tv', '片名索引分类:伦理 / 短剧 / 纪录片不要');
     const { epPageOk, epRange } = createSeo;
@@ -378,6 +393,91 @@ try {
         ok(rows[0].n === 3 && rows[0].t === Date.UTC(2019, 7, 2) + 12 * 3600e3 && rows[1].n === 2, '几个站 / 最近更新时刻记对', rows);
         ok(q3.join() === '陈情令,两站剧', '按这个顺序去认(每天 2 次额度)', q3);
         s3b.stop(); ti3.stop();
+    }
+
+    console.log('②¾ 认片规则变宽:多切一层尾巴 / 资源站年份 / TMDB 别名(都要年份对得上)/ 产地 / 动态漫画 / 重新排队 / 现查');
+    {
+        const dbW = new Database(':memory:');
+        const tiW = createTitleIndex({ dbFile: ':memory:', sites: () => [], httpGet: async () => '', log: () => { } });
+        const tdbW = tiW._db();
+        tdbW.prepare("INSERT INTO ti_state (site, api) VALUES ('sA', 'https://res.example/api.php/provide/vod/'), ('sB', 'https://b.example/api.php?x=1')").run();
+        const insW = tdbW.prepare('INSERT INTO ti_titles (site, vod_id, name, norm, tname, t) VALUES (?, ?, ?, ?, ?, ?)');
+        let vid = 100;
+        const TW = (name, tname, site, t) => insW.run(site || 'sA', String(++vid), name, tiNorm(name), tname || '国产剧', t || NOW - DAY);
+        TW('黑白森林2024'); TW('侠医粤语', '港台剧'); TW('你好，种地少年2', '综艺'); TW('某综艺5', '综艺');
+        TW('双城'); TW('赴汤蹈火'); TW('经验为零的我', '日本动漫'); TW('一触即发', '欧美剧'); TW('红玫瑰', '港台剧', 'sB'); TW('某某动态漫画', '国产动漫');
+        TW('新剧名国语', '国产剧', 'sA', NOW - 400 * DAY);
+        // 资源站详情(按 vod_name 给年份 / 地区)
+        const RES = { 双城: ['2021', '大陆'], 赴汤蹈火: ['2025', '大陆'], 经验为零的我: ['2025', '日本'], 一触即发: ['2024', '美国'], 红玫瑰: ['2021', '香港'] };
+        const resCalls = [];
+        const resGet = async (url) => {
+            resCalls.push(url);
+            const id = /[?&]ids=([^&]+)/.exec(url)[1];
+            const row = tdbW.prepare('SELECT name FROM ti_titles WHERE vod_id = ?').get(decodeURIComponent(id));
+            const r = row && RES[row.name];
+            return '﻿' + JSON.stringify({ code: 1, list: r ? [{ vod_id: Number(id), vod_name: row.name, vod_year: r[0], vod_area: r[1] }] : [] });
+        };
+        const SW = {
+            '黑白森林': [tv(8001, '黑白森林', '2024-03-01')],
+            '侠医': [tv(8002, '侠医', '2025-01-01')],
+            '你好,种地少年': [tv(8003, '你好，种地少年', '2023-01-01')],   // 搜的是 NFKC 以后的片名(全角逗号变半角)
+            '某综艺': [tv(8004, '某综艺', '2020-01-01')],
+            '双城': [tv(8010, '双城', '2010-01-01'), tv(8011, '双城', '2021-05-01')],
+            '赴汤蹈火': [mv(8020, '赴汤蹈火', '2025-01-01'), tv(8021, '赴汤蹈火', '2009-01-01')],
+            '经验为零的我': [tv(8030, '位于恋爱光谱极端的我们', '2025-04-01', { genre_ids: [16] })],
+            '一触即发': [tv(8040, '杰克·莱恩', '2018-08-31')],
+            '红玫瑰': [tv(8050, '红玫瑰', '2021-01-01', { origin_country: ['CN'], popularity: 50 }), tv(8051, '红玫瑰', '2021-06-01', { origin_country: ['HK'], popularity: 5 })],
+            '旧没认出': [tv(8060, '旧没认出', '2020-01-01'), tv(8061, '旧没认出', '1990-01-01')],
+            '新剧名': [tv(8070, '新剧名', '2022-01-01')],
+        };
+        const DW = {
+            '/tv/8003': { id: 8003, name: '你好，种地少年', original_name: '你好，种地少年', first_air_date: '2023-01-01', number_of_seasons: 3, seasons: [1, 2, 3].map((n) => ({ season_number: n, episode_count: 12 })) },
+            '/tv/8004': { id: 8004, name: '某综艺', original_name: '某综艺', first_air_date: '2020-01-01', number_of_seasons: 2, seasons: [1, 2].map((n) => ({ season_number: n, episode_count: 12 })) },
+            '/tv/8030': { id: 8030, name: '位于恋爱光谱极端的我们', original_name: '恋愛経験ゼロ', first_air_date: '2025-04-01', genres: [{ id: 16, name: '动画' }],
+                translations: { translations: [{ iso_639_1: 'zh', iso_3166_1: 'TW', data: { name: '经验为零的我' } }] } },
+            '/tv/8040': { id: 8040, name: '杰克·莱恩', original_name: 'Jack Ryan', first_air_date: '2018-08-31', alternative_titles: { results: [{ iso_3166_1: 'CN', title: '一触即发' }] } },
+            '/tv/8070': { id: 8070, name: '新剧名', original_name: '新剧名', overview: '一部新剧。', first_air_date: '2022-01-01', number_of_seasons: 1, seasons: [{ season_number: 1, episode_count: 20 }] },
+        };
+        const TC = [];
+        const tmdbW = async (p, x) => {
+            TC.push(p + (x && x.query ? ' ' + x.query : ''));
+            if (p === '/search/multi') return { results: JSON.parse(JSON.stringify(SW[x.query] || [])) };
+            if (DW[p]) return JSON.parse(JSON.stringify(DW[p]));
+            const e = new Error('404'); e.response = { status: 404 }; throw e;
+        };
+        const sW = createSeo({ db: () => dbW, tmdbGet: tmdbW, getSiteUrl: () => SITE, escapeHtml, titleIndex: tiW, resGet, now: () => now, opts: Object.assign({}, OPTS, { resGapMs: 0, resPerTick: 2, prefetchTop: 0 }) });
+        sW.status();   // 建表
+        // 以前没认出来的(追剧日历来的,带年份):规则更新后重新排队
+        dbW.prepare("INSERT INTO seo_cand (nk, name, cat, year, t, n, src, play, pri, st, tried) VALUES ('旧没认出', '旧没认出', 'tv', 2020, ?, 1, 'cal', 1, 9e15, 'amb', ?)").run(NOW - DAY, NOW - DAY);
+        const cw = (nk) => dbW.prepare('SELECT * FROM seo_cand WHERE nk = ?').get(tiNorm(nk).slice(0, 120)) || {};
+        await sW.tick();
+        ok(cw('旧没认出').st === 'ok' && cw('旧没认出').mid === 8060, '规则更新:以前没认出来的重新排队(带年份的同名两部 → 2020 版)', cw('旧没认出'));
+        ok(resCalls.length === 2, '资源站详情每轮最多 resPerTick 次', resCalls);
+        for (let i = 0; i < 4 && dbW.prepare("SELECT count(*) AS n FROM seo_cand WHERE st = ''").get().n; i++) await sW.tick();
+        ok(dbW.prepare("SELECT count(*) AS n FROM seo_cand WHERE st = ''").get().n === 0, '取不完的留到下一轮,几轮后都排完了');
+        ok(cw('黑白森林2024').mid === 8001 && cw('侠医粤语').mid === 8002, '片名尾年份 / 不带括号的「粤语」:切掉后认出', [cw('黑白森林2024'), cw('侠医粤语')]);
+        ok(cw('你好，种地少年2').mid === 8003 && cw('你好，种地少年2').season === 2, '尾数字当季号:TMDB 有 3 季 → 第 2 季', cw('你好，种地少年2'));
+        ok(cw('某综艺5').st === 'none', '尾数字当季号:TMDB 只有 2 季 → 不认第 5 季', cw('某综艺5'));
+        ok(cw('双城').mid === 8011 && cw('双城').ry === 2021, '同名分不清:资源站写了 2021 年 → 2021 版', cw('双城'));
+        ok(cw('赴汤蹈火').st === 'none' && cw('赴汤蹈火').mid === 0, '资源站分类说是剧、同名剧差 16 年 → 不认(不会按「剧只有一部」认错)', cw('赴汤蹈火'));
+        ok(cw('经验为零的我').mid === 8030 && cw('经验为零的我').mtype === 'tv', 'TMDB 用了别的中文名:年份对得上、中文译名里有 → 认', cw('经验为零的我'));
+        ok(cw('一触即发').st === 'none' && !TC.includes('/tv/8040'), 'TMDB 别名里有、但年份差 6 年 → 不认,连详情都不拉', [cw('一触即发'), TC]);
+        ok(cw('红玫瑰').mid === 8051 && cw('红玫瑰').rarea === '香港', '同名同年两部:资源站地区香港 → 港剧那部', cw('红玫瑰'));
+        ok(cw('某某动态漫画').st === 'none' && !TC.some((c) => /动态漫画/.test(c)), '动态漫画不搜', TC);
+        ok(resCalls.length === 6 && resCalls.every((u) => /ac=detail&ids=\d+$/.test(u)) && resCalls.some((u) => u.startsWith('https://b.example/api.php?x=1&ac=detail')), '资源站详情只取要核年份的 6 部(某综艺5 季数不够、还要看别名),地址拼对', resCalls);
+        ok(!resCalls.some((u) => /黑白森林|侠医/.test(decodeURIComponent(u))) && cw('黑白森林2024').ry === 0, '片名里就有年份 / 一下就认出来的不取资源站');
+        const n0 = resCalls.length;
+        dbW.prepare("UPDATE seo_cand SET st = '' WHERE nk IN ('双城', '赴汤蹈火')").run();
+        await sW.tick();
+        ok(resCalls.length === n0 && cw('双城').mid === 8011 && cw('赴汤蹈火').st === 'none', '资源站年份记下来了:再认不再取', resCalls.length);
+        // 现查:片名索引里只有「新剧名国语」(没进片库候选的冷门老片)
+        const aW = express(); sW.install(aW);
+        const svW = await listen(aW);
+        try {
+            const r = await fetch('http://127.0.0.1:' + svW.address().port + '/tv/8070');
+            ok(r.status === 200, '现查:资源站叫「新剧名国语」也对上 TMDB 的「新剧名」', r.status);
+        } finally { svW.close(); }
+        sW.stop(); tiW.stop();
     }
 
     console.log('③ 落地页');

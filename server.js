@@ -6230,6 +6230,8 @@ try {
         escapeHtml,
         updateCalendar,
         titleIndex,
+        // 同名分不清时取一次资源站单部详情看年份(直连、一次一个,lib/seo 自己限速)
+        resGet: async (url, timeout) => (await axios.get(url, { timeout, responseType: 'text', transformResponse: [(x) => x], maxContentLength: 2 * 1024 * 1024 })).data,
         log: (...a) => console.log('[SEO]', ...a)
     });
     seo.install(app);
