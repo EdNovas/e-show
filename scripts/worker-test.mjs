@@ -32,9 +32,9 @@ const fakeConsole = { log: (...a) => logs.push(a.join(' ')), warn: () => {}, err
 const src = fs.readFileSync(WORKER, 'utf8').split('\r').join('').replace('export default {', 'const __workerDefault = {');
 // --worker= 对照旧版时,旧版没有的函数取 null(只用 rewriteM3u8 出对照表)
 const OPT_FNS = ['tsFirstPts', 'verifySceneMerge', 'wantsMerge', 'runMergePlan', 'mergeCacheKey', 'handleRequest'];
-const loadWorker = (con, fetchImpl) => new Function('console', 'fetch', src + '\nreturn { rewriteM3u8, rewriteNoFilter, ' +
+const loadWorker = (con, fetchImpl, cachesImpl) => new Function('console', 'fetch', 'caches', src + '\nreturn { rewriteM3u8, rewriteNoFilter, ' +
     OPT_FNS.map(f => `${f}: typeof ${f} === "function" ? ${f} : null`).join(', ') +
-    ', MERGE_PROBES_MAX: typeof MERGE_PROBES_MAX === "number" ? MERGE_PROBES_MAX : 0 };')(con, fetchImpl);
+    ', MERGE_PROBES_MAX: typeof MERGE_PROBES_MAX === "number" ? MERGE_PROBES_MAX : 0 };')(con, fetchImpl, cachesImpl);
 const W = loadWorker(fakeConsole, (...a) => fetch(...a));
 
 const BASE = new URL('https://example.com/a/b/index.m3u8');
@@ -570,8 +570,16 @@ if (!COMPARE_ONLY) {
                 ok(markGaps(t, out).every(g => g > 1), `接缝: ${f} 剩下的标记都在删过插播的地方`, markGaps(t, out));
                 ok(discN(pm.build(allGis(pm))) === 0 && urls(pm.build(allGis(pm))).join() === urls(out).join(), `接缝: ${f} 全核上 → 标记全去、分段不变`);
             }
+        } else if (/^(rycj_|mdzy_chunk20|kz_dm84)/.test(f)) {
+            // 定长切块:逐组核(每个边界 = 前一组首片 vs 后一组首片),一个边界一个单位,相邻单位共用探片
+            const kept = pm ? discN(out) : 0;
+            ok(!!pm && pm.chunk && pm.units.every(u => u.group && !u.scene && u.gis.length === 1 && u.probes.length === 2) && pm.n === kept && pm.probes === kept + 1,
+                `定长切块: ${f} 每个边界逐组核(${kept} 个边界、${kept + 1} 片)`, pm && { n: pm.n, probes: pm.probes, kept });
+            if (pm) ok(pm.units.every((u, k) => k === 0 || u.probes[0].url === pm.units[k - 1].probes[1].url) && pm.units.every(u => u.probes[1].at - u.probes[0].at > 0),
+                `定长切块: ${f} 按播放顺序排、相邻边界共用探片`);
+            if (pm) ok(discN(pm.build(allGis(pm))) === 0 && urls(pm.build(allGis(pm))).join() === urls(out).join(), `定长切块: ${f} 全核上 → 标记全去、分段不变`);
         } else {
-            ok(!pm, `假断点: ${f} 不出计划(定长切块 / 单组 / 加密 / 只删片头贴片)`, pm && pm.units.length);
+            ok(!pm, `假断点: ${f} 不出计划(单组 / 加密 / 只删片头贴片)`, pm && pm.units.length);
         }
     }
     // M4 加密 / fMP4 / 直播 → 不出计划;METHOD=NONE 照常;只有 4 个碎块边界也核(每个假断点都会顿一下)
@@ -678,8 +686,8 @@ if (!COMPARE_ONLY) {
         ok([...r.skip].sort().join() === '1,2,3' && r.complete && calls.length === 4, '计划: 核上的单位去标记、核不上的照留;共用的探片只取一次', { skip: [...r.skip], calls });
         const r2 = await W.runMergePlan(pm, async u => (u === 'p3' ? null : tsHead(Math.round((1.5 + pts[u]) * 90000), -1)));
         ok([...r2.skip].sort().join() === '1,2,3' && !r2.complete, '计划: 有片取不到 → 其余照常去,但 complete=false', { skip: [...r2.skip], complete: r2.complete });
-        const k1 = W.mergeCacheKey('https://w', new URL('https://a/x.m3u8'), '#EXTM3U\nA'), k2 = W.mergeCacheKey('https://w', new URL('https://a/x.m3u8'), '#EXTM3U\nB');
-        ok(k1 !== k2 && k1 === W.mergeCacheKey('https://w', new URL('https://a/x.m3u8'), '#EXTM3U\nA') && k1.startsWith('https://w/__merge/'), '缓存键: 同一份清单同一个键,内容一变就换键', { k1, k2 });
+        const k1 = await W.mergeCacheKey('https://w', new URL('https://a/x.m3u8'), '#EXTM3U\nA'), k2 = await W.mergeCacheKey('https://w', new URL('https://a/x.m3u8'), '#EXTM3U\nB');
+        ok(k1 !== k2 && k1 === await W.mergeCacheKey('https://w', new URL('https://a/x.m3u8'), '#EXTM3U\nA') && /^https:\/\/w\/__merge\/m\d+\/[0-9a-f]{64}$/.test(k1), '缓存键: 同一份清单同一个键(SHA-256),内容一变就换键', { k1, k2 });
     }
     // —— 整条链路(假上游):iPad 拉清单 → 接缝去标记;Chrome 拉 → 原样;iPad 再拉 → 命中缓存、不再抽片 ——
     {
@@ -749,8 +757,83 @@ if (!COMPARE_ONLY) {
     const t0 = Date.now(), b1 = await get(), ms1 = Date.now() - t0;
     const t1 = Date.now(), b2 = await get(), ms2 = Date.now() - t1;
     // (b|c 是原清单里紧挨着的两组 → 也成一个就地核的单位:两个标记都等着核)
-    ok(discN(b1.text) === 2 && b1.probes === 4 && ms1 >= 2500, '缓存: 抽片超时 → 照旧标、等满时限', { ms1, probes: b1.probes, disc: discN(b1.text) });
-    ok(discN(b2.text) === 2 && b2.probes === 0 && ms2 < 500, '缓存: 没核完的结论也短期缓存 → 下一个请求不再白等', { ms2, probes: b2.probes, disc: discN(b2.text) });
+    // a|b 接缝两片上一轮核过(探片按地址缓存,签名变了也认)→ 这次直接去;只有 b|c 新边界要取的 2 片挂住
+    ok(discN(b1.text) === 1 && b1.probes === 2 && ms1 >= 2500, '缓存: 抽片超时 → 新边界照旧标、等满时限;核过的探片不再取', { ms1, probes: b1.probes, disc: discN(b1.text) });
+    ok(discN(b2.text) === 1 && b2.probes === 0 && ms2 < 500, '缓存: 没核完的结论也短期缓存 → 下一个请求不再白等', { ms2, probes: b2.probes, disc: discN(b2.text) });
+    }
+    // —— 定长切块(西瓜 / 如意形态):每 5 片一个标记;藏着一段"切成同样块、PTS 重启、正片时钟跨过它照走"的插播 ——
+    {
+        const ptsOf = new Map();
+        let t = 0;
+        const groups = [], AD_AT = 12;   // 第 12 组是插播(5 片 × 4s,同目录、同节奏 —— 清单上分不出)
+        for (let gi = 0; gi < 40; gi++) {
+            const g = [];
+            for (let k = 0; k < 5; k++) {
+                const u = `https://cdn.example/x/g${gi}_${k}.ts`;
+                if (gi === AD_AT) ptsOf.set(u, 1.48 + k * 4);           // 插播自己的时间轴
+                else ptsOf.set(u, 1.48 + t + (gi > AD_AT ? 20 : 0));     // 正片时钟跨过插播一直在走(架桥 20s)
+                g.push([4, u]);
+                if (gi !== AD_AT) t += 4;
+            }
+            groups.push(g);
+        }
+        const text = build(groups);
+        let slowFrom = Infinity, calls = 0;
+        const stub = async (input, init) => {
+            const u = (typeof input === 'string' ? input : input.url).split('?')[0];
+            if (u === 'https://cdn.example/x/index.m3u8') return new Response(text, { headers: { 'content-type': 'application/vnd.apple.mpegurl' } });
+            calls++;
+            const gi = +(/\/g(\d+)_/.exec(u) || [])[1];
+            if (gi >= slowFrom) await new Promise(r => setTimeout(r, 3600));
+            if (init && init.signal && init.signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+            const p = ptsOf.get(u);
+            return p == null ? new Response('nf', { status: 404 }) : new Response(tsHead(Math.round(p * 90000), Math.round((p - 0.068) * 90000)), { status: 206 });
+        };
+        const native = { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15', 'sec-fetch-dest': 'video', 'x-playback-session-id': 'T' };
+        const chrome = { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36', 'sec-fetch-dest': 'empty' };
+        const req = (h) => new Request('https://w.example/?url=' + encodeURIComponent('https://cdn.example/x/index.m3u8'), { headers: h });
+        const W4 = loadWorker(fakeConsole, stub);
+        const r1 = await (await W4.handleRequest(req(native))).text();
+        // 剩下的标记:只在插播进(12)出(13)两边;其余 37 个假断点全去
+        const left = markGaps(text, r1);
+        ok(discN(r1) === 2 && calls === 40, '定长切块: 逐组核,只留插播两边的 2 个标记(插播切成同样的块、正片时钟架桥也认得出)', { disc: discN(r1), calls, left });
+        // 当场等不完:后面的组很慢 → 先交已核上的,后台(ctx.waitUntil)核完存完整结论,后面谁来都直接用
+        const W5 = loadWorker(fakeConsole, stub);
+        slowFrom = 25; calls = 0;
+        const bgs = [];
+        const ctx = { waitUntil: pr => bgs.push(pr) };
+        const t0 = Date.now();
+        const r2 = await (await W5.handleRequest(req(native), ctx)).text();
+        const ms = Date.now() - t0;
+        ok(ms >= 2900 && ms < 3500 && discN(r2) > 2 && discN(r2) < 20 && bgs.length > 0, '定长切块: 当场最多等 3 秒,先交已核上的(前面的组),其余交给后台', { ms, disc: discN(r2), bg: bgs.length });
+        await Promise.all(bgs);
+        calls = 0;
+        const r3 = await (await W5.handleRequest(req(chrome))).text();
+        ok(discN(r3) === 2 && calls === 0, '定长切块: 后台核完 → 之后 Chrome 来拉也直接是完整结论(不再抽片)', { disc: discN(r3), calls });
+        // —— Cache API(同机房跨 isolate):部分结论不写进去;完整结论写进去;探片缓存被换成别的地址的值 → 当没命中 ——
+        const store = new Map();
+        const cachesStub = { default: {
+            match: async (rq) => { const v = store.get(typeof rq === 'string' ? rq : rq.url); return v ? new Response(v.body, { headers: { 'cache-control': v.cc } }) : undefined; },
+            put: async (rq, resp) => { store.set(typeof rq === 'string' ? rq : rq.url, { body: await resp.text(), cc: resp.headers.get('cache-control') || '' }); },
+        } };
+        const W6 = loadWorker(fakeConsole, stub, cachesStub);
+        slowFrom = 25; calls = 0;
+        const bgs6 = [];
+        await (await W6.handleRequest(req(native), { waitUntil: pr => bgs6.push(pr) })).text();
+        const mergeKeys = () => [...store.keys()].filter(k => k.includes('/__merge/'));
+        ok(mergeKeys().length === 0, '缓存: 当场只核了一部分 → 部分结论不写进 Cache API(不排在没取完的探片后面)', mergeKeys());
+        await Promise.all(bgs6);
+        const full = mergeKeys().map(k => store.get(k));
+        ok(full.length === 1 && /max-age=86400/.test(full[0].cc) && JSON.parse(full[0].body).length === 37, '缓存: 后台核完 → Cache API 里是 24h 的完整结论', full.map(x => [x.cc, JSON.parse(x.body).length]));
+        // 篡改:把一片的缓存值换成别的地址的(哈希碰撞 / 有人故意凑的)→ 新 isolate 读到也不认,重新取这片
+        const probeKeys = [...store.keys()].filter(k => k.includes('/__probe/'));
+        const victim = probeKeys.find(k => JSON.parse(store.get(k).body).k.endsWith('/g13_0.ts'));
+        store.set(victim, { body: JSON.stringify({ k: 'https://evil.example/xxxx', v: 0, a: -1 }), cc: 'max-age=86400' });
+        for (const k of mergeKeys()) store.delete(k);
+        slowFrom = Infinity; calls = 0;
+        const W7 = loadWorker(fakeConsole, stub, cachesStub);
+        const r7 = await (await W7.handleRequest(req(native))).text();
+        ok(probeKeys.length === 40 && calls === 1 && discN(r7) === 2, '缓存: 探片缓存值的地址对不上 → 当没命中、重新取(插播两边的标记照留)', { probes: probeKeys.length, calls, disc: discN(r7) });
     }
 }
 

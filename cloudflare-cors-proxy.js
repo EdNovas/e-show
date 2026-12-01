@@ -13,7 +13,7 @@
 
 export default {
     async fetch(request, env, ctx) {
-        return handleRequest(request);
+        return handleRequest(request, ctx);
     }
 }
 
@@ -34,7 +34,7 @@ const EXCLUDE_HEADERS = new Set([
     'keep-alive'
 ])
 
-async function handleRequest(request) {
+async function handleRequest(request, ctx) {
     // 处理 CORS 预检请求
     if (request.method === 'OPTIONS') {
         return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -59,10 +59,10 @@ async function handleRequest(request) {
     // nofilter=1:只做 CORS + URL 重写,不做去广告(前端在"过滤后清单为空/不可播"时的兜底通道;
     //   子清单链接会继承该参数,整条播放链都不过滤)
     const noFilter = reqUrl.searchParams.get('nofilter') === '1';
-    return handleProxyRequest(request, targetUrlParam, reqUrl.origin, noFilter);
+    return handleProxyRequest(request, targetUrlParam, reqUrl.origin, noFilter, ctx);
 }
 
-async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilter) {
+async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilter, ctx) {
     // 防止递归调用
     if (targetUrlParam.startsWith(currentOrigin)) {
         return errorResponse('Loop detected: self-fetch blocked', 400);
@@ -192,20 +192,41 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
             //   核对结果按上游清单结构指纹缓存:有缓存谁来都直接用(不用等);没缓存时只有原生播放器自己来拉时当场核(wantsMerge),
             //   页面的 fetch(测速 / 嗅探)和 hls.js(按每个 cc 重新对齐、不怕假断点)不该为它多等几百毫秒。?merge=0 = 一律不去
             if (plan.merge && mergeParam(request) !== '0') {
-                const pm = plan.merge, key = mergeCacheKey(currentOrigin, targetURL, m3u8Content);
+                const pm = plan.merge, key = await mergeCacheKey(currentOrigin, targetURL, m3u8Content);
                 const hit = await mergeCacheGet(key);
                 let skip = null, how = '';
                 if (hit) {
                     skip = new Set(hit.filter(gi => Number.isInteger(gi) && gi > 0 && gi <= pm.of));
                     how = 'cached';
                 } else if (wantsMerge(request)) {
+                    // 最多当场等 MERGE_PROBE_MS:到点先交已经核上的(按播放顺序先核前面的);没核完的放到后台(ctx.waitUntil)接着核,
+                    //   核完存成完整结论 —— 定长切块一集上百片,头一个人只等这几秒,之后谁来都直接用
+                    const bg = (ctx && typeof ctx.waitUntil === 'function') ? (pr => ctx.waitUntil(pr)) : null;
                     const ac = new AbortController();
-                    const timer = setTimeout(() => ac.abort(), MERGE_PROBE_MS);
-                    const r = await runMergePlan(pm, url => fetchTsHead(url, ac.signal));
-                    clearTimeout(timer);
-                    skip = r.skip;
-                    how = `${pm.probes} probes${r.complete ? '' : ', incomplete'}: ` + r.res.map((x, k) => `${pm.units[k].scene ? 'run' : 'seam'} ${pm.units[k].gis.length} ${x.why}`).join('; ');
-                    await mergeCachePut(key, [...skip], r.complete ? MERGE_CACHE_SEC : MERGE_RETRY_SEC);
+                    const killer = setTimeout(() => ac.abort(), bg ? MERGE_BG_MS : MERGE_PROBE_MS);
+                    const job = startMergePlan(pm, makeProber(currentOrigin, ac.signal, bg));
+                    let settled = false;
+                    const finish = job.done.then(async r => {
+                        settled = true;
+                        clearTimeout(killer);
+                        await mergeCachePut(key, [...r.skip], r.complete ? MERGE_CACHE_SEC : MERGE_RETRY_SEC);
+                        return r;
+                    });
+                    if (bg) bg(finish.catch(() => { }));   // 马上登记:观众在等的这 3 秒里断开,后台也要接着核完
+                    let waitT;
+                    const r = await Promise.race([finish, new Promise(res => { waitT = setTimeout(() => res(null), MERGE_PROBE_MS); })]);
+                    clearTimeout(waitT);
+                    if (r) {
+                        skip = r.skip;
+                        how = `${pm.probes} probes${r.complete ? '' : ', incomplete'}: ` + mergeSummary(pm, r.res);
+                    } else {
+                        const snap = job.snapshot();
+                        skip = snap.skip;
+                        how = `${pm.probes} probes, ${MERGE_PROBE_MS}ms partial: ` + mergeSummary(pm, snap.res) + (bg ? ', rest in background' : '');
+                        // 部分结论只记在本 isolate 内存(不排在没取完的探片后面写 Cache API,3 秒上限才守得住);
+                        //   完整结论已经开始写了就不再写,免得 60 秒的部分结论盖掉 24 小时的完整结论
+                        if (!settled) mergeCachePut(key, [...skip], MERGE_PARTIAL_SEC, true);
+                    }
                 }
                 if (skip && skip.size) rewrittenContent = pm.build(skip);
                 if (skip) console.log(`[AdFilter] merge: dropped ${skip.size}/${pm.of} DISCONTINUITY (${how})`);
@@ -617,7 +638,7 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan) {
     //    两边也一起去掉;逐组核对要上百个子请求。iOS 上如意 / dytt 由页面的播放前剪插播(adCut,本来就逐组读首片)顺手去掉。
     //    核对只在苹果原生播放器来拉时做(见 wantsMerge):hls.js 按每个 cc 重新对齐,多等几百毫秒对它毫无用处。
     const mergeUnits = (build) => {
-        if (!plan || chunkMode || keptGroups.length < 2) return;
+        if (!plan || keptGroups.length < 2) return;
         if (lines.some(l => /^#EXT-X-(KEY|MAP)\b/.test(l.trim()) && !/METHOD=NONE/.test(l))) return;
         // 每个保留组(删过单片之后)真正输出的分片和它在输出时间轴上的位置:接缝核对要"前一组末片 / 后一组首片"
         let t = 0;
@@ -626,6 +647,26 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan) {
             g.outStart = t;
             g.outDur = g.segList.reduce((s, x) => s + x.dur, 0);
             t += g.outDur;
+        }
+        // 定长切块(如意 / 西瓜 / dytt:每 5-6 片一个标记,一集 90-110 个,普查逐个核过几乎全是假的):不能只核首尾 ——
+        //   如意把插播切成同样的块藏在正片中间,插播自带时间轴、正片时钟跨过它照走,首尾一核"对得上",插播两边的真断点也会被去掉。
+        //   所以逐组核:每个边界 = 前一组首片 vs 后一组首片,后者 PTS = 前者 + 前一组时长 才去(插播两边自然核不上,照留)。
+        //   相邻边界共用探片,一集约 90-110 片(付费版子请求够用);按播放顺序排,当场等不完的交给后台接着核。
+        if (chunkMode) {
+            const first = g => ({ url: g.segList[0].url, at: g.outStart });
+            const pick = [], seen = new Set();
+            for (let gi = 1; gi < keptGroups.length; gi++) {
+                const a = keptGroups[gi - 1], b = keptGroups[gi];
+                if (!a.segList.length || !b.segList.length) continue;
+                const u = { scene: false, group: true, gis: [gi], probes: [first(a), first(b)] };
+                if (!u.probes.every(p => /^https?:\/\//i.test(p.url)) || !(u.probes[0].at < u.probes[1].at)) continue;
+                const add = u.probes.filter(p => !seen.has(p.url)).length;
+                if (seen.size + add > MERGE_GROUP_PROBES_MAX) break;
+                u.probes.forEach(p => seen.add(p.url));
+                pick.push(u);
+            }
+            if (pick.length) plan.merge = { n: pick.length, of: keptGroups.length - 1, units: pick, probes: seen.size, build, chunk: true };
+            return;
         }
         // 边界 gi(keptGroups[gi] 前面那个标记)分两种:
         //   scene = 原清单紧挨着、两边都是正片碎块、组内没删过单片 —— 连成串的一起核(串首组首片 vs 串尾组首片,2 片管一整串)
@@ -763,10 +804,14 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan) {
 // 去假断点(v2.5 场景切块 / v2.6 接缝):每份清单最多抽几片核对(每片一个子请求,免费版每次调用上限 50 个);
 //   核对总时限(超时的单位 = 不去,原样标;这次结果不进缓存,下一个请求再核);核对结果按清单指纹缓存多久
 const MERGE_PROBES_MAX = 20;
+const MERGE_GROUP_PROBES_MAX = 240;   // 定长切块逐组核:每组 1 片(一集 90-110 组);再长的只核前 240 组
 const MERGE_PROBE_MS = 3000;
+const MERGE_BG_MS = 25000;            // 后台(ctx.waitUntil)接着核的总时限(响应之后最多还能跑 30 秒)
+const MERGE_PARTIAL_SEC = 60;         // 当场没核完、后台还在核时,先存的"部分结论"多久过期(后台核完会覆盖)
+const PROBE_CACHE_VER = 'p2';
 const MERGE_CACHE_SEC = 24 * 3600;
 const MERGE_RETRY_SEC = 600;    // 没核完(有片取不到 / 超时)的结论存多久:这段时间里照这次的结论用,不再每个请求都等
-const MERGE_CACHE_VER = 'm3';   // 改了出计划 / 核对的规则就换一个,旧缓存(边界下标的含义变了)自动作废
+const MERGE_CACHE_VER = 'm5';   // 改了出计划 / 核对的规则就换一个,旧缓存(边界下标的含义变了)自动作废
 const TS_HEAD_BYTES = 16384;
 
 /** 一个组(segments 行)真正输出的分片:[{url 绝对地址, dur}] —— EXTINF 之后的第一行非注释行是分片地址 */
@@ -818,9 +863,14 @@ function fnv32(s) {
 //   指纹只算清单结构:分片地址的查询串去掉(纯净这类分片带每次都变的 ?sign=,带着算就永远命中不了)。
 //   没核完的结论(有片取不到 / 超时)也存,只存 MERGE_RETRY_SEC:CDN 封了 CF 出口时不至于每个请求都白等 3 秒,过一阵再核。
 const mergeMem = new Map();   // key → { v: skip 数组, exp: 过期时刻 ms }
-function mergeCacheKey(origin, targetURL, text) {
+//   键用 SHA-256(代理是公开的:32 位哈希能被人凑出碰撞,拿自己的清单把别人那集的结论换掉)
+async function mergeCacheKey(origin, targetURL, text) {
     const shape = text.split('\n').map(l => { const t = l.trim(); return t && t[0] !== '#' ? t.split('?')[0] : t; }).join('\n');
-    return `${origin}/__merge/${MERGE_CACHE_VER}/${fnv32(targetURL.origin + targetURL.pathname)}-${fnv32(shape)}-${shape.length}`;
+    return `${origin}/__merge/${MERGE_CACHE_VER}/${await sha256hex(targetURL.origin + targetURL.pathname + '\n' + shape)}`;
+}
+async function sha256hex(str) {
+    const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+    return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 async function mergeCacheGet(key) {
     const m = mergeMem.get(key);
@@ -836,9 +886,10 @@ async function mergeCacheGet(key) {
         return v;
     } catch (e) { return null; }
 }
-async function mergeCachePut(key, skip, ttlSec = MERGE_CACHE_SEC) {
+async function mergeCachePut(key, skip, ttlSec = MERGE_CACHE_SEC, memOnly = false) {
     mergeMem.set(key, { v: skip, exp: Date.now() + ttlSec * 1000 });
     if (mergeMem.size > 500) mergeMem.delete(mergeMem.keys().next().value);
+    if (memOnly) return;
     try {
         if (typeof caches === 'undefined' || !caches.default) return;
         await caches.default.put(new Request(key), new Response(JSON.stringify(skip), {
@@ -851,13 +902,69 @@ async function mergeCachePut(key, skip, ttlSec = MERGE_CACHE_SEC) {
  * 按计划核对并给出可以去掉的边界(keptGroups 下标)。每片只取一次(单位之间可能共用探片);
  *   complete = 每片都取到了(核不上的是真断点,结果可以缓存;有片取不到 / 超时 → 不缓存,下个请求再核)。
  */
-async function runMergePlan(pm, head) {
+function startMergePlan(pm, head) {
     const memo = new Map();
     const get = url => { if (!memo.has(url)) memo.set(url, head(url)); return memo.get(url); };
-    const res = await Promise.all(pm.units.map(u => verifySceneMerge(u.probes, get).catch(e => ({ ok: false, why: e.name || 'error', final: false }))));
-    const skip = new Set();
-    pm.units.forEach((u, k) => { if (res[k].ok) for (const gi of u.gis) skip.add(gi); });
-    return { skip, res, complete: res.every(r => r.final !== false) };
+    const res = new Array(pm.units.length).fill(null);
+    const sum = (final) => {
+        const skip = new Set();
+        pm.units.forEach((u, k) => { if (res[k] && res[k].ok) for (const gi of u.gis) skip.add(gi); });
+        return { skip, res: res.map(r => r || { ok: false, why: 'pending', final: false }), complete: final && res.every(r => r && r.final !== false) };
+    };
+    const done = Promise.all(pm.units.map((u, k) => verifySceneMerge(u.probes, get)
+        .catch(e => ({ ok: false, why: e.name || 'error', final: false }))
+        .then(r => { res[k] = r; })))
+        .then(() => sum(true));
+    return { done, snapshot: () => sum(false) };
+}
+async function runMergePlan(pm, head) { return startMergePlan(pm, head).done; }
+
+/** 日志用:单位少(场景切块 / 接缝)逐个列;定长切块上百个只给计数 + 前几个核不上的原因 */
+function mergeSummary(pm, res) {
+    if (pm.units.length <= 12) return res.map((x, k) => `${pm.units[k].scene ? 'run' : 'seam'} ${pm.units[k].gis.length} ${x.why}`).join('; ');
+    const ok = res.filter(x => x.ok).length, bad = res.filter(x => !x.ok);
+    return `${ok}/${res.length} boundaries continuous` + (bad.length ? '; ' + bad.slice(0, 4).map(x => x.why).join('; ') : '');
+}
+
+// 探片:每片首帧 PTS 按地址(去掉查询串:纯净这类签名每次都变)缓存 —— 一片的 PTS 永远不变,没核完的下一次接着核、不重新取。
+//   三层:本次调用内同一地址只取一次 / 本 isolate 内存 / Cache API(同机房)。取不到 / 认不出的不缓存。
+//   makeProber(origin, signal, bg) → url => Promise<{v, a}|null>;bg = ctx.waitUntil(放后台写缓存,不拖响应)。
+const probeMem = new Map();   // 地址 → { r: {v, a}, exp }
+function makeProber(origin, signal, bg) {
+    const memo = new Map();
+    return (url) => {
+        const k = String(url).split('?')[0];
+        if (memo.has(k)) return memo.get(k);
+        const pr = (async () => {
+            const m = probeMem.get(k);
+            if (m && m.exp > Date.now()) return m.r;
+            const ck = `${origin}/__probe/${PROBE_CACHE_VER}/${fnv32(k)}-${k.length}`;
+            const keep = (r) => { probeMem.set(k, { r, exp: Date.now() + MERGE_CACHE_SEC * 1000 }); if (probeMem.size > 20000) probeMem.delete(probeMem.keys().next().value); };
+            try {
+                if (typeof caches !== 'undefined' && caches.default) {
+                    const hit = await caches.default.match(new Request(ck));
+                    // 值里带完整地址,读出来对一下:哈希撞上的(或者别人故意凑的)当没命中
+                    if (hit) { const r = await hit.json(); if (r && r.k === k && typeof r.v === 'number') { const rr = { v: r.v, a: r.a }; keep(rr); return rr; } }
+                }
+            } catch (e) { }
+            const h = await fetchTsHead(url, signal).catch(() => null);
+            const r = h ? tsFirstPts(h) : null;
+            if (r) {
+                keep(r);
+                const put = (async () => {
+                    try {
+                        if (typeof caches !== 'undefined' && caches.default) await caches.default.put(new Request(ck), new Response(JSON.stringify({ k, v: r.v, a: r.a }), {
+                            headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${MERGE_CACHE_SEC}` },
+                        }));
+                    } catch (e) { }
+                })();
+                if (bg) bg(put); else await put;
+            }
+            return r;
+        })();
+        memo.set(k, pr);
+        return pr;
+    };
 }
 
 /**
@@ -909,7 +1016,7 @@ function tsFirstPts(u8) {
 async function verifySceneMerge(probes, head) {
     const W = 8589934592;   // 2^33
     const heads = await Promise.all(probes.map(p => head(p.url).catch(() => null)));
-    const t = heads.map(h => (h ? tsFirstPts(h) : null));
+    const t = heads.map(h => (h && typeof h.v === 'number' ? h : (h ? tsFirstPts(h) : null)));   // 探片缓存给的是解析好的 {v, a}
     if (t.some(x => !x)) return { ok: false, why: 'probe failed', final: false };
     const d = (x, y) => { let r = (x - y) % W; if (r < 0) r += W; if (r > W / 2) r -= W; return r / 90000; };
     for (let k = 1; k < probes.length; k++) {
