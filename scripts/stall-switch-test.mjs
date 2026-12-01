@@ -149,7 +149,7 @@ console.log('②\'\' 线路上显示的视频速度');
     {
         const pill = (/<div v-for="\(source, i\) in g\.items" class="source-pill"[\s\S]*?<\/div>\s*<\/template>/.exec(HTML) || [''])[0];
         ok(!!pill && !/class="src-tag"/.test(pill) && !/海外受限<\/span>/.test(pill), '网页:线路上不再挂分级 / 海外受限角标(三个分组标题已经说明了)');
-        ok(/<span v-if="srcLongSec\(source\)" class="src-geo">可能有广告<\/span>/.test(pill) && /class="src-res"/.test(pill) && /class="src-vip"/.test(pill), '网页:可能有广告 / 分辨率 / 会员角标照旧');
+        ok(/<span v-if="srcLongSec\(source\)" class="src-geo">可能有广告<\/span>/.test(pill) && /class="src-res"/.test(pill) && (!/srcHdLocked\(source\)/.test(HTML) || /class="src-vip"/.test(pill)), '网页:可能有广告 / 分辨率 / 会员角标照旧(会员角标只在有 2K/4K 会员门槛的分支)');
         ok(/parts\.push\('海外受限：部分地区网络可能无法播放'\)/.test(HTML) && /const parts = \[g\.label \+ '：'/.test(HTML), '网页:分级和海外受限说明留在悬停提示里(srcTitle),信息不丢');
     }
     ok(!/视频慢<\/span>|srcSpeedLabel/.test(HTML), '网页:不再单独挂「视频慢」徽章');
