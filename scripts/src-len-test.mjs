@@ -175,8 +175,9 @@ console.log('[2] 净时长对照 worker');
     const BASE = new URL('https://example.com/a/b/index.m3u8');
     const sumT = t => t.split(/\r?\n/).filter(l => l.startsWith('#EXTINF:')).reduce((a, l) => a + (parseFloat(l.slice(8)) || 0), 0);
     const FIX = path.join(root, 'scripts/fixtures/worker');
-    const CLOSE = ['1080zyk_dune', 'aqyzy_boys1', 'bf13_e1', 'dynet_e1', 'ffzy_v1', 'hongniu_lx1', 'huya_lx1', 'ikun_e3', 'kz_dm84_5772_dytt', 'kz_moonci_335_hls', 'mdzy_chunk20_e3', 'rycj_hp1', 'rycj_lx1', 'rycj_lx24', 'wujin_e1', 'yinghua_e1', 'yinghua_e3', 'z360_e1'];
-    const NODATA = ['qwe_zuid_e1', 'qwe_zuid_e2', 'wsyzy_fhl1'];
+    const CLOSE = ['1080zyk_dune', 'aqyzy_boys1', 'bf13_e1', 'dynet_e1', 'ffzy_v1', 'hongniu_lx1', 'huya_lx1', 'ikun_e3', 'kz_dm84_5772_dytt', 'kz_moonci_335_hls', 'mdzy_chunk20_e3', 'rycj_hp1', 'rycj_lx1', 'rycj_lx24', 'wujin_e1', 'yinghua_e1', 'yinghua_e3', 'z360_e1',
+        'ffzy_tail_e1', 'ffzy_tail_x2'];   // 2026-12 普查:和 worker 离线(没核 PTS)的结果一致 —— 核过之后片尾 33-53s 正片会留下
+    const NODATA = ['qwe_zuid_e1', 'qwe_zuid_e2', 'wsyzy_fhl1', 'qwe_niuniu_yyv_e1', 'qwe_yaya_yyv_e8', 'qwe_zuid_yyv_e1'];
     const out = {};
     for (const f of fs.readdirSync(FIX).filter(x => x.endsWith('.m3u8'))) {
         const t = fs.readFileSync(path.join(FIX, f), 'utf8');
