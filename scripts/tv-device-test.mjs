@@ -343,7 +343,9 @@ async function main() {
         const d = await js(`var v=TV.$('.ply-v',TV.current().el);if(!(v.duration>600))return v.duration;v.currentTime=200;return v.duration`);
         if (!(d > 600)) return '这集太短(' + d + ' 秒),跳过';
         await waitFor(`var v=TV.$('.ply-v',TV.current().el);return !v.seeking&&v.readyState>=3&&v.currentTime>150&&v.currentTime`, 30000, '跳到 200 秒');
-        const r = await waitFor(`var w=TV.current().params.work,st=TV.play.status(),lw=TV.api.lastWatch(w);return lw&&lw.time>120&&{lw:lw,key:w.lines[st.line].key}`, 25000, '自动保存(历史里有 >120 秒的进度)');
+        // 要等跳过去以后的那次自动保存(15 秒一次):历史里可能还留着之前看的那条线路 / 那一集的进度(打开直接开播会接着上次的位置放),
+        //   >120 秒不够,还要和现在的位置对得上
+        const r = await waitFor(`var w=TV.current().params.work,st=TV.play.status(),lw=TV.api.lastWatch(w),v=TV.$('.ply-v',TV.current().el);return lw&&lw.time>150&&Math.abs(lw.time-v.currentTime)<40&&{lw:lw,key:w.lines[st.line].key}`, 30000, '自动保存(历史里是跳过去以后的进度)');
         if (r.lw.lineKey !== r.key) throw new Error('历史里记的线路不是正在播的这条:' + r.lw.lineKey + ' ≠ ' + r.key);
         RESUME = { title: WORK_TITLE, ep: r.lw.epName };
         return (r.lw.epName || '电影') + ' · ' + TV_fmt(r.lw.time);
