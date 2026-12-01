@@ -225,18 +225,37 @@
         function switchLine(i, epName, then) {
             var oldEpName = epName || (eps[epIdx] ? eps[epIdx].name : '');
             var my = ++epsSeq;   // 和 paintEps 共用序号:前一次没读完的集数晚到了也不会盖掉这条线路的
+            // 焦点在选集里(集数 / 区间):格子要重画,先记下在哪,读完放回去(不然焦点跟着旧格子没了:OK 没反应、方向键跳回播放键)
+            var f0 = TV.focused(), inEps = !!(f0 && epsEl.contains(f0)), fe = inEps ? f0.getAttribute('data-ep') : null;
+            var fName = fe != null && eps[+fe] ? eps[+fe].name : '', onChip = inEps && f0.getAttribute('data-r') != null;
             lineIdx = i;
             var line = curLine();
             paintBtns();
             epsEl.innerHTML = TV.ui.loading('正在读取集数');
+            function drawn() {
+                drawEps();
+                paintBtns();
+                if (inEps) refocusEps(line, fName, onChip);
+                if (then) then();
+            }
             TV.api.loadEps(line).then(function (list) {
                 if (dead || my !== epsSeq) return;
                 eps = list || [];
                 epIdx = Math.max(0, TV.api.matchEp(line, oldEpName, 0));
-                drawEps();
-                paintBtns();
-                if (then) then();
-            }, function () { if (dead || my !== epsSeq) return; eps = []; drawEps(); paintBtns(); if (then) then(); });
+                drawn();
+            }, function () { if (dead || my !== epsSeq) return; eps = []; drawn(); });
+        }
+        // 换线前焦点在选集里:放回同名的那集(新线路没有 → 选中的那集;只有一集 → 播放键);读集数时用户已经挪开了就不抢
+        function refocusEps(line, name, onChip) {
+            if (TV.focused()) return;
+            var x = onChip ? TV.$('.dt-ranges .chip.on', epsEl) : null;
+            if (!x) {
+                var k = name ? TV.api.matchEp(line, name, -1) : -1;
+                if (k < 0) k = epIdx;
+                if (eps.length > 1 && Math.floor(k / rangeSize) !== rangeIdx) { rangeIdx = Math.floor(k / rangeSize); drawRange(); }
+                x = TV.$('.dt-grid .ep[data-ep="' + k + '"]', epsEl) || TV.$('.dt-grid .ep', epsEl) || TV.$('[data-act="play"]', btnsEl);
+            }
+            if (x) TV.focus(x);
         }
 
         // ---------- 自动选最快(我的 → 设置里开;网页版「刷新线路」旁的同一个开关,随账号走) ----------
@@ -276,6 +295,7 @@
             if (!eps.length) { TV.toast('这条线路读不到集数,换一条试试'); openLines(); return; }
             epIdx = Math.max(0, Math.min(eps.length - 1, i));
             var at = TV.api.getResume(work, eps[epIdx].name, eps.length === 1);   // 单集与否按这条线路算(同 saveProgress)
+            fastWait = null;   // 已经开播:测完前记下的那次(等的时候自己挑了线路、直接播了)别等测完再开一个播放器
             // autoLine:线路不是用户自己挑的(继续观看接着上次那条 / 测速自动选的)→ 播放器发现本机早测出它连不上就直接换,不先等超时
             TV.go('player', { work: work, line: lineIdx, ep: epIdx, at: at, autoLine: !lineChosenByUser });
         }
@@ -320,7 +340,8 @@
             fastDone = !fastest;
             tester = TV.api.testLines(work, function () {
                 if (dead) return;
-                if (!picked && !lineChosenByUser) {
+                // 自动选最快已经挑好了(onFastest)就不再按延迟换:会把最快那条换回去,还会让等着换好再播的那次落空
+                if (!picked && !lineChosenByUser && !(fastest && fastDone)) {
                     var b = TV.api.bestLine(work);
                     if (b >= 0 && b !== lineIdx && work.lines[b].latency < 9000) { switchLine(b); }
                 }

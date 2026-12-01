@@ -7,7 +7,8 @@
 //  ② 在 vm 里装上真的 core.js + api.js(假 XHR / EventSource / localStorage):配置兜底、登录、扫码、退出、进度 / 历史 / 增量推送 / 拉取合并、
 //     收藏、分类浏览、首页排序、流式搜索、测速、直播
 //  ③ server.js 的 /api/tv/suggest:<tv-suggest-core> 那段解析 / 清洗函数(用录下来的接口回包),路由位置与 CRLF
-// 改 api.js,或改 index.html 里上面那几个函数后必跑。
+//  ④ 详情页 public/tv/detail.js(假 DOM + 假 TV):自动选最快挑的线路不被按延迟换回去、等着的开播不丢也不重复、换线后焦点放回选集
+// 改 api.js / detail.js,或改 index.html 里上面那几个函数后必跑。
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -919,6 +920,188 @@ console.log('③ server.js /api/tv/suggest');
     same(['qyn', ' 庆余年 ', '庆余年：第二季', 'a'.repeat(21), '<script>', '', null, ['x'], 'ABC123'].map(C.tvSugQuery), ['qyn', '庆余年', '庆余年第二季', '', '', '', '', '', 'ABC123'], '输入只认字母 / 数字 / 汉字,≤20 字(空格和常见标点先去掉)');
     ok(C.tvSugClean('<b>庆余年</b> 第二季 全集') === '庆余年 第二季' && C.tvSugClean('全集') === '全集', '清洗:去标签;整串都是"尾巴"时原样留着');
 }
+
+console.log('④ 详情页 detail.js:自动选最快 / 换线(假 DOM + 假 TV,测速结果由测试按顺序喂)');
+await (async () => {
+    // ---- 极简 DOM:够 detail.js 用(innerHTML 解析、class / 属性 / 后代选择器、closest、事件冒泡)----
+    const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+    const unesc = s => s.replace(/&(amp|lt|gt|quot|#39);/g, (m, k) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" })[k]);
+    const VOID = new Set(['img', 'br', 'input', 'hr']);
+    const comp = s => { const c = { tag: null, cls: [], at: [] }, re = /\.([-\w]+)|\[([-\w]+)(?:="([^"]*)")?\]|([a-zA-Z][a-zA-Z0-9]*)/g; let m; while ((m = re.exec(s))) { if (m[1]) c.cls.push(m[1]); else if (m[2]) c.at.push([m[2], m[3]]); else c.tag = m[4].toLowerCase(); } return c; };
+    const one = (el, c) => el.tagName !== '#text' && (!c.tag || el.tagName === c.tag) && c.cls.every(k => el.classList.contains(k)) && c.at.every(([k, v]) => v === undefined ? el.hasAttribute(k) : el.getAttribute(k) === v);
+    const matches = (el, sel) => {
+        const parts = sel.trim().split(/\s+/).map(comp);
+        if (!one(el, parts[parts.length - 1])) return false;
+        let x = el.parentNode;
+        for (let i = parts.length - 2; i >= 0; i--) { while (x && !one(x, parts[i])) x = x.parentNode; if (!x) return false; x = x.parentNode; }
+        return true;
+    };
+    class FEl {
+        constructor(tag, attrs, text) { this.tagName = tag; this.attrs = attrs || {}; this.kids = []; this.parentNode = null; this.ls = {}; this.style = {}; this.text = text || ''; }
+        get className() { return this.attrs.class || ''; }
+        set className(v) { this.attrs.class = String(v); }
+        get classList() {
+            const self = this, list = () => self.className.split(/\s+/).filter(Boolean);
+            return {
+                contains: c => list().includes(c),
+                add: c => { if (!list().includes(c)) self.className = list().concat(c).join(' '); },
+                remove: c => { self.className = list().filter(x => x !== c).join(' '); },
+                toggle: (c, on) => { if (on === undefined) on = !list().includes(c); self.className = list().filter(x => x !== c).concat(on ? [c] : []).join(' '); return on; }
+            };
+        }
+        getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; }
+        setAttribute(k, v) { this.attrs[k] = String(v); }
+        hasAttribute(k) { return this.getAttribute(k) != null; }
+        get firstChild() { return this.kids[0] || null; }
+        appendChild(c) { if (c.parentNode) c.parentNode.removeChild(c); c.parentNode = this; this.kids.push(c); return c; }
+        removeChild(c) { const i = this.kids.indexOf(c); if (i >= 0) this.kids.splice(i, 1); c.parentNode = null; return c; }
+        clear() { for (const c of this.kids) c.parentNode = null; this.kids = []; this.text = ''; }
+        set innerHTML(h) {
+            this.clear();
+            const re = /<\/([a-zA-Z0-9]+)\s*>|<([a-zA-Z0-9]+)((?:\s+[^\s=>/]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/g;
+            let cur = this, m;
+            while ((m = re.exec(String(h)))) {
+                if (m[1]) { if (cur !== this) cur = cur.parentNode; continue; }
+                if (m[5]) { cur.appendChild(new FEl('#text', null, unesc(m[5]))); continue; }
+                const attrs = {}, ar = /([^\s=>/]+)(?:="([^"]*)")?/g; let a;
+                while ((a = ar.exec(m[3] || ''))) attrs[a[1]] = a[2] == null ? '' : unesc(a[2]);
+                const el = cur.appendChild(new FEl(m[2].toLowerCase(), attrs));
+                if (!VOID.has(el.tagName) && !m[4]) cur = el;
+            }
+        }
+        set textContent(t) { this.clear(); this.text = String(t); }
+        get textContent() { return this.text + this.kids.map(c => c.textContent).join(''); }
+        contains(x) { for (; x; x = x.parentNode) if (x === this) return true; return false; }
+        addEventListener(ev, f) { (this.ls[ev] = this.ls[ev] || []).push(f); }
+        removeEventListener() { }
+        querySelectorAll(sel) { const out = [], walk = el => { for (const c of el.kids) { if (matches(c, sel)) out.push(c); walk(c); } }; walk(this); return out; }
+        querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+        closest(sel) { for (let x = this; x; x = x.parentNode) if (x.tagName !== '#text' && matches(x, sel)) return x; return null; }
+    }
+    const DET_JS = fs.readFileSync(path.join(ROOT, 'public/tv/detail.js'), 'utf8');
+    const mkEps = (n, pre) => (pre || []).concat(Array.from({ length: n }, (_, i) => '第' + (i + 1) + '集')).map(name => ({ name, url: 'u' }));
+    // lines:[{ name, eps, defer }];defer = 这条线路的集数要现拉(收藏 / 历史快照没带 vod_play_url),测试里 D.res(i) 才回来
+    const openDetail = (o) => {
+        const D = { goes: [], toasts: [], stack: [{ name: 'detail' }], clock: 0, seq: 0, timers: new Map(), res: {} };
+        const body = new FEl('body');
+        const fire = (el, type) => { const ev = { type, target: el }; for (let x = el; x; x = x.parentNode) (x.ls[type] || []).slice().forEach(f => f(ev)); };
+        let cur = null;
+        const work = { title: '测试剧', lines: o.lines.map((l, i) => ({ name: l.name, key: 'k' + i, test: 'direct', latency: 200 + i * 100, eps: l.defer ? null : l.eps })) };
+        work.lines.forEach((l, i) => { if (o.lines[i].defer) l._p = new Promise(r => { D.res[i] = () => { l.eps = o.lines[i].eps; r(l.eps); }; }); });
+        const TV = {
+            screen(name, f) { D.factory = f; },
+            el(html) { const d = new FEl('div'); d.innerHTML = String(html).replace(/^\s+/, ''); return d.firstChild; },
+            $: (sel, root) => (root || body).querySelector(sel),
+            $$: (sel, root) => (root || body).querySelectorAll(sel),
+            on(el, ev, fn) { el.addEventListener(ev, fn); return el; },
+            each(a, f) { for (let i = 0; i < (a ? a.length : 0); i++) f(a[i], i); },
+            esc: s => s == null ? '' : String(s).replace(/[&<>"']/g, c => ESC[c]),
+            fmtTime: t => String(t),
+            focus(el) { if (!el) return; cur = el; fire(el, 'tvfocus'); },
+            focused: () => (cur && body.contains(cur) ? cur : null),
+            focusFirst(root) { const els = root.querySelectorAll('.f'); if (!els.length) return false; TV.focus(els.find(e => e.hasAttribute('data-first')) || els.find(e => e.classList.contains('on')) || els[0]); return true; },
+            current: () => D.stack[D.stack.length - 1],
+            go(name, params) { D.goes.push({ name, line: params.line, ep: params.ep }); D.stack.push({ name }); },
+            toast(m) { D.toasts.push(m); },
+            layer(el, opt) { body.appendChild(el); return { close() { body.removeChild(el); if (opt && opt.onClose) opt.onClose(); } }; },
+            ui: { loading: t => '<div class="ld">' + TV.esc(t || '') + '</div>' },
+            api: {
+                lastWatch: () => null, isFav: () => false, orderLines() { }, getResume: () => 0,
+                matchEp: (line, name, fb) => { const i = (line.eps || []).findIndex(e => e.name === name); return i >= 0 ? i : fb; },
+                loadEps: (line) => line._p || Promise.resolve(line.eps || []),
+                autoFastest: () => true, bestLine: () => o.best, fastestLine: () => o.fastest,
+                // 测速缓存都在(1 小时内开过同站的片):testLines 当场回一次 onUpdate(null, false);onFastest / 测完由测试按顺序喂
+                testLines(w, onUpdate, opts) { D.onUpdate = onUpdate; D.topts = opts; if (o.warm) onUpdate(null, false); return { cancel() { } }; }
+            }
+        };
+        const later = (f, ms, every) => { const id = ++D.seq; D.timers.set(id, { f, at: D.clock + (+ms || 0), every }); return id; };
+        vm.runInNewContext(DET_JS, { window: { TV }, setTimeout: (f, ms) => later(f, ms, 0), setInterval: (f, ms) => later(f, ms, ms), clearTimeout: id => D.timers.delete(id), clearInterval: id => D.timers.delete(id) }, { filename: 'detail.js' });
+        const scr = D.factory(Object.assign({ work }, o.params || {}), {});
+        body.appendChild(scr.el);
+        if (!TV.focused()) TV.focusFirst(scr.el);
+        D.advance = async (ms) => {
+            const end = D.clock + ms;
+            for (; ;) {
+                let best = null, bid = 0;
+                for (const [id, t] of D.timers) if (t.at <= end && (!best || t.at < best.at)) { best = t; bid = id; }
+                if (!best) break;
+                D.clock = best.at;
+                if (best.every) best.at += best.every; else D.timers.delete(bid);
+                best.f();
+                await sleep(0);
+            }
+            D.clock = end;
+        };
+        Object.assign(D, { TV, body, el: scr.el, fire, work, $: sel => TV.$(sel, scr.el), lineBtn: () => TV.$('[data-act="lines"]', scr.el).textContent });
+        return D;
+    };
+    {
+        // #13:缓存都在 → testLines 先按延迟换到 B,接着 onFastest 换到最快的 C,最后的 onUpdate(null, true) 不能再按延迟换回 B;
+        //       C 的集数要现拉时,开播那次(autoplay 记下的)不能被换回去弄丢
+        const d = openDetail({ warm: true, best: 1, fastest: 2, params: { autoplay: true }, lines: [{ name: 'A', eps: mkEps(3) }, { name: 'B', eps: mkEps(3) }, { name: 'C', eps: mkEps(3), defer: true }] });
+        await sleep(0);
+        ok(/B/.test(d.lineBtn()) && d.toasts.includes('正在找最快的线路…') && !d.goes.length, '测完前:先按延迟换到 B(fastestLine 测不出来时的兜底),开播等测完', d.lineBtn());
+        d.topts.onFastest();
+        d.onUpdate(null, true);
+        await sleep(0);
+        d.res[2]();
+        await sleep(0); await sleep(0);
+        ok(/C/.test(d.lineBtn()), '自动选最快挑的 C 不被测完的那次 onUpdate 按延迟换回 B', d.lineBtn());
+        ok(d.toasts.includes('换到最快的线路「C」'), '提示换到最快的线路');
+        same(d.goes, [{ name: 'player', line: 2, ep: 0 }], '等着的那次开播没丢:C 的集数读完就在 C 上播');
+    }
+    {
+        // #14:集数格里挑着集时自动选最快晚到(冷缓存常 8~20 秒)→ 换线重画格子后焦点放回同一集,不丢焦点
+        const lines = [{ name: 'A', eps: mkEps(100) }, { name: 'C', eps: mkEps(100, ['预告']), defer: true }];
+        const d = openDetail({ best: 0, fastest: 1, lines });
+        await sleep(0);   // 首屏集数读完画格子
+        d.TV.focus(d.$('.dt-ranges .chip[data-r="2"]'));   // 移到 61-90 那块
+        const ep = d.$('.dt-grid .ep[data-ep="64"]');
+        ok(!!ep && ep.textContent === '65', '区间切到 61-90,格子里有第 65 集');
+        d.TV.focus(ep);
+        d.topts.onFastest();
+        ok(d.TV.focused() === null, '换线读集数时旧格子没了(焦点暂时没地方)');
+        d.res[1]();
+        await sleep(0); await sleep(0);
+        const f = d.TV.focused();
+        ok(/C/.test(d.lineBtn()) && !!f && f.getAttribute('data-ep') === '65' && f.textContent === '65', '读完:焦点回到新线路上同名的第 65 集(C 前面多一集预告,按集名对位),区间跟着切', f && [f.getAttribute('data-ep'), f.textContent]);
+        ok(!!d.$('.dt-ranges .chip.on[data-r="2"]'), '区间标签跟着亮在 61-90');
+        // 读集数的时候用户已经按方向键回到按钮行:不抢回来
+        const d2 = openDetail({ best: 0, fastest: 1, lines });
+        await sleep(0);   // 首屏集数读完画格子
+        d2.TV.focus(d2.$('.dt-grid .ep[data-ep="3"]'));
+        d2.topts.onFastest();
+        const play = d2.$('[data-act="play"]');
+        d2.TV.focus(play);
+        d2.res[1]();
+        await sleep(0); await sleep(0);
+        ok(!!d2.TV.focused() && d2.TV.focused().getAttribute('data-act') === 'play', '读集数时焦点已经挪到播放键:不抢回选集(按钮行重画后还在播放键)', d2.TV.focused() && d2.TV.focused().attrs);
+        // 焦点在区间标签上:回到亮着的那个区间标签
+        const d3 = openDetail({ best: 0, fastest: 1, lines });
+        await sleep(0);   // 首屏集数读完画格子
+        d3.TV.focus(d3.$('.dt-ranges .chip[data-r="1"]'));
+        d3.topts.onFastest();
+        d3.res[1]();
+        await sleep(0); await sleep(0);
+        const f3 = d3.TV.focused();
+        ok(!!f3 && f3.getAttribute('data-r') != null && f3.classList.contains('on'), '焦点在区间标签上:回到亮着的区间标签', f3 && f3.attrs);
+    }
+    {
+        // 等测完的时候自己挑了线路、直接播了:测完(或 15 秒到了)不能再开一个播放器
+        const d = openDetail({ best: 0, fastest: 0, params: { autoplay: true }, lines: [{ name: 'A', eps: mkEps(3) }, { name: 'B', eps: mkEps(3) }] });
+        ok(d.toasts.includes('正在找最快的线路…') && !d.goes.length, '开了自动选最快:先等测完');
+        d.fire(d.$('[data-act="lines"]'), 'tvok');
+        d.fire(d.TV.$('.lp-i[data-l="1"]', d.body), 'tvok');
+        await sleep(0);
+        d.fire(d.$('[data-act="play"]'), 'tvok');
+        await sleep(0);
+        same(d.goes, [{ name: 'player', line: 1, ep: 0 }], '自己挑了 B 按播放:直接在 B 上播');
+        d.topts.onFastest();
+        await d.advance(16000);
+        await sleep(0);
+        same(d.goes, [{ name: 'player', line: 1, ep: 0 }], '之后测完 / 等满 15 秒:不再开第二个播放器');
+    }
+})();
 
 console.log(fail ? `\nFAILED: ${pass} passed, ${fail} failed` : `\nALL PASSED: ${pass} passed, 0 failed`);
 process.exit(fail ? 1 : 0);

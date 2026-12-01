@@ -610,6 +610,27 @@ T('卡顿换线:实际拉分片连续 3 片跟不上码率 → 不等卡就换;�
     await settle(20);
     eq(e2.switches.length, 0, '有多档画质:不换(hls.js 会降档)');
 });
+T('卡顿换线:暂停着 / 在后台时 hls.js 还在攒缓冲,慢分片照记但不换线(换过去会替用户开播);接着放了下一片还慢再换', async () => {
+    const e = makeEnv({ api: { noteSpeed() { } } }); const w = mkWork();
+    e.P.open(e.video, e.opts({ work: w, lineIdx: 0, ep: 0 }));
+    await settle();
+    const h = e.lastHls();
+    h.trigger(EV.MANIFEST_PARSED, { levels: [{}] });
+    e.play(100, 2600);
+    const slowFrag = () => h.trigger(EV.FRAG_LOADED, { frag: { type: 'main', duration: 4, stats: { loaded: 1048576, loading: { start: 0, first: 100, end: 8100 } } } });
+    e.video.pause();   // 遥控器 OK 暂停
+    for (let i = 0; i < 4; i++) slowFrag();
+    await settle(20);
+    eq([e.switches.length, e.hls.length, e.video.paused], [0, 1, true], '暂停着连来 4 片慢的:不换线、不开播');
+    e.video.paused = false; e.doc.hidden = true;
+    slowFrag();
+    await settle(20);
+    eq([e.switches.length, e.hls.length], [0, 1], '在后台:不换');
+    e.doc.hidden = false;
+    slowFrag();
+    await settle(20);
+    eq(e.switches, [[1, '「线路A」太卡了,换到「线路B」', 0]], '回到前台、在放着,下一片还慢 → 换(暂停时记下的慢分片照样算)');
+});
 T('卡顿换线:没有别的本机测通、不慢、有这一集的线路 → 不换,接着放;最多换 2 次', async () => {
     const e = makeEnv(); const w = mkWork();
     w.lines[1].slow = true;   // B 这一小时测过视频慢;C 没有第1集
