@@ -209,6 +209,10 @@ function getClientIP(req) {
         req.socket?.remoteAddress ||
         '';
 }
+// 📶 各国视频测速共享(lib/seg-speed)要知道「这个请求真是经 Cloudflare 转来的吗」才敢认 CF-IPCountry。
+//   main 没有 v2b 那套按「这一跳是谁」认 IP 的逻辑(getClientIP 直接信头),认不出真假 —— 默认不按国家分(整个站一个池子,
+//   自己部署的站本来多半是同一地区的人在用);部署在 Cloudflare 后面、源站不让直连的,设 SEG_SPEED_TRUST_CF=1 按国家分
+function viaCloudflare(req) { return process.env.SEG_SPEED_TRUST_CF === '1' && !!(req && req.headers && req.headers['cf-connecting-ip']); }
 
 /**
  * HTML 转义：用于把不可信数据(如 TMDB 标题/简介)安全地插入服务端渲染的 HTML/属性，
@@ -901,6 +905,57 @@ app.use(compression({
 }));
 
 app.use(cors());
+// 📶 各国视频测速共享(lib/seg-speed):浏览器测到的各资源站视频速度 / 码率需要交上来,按国家汇总,同一国家第一次来的人打开剧就能直接挑最快的线路。
+//    只在内存(重启清空,样本本来 1 小时就过期);服务器【绝不】替客户端拉清单 / 测视频,只汇总交上来的数。不登录也能用(没登录的人一样要选线)。
+//    国家 = CF-IPCountry,只在请求真经 Cloudflare 转来时才认(viaCloudflare,同 getClientIP 的信任链),否则 / 没这个头(本机开发)一律 'XX'。
+//    上报者 = ipKey 加进程内随机盐的哈希(模块里做,原始 IP 不存);同一 IP 只占一票,至少 2 个不同 IP 报过的站才给出中位数。
+//    站名只收站点表里有的(60 秒刷新一次的 key 集合;读不出站点表时只靠格式校验)。
+//   GET  /api/seg-speed        → { country, ttl: 秒, minReporters, sites: { 站: { kbps, need, n } } }(no-store,按国家不同不能让 CDN 缓存)
+//   POST /api/seg-speed/report { items: [{ k: 站, kbps, need, src: 'probe'|'play' }] }(最多看前 60 条)→ 一律 204
+//    这两条注册在全局 JSON 解析和通用限流前面,各自单独按 ipKey 限次:读 120 次/分钟(超了 429),报 20 次/分钟(超了也 204、只是不记);
+//    上报 body 任何 Content-Type 都按文本读(sendBeacon 发 text/plain),≤ 16KB,写坏了 / 太大 → 不记、照样 204
+const SEG_SPEED_TTL_MS = 3600 * 1000, SEG_SPEED_MIN_REPORTERS = 2;
+let _segSiteKeys = null, _segSiteKeysAt = 0;
+function segSiteKnown(k) {
+    const t = Date.now();
+    if (!_segSiteKeys || t - _segSiteKeysAt > 60 * 1000) {
+        try { _segSiteKeys = new Set(allSites().map(s => s && s.key).filter(Boolean)); _segSiteKeysAt = t; }
+        catch (e) { if (!_segSiteKeys) return true; _segSiteKeysAt = t; }   // 站点表读不出来:有旧表用旧表,从没读到过就只靠格式校验
+    }
+    return _segSiteKeys.has(k);
+}
+let segSpeedLib = null, segSpeed = null;
+try {
+    segSpeedLib = require('./lib/seg-speed');
+    segSpeed = segSpeedLib.createSegSpeedStore({ ttlMs: SEG_SPEED_TTL_MS, minReporters: SEG_SPEED_MIN_REPORTERS, isSite: segSiteKnown });
+} catch (e) { segSpeedLib = segSpeed = null; console.warn('[SegSpeed] 模块加载失败,测速共享已停用(读接口回空表):', e.message); }
+const segCountry = (req) => (viaCloudflare(req) ? String(req.headers['cf-ipcountry'] || '') : '');
+const segSpeedReadLimiter = require('express-rate-limit')({
+    windowMs: 60 * 1000, max: 120, standardHeaders: false, legacyHeaders: false, keyGenerator: (req) => ipKey(req),
+    handler: (req, res) => { res.set('Cache-Control', 'no-store'); res.status(429).json({ error: 'rate' }); }
+});
+const segSpeedReportLimiter = require('express-rate-limit')({
+    windowMs: 60 * 1000, max: 20, standardHeaders: false, legacyHeaders: false, keyGenerator: (req) => ipKey(req),
+    handler: (req, res) => { res.set('Cache-Control', 'no-store'); res.status(204).end(); }
+});
+app.get('/api/seg-speed', segSpeedReadLimiter, (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const country = segSpeedLib ? segSpeedLib.normCountry(segCountry(req)) : 'XX';
+    let sites = {};
+    if (segSpeed) { try { sites = segSpeed.snapshot(country); } catch (e) { sites = {}; } }
+    res.json({ country, ttl: Math.round(SEG_SPEED_TTL_MS / 1000), minReporters: SEG_SPEED_MIN_REPORTERS, sites });
+});
+const segSpeedText = express.text({ type: () => true, limit: '16kb' });
+app.post('/api/seg-speed/report', segSpeedReportLimiter, (req, res, next) => segSpeedText(req, res, (err) => { if (err) req.body = null; next(); }), (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (segSpeed && typeof req.body === 'string' && req.body) {
+        try {
+            const b = JSON.parse(req.body);
+            if (b && Array.isArray(b.items)) segSpeed.report(segCountry(req), ipKey(req), b.items);
+        } catch (e) { /* 写坏了就不记 */ }
+    }
+    res.status(204).end();
+});
 app.use(bodyParser.json({ limit: '5mb' }));  // 增大限制以支持历史记录同步
 
 // ========== API 速率限制 ==========
