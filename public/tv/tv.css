@@ -272,6 +272,8 @@ img { border: 0; }
 .lp-ms b.spd-g, .chip small.spd-g { color: #86efac; opacity: 1; }
 .lp-ms b.spd-y, .chip small.spd-y { color: #fcd34d; opacity: 1; }
 .lp-ms b.spd-r, .chip small.spd-r { color: #f87171; opacity: 1; }
+/* 视频测不通(后台测速没拉下来):灰,不是红 —— 不算慢 */
+.lp-ms b.spd-na, .chip small.spd-na { color: #9a9aa3; opacity: 1; }
 .lp-bad { font-size: 1.25rem; color: #f87171; margin-left: 1rem; white-space: nowrap; }
 .lp-ck { font-size: 1.15rem; color: #ff6b6e; margin-left: 1rem; white-space: nowrap; }
 .lp-i.on { color: #ff6b6e; }

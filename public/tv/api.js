@@ -1794,6 +1794,7 @@
         lsSet(SEG_KEY, m);
     }
     function applySeg(l, r) {
+        l.segNa = false;
         if (!r) { l.segKBps = null; l.segNeed = null; l.slow = false; return; }
         l.segKBps = r.kbps;
         l.segNeed = r.need || SEG_NEED;
@@ -1860,10 +1861,12 @@
     // 一片的码率(KB/s):大小 / 时长;拿不到按 250
     function segNeed(total, dur) { return (total > 50 * 1024 && dur >= 1 && dur <= 30) ? Math.max(80, Math.min(1500, total / 1024 / dur)) : SEG_NEED; }
     // 拉一片的开头,算首字节之后的速度(KB/s);total = 这一片多大(len = 清单里 EXT-X-BYTERANGE 的长度,没有就用 Content-Length,拿不到 0)。
-    //   结论明显了(segVerdict)就提前停。网络错 / 4xx / 被叫停 → null(不知道,不算慢);4 秒连 32KB 都没到 → 按总时间算(很慢)
-    function segSlice(url, alive, dur, len) {
+    //   结论明显了(segVerdict)就提前停。网络错 / 4xx / 被叫停 → null(不知道,不算慢);4 秒连 32KB 都没到 → 按总时间算(很慢)。
+    //   bg(播放时后台测,见 api.segBackground):最多拉 bg.cap 字节;bg.keep() 不过(缓冲不够 / 拖动 / 切后台)马上停、没结论;拉了多少记进 bg.bytes;
+    //   结果带上 share = 拉的这段时间里播放器也在拉分片的时间占比(bg.busy() 是它累计拉了多少毫秒)
+    function segSlice(url, alive, dur, len, bg) {
         return new Promise(function (resolve) {
-            var x = new XMLHttpRequest(), t0 = now(), t1 = 0, b1 = 0, tl = 0, bl = 0, total = len || 0, done = false, tick = 0;
+            var x = new XMLHttpRequest(), t0 = now(), t1 = 0, b1 = 0, tl = 0, bl = 0, total = len || 0, done = false, tick = 0, CAP = bg ? bg.cap : SEG_CAP, b0 = bg ? bg.busy() : 0;
             function note(e) {
                 var t = now(), n = e && e.loaded || 0;
                 if (!t1) { t1 = t; b1 = n; }
@@ -1874,12 +1877,14 @@
                 if (done) return;
                 done = true; clearInterval(tick);
                 try { x.onprogress = x.onload = x.onerror = null; x.abort(); } catch (e) { }
+                if (bg) bg.bytes += bl;
                 if (!ok) { resolve(null); return; }
                 var kbps;
                 if (bl < 32 * 1024) kbps = bl / 1024 / (Math.max(now() - t0, 1) / 1000);
                 else if (tl - t1 < 50) kbps = bl / 1024 / (Math.max(tl - t0, 50) / 1000);   // 一下子全到了:从发请求算起(含首字节等待),给真数字
                 else kbps = (bl - b1) / 1024 / ((tl - t1) / 1000);
-                resolve({ kbps: Math.round(kbps), total: total });
+                // burst:后台测拉满 bg.cap 时首字节后还不到 50ms —— 算的含首字节等待、偏低(segProbe 据此:够不上码率就算没结论)
+                resolve({ kbps: Math.round(kbps), total: total, burst: !!bg && bl >= CAP && tl - t1 < 50, share: bg ? Math.max(0, (bg.busy() - b0) / Math.max(now() - t0, 1)) : 0 });
             }
             function bad() { return x.status && (x.status < 200 || x.status >= 300); }
             try {
@@ -1891,11 +1896,11 @@
             x.onprogress = function (e) {
                 if (bad()) { fin(false); return; }
                 note(e);
-                if (bl >= SEG_CAP || (tl - t1 >= 50 && ((bl >= SEG_BYTES && bl - b1 >= 128 * 1024) || segVerdict(bl - b1, tl - t1, segNeed(total, dur))))) fin(true);
+                if (bl >= CAP || (tl - t1 >= 50 && ((bl >= SEG_BYTES && bl - b1 >= 128 * 1024) || segVerdict(bl - b1, tl - t1, segNeed(total, dur))))) fin(true);
             };
             x.onload = function (e) { if (bad()) { fin(false); return; } note(e); fin(true); };
             x.onerror = function () { fin(false); };
-            tick = setInterval(function () { if (!alive()) fin(false); else if (now() - t0 >= SEG_MS) fin(true); }, 200);
+            tick = setInterval(function () { if (!alive() || (bg && !bg.keep())) fin(false); else if (now() - t0 >= SEG_MS) fin(true); }, 200);
             try { x.send(); } catch (e) { fin(false); }
         });
     }
@@ -1907,8 +1912,10 @@
         segQ = p.then(null, function () { });
         return p;
     }
-    // 一条线路:第一集的清单(要代理的走代理,主清单跟到码率最高的子清单)→ 中间一片 → 拉开头。分片和播放时同一条路(https 页上的 http 分片经 worker)
-    function segProbe(l, alive) {
+    // 一条线路:第一集的清单(要代理的走代理,主清单跟到码率最高的子清单)→ 中间一片 → 拉开头。分片和播放时同一条路(https 页上的 http 分片经 worker)。
+    //   bg(播放时后台测,见 api.segBackground):不为它去问服务器要详情;轮到拉分片时先等 bg.go()(播放器没在拉、缓冲够),拉着时让着播放(segSlice)
+    function segProbe(l, alive, bg) {
+        if (bg && !l.playUrl) return Promise.resolve(null);
         var p = l.playUrl ? Promise.resolve(l.playUrl) : detailOf(l).then(function (v) { return v ? String(v.vod_play_url || '') : ''; });
         return p.then(function (pu) {
             var ep = pickRoad(pu || '').split('#')[0].split('$'), u = ep.length > 1 ? ep[1] : ep[0];
@@ -1917,17 +1924,23 @@
             var px = api.proxy(), https = false;
             try { https = location.protocol === 'https:'; } catch (e) { }
             return TV.http(first, { raw: true, noAuth: true, timeout: 5000 }).then(function (t) {
+                if (bg) bg.bytes += String(t || '').length;
                 if (!alive()) return null;
                 if (!/#EXT-X-STREAM-INF/i.test(t)) return midSeg(t, first);
                 base = topVariant(t, first);
-                return base ? TV.http(base, { raw: true, noAuth: true, timeout: 5000 }).then(function (t2) { return midSeg(t2, base); }) : null;
+                return base ? TV.http(base, { raw: true, noAuth: true, timeout: 5000 }).then(function (t2) { if (bg) bg.bytes += String(t2 || '').length; return midSeg(t2, base); }) : null;
             }).then(function (seg) {
                 if (!seg || !alive()) return null;
                 var su = seg.url;
                 if (https && /^http:\/\//i.test(su)) { if (!px) return null; su = px + '/?nofilter=1&url=' + enc(su); }
-                return segTurn(alive, function () { return segSlice(su, alive, seg.dur, seg.len); }).then(function (r) {
+                return segTurn(alive, function () {
+                    if (!bg) return segSlice(su, alive, seg.dur, seg.len);
+                    return bg.go().then(function (ok) { return ok && alive() ? segSlice(su, alive, seg.dur, seg.len, bg) : null; });
+                }).then(function (r) {
                     if (!r || !alive()) return null;
-                    return { kbps: r.kbps, need: Math.round(segNeed(r.total, seg.dur)) };
+                    var need = Math.round(segNeed(r.total, seg.dur));
+                    if (r.burst && r.kbps < need * 1.3) { if (bg) bg.vague = true; return null; }   // 和网页版同一条:后台测拉满 768KB 太快、算偏低,够不上码率就算没结论
+                    return bg ? { kbps: r.kbps, need: need, share: r.share } : { kbps: r.kbps, need: need };
                 });
             });
         }).then(null, function () { return null; });
@@ -1964,6 +1977,94 @@
     }
     P.segRun = segRun;
     P.segProbe = segProbe;
+    // ---------- 放起来以后在后台测其余线路的视频速度(和网页版 _segBgTick 同一套) ----------
+    //   播放器线路面板上每条都显示速度(和延迟一样)。不抢正在放的视频的带宽(规则见 play.js segBgGate / segBgKeep,和网页版同一条):
+    //   放稳 8 秒、前面缓冲 ≥ 20 秒、播放器两片之间停着才开始拉,一次只拉一条(segTurn 排队)、每条最多 768KB;缓冲掉到 8 秒以下 / 拖动 /
+    //   切后台就停下让给播放;拉的时候播放器也拉了不少分片(量出来偏低)又量出「慢」的这回不算(segBgTrust)—— 这两种这条稍后再测(最多试 3 回)。按线路面板的顺序测本机测通的(直连 / 代理),在播的那条不测(o.skip;它的速度按实际拉的分片记);
+    //   1 小时内测过的不重测(donggua_seg_speed,网页和电视共用);不知道片源地址的不测(不为测速去问服务器要详情);
+    //   每个播放页最多 20MB、这个页面最多 40MB,省流量模式 / 2G 不测。测不出来的(网络错 / 4xx / 超时)什么都不标,不算慢。
+    //   o.gate(warmOnly) / o.keep() / o.busy():播放器那边的判断(play.js session.bgGate / bgKeep / bgBusy);o.onLine(l):测出(或从缓存套上)一条。返回 { stop() }
+    var segBgUsed = 0;
+    function segBackground(lines, o) {
+        var PP = (TV.play && TV.play._pure) || {}, K = PP.SEGBG || null, trust = PP.segBgTrust || function (r) { return !!r; };
+        var dead = false, done = false, t0 = 0, warm = false, busy = false, nextT = 0, bytes = 0, tries = {}, fails = {}, later = {}, out = {}, ok = 0, bad = 0, timer = 0;
+        if (!K || !o || !o.gate || !o.keep) return { stop: function () { } };
+        function saving() { try { var c = navigator.connection; return !!(c && (c.saveData || /2g/.test(c.effectiveType || ''))); } catch (e) { return false; } }
+        function applyAll(k, r) { TV.each(lines, function (x) { if (x.key === k) applySeg(x, r); }); }
+        function note(l) { if (o.onLine) { try { o.onLine(l); } catch (e) { log('segBg onLine', e); } } }
+        // 下一条要测的(上回没测成的排到最后)
+        function next() {
+            var defer = null;
+            for (var i = 0; i < lines.length; i++) {
+                var l = lines[i], k = l && l.key;
+                if (!k || out['$' + k] || (o.skip && o.skip(l))) continue;
+                if (l.kz || l.kzMismatch || !(l.test === 'direct' || l.test === 'proxy') || !(typeof l.latency === 'number' && l.latency < 9000)) continue;
+                if (typeof l.segKBps === 'number') { out['$' + k] = 1; continue; }
+                var c = segGet(k);
+                if (c) { out['$' + k] = 1; applyAll(k, c); note(l); continue; }
+                if (!l.playUrl) { out['$' + k] = 1; continue; }
+                if (later['$' + k]) { if (!defer) defer = l; continue; }
+                return l;
+            }
+            return defer;
+        }
+        function finish(why) { done = true; clearInterval(timer); if (why) log(why); }
+        function one(l) {
+            var k = l.key, n = (tries['$' + k] || 0) + 1;
+            tries['$' + k] = n;
+            var bg = { cap: K.CAP, bytes: 0, yielded: false };
+            bg.keep = function () { var y = !dead && o.keep(); if (!y) bg.yielded = true; return y; };
+            bg.busy = function () { return o.busy ? o.busy() || 0 : 0; };
+            // 清单拉完要拉分片了:播放器这会儿要是在拉,等它拉完(最多 6 秒,不行这条稍后再测)
+            bg.go = function () {
+                return new Promise(function (resolve) {
+                    var i = 0;
+                    (function poll() {
+                        if (dead) { resolve(false); return; }
+                        if (o.gate()) { bg.yielded = false; resolve(true); return; }
+                        bg.yielded = true;
+                        if (++i >= 24) { resolve(false); return; }
+                        setTimeout(poll, 250);
+                    })();
+                });
+            };
+            return segProbe(l, function () { return !dead; }, bg).then(function (r) {
+                bytes += bg.bytes; segBgUsed += bg.bytes;
+                if (dead) return;
+                if (r && !trust(r)) { r = null; bg.yielded = true; }   // 播放器同时拉了不少、量出来偏低的「慢」:这回不算
+                if (r) { r = { kbps: r.kbps, need: r.need }; segSet(k, r); out['$' + k] = 1; ok++; applyAll(k, r); note(l); return; }
+                // 没测成(和网页版同一条):让给播放了、或第一次真没拉下来(可能是一时的网络问题)→ 排到最后稍后再测(每条最多试 3 回)
+                var real = !bg.yielded && !bg.vague, nf = (fails['$' + k] || 0) + (real ? 1 : 0);
+                fails['$' + k] = nf;
+                if (n < K.TRIES && (bg.yielded || (real && nf < 2))) { later['$' + k] = 1; return; }
+                out['$' + k] = 1; bad++;
+                // 两回都真没拉下来(清单 / 分片打不开、出错、超时)才标「视频测不通」;一直在让播放、或快得量不准的,什么都不标
+                if (real && nf >= 2) { TV.each(lines, function (x) { if (x.key === k && typeof x.segKBps !== 'number') x.segNa = true; }); note(l); }
+            });
+        }
+        function tick() {
+            if (dead || done || busy || now() < nextT) return;
+            if (saving()) { t0 = 0; return; }
+            if (!warm) {
+                // 先放稳 8 秒(这时不管播放器在不在拉分片:起播后它一直在攒缓冲)
+                if (!o.gate(true)) { t0 = 0; return; }
+                if (!t0) { t0 = now(); return; }
+                if (now() - t0 < K.WARM) return;
+                warm = true;
+            }
+            if (!o.gate()) return;
+            if (bytes >= K.NAV_BYTES || segBgUsed >= K.PAGE_BYTES) { finish('视频测速:后台测速到流量上限,不再测'); return; }
+            var l = next();
+            if (!l) { finish((ok || bad) ? '视频测速:后台测完,测出 ' + ok + ' 条,没测出 ' + bad + ' 条' : ''); return; }
+            busy = true;
+            var fin = function () { busy = false; nextT = now() + 300; };
+            one(l).then(fin, fin);
+        }
+        timer = setInterval(tick, 500);
+        return { stop: function () { dead = true; clearInterval(timer); } };
+    }
+    api.segBackground = segBackground;
+    P.segBackground = segBackground;
     // 「自动选最快」开着时代替 segRun(和网页版 _segFastest 同一套):排在前面的 6 条本机测通线路(直连 / 代理、<3s,按换线顺序)
     //   都测视频(一次 2 条,1 小时内测过的直接用),不在中途停。分片排队一条条拉,6 条全测可能要十几秒:
     //   8 秒到了就不再开新的、也不等还在测的(按已经测出来的挑;它们测完照样记下,离开详情页就停)

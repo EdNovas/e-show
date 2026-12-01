@@ -359,7 +359,7 @@ function tvEnv(ls) {
     ok(/TV\.api\.hdLocked\(l\) \? '<span class="tg vip">会员<\/span>'/.test(det), '详情页线路面板:标「会员」');
     ok(/if \(TV\.api\.hdLocked && TV\.api\.hdLocked\(work\.lines\[lineIdx\]\)\) \{/.test(det) && det.indexOf('TV.api.hdLocked(work.lines[lineIdx])') < det.indexOf('var fromHistory'), '详情页起始线路:落在 2K/4K 上就换成第一条不是 2K/4K 的(在判定 fromHistory 之前)');
     ok(/function switchLine\(i\) \{\s*\n[^\n]*\n\s*if \(hdLocked\(work\.lines\[i\]\)\) \{ if \(TV\.hdAsk\) TV\.hdAsk\(/.test(ply), '播放器换线(控制栏 / 失败框)入口先过 hdLocked');
-    ok(/\(hdLocked\(l\) \? '<span class="tg vip">会员<\/span>' : ''\) \+ '<\/div>';/.test(ply) && /hdLocked\(l\) \? '会员' : ''/.test(ply), '播放器控制栏线路 / 失败框标「会员」');
+    ok(/\(hdLocked\(l\) \? '<span class="tg vip">会员<\/span>' : ''\);/.test(ply) && /data-line="' \+ i \+ '">' \+ lineChip\(l\) \+ '<\/div>'/.test(ply) && /hdLocked\(l\) \? '会员' : ''/.test(ply), '播放器控制栏线路 / 失败框标「会员」');
     ok(/\.chip \.tg\.vip \{/.test(css) && /\.lp-n \.tg\.vip \{/.test(css), 'tv.css 有 .tg.vip');
 }
 
