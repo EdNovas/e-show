@@ -6,7 +6,7 @@
 //  ③ 和电视版 public/tv/play.js stallStep 同一套规则:同一批场景两边结果逐条相同(改一处两处同步)
 //  ④ 接线:switchSource 起看门狗、hls FRAG_LOADED 挂 _stallFrag、换线前存进度、最多换 2 次、候选不含视频慢 / 没这一集的
 //  ⑦ 网页 _stall* 在沙箱里真跑:继续观看走 play() 也起看门狗、暂停 / 后台不按慢片换、换线接着确切位置(开头 1 分钟 / 结尾 2 分钟)、
-//     换源等详情时不记不换、离线副本不记速度
+//     换源等详情时不记不换、离线副本不记速度;OfflineLoader 从本地库给的片(没缓存完 / 下载失败留下的分段)也不记
 // 改卡顿判定、hls 配置、换源逻辑后必跑。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -213,6 +213,7 @@ console.log('⑦ 卡顿换线回归(网页 _stall* 在沙箱里真跑)');
     // 慢片:400KB / 8 秒 = 50K/s,码率 100K/s;离线副本:本地库一下子给齐(30ms 下限 → 3 万多 K/s)
     const slowD = () => ({ frag: { type: 'main', duration: 4, stats: { loaded: 400 * 1024, loading: { start: 0, first: 100, end: 8100 } } } });
     const offD = () => ({ frag: { type: 'main', duration: 4, stats: { loaded: 1048576, loading: { start: 5, first: 5, end: 5 } } } });
+    const fastD = () => ({ frag: { type: 'main', duration: 4, stats: { loaded: 1048576, loading: { start: 10, first: 60, end: 560 } } } });   // 走网络:1MB 半秒到(2048K/s)
     const feed = (app, h, n, d) => { for (let i = 0; i < n; i++) app._stallFrag(h, (d || slowD)()); };
     const setDp = (h, v) => { box.dp = { plugins: { hls: h }, video: v || mkVid() }; return box.dp.video; };
 
@@ -288,7 +289,7 @@ console.log('⑦ 卡顿换线回归(网页 _stall* 在沙箱里真跑)');
         feed(app, h, 3);
         eq([app.switched, app.segs], [[], []], 'hls 是 A 建的、当前线路已是 B(详情没拉到还挂着 A):不记不换');
     }
-    { const h = { _dgSrc: 'a' }; setDp(h); const app = mkApp({ _stallS: { key: 'k', st: W.stallNew(), startedAt: 0 } }); feed(app, h, 3, offD); eq(app.segs, ['a'], '自己线路的前 3 片照常记速度'); }
+    { const h = { _dgSrc: 'a' }; setDp(h); const app = mkApp({ _stallS: { key: 'k', st: W.stallNew(), startedAt: 0 } }); feed(app, h, 3, fastD); eq(app.segs, ['a'], '自己线路的前 3 片照常记速度'); }
     ok(/h\._dgSrc = \(this\.currentSource && this\.currentSource\.site_key\) \|\| '';\n\s*if \(Hls\.Events\.FRAG_LOADED\) h\.on\(/.test(HTML), '每个 hls 实例挂 FRAG_LOADED 时记下是哪条线路建的');
 
     // #5 在线播放但本集走离线副本(分片从本地库取,速度假得离谱):不记成线路视频速度、不按卡顿换线
@@ -300,6 +301,31 @@ console.log('⑦ 卡顿换线回归(网页 _stall* 在沙箱里真跑)');
         feed(app, h, 3); eq(app.switched, [], '离线副本:不按分片速度换线');
         app._stallS = null; app._stallTick(); eq(app._stallS, null, '离线副本:卡顿看门狗不管(换线了也还是放它)');
         app._activeOffCached = false; app._stallTick(); ok(!!(app._stallS && app._stallS.startedAt), '在线播放:看门狗照常起算');
+    }
+
+    // #6 没缓存完 / 下载失败留下的分段(没写 episodes 记录 → _activeOffCached 是 false)、没认成离线副本的集:
+    //    OfflineLoader 照样从本地库给片(start = first = end)→ 真跑 OfflineLoader,拿它给的 stats 喂 _stallFrag,也不能记成线路速度
+    {
+        const bm = /\n        function buildOfflineHlsConfig\(\) \{\n[\s\S]*?\n        \}\n/.exec(HTML);
+        ok(!!bm, '抽得出 buildOfflineHlsConfig');
+        class Base {
+            constructor() { this.stats = { loading: { start: 0, first: 0, end: 0 }, loaded: 0, total: 0 }; }
+            load(ctx, cfg, cb) { const s = this.stats; s.loading = { start: 10, first: 60, end: 560 }; s.loaded = s.total = 1048576; cb.onSuccess({ url: ctx.url, data: new ArrayBuffer(8) }, s, ctx, null); }
+            destroy() { } abort() { }
+        }
+        const idb = { 'seg/1.ts': { key: 'seg/1.ts', data: new ArrayBuffer(8), size: 1048576 } };   // 下载失败那次留下的一段
+        const lb = { Hls: { DefaultConfig: { loader: Base } }, offlineDB: { get: (store, k) => Promise.resolve(idb[k] || null) }, offlineKey: u => u, _navSeq: 1, performance: { now: () => 5 }, console };
+        lb.window = lb;
+        const cfg = bm ? vm.runInNewContext(bm[0] + '\n;buildOfflineHlsConfig();', lb) : {};
+        const load = (url) => new Promise(res => { try { new cfg.loader({}).load({ url, responseType: 'arraybuffer' }, {}, { onSuccess: (r, st) => res(st), onError: () => res(null) }); } catch (e) { res(null); } });
+        const hit = await load('seg/1.ts'), miss = await load('seg/2.ts');
+        ok(!!(hit && hit._dgIdb && hit.loading.end === hit.loading.start) && !!(miss && !miss._dgIdb), 'OfflineLoader:本地库命中的分片 stats 打上 _dgIdb,走网络的不打', { hit, miss });
+        const h = { _dgSrc: 'a' }; setDp(h);
+        const app = mkApp({ _stallS: playing(), _activeOffCached: false });
+        feed(app, h, 3, () => ({ frag: { type: 'main', duration: 4, stats: hit } }));
+        eq([app.segs, h._dgFrags], [[], undefined], '不是离线副本、片却从本地库来:前 3 片不记成线路视频速度(不然 1 小时里一直显示 3 万多 K/s、清掉慢标记、自动选最快总挑它)');
+        feed(app, h, 3, () => ({ frag: { type: 'main', duration: 4, stats: miss } }));
+        eq([app.segs, app.switched], [['a'], []], '本地库的片不占名额:接着走网络的 3 片照常记速度');
     }
 }
 
