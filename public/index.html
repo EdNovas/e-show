@@ -10983,11 +10983,11 @@ try {
                                 {{ refreshingSources ? '刷新中...' : '刷新线路' }}
                             </span>
                             <!-- 🚀 自动选最快线路(默认关,登录了随账号记住):开着时起播前先测几条线路的视频速度,挑最快的再播,起播会慢几秒 -->
-                            <span v-if="!previewLocked" @click="toggleAutoFastest" role="switch" :aria-checked="_fastOn() ? 'true' : 'false'"
+                            <span v-if="!previewLocked" @click="toggleAutoFastest" role="switch" :aria-checked="autoFastOn() ? 'true' : 'false'"
                                 :title="(dgAnon || (trial && trial.on)) ? '会员功能：登录后打开剧时自动测各线路的视频速度，挑最快的播' : (autoFastest ? '已开：打开剧时先测几条线路的视频速度，挑最快的再播。点一下关掉' : '打开后：打开剧时先测几条线路的视频速度，挑最快的再播。登录了会随账号记住')"
                                 style="margin-left: 6px; font-size: 12px; font-weight: normal; cursor: pointer; padding: 2px 8px; border-radius: calc(4px * var(--radius-k)); border: 1px solid var(--line-3); transition: all 0.2s;"
-                                :style="{ color: _fastOn() ? 'var(--success)' : 'var(--text-8)', borderColor: _fastOn() ? 'var(--success)' : 'var(--line-3)' }">
-                                <i class="fas fa-rocket" style="margin-right: 4px;"></i>{{ _fastOn() ? '自动选最快 · 开' : ((dgAnon || (trial && trial.on)) ? '自动选最快 · 会员' : '自动选最快') }}
+                                :style="{ color: autoFastOn() ? 'var(--success)' : 'var(--text-8)', borderColor: autoFastOn() ? 'var(--success)' : 'var(--line-3)' }">
+                                <i class="fas fa-rocket" style="margin-right: 4px;"></i>{{ autoFastOn() ? '自动选最快 · 开' : ((dgAnon || (trial && trial.on)) ? '自动选最快 · 会员' : '自动选最快') }}
                             </span>
                         </div>
 
@@ -21218,6 +21218,7 @@ try {
                             latency: s.latency || 500
                         }));
 
+                        try { this._segSharedLoad(); } catch (e) { }
                         // 🎞️ 1 小时内的视频测速套上(和 openDetail 一样):线路面板马上有速度,自动选最快也按它挑
                         sourcesWithKey.forEach(s => this._segApply(s, this._isKzSource(s) ? null : this._segGet(s.site_key)));
                         // 设置 currentGroup（确保 sources 有正确的 site_key）
@@ -21240,7 +21241,7 @@ try {
                             }
                         }
                         // 🚀 开着自动选最快(会员):1 小时内测过视频速度的线路里挑最快的(没测过的不知道快不快,照旧接着上次那条)
-                        if (this._fastOn()) {
+                        if (this.autoFastOn()) {
                             const f = this._autoPick(sourcesWithKey, 2, 3000);
                             if (f && this._segSp(f) !== null && f !== bestSource) { console.log('[观看历史] 自动选最快:换到', f.site_name, this.srcSpeedText(f)); bestSource = f; }
                         }
@@ -21835,6 +21836,7 @@ try {
                 //   片名里没有这些词,当片名搜只会搜出一堆不相干的
                 submitSearch(explicit) {
                     if (explicit) clearTimeout(this.searchTimer);   // 回车之后,停顿自动搜别再跑一遍
+                    try { this._segSharedLoad(); } catch (e) { }   // 🌏 搜完多半要打开剧:先把同地区的视频测速拉来
                     const b = this.browse;
                     const p = DgCatalog.fromSearch(this.keyword);
                     if (!p) {
@@ -22536,7 +22538,7 @@ try {
                     if (rr) parts.push('分辨率 ' + rr.w + '×' + rr.h + (rr.from === 'play' ? '（播放实测）' : '（片源清单）'));
                     // 🎞️ 小字里的 ms 是打开清单的延迟,后面那个是这一小时实测的视频下载速度
                     const sp = this.srcSpeedText(s);
-                    if (sp) parts.push('视频下载速度 ' + sp + '（这一小时实测）' + (s._slow ? '：跟不上这条线路的画质，可能会卡' : ''));
+                    if (sp) parts.push('视频下载速度 ' + sp + (s._segShared ? '（同一地区的用户这一小时实测，你这里还没测）' : '（这一小时实测）') + (s._slow ? '：跟不上这条线路的画质，可能会卡' : ''));
                     else if (s._segNa) parts.push('视频测不通：这次没能从这条线路下载到视频（地址打不开或出错），换到它可能放不了；点「刷新线路」会重测');
                     const longSec = this.srcLongSec(s);
                     if (longSec) {
@@ -26404,6 +26406,7 @@ try {
                 },
                 async openDetail(group) {
                     try { window.dgLoadPlayerLibs().catch(() => { }); } catch (e) { }   // 🧩 播放器库现在就开始下(和测速并行;play() 会等它)
+                    try { this._segSharedLoad(); } catch (e) { }   // 🌏 同地区的视频测速(10 分钟内拉过就不再拉)
                     // 🧩 这张卡可能不全(见 _srcFill):不是按它自己的片名搜出来的,或者搜索还没到齐 → 测速开始后在后台按片名补齐线路
                     const fillWanted = !!(group && group.name && !group._isLive && !group._offlineCtx &&
                         (String(group.name).trim() !== String(this.keyword || '').trim() || this._evtSource));
@@ -26457,7 +26460,7 @@ try {
                         let final = pick;
                         const getS = () => this.currentGroup && this.currentGroup.sources;
                         // 🚀 开了「自动选最快」:同一档里没测过、可能更快的线路都测(最多 6 条);没开:只测挑出来的那条(没测过时)
-                        const fastest = this._fastOn();
+                        const fastest = this.autoFastOn();
                         // ⏳ 闸在等:播放器上接着盖「正在加载」(测延迟已完、还没 switchSource 时别黑着)。标志记在这次打开名下:
                         //   旧剧的闸晚收尾不清新剧的;新剧没接手(关了详情页)就自己清
                         this._pickNav = _openSeq; this.autoPicking = true; this.fastestPicking = fastest;
@@ -26470,7 +26473,7 @@ try {
                     };
 
                     // 🎯 上次手动选的线路(没开自动选最快时):这部剧有这个站、本机测得通 → 先用它(它还在测就等它一会儿,最多 2.5 秒)
-                    const prefK = this._fastOn() ? '' : this._prefSiteGet();
+                    const prefK = this.autoFastOn() ? '' : this._prefSiteGet();
                     // 检查是否可以提前返回 - 优先用户端测速结果(规则见 _earlyPick;广告分级只在同一可达档内挑,绝不越档)
                     const checkEarlyReturn = () => {
                         if (_openSeq !== _navSeq) return;  // 🧭 已切换到别的剧，停止自动选源
@@ -28063,15 +28066,56 @@ try {
                 //   红牛 / 金鹰 / 艾旦的清单在国内、分片在美国,只测清单会把它们排第一,晚高峰视频跨太平洋就卡。
                 //   拉清单中间那片(开头结尾常是贴片)的开头:512KB 上下(最多 4MB)、≤3 秒,只算首字节之后的速度;
                 //   跟不上 = 速度 < 这一片的码率 × 1.3(拿不到大小按 250KB/s)。按站存 1 小时:晚高峰要重测,白天的结果不算数。
+                //   🌏 本机这一小时没测过的站:用同一国家别的用户这一小时测的(服务器按国家取中位数,见 lib/seg-speed;_segSharedLoad 拉的)。
+                //   这种带 shared:true,套到线路上记 _segShared —— 后台测速照样会在本机量一次(量出来就换成本机的)
                 _segGet(siteKey) {
                     if (!siteKey) return null;
                     try {
                         const r = (JSON.parse(localStorage.getItem('donggua_seg_speed') || '{}') || {})[siteKey];
                         // kbps ≥ 99999 = 旧版「一下子全到、测不出具体数」的记号:不认,重测出真数字
-                        return (r && typeof r.kbps === 'number' && r.kbps < 99999 && Date.now() - (r.ts || 0) < 3600 * 1000) ? r : null;
-                    } catch (e) { return null; }
+                        if (r && typeof r.kbps === 'number' && r.kbps < 99999 && Date.now() - (r.ts || 0) < 3600 * 1000) return r;
+                    } catch (e) { }
+                    const S = this._segShared, x = (S && S.sites && Object.prototype.hasOwnProperty.call(S.sites, siteKey)) ? S.sites[siteKey] : null;
+                    return (x && typeof x.kbps === 'number' && Date.now() - (S.at || 0) < 3600 * 1000) ? { kbps: x.kbps, need: x.need || 250, ts: S.at, shared: true, n: x.n || 0 } : null;
                 },
-                _segSet(siteKey, r) {
+                // 🌏 拉同一国家这一小时的视频测速(GET /api/seg-speed,国家看 Cloudflare 的 cf-ipcountry,不查 IP):页面开着每 10 分钟最多一次。
+                //   第一次来的人打开剧就有各条线路的速度,不用先测 ~2 秒。拿不到(没这个接口 / 断网)不碍事,照常本机测
+                _segSharedLoad() {
+                    const S = this._segShared;
+                    if (S && (S.loading || Date.now() - (S.at || 0) < 600000)) return;
+                    this._segShared = Object.assign({ sites: {} }, S || {}, { loading: true });
+                    const done = (j) => {
+                        const ok = !!(j && j.sites && typeof j.sites === 'object');
+                        this._segShared = ok ? { at: Date.now(), country: String(j.country || ''), sites: j.sites, loading: false } : Object.assign({}, this._segShared, { loading: false, at: Date.now() });
+                        // 晚到的:套到这部剧还没有速度的线路上(起播前的选线按速度挑)
+                        if (!ok) return;
+                        ((this.currentGroup && !this.currentGroup._isLive && this.currentGroup.sources) || []).forEach(s => {
+                            if (typeof s._segKBps === 'number' || this._isKzSource(s)) return;
+                            const r = this._segGet(s.site_key);
+                            if (r) this._segApply(s, r);
+                        });
+                    };
+                    fetch('/api/seg-speed', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(done, () => done(null));
+                },
+                // 本机实测的(探测 / 播放器拉的整片)交给服务器汇总:攒 8 秒一起发。从服务器拿来的不交(不然旧数字自己喂自己)
+                _segReport(k, r, src) {
+                    if (!k || !r || !(r.kbps > 0) || r.kbps >= 99999 || r.shared) return;
+                    const Q = this._segRepQ || (this._segRepQ = []);
+                    Q.push({ k, kbps: Math.round(r.kbps), need: Math.round(r.need || 250), src: src === 'play' ? 'play' : 'probe' });
+                    if (Q.length > 60) Q.splice(0, Q.length - 60);
+                    if (this._segRepT) return;
+                    this._segRepT = setTimeout(() => {
+                        this._segRepT = 0;
+                        const items = (this._segRepQ || []).splice(0);
+                        if (!items.length) return;
+                        const body = JSON.stringify({ items });
+                        try { if (navigator.sendBeacon && navigator.sendBeacon('/api/seg-speed/report', body)) return; } catch (e) { }
+                        fetch('/api/seg-speed/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => { });
+                    }, 8000);
+                },
+                //   src:'probe' / 'play' = 本机实测(交给服务器汇总);不给 = 卡顿换线时硬标的「慢」(不是测出来的,不交)
+                _segSet(siteKey, r, src) {
+                    if (src) this._segReport(siteKey, r, src);
                     if (!siteKey || !r) return;
                     try {
                         const now = Date.now(), m = JSON.parse(localStorage.getItem('donggua_seg_speed') || '{}') || {};
@@ -28082,7 +28126,8 @@ try {
                 },
                 _segApply(s, r) {
                     if (!s) return;
-                    if (!r) { s._segKBps = null; s._segNeed = null; s._slow = false; return; }
+                    if (!r) { s._segKBps = null; s._segNeed = null; s._slow = false; s._segShared = false; return; }
+                    s._segShared = !!r.shared;
                     s._segKBps = r.kbps;
                     s._segNeed = r.need || 250;
                     s._slow = r.kbps < (r.need || 250) * 1.3;
@@ -28216,8 +28261,8 @@ try {
                     });
                 },
                 // 🚀「自动选最快」是会员功能(和弹幕 / 倍速 / 投屏一样):开放访问没登录、分享链接试看的,开关点了出登录框;
-                //   以前本机开过的设置也不生效(_fastOn)。会员:本机记住;登录了同步账号的推到服务器(user_settings.autoFastest),连点只推最后一次。下次打开剧时生效
-                _fastOn() { return !!this.autoFastest && !this.dgAnon && !(this.trial && this.trial.on); },
+                //   以前本机开过的设置也不生效(autoFastOn)。会员:本机记住;登录了同步账号的推到服务器(user_settings.autoFastest),连点只推最后一次。下次打开剧时生效
+                autoFastOn() { return !!this.autoFastest && !this.dgAnon && !(this.trial && this.trial.on); },
                 _segSaving() { try { const c = navigator.connection; return !!(c && (c.saveData || /2g/.test(c.effectiveType || ''))); } catch (e) { return false; } },
                 toggleAutoFastest() {
                     if (this.dgAnon) { this._dgNeedLogin('fastest'); return; }
@@ -28308,7 +28353,7 @@ try {
                     if (P.map.has(k)) return P.map.get(k);
                     const p = this._segProbe(s, alive).then(r => {
                         if (!r) { P.map.delete(k); return null; }   // 没结论(被叫停 / 网络错):之后还能再测
-                        this._segSet(k, r);
+                        this._segSet(k, r, 'probe');
                         // _segPre:起播前测的(那时几十个测延迟的请求和它抢,量得偏低)—— 放起来以后后台再量一次
                         ((this.currentGroup && this.currentGroup.sources) || []).forEach(x => { if (x.site_key === k) { this._segApply(x, r); x._segPre = P.seq; } });
                         this._segApply(s, r); s._segPre = P.seq;
@@ -28344,7 +28389,7 @@ try {
                     if (!(source._testType === 'direct' || source._testType === 'proxy') || !(source.latency < 2000) || typeof source._segKBps === 'number') return;
                     let P = this._segPending;
                     if (!P || P.seq !== seq) P = this._segPending = { seq, map: new Map(), n: 0, want: new Set() };
-                    if (P.map.has(source.site_key) || P.n >= (this._fastOn() ? 6 : 3)) return;   // 自动选最快要比 6 条:测延迟时就多开几条
+                    if (P.map.has(source.site_key) || P.n >= (this.autoFastOn() ? 6 : 3)) return;   // 自动选最快要比 6 条:测延迟时就多开几条
                     if (this._segSaving()) return;   // 省流量模式 / 2G:起播前不额外拉视频测速
                     P.n++;
                     this._segRun(source, () => seq === _navSeq && !this._segPlaying());
@@ -28359,7 +28404,7 @@ try {
                 //   另一条有这一集、分级不比它差、本机测通、测过够快(≥2.45 倍)→ 下一集在它上面放。一集中间绝不换
                 _epFasterLine(epName) {
                     const cur = this.currentSource, g = this.currentGroup;
-                    if (!this._fastOn() || !cur || !g || g._isLive || g._offlineCtx || this._activeOffCached || this._manualPickNav === _navSeq || this._isKzSource(cur)) return null;
+                    if (!this.autoFastOn() || !cur || !g || g._isLive || g._offlineCtx || this._activeOffCached || this._manualPickNav === _navSeq || this._isKzSource(cur)) return null;
                     const v = this._segSp(cur);
                     if (v === null || v >= 2) return null;   // 不知道它快不快 / 它够用:不换
                     const cands = (this.availableSources || []).filter(s => s !== cur && s.site_key !== cur.site_key && !this._isKzSource(s) && !s._kzMismatch && !s._segNa &&
@@ -28486,9 +28531,11 @@ try {
                         const inRun = !!(run && run.has(k));
                         if (inRun && typeof s._segKBps !== 'number') { B.wait = true; continue; }   // 起播前的探测还在跑
                         if (!B.force && !inRun && s._segPre !== _navSeq) {
-                            if (typeof s._segKBps === 'number') { B.out.add(k); continue; }
+                            if (typeof s._segKBps === 'number' && !s._segShared) { B.out.add(k); continue; }
                             const c = this._segGet(k);
-                            if (c) { B.out.add(k); B.pend.push({ k, r: c }); continue; }
+                            if (c && !c.shared) { B.out.add(k); B.pend.push({ k, r: c }); continue; }
+                            // 同一国家别人测的:先显示,本机照样量一次
+                            if (c && typeof s._segKBps !== 'number' && !B.out.has(k + '#sh')) { B.out.add(k + '#sh'); B.pend.push({ k, r: c }); }
                         }
                         if (B.later.has(k)) { if (!defer) defer = s; continue; }
                         return s;
@@ -28534,7 +28581,7 @@ try {
                     this._segBgUsed = (this._segBgUsed || 0) + bg.bytes;
                     if (!live()) return;
                     if (r) {
-                        this._segSet(k, r);
+                        this._segSet(k, r, 'probe');
                         B.out.add(k); B.ok++;
                         B.pend.push({ k, r });
                         console.log(`[视频测速·后台] ${s.site_name}: ${r.kbps}KB/s(这一片码率约 ${r.need}KB/s)${r.kbps < (r.need || 250) * 1.3 ? ' → 视频慢' : ''}`);
@@ -28624,7 +28671,7 @@ try {
                     const src = this.currentSource;
                     if (fr.length === 3 && src && !this._isKzSource(src) && !(this.currentGroup && this.currentGroup._offlineCtx)) {
                         const m = DgStall.fragMid(fr);
-                        this._segSet(src.site_key, m); this._segApply(src, m);
+                        this._segSet(src.site_key, m, 'play'); this._segApply(src, m);
                     }
                     // 暂停 / 放完 / 在后台时不按分片速度换(和 stallStep 一样算闲着):暂停时 hls 还在往前拉,换过去新线路会自己开播
                     const S = this._stallS, v = dp.video;

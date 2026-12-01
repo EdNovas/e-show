@@ -1127,7 +1127,7 @@
                 if (!r) return;
                 (cc.frags = cc.frags || []).push(r);
                 if (cc.frags.length > 12) cc.frags.shift();
-                if (cc.frags.length === 3 && !cc.kz) { try { var a = api(); if (has(a, 'noteSpeed')) a.noteSpeed(cc.line, fragMid(cc.frags)); } catch (x) { } }
+                if (cc.frags.length === 3 && !cc.kz) { try { var a = api(); if (has(a, 'noteSpeed')) a.noteSpeed(cc.line, fragMid(cc.frags), 'play'); } catch (x) { } }
                 // 暂停 / 在后台时 hls.js 还在攒缓冲:慢分片照记,但不换线(换过去会替用户开播);接着放了下一片还慢再换
                 if (cc.started && !v.paused && !v.ended && !docHidden() && !(hls.levels && hls.levels.length > 1) && fragSlow(cc.frags)) stallSwitch(S, 'slowfrag');
             });

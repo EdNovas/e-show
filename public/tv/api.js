@@ -1820,14 +1820,43 @@
     //   跟不跟得上 = 速度 ≥ 这一片的码率 × 1.3(拿不到大小按 250KB/s)。结果按站存 1 小时(晚高峰要重测,白天的不算数)。
     //   「视频慢」的:自动选线先挑不慢的、同组排后、线路面板标出来。一次 2 条(分片排队一条条拉),最多 8 条;离开详情页(开播 / 返回)马上停,不和播放抢带宽
     var SEG_KEY = 'donggua_seg_speed', SEG_TTL = 3600 * 1000, SEG_BYTES = 512 * 1024, SEG_CAP = 4 * 1024 * 1024, SEG_MS = 4000, SEG_NEED = 250, SEG_MAX = 8;
+    //   本机这一小时没测过的站:用同一国家别的用户这一小时测的(和网页版 _segGet 同一条,带 shared:true;后台测速照样在本机量一次)
+    var segShared = null;
     function segGet(siteKey) {
         if (!siteKey) return null;
         var r = (lsJSON(SEG_KEY, {}) || {})[siteKey];
         // kbps ≥ 99999 = 旧版「一下子全到、测不出具体数」的记号:不认,重测出真数字
-        return (r && typeof r.kbps === 'number' && r.kbps < 99999 && now() - (r.ts || 0) < SEG_TTL) ? r : null;
+        if (r && typeof r.kbps === 'number' && r.kbps < 99999 && now() - (r.ts || 0) < SEG_TTL) return r;
+        var S = segShared, x = (S && S.sites && Object.prototype.hasOwnProperty.call(S.sites, siteKey)) ? S.sites[siteKey] : null;
+        return (x && typeof x.kbps === 'number' && now() - (S.at || 0) < SEG_TTL) ? { kbps: x.kbps, need: x.need || SEG_NEED, ts: S.at, shared: true, n: x.n || 0 } : null;
     }
-    function segSet(siteKey, r) {
+    // 拉同一国家这一小时的视频测速(GET /api/seg-speed;国家看 Cloudflare 的 cf-ipcountry),10 分钟最多一次;拿不到照常本机测
+    function segSharedLoad() {
+        var S = segShared;
+        if (S && (S.loading || now() - (S.at || 0) < 600000)) return;
+        segShared = { at: (S && S.at) || 0, sites: (S && S.sites) || {}, loading: true };
+        TV.http('/api/seg-speed', { noAuth: true, timeout: 6000 }).then(function (j) {
+            segShared = (j && j.sites && typeof j.sites === 'object') ? { at: now(), sites: j.sites, loading: false } : { at: now(), sites: {}, loading: false };
+        }, function () { segShared = { at: now(), sites: {}, loading: false }; });
+    }
+    api.segSharedLoad = segSharedLoad;
+    // 本机实测的交给服务器汇总(攒 8 秒一起发);从服务器拿来的不交
+    var segRepQ = [], segRepT = 0;
+    function segReport(k, r, src) {
+        if (!k || !r || !(r.kbps > 0) || r.kbps >= 99999 || r.shared) return;
+        segRepQ.push({ k: k, kbps: Math.round(r.kbps), need: Math.round(r.need || SEG_NEED), src: src === 'play' ? 'play' : 'probe' });
+        if (segRepQ.length > 60) segRepQ.splice(0, segRepQ.length - 60);
+        if (segRepT) return;
+        segRepT = setTimeout(function () {
+            segRepT = 0;
+            var items = segRepQ.splice(0, segRepQ.length);
+            if (items.length) postJ('/api/seg-speed/report', { items: items }, 10000).then(null, function () { });
+        }, 8000);
+    }
+    //   src:'probe' / 'play' = 本机实测(交给服务器汇总);不给 = 卡顿换线时硬标的「慢」(不交)
+    function segSet(siteKey, r, src) {
         if (!siteKey || !r) return;
+        if (src) segReport(siteKey, r, src);
         var t = now(), m = lsJSON(SEG_KEY, {}) || {};
         m[siteKey] = { kbps: r.kbps, need: r.need, ts: t };
         keysOf(m).forEach(function (k) { if (!m[k] || t - (m[k].ts || 0) > SEG_TTL) delete m[k]; });
@@ -1835,6 +1864,7 @@
     }
     function applySeg(l, r) {
         l.segNa = false;
+        l.segShared = !!(r && r.shared);
         if (!r) { l.segKBps = null; l.segNeed = null; l.slow = false; return; }
         l.segKBps = r.kbps;
         l.segNeed = r.need || SEG_NEED;
@@ -1860,10 +1890,11 @@
     P.speedText = speedText;
     P.speedClass = speedClass;
     // 播放器实际拉分片的速度(play.js FRAG_LOADED / 卡顿换线时):记进视频测速缓存,下次选线不用另测
-    api.noteSpeed = function (line, r) {
+    //   src:'play' = 播放器实际拉的整片(交给服务器汇总);卡顿换线硬标的慢不给 src
+    api.noteSpeed = function (line, r, src) {
         if (!line || !line.key || line.kz || !r || typeof r.kbps !== 'number') return;
         var x = { kbps: Math.round(r.kbps), need: Math.round(r.need || SEG_NEED) };
-        segSet(line.key, x);
+        segSet(line.key, x, src);
         applySeg(line, x);
     };
     // 媒体清单中间那一片 + 它的时长(和网页版 _segMid 同一套)。
@@ -2007,7 +2038,7 @@
             return Promise.all(batch.map(function (l) {
                 return segProbe(l, alive).then(function (r) {
                     if (!r || !alive()) return;
-                    segSet(l.key, r);
+                    segSet(l.key, r, 'probe');
                     TV.each(lines, function (x) { if (x.key === l.key) applySeg(x, r); });
                     onLine(l);
                 });
@@ -2027,6 +2058,7 @@
     //   流量:每次打开播放器最多 20MB、每小时最多 40MB(电视页一开就是一整晚,不能测两三部就再也不测)
     var segBgUsed = 0, segBgUsedT = 0;
     function segBackground(lines, o) {
+        segSharedLoad();
         var PP = (TV.play && TV.play._pure) || {}, K = PP.SEGBG || null, trust = PP.segBgTrust || function (r) { return !!r; };
         var dead = false, done = false, t0 = 0, warm = false, busy = false, nextT = 0, bytes = 0, tries = {}, fails = {}, later = {}, out = {}, ok = 0, bad = 0, timer = 0;
         if (!K || !o || !o.gate || !o.keep) return { stop: function () { } };
@@ -2041,9 +2073,10 @@
                 if (!k || out['$' + k] || (o.skip && o.skip(l))) continue;
                 if (l.kz || l.kzMismatch || !(l.test === 'direct' || l.test === 'proxy') || !(typeof l.latency === 'number' && l.latency < 9000)) continue;
                 if (isGuest() && hdLocked(l)) { out['$' + k] = 1; continue; }   // 没登录看不了的 2K / 4K 不测
-                if (typeof l.segKBps === 'number') { out['$' + k] = 1; continue; }
+                if (typeof l.segKBps === 'number' && !l.segShared) { out['$' + k] = 1; continue; }
                 var c = segGet(k);
-                if (c) { out['$' + k] = 1; applyAll(k, c); note(l); continue; }
+                if (c && !c.shared) { out['$' + k] = 1; applyAll(k, c); note(l); continue; }
+                if (c && typeof l.segKBps !== 'number') { applyAll(k, c); note(l); }   // 同一国家别人测的:先显示,本机照样量一次
                 if (later['$' + k]) { if (!defer) defer = l; continue; }
                 return l;
             }
@@ -2073,7 +2106,7 @@
                 bytes += bg.bytes; segBgUsed += bg.bytes; if (!segBgUsedT) segBgUsedT = now();
                 if (dead) return;
                 if (r && !trust(r)) { r = null; bg.yielded = true; }   // 播放器同时拉了不少、量出来偏低的「慢」:这回不算
-                if (r) { r = { kbps: r.kbps, need: r.need }; segSet(k, r); out['$' + k] = 1; ok++; applyAll(k, r); note(l); return; }
+                if (r) { r = { kbps: r.kbps, need: r.need }; segSet(k, r, 'probe'); out['$' + k] = 1; ok++; applyAll(k, r); note(l); return; }
                 // 没测成(和网页版同一条):让给播放了、或第一次真没拉下来(可能是一时的网络问题)→ 排到最后稍后再测(每条最多试 3 回)
                 var real = !bg.yielded && !bg.vague, nf = (fails['$' + k] || 0) + (real ? 1 : 0);
                 fails['$' + k] = nf;
@@ -2150,7 +2183,7 @@
                 active--; run[k] = null;
                 if (!r) { tried[k] = 1; return; }
                 if (!alive()) return;
-                segSet(l.key, r);
+                segSet(l.key, r, 'probe');
                 TV.each(lines, function (x) { if (x.key === l.key) applySeg(x, r); });
                 onLine(l);
             }, function () { active--; run[k] = null; tried[k] = 1; });
@@ -2219,6 +2252,7 @@
     //   opts.video:清单测完再测视频(segRun;详情页开,别的地方不开)。opts.alive():还该不该继续测视频(详情页传「还在详情页」)
     //   opts.fastest:「自动选最快」—— 打开就开始按视频速度挑(segPick,和测延迟一起跑;1 小时内测过的直接用),挑好调 opts.onFastest()
     api.testLines = function (work, onUpdate, opts) {
+        segSharedLoad();   // 同一国家这一小时的视频测速(10 分钟最多拉一次)
         opts = opts || {};
         var dead = false, lines = (work && work.lines) || [];
         function cb(l, fin) { if (!dead && onUpdate) { try { onUpdate(l, !!fin); } catch (e) { log('onUpdate', e); } } }

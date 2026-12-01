@@ -175,7 +175,7 @@ ok(/this\._segPlGet\(/.test(probeFn) && /this\._segPlPut\(videoUrl, txt\)/.test(
 ok(/this\._segRun\(s, alive, true\)/.test(gateFn) && !/this\._segProbe\(/.test(gateFn), '起播前的闸走 _segRun(和测延迟时的预测共用一份,不重复测;want = 分片排队时插到前面)');
 ok(/: now0 \+ 4500, MAX = fastest \? 6 : 4;/.test(gateFn) && /if \(Date\.now\(\) >= end\) return best;/.test(gateFn) && /await this\._segWait\(Promise\.race\(/.test(gateFn), '闸平常最多测 4 条、等 4.5 秒:到点按已经测出来的挑,排着的不等;每测完一条就重新挑一次');
 ok(/P\.map\.has\(k\)\) return P\.map\.get\(k\)/.test(runFn), '_segRun:同一次打开里同一个站只测一份');
-ok(/P\.n >= \(this\._fastOn\(\) \? 6 : 3\)/.test(preFn) && /if \(this\._segSaving\(\)\) return;/.test(preFn) && /!this\._segPlaying\(\)/.test(preFn) && /source\.latency < 2000/.test(preFn), '_segPrefetch:最多 3 条(开了自动选最快 6 条)、开始放了就停、只测 <2s 的测通线路、省流量 / 2G 不测');
+ok(/P\.n >= \(this\.autoFastOn\(\) \? 6 : 3\)/.test(preFn) && /if \(this\._segSaving\(\)\) return;/.test(preFn) && /!this\._segPlaying\(\)/.test(preFn) && /source\.latency < 2000/.test(preFn), '_segPrefetch:最多 3 条(开了自动选最快 6 条)、开始放了就停、只测 <2s 的测通线路、省流量 / 2G 不测');
 ok(/if \(clientOK\) this\._segPrefetch\(source, _openSeq\)/.test(HTML), '测延迟测通一条就先测它的视频(不 await)');
 
 console.log('⑤ 自动选最快线路开关');
@@ -218,7 +218,7 @@ ok(/fastestPicking \? '正在找最快的线路\.\.\.'/.test(HTML), '找最快�
             }
             return { open: () => open.call(vm), close: () => leave.call(vm) };`);
         const mkVm = (fastest, leaveSrc) => {
-            const pend = [], vm = { autoFastest: fastest, _fastOn() { return this.autoFastest; }, autoPicking: false, fastestPicking: false, _manualPickNav: 0, currentGroup: { sources: [] }, switched: [] };
+            const pend = [], vm = { autoFastest: fastest, autoFastOn() { return this.autoFastest; }, autoPicking: false, fastestPicking: false, _manualPickNav: 0, currentGroup: { sources: [] }, switched: [] };
             vm._segPick = (pick) => new Promise(r => pend.push(() => r(pick)));
             vm.srcSpeedText = () => '';
             vm.switchSource = (s) => { vm.switched.push(s); };
@@ -938,6 +938,39 @@ console.log('⑨ 播放时在后台测其余线路的视频速度');
         ok(app._segBg.force && app._segBg.warm, '已经放稳的:刷新以后不用再等 8 秒');
         const rs = m('async refreshSources');
         ok(/this\.currentGroup\.sources\.forEach\(s => this\._segApply\(s, this\._isKzSource\(s\) \? null : this\._segGet\(s\.site_key\)\)\);\s*this\._segBgNew\(auto !== true\);/.test(rs), '刷新线路:新线路对象先套上 1 小时内的速度(不会一刷新速度全没了),再开一轮全部重测');
+    }
+    {
+        // 同一国家别人测的(_segShared):先显示,本机照样量一次
+        clock = 0; setDp();
+        const app = mkApp();
+        app.cache.g = { kbps: 700, need: 200, shared: true };
+        await drive(app, 14000);
+        ok(app.probes.includes('g') && app.applied.includes('g'), '同地区别人测的线路:先把速度显示出来,本机照样量一次');
+    }
+    {
+        // 拉 / 交同地区的视频测速(_segGet / _segReport / _segSet):本机的优先;只交本机实测的,从服务器拿来的不交、硬标的慢不交
+        const ls = new Map(), sent = [];
+        const box2 = { localStorage: { getItem: k => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => ls.set(k, String(v)) }, navigator: { sendBeacon: (u, b) => { sent.push([u, JSON.parse(b)]); return true; } }, setTimeout: (f) => { f(); return 1; }, fetch: () => Promise.reject(new Error('x')), JSON, Date, Math, Object };
+        const N3 = ['_segGet', '_segSet', '_segReport'];
+        const Q3 = vm.runInNewContext('({' + N3.map(meth).join(',\n') + '})', box2);
+        const o = Object.create(Q3);
+        o._segShared = { at: Date.now(), sites: { s1: { kbps: 900, need: 300, n: 3 } } };
+        const r1 = o._segGet('s1');
+        ok(r1 && r1.shared === true && r1.kbps === 900, '本机没测过:用同地区的(带 shared)', r1);
+        o._segSet('s1', { kbps: 1200, need: 300 }, 'probe');
+        const r2 = o._segGet('s1');
+        ok(r2 && !r2.shared && r2.kbps === 1200, '本机测过:用本机的', r2);
+        ok(sent.length === 1 && sent[0][0] === '/api/seg-speed/report' && sent[0][1].items[0].k === 's1' && sent[0][1].items[0].src === 'probe', '本机实测的交给服务器(探测 = probe)', sent);
+        o._segSet('s2', { kbps: 50, need: 300 });
+        o._segReport('s3', { kbps: 900, need: 300, shared: true }, 'probe');
+        o._segReport('s4', { kbps: 99999, need: 300 }, 'play');
+        ok(sent.length === 1, '卡顿换线硬标的慢 / 从服务器拿来的 / 旧版测不出的记号:都不交', sent.length);
+        o._segShared = { at: Date.now() - 3601e3, sites: { s5: { kbps: 900, need: 300 } } };
+        ok(o._segGet('s5') === null, '同地区的数字过了 1 小时:不用');
+    }
+    {
+        const SW = fs.readFileSync(path.join(ROOT, 'public/sw.js'), 'utf8');
+        ok(SW.includes('|push|seg-speed)') && /const CACHE_VERSION = 'v(\d+)'/.exec(SW) && +/const CACHE_VERSION = 'v(\d+)'/.exec(SW)[1] >= 50, 'sw.js:/api/seg-speed 直达不缓存(v50)');
     }
     {
         // 和跳片头分析轮流下:它在下一片(_netN)时探测叫它停(_bgWant),等它下完;它一直不停(卡住)→ 这回让、稍后再测;不算进 6 秒

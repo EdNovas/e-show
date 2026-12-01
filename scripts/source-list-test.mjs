@@ -44,7 +44,7 @@ if (cStart < 0 || cEnd < 0) throw new Error('SRC_* consts not found');
 const consts = html.slice(cStart, cEnd + 'const EARLY_SETTLE_MS = 1200;'.length);
 
 const methods = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_clipNativeSet', '_srcUnreach', '_kzWorkerOk', 'srcGroupOf', '_srcAdBad', 'srcTierRank', '_srcResRankOf', 'srcResRank', 'srcResLabel', 'srcTierLabel', 'srcTitle', 'srcSpeedText', '_resTagOf', '_srcResLieLow', '_srcResMemo', '_srcRealRes', '_srcResOf', '_srcSetRes', '_srcNoteRes',
-    '_srcReachClass', '_pickPreferred', '_segSp', '_segRaw', '_segFull', '_srcBetter', '_autoPick', '_autoPickIn', '_segPlan', '_earlyPick', '_srcLogTag', '_failoverNext', '_isKzSource', '_srcLenId', '_srcLenPub', '_srcLenDem', 'srcLongSec', 'srcLenNote', '_fastOn', '_epFasterLine', '_prefSiteGet', '_prefSiteSet'];
+    '_srcReachClass', '_pickPreferred', '_segSp', '_segRaw', '_segFull', '_srcBetter', '_autoPick', '_autoPickIn', '_segPlan', '_earlyPick', '_srcLogTag', '_failoverNext', '_isKzSource', '_srcLenId', '_srcLenPub', '_srcLenDem', 'srcLongSec', 'srcLenNote', 'autoFastOn', '_epFasterLine', '_prefSiteGet', '_prefSiteSet'];
 const computed = ['playableSources', 'sourceGroups', 'availableSources', 'fastSources', 'slowSources'];
 let objSrc = '{\n';
 methods.forEach(n => { const m = extractMember(n); objSrc += '  ' + n + '(' + m.params + ') ' + m.body + ',\n'; });
@@ -793,7 +793,7 @@ console.log('[12] 视频速度为主的选线');
         eq(vp._prefSiteGet(), '', '过了 30 天不算');
         const od = extractMember('openDetail').body, pm = extractMember('pickSourceManual').body;
         ok(pm.includes('this._prefSiteSet(source && source.site_key)'), '手动选线路(pickSourceManual)记下站名');
-        ok(od.includes("const prefK = this._fastOn() ? '' : this._prefSiteGet();") && od.includes("if (ps && ps.latency === '...' && Date.now() - _openT0 < 2500) return;"), '打开剧:没开自动选最快时先用上次手选的站(还在测就等它最多 2.5 秒)');
+        ok(od.includes("const prefK = this.autoFastOn() ? '' : this._prefSiteGet();") && od.includes("if (ps && ps.latency === '...' && Date.now() - _openT0 < 2500) return;"), '打开剧:没开自动选最快时先用上次手选的站(还在测就等它最多 2.5 秒)');
     }
     eq(pk([V('a', 'direct', 100, 'ads'), V('b', 'direct', 300, 'ads')]), 'a', '都没测过:和以前一样按延迟');
     const ap = (arr, mc) => { const p = vm._autoPick(arr, mc || 2); return p && p.site_key; };
