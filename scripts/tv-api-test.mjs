@@ -768,6 +768,52 @@ await (async () => {
         await e3.api.testLines(e3.P.workFromGroup({ name: 'T', sources: ['a', 'b'].map(mkS) })).done;
         ok(!e3.requests.length, '默认不测视频(只有详情页开)');
     }
+    // 自动选最快:前 6 条都测(不在中途停),挑最快的;差不多快时按分级挑
+    {
+        const t = Date.now();
+        const keys = ['a', 'b', 'c'];
+        const e = makeEnv({ ls: { donggua_site_health2: JSON.stringify(Object.fromEntries(keys.map((k, i) => [k, { latency: 100 + i * 100, testType: 'direct', ts: t }]))) } });
+        const seg = n => '#EXTM3U\n#EXTINF:4,\n' + n + '0.ts\n#EXTINF:4,\n' + n + '1.ts\n#EXTINF:4,\n' + n + '2.ts\n';
+        for (const k of keys) e.route('GET', 'https://' + k + '/1.m3u8', () => ({ body: seg(k) }));
+        // a 慢(100KB/s);b 1MB/s;c 2.5MB/s —— 普通模式挑到 b(不慢)就停了,c 不会测;自动选最快要测到 c 并挑它
+        e.route('GET', 'https://a/a1.ts', () => ({ chunks: [[5, 40000], [1005, 142400]], total: 1000000, delay: 1100, body: '' }));
+        e.route('GET', 'https://b/b1.ts', () => ({ chunks: [[5, 40000], [505, 560000]], total: 1000000, delay: 600, body: '' }));
+        e.route('GET', 'https://c/c1.ts', () => ({ chunks: [[5, 40000], [205, 560000]], total: 1000000, delay: 300, body: '' }));
+        const mkS = k => ({ vod_id: 1, vod_name: 'T', site_key: k, site_name: k.toUpperCase(), vod_play_url: '第1集$https://' + k + '/1.m3u8', site_profile: { tier: 'clean' } });
+        const w = e.P.workFromGroup({ name: 'T', sources: keys.map(mkS) });
+        let fired = 0;
+        await e.api.testLines(w, null, { video: true, fastest: true, onFastest: () => { fired++; } }).done;
+        ok(fired === 1, '自动选最快:测完调一次 onFastest(详情页据此换线 / 接着播)');
+        ok(['a1', 'b1', 'c1'].every(n => e.reqs(new RegExp(n + '\\.ts')).length === 1), '前几条都测,不像普通模式挑到不慢的就停');
+        const L = k => w.lines.find(l => l.key === k);
+        ok(w.lines[e.api.fastestLine(w)].key === 'c' && L('a').slow, 'fastestLine:挑实测最快的 c(a 慢的不算)', w.lines.map(l => l.key + ':' + l.segKBps).join(' '));
+        const P = e.P;
+        const mk = (key, kbps, tier) => ({ key, name: key, vodId: '1', test: 'direct', latency: 200, segKBps: kbps, segNeed: 200, slow: false, raw: { site_profile: { tier } } });
+        const tie = { lines: [mk('wm', 1000, 'ads'), mk('cl', 950, 'clean')] };
+        ok(tie.lines[e.api.fastestLine(tie)].key === 'cl', 'fastestLine:差不到 15% 时按分级挑(无广告 950 胜有水印 1000)');
+        ok(e.api.fastestLine({ lines: [Object.assign(mk('x', 100, 'clean'), { slow: true })] }) === -1, 'fastestLine:全慢 / 没测出来 → -1(照常的挑法)');
+        ok(P.segRunFastest && typeof e.api.autoFastest === 'function', '导出齐全');
+        // 开关:本机记住,没开同步不推
+        ok(e.api.autoFastest() === false, '默认关');
+        e.api.setAutoFastest(true);
+        ok(e.store.donggua_auto_fastest === 'true' && e.api.autoFastest() === true && !e.reqs(/settings\/push/).length, '打开:本机记住;没登录同步账号不推');
+    }
+    {
+        // 登录了同步账号:开关推到账号设置;启动时拉回来
+        const e = makeEnv({ ls: { emax_auth_hash: 'tok123', emax_auth_type: 'password' } });
+        e.route('GET', '/api/config', () => ({ body: { sync_enabled: true, favorites_enabled: true } }));
+        e.route('GET', '/api/history/pull', () => ({ body: { sync_enabled: true, history: [], deleted: [] } }));
+        e.route('GET', '/api/favorites', () => ({ body: { enabled: true, items: [] } }));
+        e.route('GET', '/api/settings/pull', () => ({ body: { sync_enabled: true, settings: { autoFastest: true } } }));
+        const pushes = [];
+        e.route('POST', '/api/settings/push', (req) => { pushes.push(req.body); return { body: { sync_enabled: true, saved: 1 } }; });
+        await e.api.init();
+        await sleep(30);
+        ok(e.store.donggua_auto_fastest === 'true' && e.api.autoFastest() === true, '登录了:启动时从账号设置拉回「自动选最快」');
+        e.api.setAutoFastest(false);
+        await sleep(10);
+        ok(pushes.length === 1 && pushes[0].settings.autoFastest === false && pushes[0].token === 'tok123', '登录了:点开关推到账号设置(user_settings.autoFastest)', JSON.stringify(pushes));
+    }
 
     // 选集 / 直播 / 联想
     {

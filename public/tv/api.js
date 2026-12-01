@@ -442,7 +442,7 @@
         var p = (cfg.sync_enabled || !isV2b()) ? Promise.resolve() : api.revalidateOnce().then(function (ok) { if (ok && token()) return reloadConfig(); });
         syncing = p.then(function () {
             var tasks = [api.refreshFavorites()];
-            if (isSync()) tasks.push(api.pullHistory());
+            if (isSync()) tasks.push(api.pullHistory(), pullSettings());
             return Promise.all(tasks).then(null, function () { });
         }).then(function () { fire('tv:sync', { sync: isSync() }); });
         return syncing;
@@ -1948,10 +1948,60 @@
     }
     P.segRun = segRun;
     P.segProbe = segProbe;
+    // 「自动选最快」开着时代替 segRun(和网页版 _segFastest 同一套):排在前面的 6 条本机测通线路(直连 / 代理、<3s,按换线顺序)
+    //   都测视频(一次 2 条,1 小时内测过的直接用),不在中途停
+    var FAST_N = 6;
+    function segRunFastest(lines, alive, onLine) {
+        var cands = api.rankLines(lines).map(function (i) { return lines[i]; }).filter(fastCand).slice(0, FAST_N);
+        var queue = cands.filter(function (l) { return typeof l.segKBps !== 'number'; });
+        function worker() {
+            if (!queue.length || !alive()) return null;
+            var l = queue.shift();
+            return segProbe(l, alive).then(function (r) {
+                if (r && alive()) {
+                    segSet(l.key, r);
+                    TV.each(lines, function (x) { if (x.key === l.key) applySeg(x, r); });
+                    onLine(l);
+                }
+            }).then(worker);
+        }
+        return Promise.all([worker(), worker()]);
+    }
+    function fastCand(l) { var c = reachClass(l); return (c === 0 || c === 1) && !l.kz && !!l.key && typeof l.latency === 'number' && l.latency < 3000; }
+    // 测完以后挑哪条:实测最快的;和最快的差不到 15% 的几条里按 分级 → 分辨率 → 延迟 挑(差不多快时别为了快一点点去挑有水印的)。
+    //   一条都没测出来 / 全慢 → -1(照常的挑法)
+    api.fastestLine = function (work) {
+        var lines = (work && work.lines) || [];
+        var cands = api.rankLines(lines).map(function (i) { return lines[i]; }).filter(fastCand).slice(0, FAST_N)
+            .filter(function (l) { return typeof l.segKBps === 'number' && !l.slow; });
+        if (!cands.length) return -1;
+        var top = 0;
+        TV.each(cands, function (l) { if (l.segKBps > top) top = l.segKBps; });
+        var near = cands.filter(function (l) { return l.segKBps >= top * 0.85; });
+        return lines.indexOf(pickPreferred(near) || near[0]);
+    };
+    P.segRunFastest = segRunFastest;
+    // 「自动选最快」开关(和网页版同一个键;登录了同步账号的随账号走:user_settings.autoFastest)
+    api.autoFastest = function () { try { return localStorage.getItem('donggua_auto_fastest') === 'true'; } catch (e) { return false; } };
+    api.setAutoFastest = function (on) {
+        try { localStorage.setItem('donggua_auto_fastest', on ? 'true' : 'false'); } catch (e) { }
+        if (isSync()) postJ('/api/settings/push', { token: token(), settings: { autoFastest: !!on } }, 10000).then(null, function () { });
+    };
+    // 登录后拉一次账号设置(现在只认 autoFastest;别的设置电视版不用)
+    function pullSettings() {
+        if (!isSync()) return Promise.resolve();
+        return getJ('/api/settings/pull?token=' + enc(token()), 10000).then(function (j) {
+            if (j && j.sync_enabled && j.settings && typeof j.settings.autoFastest === 'boolean') {
+                try { localStorage.setItem('donggua_auto_fastest', j.settings.autoFastest ? 'true' : 'false'); } catch (e) { }
+            }
+        }, function () { });
+    }
+    P.pullSettings = pullSettings;
 
     // 测一部作品的全部线路:先套缓存(和网页版共用 donggua_site_health2),没命中的 3 个一批测(无广告的先测)。
     //   onUpdate(line | null, done):每条有结果回调一次;最后 onUpdate(null, true)。返回 { cancel(), done: Promise }
     //   opts.video:清单测完再测视频(segRun;详情页开,别的地方不开)。opts.alive():还该不该继续测视频(详情页传「还在详情页」)
+    //   opts.fastest:「自动选最快」—— 清单测完(或开测满 4 秒)就给前 6 条测视频(segRunFastest),测完调 opts.onFastest()
     api.testLines = function (work, onUpdate, opts) {
         opts = opts || {};
         var dead = false, lines = (work && work.lines) || [];
@@ -1966,7 +2016,12 @@
             applyMeta(l);
         });
         if (misses.length < lines.length) cb(null, false);
-        var done = pool(misses, 3, function (l) {
+        function videoAlive() {
+            var hidden = false;
+            try { hidden = !!document.hidden; } catch (e) { }
+            return !dead && !hidden && (!opts.alive || opts.alive());
+        }
+        var poolDone = pool(misses, 3, function (l) {
             if (dead) return null;
             return testOne(l, work).then(null, function () { l.latency = 9999; l._timedOut = true; }).then(function () {
                 if (dead) return;
@@ -1980,13 +2035,21 @@
         }).then(function () {
             if (dead) return;
             if (work && work.group) work.group.sourcesTestedAt = now();
-            if (!opts.video) return;
-            return segRun(lines, function () {
-                var hidden = false;
-                try { hidden = !!document.hidden; } catch (e) { }
-                return !dead && !hidden && (!opts.alive || opts.alive());
-            }, function (l) { cb(l, false); });
-        }).then(function () {
+        });
+        var done;
+        if (opts.video && opts.fastest) {
+            // 自动选最快:不等慢线路的清单测完(最多 4 秒),前 6 条测通的先测视频,测完就让详情页挑
+            var fastDone = Promise.race([poolDone, new Promise(function (r) { setTimeout(r, 4000); })]).then(function () {
+                return dead ? null : segRunFastest(lines, videoAlive, function (l) { cb(l, false); });
+            }).then(function () { if (!dead && opts.onFastest) { try { opts.onFastest(); } catch (e) { log('onFastest', e); } } });
+            done = Promise.all([poolDone, fastDone]);
+        } else {
+            done = poolDone.then(function () {
+                if (dead || !opts.video) return;
+                return segRun(lines, videoAlive, function (l) { cb(l, false); });
+            });
+        }
+        done = done.then(function () {
             if (dead) return;
             cb(null, true);
         });
