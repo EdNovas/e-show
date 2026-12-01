@@ -7,6 +7,8 @@
  *   { title, year, poster, original, media }   首页 / 热门卡片:先按片名找片源
  *   { hist, autoplay }                继续观看:用历史里的线路,autoplay = 直接开播
  *   { fav }                           追剧:按收藏里的线路 / 片名
+ *   autoplay:打开一部片一律带(app.js TV.openWork / openItem / resume / ?play=)—— 直接开播,返回键回到这一页挑集数、换线路。
+ *     接着上次那条线路 / 开了自动选最快:马上走(自动选最快自己会等测完);没看过的:等测速挑出起播线路(本机测通的快线马上走,最多 3.5 秒)
  */
 (function () {
     'use strict';
@@ -306,7 +308,17 @@
                 paintBtns();
             }, { video: true, fastest: fastest, onFastest: onFastest, alive: function () { var c = TV.current(); return !dead && !!c && c.name === 'detail'; } });
             setTimeout(function () { picked = true; }, 3500);   // 3.5 秒后不再自动换线路,免得用户正要按 OK 时按钮变了
-            if (params.autoplay) { params.autoplay = false; playResume(); }
+            if (params.autoplay) {
+                params.autoplay = false;   // 只开一次:从播放器返回到这一页不再自动开播
+                if (fromHistory || fastest) playResume();
+                else (function waitPick() {
+                    // 起播线路定下来再开播:选中的是本机测通(直连 / 代理)的快线(<600ms)就走;否则等到 3.5 秒自动挑线结束
+                    if (dead) return;
+                    var l = work.lines[lineIdx];
+                    if (picked || (l && (l.test === 'direct' || l.test === 'proxy') && l.latency < 600 && TV.api.bestLine(work) === lineIdx)) { playResume(); return; }
+                    setTimeout(waitPick, 200);
+                })();
+            }
         }
         function notFound(title) {
             stateEl.innerHTML = '<div class="dt-warn">没找到「' + TV.esc(title) + '」的片源</div>';

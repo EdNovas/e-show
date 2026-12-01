@@ -179,5 +179,16 @@ ok(/fastest \? this\._segFastest\(pick, getS, maxClass, alive, _openT0\) : this\
 ok(/slice\(0, 6\)/.test(fastFn) && /top \* 0\.85/.test(fastFn) && /this\._pickPreferred\(near\)/.test(fastFn) && /return this\._segGate\(/.test(fastFn), '_segFastest:比前 6 条,差不到 15% 的里按分级挑;测不出来退回照常的挑法');
 ok(/fastestPicking \? '正在找最快的线路\.\.\.'/.test(HTML), '找最快线路时标题旁显示「正在找最快的线路...」');
 
+console.log('⑥ 打开剧一律自动开播');
+{
+    const apFn = m('_dgAutoPlay');
+    ok(/if \(isFreshPlayer\) this\._dgAutoPlay\(\);/.test(HTML) && /this\._dgAutoPlay\(\);   \/\/ ▶ 被浏览器拦了/.test(HTML), '网页:新建播放器 / 换集换线都走 _dgAutoPlay');
+    ok(/NotAllowedError/.test(apFn) && /v\.muted = true/.test(apFn) && /setTimeout\(\(\) => \{[\s\S]*dp\.play\(\)[\s\S]*\}, 200\)/.test(apFn), '网页:有声自动播放被拦 → 静音再播(等 DPlayer 自己的 pause 跑完再播)');
+    const APP = fs.readFileSync(path.join(ROOT, 'public/tv/app.js'), 'utf8'), DET2 = fs.readFileSync(path.join(ROOT, 'public/tv/detail.js'), 'utf8');
+    ok(/TV\.openWork = function \(work\) \{ TV\.go\('detail', \{ work: [^}]*autoplay: true \}\); \};/.test(APP), '电视:搜索结果点开直接开播');
+    ok((APP.match(/autoplay: true/g) || []).length >= 5, '电视:追剧 / 首页卡片 / 继续观看 / ?play= 都带 autoplay', (APP.match(/autoplay: true/g) || []).length);
+    ok(/if \(fromHistory \|\| fastest\) playResume\(\);/.test(DET2) && /function waitPick\(\)/.test(DET2) && /params\.autoplay = false;/.test(DET2), '电视:接着上次的线路马上播;没看过的等起播线路定下来(最多 3.5 秒);只开一次');
+}
+
 console.log('\n' + (fail ? `FAILED: ${pass} passed, ${fail} failed` : `ALL PASSED: ${pass} passed, 0 failed`));
 process.exit(fail ? 1 : 0);

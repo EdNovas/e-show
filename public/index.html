@@ -25990,6 +25990,26 @@
                         return { kbps: Math.round(kbps), need: Math.round(need) };
                     } catch (e) { return null; }
                 },
+                // ▶ 打开剧一律自动开播。浏览器不让有声音的自动播放时(iPhone / iPad Safari:点开剧以后测速、选线要一会儿,点击算的「手势」过期了)
+                //   DPlayer 自己的 play() 会把这个错吞掉然后停住 —— 这里另要一次 play() 的结果,被拦就先静音播,提示点音量键开声音(电视版 play.js tryPlay 同理)
+                _dgAutoPlay() {
+                    if (typeof dp === 'undefined' || !dp || !dp.video) return;
+                    const v = dp.video;
+                    try { dp.play(); } catch (e) { }
+                    let p = null;
+                    try { p = v.play(); } catch (e) { p = null; }
+                    if (!p || typeof p.catch !== 'function') return;
+                    p.catch((err) => {
+                        if (!err || err.name !== 'NotAllowedError' || v.muted || typeof dp === 'undefined' || !dp || dp.video !== v) return;
+                        v.muted = true;   // 点音量键:DPlayer 看 video.muted 是 true 就取消静音
+                        // DPlayer 用自带的 Promise 库,它那边「被拦 → pause()」比这里晚跑:马上重播会被它停掉,等它停完再播
+                        setTimeout(() => {
+                            if (typeof dp === 'undefined' || !dp || dp.video !== v || !v.paused) return;
+                            try { dp.play(); } catch (e) { }
+                            try { dp.notice('浏览器不让自动播放有声音的视频，先静音播放 · 点音量键打开声音', 5000); } catch (e) { }
+                        }, 200);
+                    });
+                },
                 // 🚀「自动选最快」开关:本机记住;登录了同步账号的推到服务器(user_settings.autoFastest),连点只推最后一次。下次打开剧时生效
                 toggleAutoFastest() {
                     this.autoFastest = !this.autoFastest;
@@ -29480,8 +29500,7 @@
                         const playAfterSwitch = () => {
                             dp.video.removeEventListener('loadedmetadata', playAfterSwitch);  // 先解绑，避免中途切走时泄漏
                             if (playSeq !== _navSeq) return;  // 🧭 已切换到别的剧，放弃
-                            const pr = dp.play();
-                            if (pr && typeof pr.catch === 'function') pr.catch(() => { });
+                            this._dgAutoPlay();   // ▶ 被浏览器拦了有声自动播放就先静音播(见 _dgAutoPlay)
                             if (typeof window._syncPlayOverlays === 'function') {
                                 window._syncPlayOverlays();
                                 setTimeout(window._syncPlayOverlays, 300);
@@ -29577,7 +29596,7 @@
                         }, 100);
                     }
                     // 新建播放器：直接播放；切换资源/集数：由 else 分支的 playAfterSwitch 在就绪后播放
-                    if (isFreshPlayer) dp.play();
+                    if (isFreshPlayer) this._dgAutoPlay();
 
                     // 📺 TV 模式：自动全屏 + 添加控制栏按钮
                     if (this.isTVMode) {

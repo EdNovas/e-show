@@ -6,8 +6,9 @@
     'use strict';
     var TV = window.TV;
 
+    // 打开一部片一律直接开播(autoplay):搜索结果 / 首页各排 / 追剧 / 继续观看 / ?play= 都一样;返回键回到详情页挑集数、换线路
     // 搜索还在继续时 Work 会被原地更新,详情页拿一份快照(线路下标才不会变)
-    TV.openWork = function (work) { TV.go('detail', { work: TV.api.snapshotWork ? TV.api.snapshotWork(work) : work }); };
+    TV.openWork = function (work) { TV.go('detail', { work: TV.api.snapshotWork ? TV.api.snapshotWork(work) : work, autoplay: true }); };
     TV.resume = function (card) {
         if (card && card.hist) TV.go('detail', { hist: card.hist, autoplay: true });
         else TV.openItem(card);
@@ -16,8 +17,8 @@
         if (!it) return;
         if (it.kind === 'hist' && it.hist) { TV.resume(it); return; }
         if (it.kind === 'work' && it.work) { TV.openWork(it.work); return; }
-        if (it.kind === 'fav' && it.fav) { TV.go('detail', { fav: it.fav, title: it.title, poster: it.poster }); return; }
-        TV.go('detail', { title: it.title, year: it.year, poster: it.poster, original: it.original, media: it.media });
+        if (it.kind === 'fav' && it.fav) { TV.go('detail', { fav: it.fav, title: it.title, poster: it.poster, autoplay: true }); return; }
+        TV.go('detail', { title: it.title, year: it.year, poster: it.poster, original: it.original, media: it.media, autoplay: true });
     };
 
     function param(k) {
@@ -41,7 +42,7 @@
         TV.started = true;
         setTimeout(oldAppNote, 3000);
         var play = param('play');
-        if (play) setTimeout(function () { TV.go('detail', { title: play }); }, 50);
+        if (play) setTimeout(function () { TV.go('detail', { title: play, autoplay: true }); }, 50);
         // 后台:v2board 令牌重新登记(服务器重启后要)、拉账号里的观看记录、追剧
         setTimeout(function () {
             try { TV.api.revalidateOnce(); } catch (e) { }
