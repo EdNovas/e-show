@@ -955,9 +955,9 @@ await (async () => {
         get firstChild() { return this.kids[0] || null; }
         appendChild(c) { if (c.parentNode) c.parentNode.removeChild(c); c.parentNode = this; this.kids.push(c); return c; }
         removeChild(c) { const i = this.kids.indexOf(c); if (i >= 0) this.kids.splice(i, 1); c.parentNode = null; return c; }
-        clear() { for (const c of this.kids) c.parentNode = null; this.kids = []; this.text = ''; }
+        _wipe() { for (const c of this.kids) c.parentNode = null; this.kids = []; this.text = ''; }   // 不叫 clear:ui.js 的海报墙会在元素上挂自己的 clear()
         set innerHTML(h) {
-            this.clear();
+            this._wipe();
             const re = /<\/([a-zA-Z0-9]+)\s*>|<([a-zA-Z0-9]+)((?:\s+[^\s=>/]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/g;
             let cur = this, m;
             while ((m = re.exec(String(h)))) {
@@ -969,7 +969,7 @@ await (async () => {
                 if (!VOID.has(el.tagName) && !m[4]) cur = el;
             }
         }
-        set textContent(t) { this.clear(); this.text = String(t); }
+        set textContent(t) { this._wipe(); this.text = String(t); }
         get textContent() { return this.text + this.kids.map(c => c.textContent).join(''); }
         contains(x) { for (; x; x = x.parentNode) if (x === this) return true; return false; }
         addEventListener(ev, f) { (this.ls[ev] = this.ls[ev] || []).push(f); }
@@ -1179,6 +1179,20 @@ await (async () => {
         let ev = { type: 'tvok', target: cA };
         for (let x = cA; x; x = x.parentNode) (x.ls.tvok || []).forEach(f => f(ev));
         ok(opened && opened.work === A && opened.work.lines.length === 24, '搜索流式:点开的卡片拿到的是最新的作品(24 条线路)', opened && opened.work.lines.length);
+        // 同名作品线路一多按年份重新拆开、换了 key:墙上旧 key 的卡片不能留着(以前多一张「1 线」的空壳,标题却写「共 N 部」)
+        {
+            const scr2 = factory({ q: '同名' });
+            body.appendChild(scr2.el);
+            const X = mk('X', 1), X26 = mk('X|2026', 36), X19 = mk('X|2019', 2), Y = mk('Y', 3);
+            X26.title = X19.title = 'X';
+            const view2 = () => TV.$('.wall', scr2.el).querySelectorAll('.card').map(c => c.querySelector('.nm').textContent + ':' + c.querySelector('.badge').textContent);
+            partialCb([X, Y]);
+            same(view2(), ['X:1 线', 'Y:3 线'], '搜索流式(拆分):第一批 X 还没按年份拆');
+            resolveFinal([X26, Y, X19]);
+            await sleep(0); await sleep(0);
+            same(view2(), ['X:36 线', 'Y:3 线', 'X:2 线'], '搜索流式(拆分):X 按年份拆开后旧卡片不留,墙上和结果一一对应');
+            ok(TV.$('.sres-t .dim', scr2.el).textContent === '共 3 部' && TV.$('.wall', scr2.el).querySelectorAll('.card').length === 3, '搜索流式(拆分):卡片数 = 「共 3 部」');
+        }
     }
 })();
 
