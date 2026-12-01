@@ -1825,13 +1825,15 @@
         segSet(line.key, x);
         applySeg(line, x);
     };
-    // 媒体清单中间那一片 + 它的时长
+    // 媒体清单中间那一片 + 它的时长(和网页版 _segMid 同一套)。
+    //   EXT-X-BYTERANGE(整部一个文件、按段取)再带上这一段的长度 len:不带的话拉到的大小是整个文件,码率被算成封顶的 1500KB/s
     function midSeg(text, base) {
-        var rows = String(text || '').split('\n'), segs = [], dur = 0;
+        var rows = String(text || '').split('\n'), segs = [], dur = 0, len = 0;
         for (var i = 0; i < rows.length; i++) {
             var x = rows[i].trim();
             if (x.indexOf('#EXTINF:') === 0) dur = parseFloat(x.slice(8)) || 0;
-            else if (x && x.charAt(0) !== '#') { segs.push({ url: resolveUrl(x, base), dur: dur }); dur = 0; }
+            else if (/^#EXT-X-BYTERANGE:/i.test(x)) len = parseInt(x.slice(17), 10) || 0;
+            else if (x && x.charAt(0) !== '#') { segs.push({ url: resolveUrl(x, base), dur: dur, len: len }); dur = 0; len = 0; }
         }
         return segs.length ? segs[Math.floor(segs.length / 2)] : null;
     }
@@ -1857,16 +1859,16 @@
     P.segVerdict = segVerdict;
     // 一片的码率(KB/s):大小 / 时长;拿不到按 250
     function segNeed(total, dur) { return (total > 50 * 1024 && dur >= 1 && dur <= 30) ? Math.max(80, Math.min(1500, total / 1024 / dur)) : SEG_NEED; }
-    // 拉一片的开头,算首字节之后的速度(KB/s);total = 这一片多大(Content-Length,拿不到 0)。结论明显了(segVerdict)就提前停。
-    //   网络错 / 4xx / 被叫停 → null(不知道,不算慢);4 秒连 32KB 都没到 → 按总时间算(很慢)
-    function segSlice(url, alive, dur) {
+    // 拉一片的开头,算首字节之后的速度(KB/s);total = 这一片多大(len = 清单里 EXT-X-BYTERANGE 的长度,没有就用 Content-Length,拿不到 0)。
+    //   结论明显了(segVerdict)就提前停。网络错 / 4xx / 被叫停 → null(不知道,不算慢);4 秒连 32KB 都没到 → 按总时间算(很慢)
+    function segSlice(url, alive, dur, len) {
         return new Promise(function (resolve) {
-            var x = new XMLHttpRequest(), t0 = now(), t1 = 0, b1 = 0, tl = 0, bl = 0, total = 0, done = false, tick = 0;
+            var x = new XMLHttpRequest(), t0 = now(), t1 = 0, b1 = 0, tl = 0, bl = 0, total = len || 0, done = false, tick = 0;
             function note(e) {
                 var t = now(), n = e && e.loaded || 0;
                 if (!t1) { t1 = t; b1 = n; }
                 tl = t; bl = n;
-                if (e && e.lengthComputable && e.total) total = e.total;
+                if (!len && e && e.lengthComputable && e.total) total = e.total;   // BYTERANGE 的 Content-Length 是整个文件,不用
             }
             function fin(ok) {
                 if (done) return;
@@ -1884,7 +1886,8 @@
                 x.open('GET', url, true);
                 x.responseType = 'arraybuffer';
             } catch (e) { resolve(null); return; }
-            x.onprogress = function (e) { if (bad()) { fin(false); return; } note(e); if (bl >= SEG_BYTES || segVerdict(bl - b1, tl - t1, segNeed(total, dur))) fin(true); };
+            // 首字节后不满 50ms 不下结论(和网页版同一条):快线路 128KB 几毫秒就到,这时停只能按含首字节等待的时间算 → 线路越快量出来越慢
+            x.onprogress = function (e) { if (bad()) { fin(false); return; } note(e); if (bl >= SEG_BYTES || (tl - t1 >= 50 && segVerdict(bl - b1, tl - t1, segNeed(total, dur)))) fin(true); };
             x.onload = function (e) { if (bad()) { fin(false); return; } note(e); fin(true); };
             x.onerror = function () { fin(false); };
             tick = setInterval(function () { if (!alive()) fin(false); else if (now() - t0 >= SEG_MS) fin(true); }, 200);
@@ -1909,7 +1912,7 @@
                 if (!seg || !alive()) return null;
                 var su = seg.url;
                 if (https && /^http:\/\//i.test(su)) { if (!px) return null; su = px + '/?nofilter=1&url=' + enc(su); }
-                return segSlice(su, alive, seg.dur).then(function (r) {
+                return segSlice(su, alive, seg.dur, seg.len).then(function (r) {
                     if (!r || !alive()) return null;
                     return { kbps: r.kbps, need: Math.round(segNeed(r.total, seg.dur)) };
                 });
