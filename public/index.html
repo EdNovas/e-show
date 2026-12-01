@@ -21173,6 +21173,7 @@ try {
                     _navSeq++;
                     this.refreshingEpisodes = false;
                     this.isTestingSources = false;
+                    this.autoPicking = false; this.fastestPicking = false;   // ⏳ 上一部剧的选线闸可能还在收尾:它的「正在找最快的线路」/ 加载遮罩不带过来
 
                     // 🛡️ 切换不同剧集时，销毁旧播放器，防止 Hls.js 残留旧流
                     const isSwitchingShow = this.currentGroup?.name && this.currentGroup.name !== item.name;
@@ -26770,6 +26771,7 @@ try {
                     _navSeq++;
                     this.refreshingEpisodes = false;
                     this.isTestingSources = false;
+                    this.autoPicking = false; this.fastestPicking = false;   // ⏳ 选线闸可能还在收尾(等着清单 / 分片):它的标志别挂到下一部剧上
 
                     // 🔗 清理地址栏深链参数（回到首页 URL）
                     try { history.replaceState(history.state, '', location.pathname); } catch (e) { }
@@ -27814,7 +27816,7 @@ try {
                 },
                 // 🎞️ 视频测速(和电视版 public/tv/api.js segProbe 同一套,共用 donggua_seg_speed):清单快不等于视频快——
                 //   红牛 / 金鹰 / 艾旦的清单在国内、分片在美国,只测清单会把它们排第一,晚高峰视频跨太平洋就卡。
-                //   拉清单中间那片(开头结尾常是贴片)的开头:≤512KB、≤3 秒,只算首字节之后的速度;
+                //   拉清单中间那片(开头结尾常是贴片)的开头:512KB 上下(最多 4MB)、≤3 秒,只算首字节之后的速度;
                 //   跟不上 = 速度 < 这一片的码率 × 1.3(拿不到大小按 250KB/s)。按站存 1 小时:晚高峰要重测,白天的结果不算数。
                 _segGet(siteKey) {
                     if (!siteKey) return null;
@@ -27897,13 +27899,10 @@ try {
                         // 清单这步把 4 秒用得只剩不到 1.5 秒:分片没时间测(首字节都可能等不到)→ 没结论,不算慢
                         const rem = end - Date.now();
                         if (rem < 1500) return null;
-                        // 🎞️ 分片一次只拉一条:几条一起拉分的是本机自己的带宽,各自只量到一份 → 好线路被当成「视频慢」记 1 小时。
+                        // 🎞️ 分片一次只拉一条(_segTake 排队):几条一起拉分的是本机自己的带宽,各自只量到一份 → 好线路被当成「视频慢」记 1 小时。
                         //   排队的时间不算进测速窗口;轮到时这次打开已经开播(play() 跑过了)就不拉,拉着的也停 —— 不和播放抢带宽
-                        const prev = this._segLock;
-                        let rel;
-                        this._segLock = new Promise(r => { rel = r; });
+                        const rel = await this._segTake(source.site_key);
                         try {
-                            await prev;
                             const played = () => this._activePlaySeq === _navSeq;
                             if (!alive() || played()) return null;
                             // 拉开头:首字节之后的速度;结论明显了(DgStall.segVerdict)就提前停
@@ -27923,8 +27922,9 @@ try {
                                     bl += value.byteLength;
                                     if (!t1) { t1 = t; b1 = bl; }
                                     tl = t;
-                                    // 首字节后不满 50ms 不下结论:快线路 128KB 几毫秒就到,这时停只能按含首字节等待的时间算 → 线路越快量出来越慢
-                                    if (bl >= 512 * 1024 || (tl - t1 >= 50 && DgStall.segVerdict(bl - b1, tl - t1, need))) { try { ctl.abort(); } catch (e) { } break; }
+                                    // 首字节后不满 50ms 不下结论,拉够 512KB 也一样(首字节后还得再来 ≥128KB):快线路几毫秒就到一大块,
+                                    //   这时停只能按含首字节等待的时间算 → 线路越快量出来越慢。拉到 4MB 不管多久都停(再快也够了)
+                                    if (bl >= 4 * 1024 * 1024 || (tl - t1 >= 50 && ((bl >= 512 * 1024 && bl - b1 >= 128 * 1024) || DgStall.segVerdict(bl - b1, tl - t1, need)))) { try { ctl.abort(); } catch (e) { } break; }
                                 }
                             } catch (e) {
                                 if (gone || !alive() || !(e && e.name === 'AbortError')) return null;   // 超时中止 = 慢,照常算
@@ -27978,7 +27978,8 @@ try {
                 },
                 // 🚀「自动选最快」开着时代替 _segGate:先等测延迟告一段落(全测完,或开剧满 4 秒),再给排在前面的 6 条本机测通的线路
                 //   (直连 / 代理、<3s,按显示顺序)测视频(一次 2 条,测延迟时已开测的直接用),挑实测最快的。和最快的差不到 15% 的几条里
-                //   再按 分级 → 分辨率 → 延迟 挑(差不多快时别为了快一点点去挑有水印的)。一条都没测出来 / 全慢 → 照常的挑法。整体最多约 12 秒
+                //   再按 分级 → 分辨率 → 延迟 挑(差不多快时别为了快一点点去挑有水印的)。一条都没测出来 / 全慢 → 照常的挑法(也在这 8 秒里)。
+                //   整体最多约 12 秒:分片排队一条条拉,8 秒到了就按已经测出来的挑,排着的不等
                 async _segFastest(pick, getSources, maxClass, alive, t0) {
                     const until = (t0 || Date.now()) + 4000;
                     while (alive() && Date.now() < until && (getSources() || []).some(s => s.latency === '...')) await new Promise(r => setTimeout(r, 200));
@@ -27988,22 +27989,24 @@ try {
                     const cands = (this.availableSources || []).filter(ok).slice(0, 6);
                     if (!cands.length) return this._segGate(pick, getSources, maxClass, alive);
                     const end = Date.now() + 8000, queue = cands.filter(s => typeof s._segKBps !== 'number');
-                    const worker = async () => { while (queue.length && alive() && Date.now() < end) await this._segRun(queue.shift(), alive); };
-                    await Promise.all([worker(), worker()]);
+                    const worker = async () => { while (queue.length && alive() && Date.now() < end) await this._segRun(queue.shift(), alive, true); };
+                    await this._segWait(Promise.all([worker(), worker()]), end);
                     if (!alive()) return pick;
                     const meas = cands.filter(s => typeof s._segKBps === 'number' && !s._slow);
-                    if (!meas.length) return this._segGate(pick, getSources, maxClass, alive);
+                    if (!meas.length) return this._segGate(pick, getSources, maxClass, alive, end);
                     const top = Math.max(...meas.map(s => s._segKBps));
                     const near = meas.filter(s => s._segKBps >= top * 0.85);
                     const best = this._pickPreferred(near) || near[0];
                     console.log(`[自动选最快] 测了 ${cands.length} 条,最快 ${this.srcSpeedText(best)}:${best.site_name}`);
                     return best;
                 },
-                // 测一条线路的视频并记下结果(写缓存、套到同站的线路上);同一次打开里同一个站只测一份,测延迟时开的预测和起播前的闸共用
-                _segRun(s, alive) {
+                // 测一条线路的视频并记下结果(写缓存、套到同站的线路上);同一次打开里同一个站只测一份,测延迟时开的预测和起播前的闸共用。
+                //   want:起播前的闸 / 找最快在等它 → 分片排队时插到测延迟时开的预测前面(已经在排的那份也算)
+                _segRun(s, alive, want) {
                     let P = this._segPending;
-                    if (!P || P.seq !== _navSeq) P = this._segPending = { seq: _navSeq, map: new Map(), n: 0 };
+                    if (!P || P.seq !== _navSeq) P = this._segPending = { seq: _navSeq, map: new Map(), n: 0, want: new Set() };
                     const k = s.site_key;
+                    if (want) P.want.add(k);
                     if (P.map.has(k)) return P.map.get(k);
                     const p = this._segProbe(s, alive).then(r => {
                         if (!r) { P.map.delete(k); return null; }   // 没结论(被叫停 / 网络错):之后还能再测
@@ -28016,13 +28019,32 @@ try {
                     P.map.set(k, p);
                     return p;
                 },
+                // 🎞️ 分片排队(_segProbe 用):同一时间只拉一条分片。轮到了拿到 release()(拉完必须调,下一条才开始);
+                //   这次打开里闸 / 找最快在等的站(_segPending.want)先轮到,其余按先来后到
+                _segTake(k) {
+                    const Q = this._segQ || (this._segQ = { busy: false, wait: [] });
+                    return new Promise(go => { Q.wait.push({ k, go }); if (!Q.busy) this._segNext(); });
+                },
+                _segNext() {
+                    const Q = this._segQ, P = this._segPending, want = P && P.seq === _navSeq && P.want;
+                    const i = want ? Q.wait.findIndex(w => want.has(w.k)) : -1;
+                    const w = Q.wait.splice(Math.max(i, 0), 1)[0];
+                    Q.busy = !!w;
+                    let done = false;
+                    if (w) w.go(() => { if (!done) { done = true; this._segNext(); } });
+                },
+                // 等 p,最多等到 until:到点就按已经测出来的走(还在排队 / 在拉的不等,开播以后它们自己停)
+                _segWait(p, until) {
+                    let t = 0;
+                    return Promise.race([p, new Promise(r => { t = setTimeout(r, Math.max(0, until - Date.now())); })]).finally(() => clearTimeout(t));
+                },
                 // 测延迟时就先测视频:前 3 条测通(直连 / 代理、<2s)且 1 小时内没测过的线路,清单一到手马上开测,
                 //   起播前的闸多半直接拿到结果不用等;开始放了就停(不和播放抢带宽)
                 _segPrefetch(source, seq) {
                     if (!source || !source.site_key || seq !== _navSeq || this._isKzSource(source)) return;
                     if (!(source._testType === 'direct' || source._testType === 'proxy') || !(source.latency < 2000) || typeof source._segKBps === 'number') return;
                     let P = this._segPending;
-                    if (!P || P.seq !== seq) P = this._segPending = { seq, map: new Map(), n: 0 };
+                    if (!P || P.seq !== seq) P = this._segPending = { seq, map: new Map(), n: 0, want: new Set() };
                     if (P.map.has(source.site_key) || P.n >= (this.autoFastest ? 6 : 3)) return;   // 自动选最快要比 6 条:测延迟时就多开几条
                     P.n++;
                     this._segRun(source, () => seq === _navSeq && !this._segPlaying());
@@ -28043,17 +28065,18 @@ try {
                     for (const u of urls) { const v = m.get(u); if (v && Date.now() - v.ts < 120000) return { url: u, text: v.text }; }
                     return null;
                 },
-                // 自动选中的线路起播前过一道视频测速:1 小时内测过且跟得上 → 立刻用;没测过 → 它和下一条候选各拉一小段(一起拉),
-                //   跟不上就换不慢的;最多两轮(4 条)、约 4.5 秒。返回最终要播的线路(拿不准就原样返回 pick)
-                async _segGate(pick, getSources, maxClass, alive) {
+                // 自动选中的线路起播前过一道视频测速:1 小时内测过且跟得上 → 立刻用;没测过 → 它和下一条候选各拉一小段(分片排队,
+                //   插在测延迟时开的预测前面),跟不上就换不慢的;最多两轮(4 条)、最多 4.5 秒(until:_segFastest 退回来时给的截止),
+                //   到点按已经测出来的挑。返回最终要播的线路(拿不准就原样返回 pick)
+                async _segGate(pick, getSources, maxClass, alive, until) {
                     if (!pick) return pick;
                     const measured = s => typeof s._segKBps === 'number';
                     const good = s => !!s && measured(s) && !s._slow;
                     const eligible = s => !!s && !!s.site_key && !this._isKzSource(s) && (this._srcReachClass(s) === 0 || this._srcReachClass(s) === 1);
                     if (!eligible(pick) || good(pick)) return pick;
-                    const t0 = Date.now(), tried = new Set();
+                    const dl = until || Date.now() + 4500, tried = new Set();
                     let cur = pick;
-                    for (let round = 0; round < 2 && alive() && Date.now() - t0 < 4500; round++) {
+                    for (let round = 0; round < 2 && alive() && Date.now() < dl; round++) {
                         const srcs = getSources() || [];
                         const batch = [];
                         if (eligible(cur) && !measured(cur) && !tried.has(cur.site_key)) batch.push(cur);
@@ -28062,7 +28085,7 @@ try {
                         if (alt && batch.length < 2) batch.push(alt);
                         if (!batch.length) break;
                         batch.forEach(s => tried.add(s.site_key));
-                        await Promise.all(batch.map(s => this._segRun(s, alive)));   // 测延迟时已经开测的(_segPrefetch)直接等它那份
+                        await this._segWait(Promise.all(batch.map(s => this._segRun(s, alive, true))), dl);   // 测延迟时已经开测的(_segPrefetch)直接等它那份
                         if (!alive()) return pick;
                         cur = this._autoPick(srcs, maxClass) || pick;
                         if (good(cur) || !eligible(cur)) return cur;
@@ -32484,6 +32507,7 @@ try {
                     this._liveActive = false;
                     this.refreshingEpisodes = false;
                     this.isTestingSources = false;
+                    this.autoPicking = false; this.fastestPicking = false;   // ⏳ 旧剧的选线闸还在收尾也不带过来(同 playFromHistory)
                     this.previewLocked = false;    // 🔒 深链锁定态在此路径也要解除(否则选集/面板被锁定遮罩挡住)
                     this.deepLinkLoading = false;
                     if (this.currentGroup && this.currentGroup.name && this.currentGroup.name !== item.name && dp) {
