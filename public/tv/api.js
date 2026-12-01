@@ -1141,7 +1141,7 @@
     // 会改 work.lines 的顺序:播放器拿着线路下标时别调
     api.orderLines = function (work) {
         if (!work || !work.lines) return [];
-        TV.each(work.lines, applyMeta);
+        TV.each(work.lines, function (l) { applySeg(l, l.kz ? null : segGet(l.key)); applyMeta(l); });   // 1 小时内的视频测速先套上:视频慢的同组排后
         var sorted = orderList(work.lines);
         work.lines.length = 0;
         TV.each(sorted, function (l) { work.lines.push(l); });
@@ -1800,6 +1800,16 @@
     P.segGet = segGet;
     P.segSet = segSet;
     P.applySeg = applySeg;
+    // 线路上的视频速度小字(和网页版 srcSpeedText 同一套):没测过 '';'1.4M/s' / '120K/s' / '15M/s';
+    //   一下子全到(测不出具体数,记成 99999)写「很快」—— 不编成多少 M/s。慢不慢看 l.slow(标红),不写进字里
+    function speedText(l) {
+        var k = l && l.segKBps;
+        if (typeof k !== 'number' || !(k >= 0)) return '';
+        if (k >= 99999) return '很快';
+        return k >= 1024 ? (k / 1024).toFixed(k >= 10240 ? 0 : 1) + 'M/s' : Math.round(k) + 'K/s';
+    }
+    api.speedText = speedText;
+    P.speedText = speedText;
     // 播放器实际拉分片的速度(play.js FRAG_LOADED / 卡顿换线时):记进视频测速缓存,下次选线不用另测
     api.noteSpeed = function (line, r) {
         if (!line || !line.key || line.kz || !r || typeof r.kbps !== 'number') return;

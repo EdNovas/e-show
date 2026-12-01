@@ -282,6 +282,7 @@
                 else if (t === 'lines') TV.each(work.lines, function (l, i) {
                     b += '<div class="chip f' + (i === lineIdx ? ' on' : '') + '" data-line="' + i + '">' + TV.esc(l.name) +
                         (l.tag ? '<span class="tg ' + (l.tagCls || '') + '">' + TV.esc(l.tag) + '</span>' : '') + (l.res ? '<small>' + TV.esc(l.res) + '</small>' : '') +
+                        (TV.api.speedText && TV.api.speedText(l) ? '<small' + (l.slow ? ' class="bad"' : '') + '>' + TV.esc(TV.api.speedText(l)) + '</small>' : '') +
                         (hdLocked(l) ? '<span class="tg vip">会员</span>' : '') + '</div>';
                 });
                 else if (t === 'speed' && isGuest()) b += '<div class="chip f" data-ratelogin="1">倍速播放:登录后可用</div>';   // 开放访问没登录:倍速是登录福利(OK = 问要不要登录)

@@ -105,6 +105,37 @@ ok(T.fragSlow([fa, sl, sl, sl]) === W.fragSlow([fa, sl, sl, sl]) && T.fragSlow([
     if (fm) { const tvV = vm.runInNewContext(fm[0] + ';segVerdict;', { Infinity }); for (const [a, , name] of VCASES) eq(tvV(...a), W.segVerdict(...a), '电视版 segVerdict 同结果:' + name); }
 }
 
+console.log('②\'\' 线路上显示的视频速度');
+{
+    const wm = /\n                srcSpeedText\(s\) \{\n([\s\S]*?)\n                \},/.exec(HTML);
+    const API = fs.readFileSync(path.join(ROOT, 'public/tv/api.js'), 'utf8').split('\r\n').join('\n');
+    const tm = /\n    function speedText\(l\) \{\n[\s\S]*?\n    \}\n/.exec(API);
+    ok(!!wm && !!tm, '网页 srcSpeedText / 电视 speedText 都在');
+    if (wm && tm) {
+        const web = new Function('s', wm[1]);
+        const tv = vm.runInNewContext(tm[0] + ';speedText;', {});
+        const LCASES = [
+            [null, false, '', '没测过:不显示'],
+            [8704, false, '8.5M/s', '和延迟一样的小字:8.5M/s'],
+            [15000, false, '15M/s', '10M/s 以上不带小数'],
+            [800, false, '800K/s', '不到 1M/s 用 K/s'],
+            [120, true, '120K/s', '慢的也只写速度(慢不慢靠标红,不加字)'],
+            [99999, false, '很快', '一下子全到(测不出具体数):很快,不编数字'],
+        ];
+        for (const [k, slow, want, name] of LCASES) {
+            eq(web(k == null ? {} : { _segKBps: k, _slow: slow }), want, '网页 ' + name);
+            eq(tv(k == null ? {} : { segKBps: k, slow }), want, '电视 ' + name);
+        }
+    }
+    ok(/\{\{ source\.latency \}\}ms<template v-if="srcSpeedText\(source\)"> · <span :class="\{ 'src-speed-bad': source\._slow \}">/.test(HTML), '网页:延迟和视频速度合成一段小字,慢的速度标红');
+    ok(/source\._slow \? 'dot-red' : getLatencyClass\(source\.latency\)/.test(HTML), '网页:视频慢时那个点变红');
+    ok(/v-if="srcGroupOf\(source\) !== g\.tier" class="src-tag"/.test(HTML), '网页:广告分级和组标题一样就不重复标');
+    ok(!/视频慢<\/span>|srcSpeedLabel/.test(HTML), '网页:不再单独挂「视频慢」徽章');
+    ok(/视频下载速度 ' \+ sp/.test(HTML), '网页:悬停提示里说明速度是什么、慢了会怎样');
+    const DET = fs.readFileSync(path.join(ROOT, 'public/tv/detail.js'), 'utf8'), PLY = fs.readFileSync(path.join(ROOT, 'public/tv/player.js'), 'utf8');
+    ok(/TV\.api\.speedText\(l\)/.test(DET) && /TV\.api\.speedText\(l\)/.test(PLY), '电视详情页线路面板、播放器线路选项都显示');
+}
+
 console.log('④ 接线');
 const m = (name) => { const i = HTML.indexOf('                ' + name + '('); if (i < 0) return ''; const j = HTML.indexOf('\n                },', i); return HTML.slice(i, j); };
 const sw = m('async switchSource'), tick = m('_stallTick'), fragFn = m('_stallFrag'), swFn = m('_stallSwitch');

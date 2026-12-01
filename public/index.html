@@ -4696,6 +4696,12 @@ try {
             background: #ff453a;
         }
 
+        /* 🎞️ 线路小字里的视频速度:跟不上画质时标红 */
+        .src-speed-bad {
+            color: var(--src-unreach);
+            font-weight: 600;
+        }
+
         /* 🏷️ 线路分组(lib/site-profiles 审计数据,/api/sites 下发):无广告 > 有插播 > 未评测 > 有水印 > 可能无法播放。
            旧的 直连/中转/服务 角标已撤(那是测速通道,对用户没意义;_testType 逻辑照旧保留给选源/健康缓存/分诊用)。
            颜色走变量:全站目前只有深色主题,将来加浅色主题时只需在对应作用域重写这几个变量。 */
@@ -10996,14 +11002,15 @@ try {
                                     :tabindex="Math.min(10 + g.offset + i, 98)" :title="srcTitle(source)"
                                     @click="pickSourceManual(source)" @keydown.enter="pickSourceManual(source)">
                                     <span>{{ source.site_name }}</span>
-                                    <span class="latency-dot" :class="getLatencyClass(source.latency)"></span>
-                                    <span style="font-size:10px; opacity:0.6;">{{ source.latency }}ms</span>
+                                    <!-- 🎞️ 延迟和视频速度合成一段小字(546ms · 1.4M/s);视频跟不上画质时点变红、速度标红,说明在悬停提示里(srcTitle) -->
+                                    <span class="latency-dot" :class="source._slow ? 'dot-red' : getLatencyClass(source.latency)"></span>
+                                    <span style="font-size:10px; opacity:0.6;">{{ source.latency }}ms<template v-if="srcSpeedText(source)"> · <span :class="{ 'src-speed-bad': source._slow }">{{ srcSpeedText(source) }}</span></template></span>
                                     <span v-if="srcResLabel(source)" class="src-res" :class="{ hd: srcResRank(source) >= 2, uhd: srcResRank(source) >= 3 }">{{ srcResLabel(source) }}</span>
                                     <span v-if="srcHdLocked(source)" class="src-vip" title="2K / 4K 线路登录后才能看">会员</span>
-                                    <span class="src-tag" :class="'t-' + srcGroupOf(source)">{{ srcTierLabel(source) }}</span>
+                                    <!-- 广告分级和组标题一样就不重复标(只有「可能无法播放」组里才标各自的分级) -->
+                                    <span v-if="srcGroupOf(source) !== g.tier" class="src-tag" :class="'t-' + srcGroupOf(source)">{{ srcTierLabel(source) }}</span>
                                     <span v-if="g.tier === 'unreach' && srcProfile(source).geo" class="src-geo">海外受限</span>
                                     <span v-if="srcLongSec(source)" class="src-geo">可能有广告</span>
-                                    <span v-if="source._slow" class="src-geo" title="这一小时实测:这条线路的视频下载速度跟不上画质,可能会卡">视频慢</span>
                                 </div>
                             </template>
                             <div v-if="srcLenNote()" class="src-len-note">标「可能有广告」的线路，这一集比其他线路长，多出来的可能是广告，也可能是片头或花絮。部分线路没有比过，没标不代表没有。</div>
@@ -22427,6 +22434,14 @@ try {
                 },
                 // 徽章用的显示分组(clean/insert/unknown/ads;noburn 去广告生效时与 clean 同显示为"无广告")
                 srcGroupOf(s) { return SRC_TIER_GROUP[this.srcProfile(s).tier]; },
+                // 🎞️ 线路上的视频速度小字(和电视版 api.js speedText 同一套):没测过 '';'1.4M/s' / '120K/s' / '15M/s';
+                //   一下子全到(测不出具体数,记成 99999)写「很快」—— 不编成多少 M/s。慢不慢由 _slow 决定(标红),不写进字里
+                srcSpeedText(s) {
+                    const k = s && s._segKBps;
+                    if (typeof k !== 'number' || !(k >= 0)) return '';
+                    if (k >= 99999) return '很快';
+                    return k >= 1024 ? (k / 1024).toFixed(k >= 10240 ? 0 : 1) + 'M/s' : Math.round(k) + 'K/s';
+                },
                 srcTierLabel(s) { return SRC_GROUP_BY_ID[this.srcGroupOf(s)].label; },
                 srcTitle(s) {
                     const p = this.srcProfile(s);
@@ -22439,6 +22454,9 @@ try {
                     if (p.codec === 'hevc' && !this._srcHevcOk()) parts.push('H.265 编码：本机浏览器可能无法解码，不会自动选用');
                     const rr = this._srcRealRes(s);
                     if (rr) parts.push('分辨率 ' + rr.w + '×' + rr.h + (rr.from === 'play' ? '（播放实测）' : '（片源清单）'));
+                    // 🎞️ 小字里的 ms 是打开清单的延迟,后面那个是这一小时实测的视频下载速度
+                    const sp = this.srcSpeedText(s);
+                    if (sp) parts.push('视频下载速度 ' + sp + '（这一小时实测）' + (s._slow ? '：跟不上这条线路的画质，可能会卡' : ''));
                     const longSec = this.srcLongSec(s);
                     if (longSec) {
                         const sec = Math.round(longSec);

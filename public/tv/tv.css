@@ -98,6 +98,7 @@ img { border: 0; }
 .chip.on { background: #3a1517; color: #ff6b6e; box-shadow: inset 0 0 0 .14rem #ff3b3f; }
 .chip.fo { background: #fff; color: #111; -webkit-transform: scale(1.07); transform: scale(1.07); box-shadow: none; }
 .chip small { font-size: 1.05rem; margin-left: .5rem; opacity: .75; }
+.chip small.bad { color: #f87171; opacity: 1; }
 .chip .tg { font-size: 1rem; margin-left: .5rem; padding: .05rem .4rem; border-radius: .3rem; background: rgba(255,255,255,.12); }
 .chip .tg.ok { background: #14532d; color: #86efac; }
 .chip .tg.warn { background: #5b2a06; color: #fdba74; }
@@ -267,6 +268,8 @@ img { border: 0; }
 .lp-n .tg.vip { background: #4a3a06; color: #fcd34d; }
 .lp-ms { font-size: 1.25rem; color: #86efac; margin-left: 1rem; white-space: nowrap; }
 .lp-ms.dim { color: #74747e; }
+.lp-ms b { font-weight: normal; }
+.lp-ms b.bad { color: #f87171; }
 .lp-bad { font-size: 1.25rem; color: #f87171; margin-left: 1rem; white-space: nowrap; }
 .lp-ck { font-size: 1.15rem; color: #ff6b6e; margin-left: 1rem; white-space: nowrap; }
 .lp-i.on { color: #ff6b6e; }
