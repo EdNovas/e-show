@@ -8019,7 +8019,7 @@
             var LIBS = [
                 { src: 'libs/js/hls.min.js?v=1.1.5-lc1', ok: function () { return !!window.Hls; } },   // ?v= 必带:/libs 有 30 天 HTTP 缓存,补丁版(AAC-LC 信令,见 _dgHlsCustomType 注释)靠换 URL 才能到达老用户浏览器
                 { src: 'libs/js/DPlayer.min.js', ok: function () { return !!window.DPlayer; } },
-                { src: 'libs/js/ad-clip-core.js?v=7', ok: function () { return !!window.AdClipCore; } },   // 🛡️ 插播广告"分辨率突变/时间戳重启"判定 + 原生 HLS 分片头解析(window.adClipSkip 用;改了要升 ?v= 和 sw.js 版本)
+                { src: 'libs/js/ad-clip-core.js?v=8', ok: function () { return !!window.AdClipCore; } },   // 🛡️ 插播广告"分辨率突变/时间戳重启"判定 + 原生 HLS 分片头解析(window.adClipSkip 用;改了要升 ?v= 和 sw.js 版本)
                 { src: 'libs/js/seek-preview.js?v=1', ok: function () { return !!window.DgSeekPreviewCore; } }   // 🖼️ 进度条缩略图预览(window.dgSeekPreview;改了要升 ?v= 和 sw.js 版本,回归 scripts/seek-preview-test.mjs)
             ];
             var L = window.dgPlayerLibs = { state: 'idle', urls: LIBS.map(function (l) { return l.src; }) };   // state:idle 没开始 / loading 在下 / ok 到齐 / fail 这次没下来
@@ -14812,7 +14812,8 @@
                 return pr.then(r => r ? this._apply(text, baseUrl, r.cuts, r) : null);
             },
             _apply(text, baseUrl, cuts, info) {
-                const base = { fp: info.fp, known: info.known, groups: info.groups, ms: info.ms, cached: info.cached, full: info.full, soft: info.soft };
+                // merges 只交给原生 HLS 通道(_nativeRun 自己按它重剪一遍);这里的 text 给 hls.js 用,cc 编号不能变,不去标记
+                const base = { fp: info.fp, known: info.known, groups: info.groups, ms: info.ms, cached: info.cached, full: info.full, soft: info.soft, merges: info.merges || [] };
                 if (!cuts || !cuts.length) return Object.assign(base, { cuts: [], text: null, removedDur: 0 });
                 const ccs = [];
                 cuts.forEach(c => { for (let k = c.cc0; k <= c.cc1; k++) ccs.push(k); });
@@ -14833,7 +14834,10 @@
                         if (i0 == null || i1 == null || i1 < i0) { good = false; return; }
                         cuts.push({ cc0: c.cc0, cc1: c.cc1, g0: i0, g1: i1, start: gs[i0].start, end: gs[i1].end, dur: gs[i1].end - gs[i0].start, mode: c.mode, tail: !!c.tail });
                     });
-                    if (good) return { cuts, fp, cached: 'local', known: gs.length, groups: gs.length, ms: 0, full: true, soft: false };
+                    // 假断点(原生 HLS 交付时去掉,见 AdClipCore.mergeCcs):cc 必须还在、不在剪掉的段里
+                    const cutSet = new Set(); cuts.forEach(c => { for (let k = c.cc0; k <= c.cc1; k++) cutSet.add(k); });
+                    const merges = Array.isArray(hit.m) ? hit.m.filter(cc => byCc.has(cc) && !cutSet.has(cc)) : [];
+                    if (good) return { cuts, merges, fp, cached: 'local', known: gs.length, groups: gs.length, ms: 0, full: true, soft: false };
                 }
                 const t0 = performance.now();
                 const res = Object.create(null), off = Object.create(null), first = Object.create(null);
@@ -14885,15 +14889,20 @@
                     cuts = keep;
                 }
                 const ms = Math.round(performance.now() - t0);
+                // 假断点:剪完之后相邻两组的首片 PTS 接得上(视频 + 音频,分辨率不变)→ 原生 HLS 交付时去掉这个 DISCONTINUITY
+                //   (iPad 在假断点上顿声音;如意每 5-6 片一个标记,一集上百个全是假的)。只用这次真探到的组,没探到的照留
+                const ccsOf = (cs) => { const a = []; cs.forEach(c => { for (let k = c.cc0; k <= c.cc1; k++) a.push(k); }); return a; };
+                let merges = [];
+                try { if (AdClipCore.mergeCcs) merges = AdClipCore.mergeCcs(gs, cc => first[cc], ccsOf(cuts)); } catch (e) { merges = []; }
                 // 只缓存有把握的结论:整集都探到、复核也都做完(剪了几段或确认没有插播);没扫全的只用这一次
                 if (full && !soft) {
                     const m = this._lsGet(LS);
-                    m[key] = { at: Date.now(), v: AdClipCore.VERSION, cuts: cuts.map(c => ({ cc0: c.cc0, cc1: c.cc1, mode: c.mode, tail: c.tail ? 1 : 0 })) };
+                    m[key] = { at: Date.now(), v: AdClipCore.VERSION, cuts: cuts.map(c => ({ cc0: c.cc0, cc1: c.cc1, mode: c.mode, tail: c.tail ? 1 : 0 })), m: merges };
                     this._lsSet(LS, m, this.PLAN_MAX);
                 }
                 console.log('[去插播] 播放前扫描 ' + site + ':' + known + '/' + gs.length + ' 组,' + ms + 'ms,剪掉 ' + cuts.length + ' 段 ' +
-                    cuts.map(c => c.start.toFixed(1) + '+' + c.dur.toFixed(1) + 's').join(' ') + (soft ? '(复核未做完,不缓存)' : ''));
-                return { cuts, fp, known, groups: gs.length, ms, full, soft, cached: false };
+                    cuts.map(c => c.start.toFixed(1) + '+' + c.dur.toFixed(1) + 's').join(' ') + ',假断点 ' + merges.length + ' 个' + (soft ? '(复核未做完,不缓存)' : ''));
+                return { cuts, merges, fp, known, groups: gs.length, ms, full, soft, cached: false };
             },
             // ---- hls.js 通道:每个 hls 实例一个会话(挂在 hls.config._dgCut,_CutHlsLoader 读它) ----
             session() {
@@ -15077,6 +15086,14 @@
                 if (res) this._last = { site: job.site, cuts: res.cuts, removedDur: res.removedDur, known: res.known, groups: res.groups, ms: res.ms, cached: res.cached, channel: '原生 HLS' };
                 let body = res && res.text;
                 const cutOk = !!body;
+                // 原生 HLS:同时去掉假断点(res.merges,见 AdClipCore.mergeCcs —— iPad 在假断点上顿声音)。剪的段不变、时间轴不变,只少了标记
+                const merges = res && Array.isArray(res.merges) ? res.merges : [];
+                if (text && merges.length) {
+                    const ccs = [];
+                    (cutOk ? res.cuts : []).forEach(c => { for (let k = c.cc0; k <= c.cc1; k++) ccs.push(k); });
+                    const c = AdClipCore.cutPlaylist(text, url, ccs, merges);
+                    if (c && c.text && (!cutOk || c.removed)) { body = c.text; if (this._last) this._last.merged = c.merged; }
+                }
                 if (!body && text) { const c = AdClipCore.cutPlaylist(text, url, []); body = c && c.text; }   // 原样(只转绝对地址)
                 const lostNet = () => { if (alive()) { try { video._adCutLost = { tok: v._playToken, at: Date.now(), why: 'net', resume: job.resumeBase || 0 }; } catch (e) { } } };
                 if (body) {

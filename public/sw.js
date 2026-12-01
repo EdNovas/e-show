@@ -46,7 +46,8 @@
 // v47: 页内小图标换成 libs/img/logo-128.jpg + favicon-64.png(主线没有 v46,直接从 v45 跳到 v47;icon.png 是 2048x2048、约 400KB 的大图,不再预缓存;通知图标 / 分享卡片照旧用它)。
 // v48: 首页大段 CSS / JS 抽成带指纹的 /assets/*(先查缓存;存外壳前先把它引用的 /assets 存好,再清掉不再引用的旧文件);
 //      Font Awesome 换成只含用到图标的子集(fa-sub.css + fa-solid-sub.woff2,预缓存)。
-const CACHE_VERSION = 'v48';   // v48: /assets 外部文件 + Font Awesome 子集
+// v49: ad-clip-core v8(原生 HLS 剪后清单去掉假断点:probeTs 读音频 PTS + mergeCcs;计划缓存随版本作废)。
+const CACHE_VERSION = 'v49';   // v49: ad-clip-core v8
 const STATIC_CACHE = 'donggua-static-' + CACHE_VERSION;
 const IMAGE_CACHE = 'donggua-images-' + CACHE_VERSION;
 const LIVE_IMG_CACHE = 'donggua-live-img-' + CACHE_VERSION;   // 📺 直播台标(跨域，多域名)
@@ -67,7 +68,7 @@ const STATIC_URLS = [
     './libs/js/bootstrap.bundle.min.js',
     './libs/js/hls.min.js?v=1.1.5-lc1',
     './libs/js/kz-titlematch.js?v=1',   // v29: defer 脚本必须预缓存走 SWR,否则弱网下 Network-First 会拖住其后的 DPlayer/DOMContentLoaded
-    './libs/js/ad-clip-core.js?v=7',    // v30: 同上(defer);v31: 判定核心 v2(加时间戳信号);v33: v4(多组插播 + probeTs);v34: v5(播放前剪清单);v35: v6
+    './libs/js/ad-clip-core.js?v=8',    // v30: 同上(defer);v31: 判定核心 v2(加时间戳信号);v33: v4(多组插播 + probeTs);v34: v5(播放前剪清单);v35: v6;v49: v8
     './libs/js/ad-filter.js?v=4.0',     // v33: 与页面引用同一个 ?v=(静态库改为先按完整 URL 匹配)
     './libs/js/qrcode-generator.min.js?v=2.0.4',   // v39: 截帧分享的二维码库(按需加载;?v= 与 index.html 的 _loadQrLib 一致)
     './libs/js/seek-preview.js?v=1',   // v43: 进度条缩略图预览(defer;?v= 与 index.html 一致)
