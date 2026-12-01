@@ -14986,6 +14986,60 @@ try {
             return self;
         };
         // </dg-hole-core>
+        // 🐢 卡顿换线的判定核心(和电视版 public/tv/play.js stallStep 同一套规则,改一处两处同步):
+        //   卡 = 没暂停 / 没在拖动 / 页面在前台 / 有网,画面不走、前面缓冲不到 1 秒。一次卡满 15 秒,或 2 分钟里卡了 3 次(每次 ≥2 秒)→ 换线;
+        //   起播 8 秒内、拖动 / 跳广告后 4 秒内不算。另看实际拉分片的速度(hls.js FRAG_LOADED):连续 3 片都跟不上码率 → 不等卡就换。
+        //   一次导航最多因为卡换 2 次(换了还卡多半是自己网络不好)。scripts/stall-switch-test.mjs 按这对标记抽出来在 node 里跑。
+        // <dg-stall-core>
+        const DgStall = (() => {
+            const STALL = { POLL: 500, MIN: 2000, LONG: 15000, COUNT: 3, WINDOW: 120000, WARM: 8000, AFTER_SEEK: 4000, MAX_SW: 2 };
+            const stallNew = () => ({ lastT: NaN, seekAt: 0, wasSeeking: false, cur: 0, eps: [] });
+            // s = { now, t, paused, seeking, ended, rate, hidden, offline, ahead, sinceStart } → 'long' | 'often' | null
+            //   拖动只给开头 4 秒宽限:慢线路上拖过去,seeking 会一直挂着等数据 —— 那正是要换线的时候,不能一直算"在拖动"
+            const stallStep = (st, s) => {
+                const n = s.now, d = Math.abs(s.t - st.lastT), moved = !(d < 0.01);
+                if ((s.seeking && !st.wasSeeking) || (moved && d > 2.5 && st.lastT === st.lastT)) st.seekAt = n;   // 拖动 / 跳片头广告 / 跳洞:接下来缓冲是正常的
+                st.wasSeeking = !!s.seeking;
+                st.lastT = s.t;
+                const idle = s.paused || s.ended || !(s.rate > 0) || s.hidden || s.offline;
+                const starving = !moved && !idle && !(s.ahead >= 1);
+                if (!starving || s.sinceStart < STALL.WARM || n - st.seekAt < STALL.AFTER_SEEK) {
+                    if (st.cur) { if (n - st.cur >= STALL.MIN) st.eps.push(st.cur); st.cur = 0; }
+                    return null;
+                }
+                if (!st.cur) st.cur = n;
+                const dur = n - st.cur;
+                if (dur >= STALL.LONG) return 'long';
+                st.eps = st.eps.filter(at => n - at < STALL.WINDOW);
+                return st.eps.length + (dur >= STALL.MIN ? 1 : 0) >= STALL.COUNT ? 'often' : null;
+            };
+            const bufAhead = (v) => {
+                try {
+                    const b = v.buffered, t = v.currentTime;
+                    for (let i = 0; i < b.length; i++) if (b.start(i) <= t + 0.05 && b.end(i) > t) return b.end(i) - t;
+                } catch (e) { }
+                return 0;
+            };
+            // 一片的实际下载速度(首字节之后,KB/s)和这片的码率(KB/s)
+            const fragRate = (stats, dur) => {
+                const ld = stats && stats.loading, bytes = stats && (stats.loaded || stats.total);
+                if (!ld || !(bytes > 50 * 1024) || !(dur >= 1) || !(ld.end > 0)) return null;
+                const first = ld.first > 0 ? ld.first : ld.start, ms = ld.end - first;
+                return { kbps: Math.round(ms < 30 ? 99999 : bytes / 1024 / (ms / 1000)), need: Math.round(bytes / 1024 / dur) };
+            };
+            const fragSlow = (list) => {
+                if (!list || list.length < 3) return false;
+                for (let i = list.length - 3; i < list.length; i++) if (!(list[i].kbps < list[i].need * 0.9)) return false;
+                return true;
+            };
+            const fragMid = (list) => {
+                if (!list || !list.length) return null;
+                const k = list.slice(-3).map(r => r.kbps).sort((a, b) => a - b), nd = list.slice(-3).map(r => r.need).sort((a, b) => a - b);
+                return { kbps: k[Math.floor(k.length / 2)], need: nd[Math.floor(nd.length / 2)] };
+            };
+            return { STALL, stallNew, stallStep, bufAhead, fragRate, fragSlow, fragMid };
+        })();
+        // </dg-stall-core>
         // ⏭️ 跳过片头的判定核心(纯函数,包络是 10Hz RMS):续接(中段掉窗)/尾部判定(静音、越界)/静音延伸/定位命中和尾部核对/标记迁移的取舍。
         //   观众反馈"跳过片头少跳":①2s 相关窗一遇静音就断,静音集数卡/黑场只越过 2s,少跳 = 静音长度 − 2s(反过来没静音时窗口越界,多跳);
         //   ②2s 窗只看形状,平稳的音乐段或 lag≠0 的相位抖动都会让它掉到 0.5 以下,旧逻辑第一次掉窗就收工,续接又只看"最长段",少跳几十秒(嫁金钗 63.8s、莲花楼 55.5s、云之羽 zy360 54s);现在逐秒比响度,见 levelWalk。
@@ -26673,6 +26727,7 @@ try {
                     this._swReloadIfPending();   // 🌙 播放页开着时就绪的 SW 新版本:用户关掉播放页 → 现在刷
                 },
                 async switchSource(source) {
+                    this._stallEnsure();   // 🐢 卡顿换线的看门狗(一个定时器管全场)
                     this.currentSource = source;
                     this.loadingDetail = true;
                     this.playbackErrorCount = 0;  // 🔄 每次换源重置错误计数：否则换源链(handlePlaybackError>1 即拦截)会在第二个源就卡死
@@ -27813,6 +27868,69 @@ try {
                         if (good(cur) || !eligible(cur)) return cur;
                     }
                     return cur;
+                },
+                // 🐢 卡顿换线(规则见 <dg-stall-core>):播起来以后一直卡 → 换一条本机测通、视频不慢、有这一集的线路,接着原位置放。
+                //   一个定时器管全场(switchSource 时确保起着),每 0.5 秒看当前播放;直播 / 投屏 / 离线缓存 / 正在换源或分诊时不管
+                _stallEnsure() {
+                    if (this._stallTimer) return;
+                    this._stallTimer = setInterval(() => { try { this._stallTick(); } catch (e) { } }, DgStall.STALL.POLL);
+                },
+                _stallTick() {
+                    const v = (typeof dp !== 'undefined' && dp) ? dp.video : null;
+                    const src = this.currentSource, g = this.currentGroup;
+                    if (!v || !src || !this.currentUrl || this._liveActive || (g && (g._isLive || g._offlineCtx)) || this._activePlaySeq !== _navSeq ||
+                        this.isAutoRetrying || this._proxyRetrying || this.loadingDetail || this._isCasting()) return;
+                    const key = _navSeq + '|' + src.site_key + '|' + this.currentUrl + '|' + (this._playToken || 0);
+                    let S = this._stallS;
+                    if (!S || S.key !== key) S = this._stallS = { key, st: DgStall.stallNew(), startedAt: 0 };
+                    if (!S.startedAt) { if (!v.paused && v.readyState >= 3) S.startedAt = Date.now(); return; }
+                    const d = DgStall.stallStep(S.st, {
+                        now: Date.now(), t: v.currentTime || 0, paused: v.paused, seeking: v.seeking, ended: v.ended, rate: v.playbackRate,
+                        hidden: document.hidden, offline: navigator.onLine === false, ahead: DgStall.bufAhead(v), sinceStart: Date.now() - S.startedAt
+                    });
+                    if (d) this._stallSwitch(d);
+                },
+                // hls.js 每拉完一片:前 3 片的实际速度记进视频测速(1 小时,下次选线不用另测);播起来后连续 3 片跟不上码率(只有一档画质)→ 不等卡就换
+                _stallFrag(h, d) {
+                    if (this._activePlaySeq !== _navSeq || !d || !d.frag || (d.frag.type && d.frag.type !== 'main')) return;
+                    if (typeof dp === 'undefined' || !dp || !dp.plugins || dp.plugins.hls !== h) return;
+                    const r = DgStall.fragRate(d.frag.stats || d.stats, d.frag.duration);
+                    if (!r) return;
+                    const fr = h._dgFrags = h._dgFrags || [];
+                    fr.push(r); if (fr.length > 12) fr.shift();
+                    const src = this.currentSource;
+                    if (fr.length === 3 && src && !this._isKzSource(src) && !(this.currentGroup && this.currentGroup._offlineCtx)) {
+                        const m = DgStall.fragMid(fr);
+                        this._segSet(src.site_key, m); this._segApply(src, m);
+                    }
+                    const S = this._stallS;
+                    if (S && S.startedAt && !(h.levels && h.levels.length > 1) && DgStall.fragSlow(fr)) this._stallSwitch('slowfrag');
+                },
+                _stallSwitch(why) {
+                    const S = this._stallS, cur = this.currentSource;
+                    if (!S || !cur || this.isAutoRetrying || this._proxyRetrying || this._isCasting()) return;
+                    S.st = DgStall.stallNew();   // 判过一次就从头数:换不成也别每 0.5 秒再判
+                    const nav = _navSeq;
+                    const n = (this._stallSwNav && this._stallSwNav.nav === nav) ? this._stallSwNav.n : 0;
+                    if (n >= DgStall.STALL.MAX_SW) return;
+                    const epName = ((this.episodeList || []).find(e => e.url === this.currentUrl) || {}).name;
+                    const ok = s => !!s && s !== cur && s.site_key !== cur.site_key && !this._isKzSource(s) && !s._kzMismatch &&
+                        (s._testType === 'direct' || s._testType === 'proxy') && typeof s.latency === 'number' && s.latency < 9000 &&
+                        !s._slow && s._failNav !== nav && this._sourceHasEpisode(s, epName) !== false;
+                    const cands = (this.availableSources || []).filter(ok);
+                    if (!cands.length) { console.log(`[卡顿换线] ${cur.site_name} 卡(${why}),但没有别的能换的线路`); return; }
+                    const next = this._autoPick(cands, 1) || cands[0];
+                    this._stallSwNav = { nav, n: n + 1 };
+                    // 这条记成视频慢(1 小时):自动选线先不挑、同组排后
+                    const h = (typeof dp !== 'undefined' && dp && dp.plugins) ? dp.plugins.hls : null;
+                    const m = DgStall.fragMid(h && h._dgFrags), need = m ? m.need : 250;
+                    if (!this._isKzSource(cur)) { const r = { kbps: Math.min(m ? m.kbps : 0, need), need }; this._segSet(cur.site_key, r); this._segApply(cur, r); }
+                    try { if (this._saveProgressOnUnload) this._saveProgressOnUnload(); } catch (e) { }   // 换过去从这里接着放(switchVideo 按进度恢复)
+                    const msg = `「${cur.site_name}」太卡了,换到「${next.site_name}」`;
+                    console.log(`[卡顿换线] ${why}:${msg}`);
+                    this.autoRetryMessage = msg;
+                    setTimeout(() => { if (this.autoRetryMessage === msg) this.autoRetryMessage = ''; }, 4000);
+                    this.switchSource(next);
                 },
                 // 🛡️ "该站的源站封了 Cloudflare 出口 IP"记账。只在【确诊源站封 CF】(worker 探测本集 m3u8 返回 403/404)
                 //    时才记 —— 绝不因 worker 自身 5xx/超时(临时故障)而记,否则 worker 一次抽风就把好站误关小黑屋、广告全回来。
@@ -31886,6 +32004,8 @@ try {
                             } catch (e) { }
                         };
                         if (Hls.Events.LEVEL_LOADED) h.on(Hls.Events.LEVEL_LOADED, onLevel);
+                        // 🐢 实际拉分片的速度:记进视频测速 + 连续跟不上码率就换线(_stallFrag)
+                        if (Hls.Events.FRAG_LOADED) h.on(Hls.Events.FRAG_LOADED, (evt, d) => { try { this._stallFrag(h, d); } catch (e) { } });
                         let netErrCount = 0;
                         h.on(Hls.Events.ERROR, (evt, data) => {
                             try {

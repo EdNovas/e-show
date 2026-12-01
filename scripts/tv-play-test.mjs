@@ -68,7 +68,7 @@ const ranges = (arr) => ({ length: arr.length, start: i => arr[i][0], end: i => 
 const EV = {
     MANIFEST_PARSED: 'hlsManifestParsed', ERROR: 'hlsError', DESTROYING: 'hlsDestroying', FRAG_LOADING: 'hlsFragLoading', LEVEL_LOADED: 'hlsLevelLoaded',
     FRAG_PARSED: 'hlsFragParsed', FRAG_PARSING_INIT_SEGMENT: 'hlsFragParsingInitSegment', INIT_PTS_FOUND: 'hlsInitPtsFound',
-    BUFFER_FLUSHING: 'hlsBufferFlushing', BUFFER_FLUSHED: 'hlsBufferFlushed'
+    BUFFER_FLUSHING: 'hlsBufferFlushing', BUFFER_FLUSHED: 'hlsBufferFlushed', FRAG_LOADED: 'hlsFragLoaded'
 };
 const M3U8_OK = '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:5,\na.ts\n#EXTINF:5,\nb.ts\n#EXT-X-ENDLIST\n';
 const M3U8_EMPTY = '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-ENDLIST\n';
@@ -364,6 +364,37 @@ console.log('② 纯函数表');
     const mk = { '3|f': { os: 1, oe: 80, mv: 2 }, '3|r': { os: 5, oe: 70 }, '4': { os: 2, oe: 60 }, '5|f|1': { os: 3, oe: 50 }, '5': { os: 9, oe: 99 }, '6|f': { ed: 2000 } };
     eq([P0.markFor(mk, 3, 'f', 0).oe, P0.markFor(mk, 3, 'r', 0).oe, P0.markFor(mk, 4, 'f', 0).oe, P0.markFor(mk, 5, 'f', 1).oe, P0.markFor(mk, 5, 'f', 2), P0.markFor(mk, 6, 'f', 0).ed], [80, 70, 60, 50, null, 2000], '标记按 集|通道|部分 取;有部分的不退回裸集号');
 }
+{
+    // 卡顿判定:每 500ms 一拍;segs = [[持续 ms, { moving, ahead, paused, hidden, offline, jump, seeking }]]
+    const sim = (segs, start = 60000) => {
+        const st = P0.stallNew(); let n = 0, t = 50, out = null;
+        for (const [ms, s] of segs) {
+            for (let k = 0; k < ms; k += 500) {
+                n += 500;
+                if (s.jump && k === 0) t += s.jump; else if (s.moving) t += 0.5;
+                const d = P0.stallStep(st, { now: n, t, paused: !!s.paused, seeking: !!(s.seeking && k === 0), ended: false, rate: 1, hidden: !!s.hidden, offline: !!s.offline, ahead: s.ahead == null ? (s.moving ? 20 : 0) : s.ahead, sinceStart: start + n });
+                if (d && !out) out = d;
+            }
+        }
+        return out;
+    };
+    const play = ms => [ms, { moving: true }], stall = ms => [ms, {}];
+    eq(sim([play(5000), stall(15000)]), null, '卡不到 15 秒:不换');
+    eq(sim([play(5000), stall(15500)]), 'long', '一次卡满 15 秒 → long');
+    eq(sim([play(5000), stall(2500), play(5000), stall(2500), play(5000), stall(2500)]), 'often', '2 分钟里卡 3 次(每次 ≥2 秒)→ often');
+    eq(sim([play(5000), stall(1500), play(5000), stall(1500), play(5000), stall(1500), play(5000), stall(1500)]), null, '每次不到 2 秒的小抖动不算');
+    eq(sim([play(5000), stall(2500), play(65000), stall(2500), play(60000), stall(2500)]), null, '隔得太开(2 分钟窗口外)不算');
+    eq(sim([play(5000), [500, { jump: 60, seeking: true }], stall(3500), play(5000), stall(2500), play(5000), stall(2500)]), null, '拖动 / 跳广告后 4 秒内的缓冲不算');
+    eq(sim([play(5000), [20000, { paused: true }]]), null, '暂停不算');
+    eq(sim([play(5000), [20000, { hidden: true }]]), null, '页面在后台不算');
+    eq(sim([play(5000), [20000, { offline: true }]]), null, '断网不算(换线没用)');
+    eq(sim([play(5000), [20000, { ahead: 5 }]]), null, '前面还有缓冲(画面停是别的原因):不算');
+    eq(sim([stall(20000)], 0), null, '起播 8 秒内不算(从第 8 秒起才开始数)');
+    eq(P0.fragRate({ loaded: 1048576, loading: { start: 0, first: 200, end: 4200 } }, 4), { kbps: 256, need: 256 }, 'fragRate:首字节之后的速度 + 这片码率(KB/s)');
+    eq(P0.fragRate({ loaded: 1000, loading: { start: 0, first: 1, end: 2 } }, 4), null, 'fragRate:太小的片不算');
+    const sl = { kbps: 100, need: 250 }, fa = { kbps: 900, need: 250 };
+    ok(P0.fragSlow([fa, sl, sl, sl]) && !P0.fragSlow([sl, fa, sl]) && !P0.fragSlow([sl, sl]), 'fragSlow:最近 3 片都跟不上码率才算');
+}
 
 // ======================================================================
 console.log('③ 沙箱里整条链');
@@ -532,6 +563,77 @@ T('继续观看:本机测速早测出连不上的线路不先等超时,直接换
     e3.P.open(e3.video, e3.opts({ work: w3, lineIdx: 0, ep: 0 }));
     await settle(20);
     eq([e3.switches.length, e3.lastHls() && e3.lastHls().url], [0, W1 + '/?url=' + enc(RAW_A1)], '用户自己挑的(没 skipDead):照样放 A');
+});
+// 播起来后从 t 秒开始正常走 secs 秒
+const playFor = async (e, secs) => { for (let i = 0; i < secs * 2; i++) { e.video.currentTime += 0.5; e.video.buffered = ranges([[0, e.video.currentTime + 30]]); await e.advance(500); } };
+const starve = e => { e.video.buffered = ranges([[0, e.video.currentTime + 0.2]]); };
+T('卡顿换线:播起来后一次卡满 15 秒 → 换到不慢、有这一集的线路,接着原位置放;这条记成视频慢', async () => {
+    const noted = [];
+    const e = makeEnv({ api: { noteSpeed: (l, r) => noted.push([l.key, r]) } }); const w = mkWork();
+    e.P.open(e.video, e.opts({ work: w, lineIdx: 0, ep: 0 }));
+    await settle();
+    e.lastHls().trigger(EV.MANIFEST_PARSED, { levels: [{}] });
+    e.play(100, 2600);
+    await playFor(e, 10);
+    starve(e);
+    await e.advance(14000);
+    eq(e.switches.length, 0, '卡 14 秒:还不换');
+    await e.advance(1500);
+    eq(e.switches, [[1, '「线路A」太卡了,换到「线路B」', 0]], '卡满 15 秒 → 换到 B,提示「太卡了」');
+    ok(noted.length && noted[noted.length - 1][0] === 'siteA' && noted[noted.length - 1][1].kbps < noted[noted.length - 1][1].need * 1.3, '线路A 记成视频慢(1 小时)', JSON.stringify(noted));
+    ok(/cdn-b\.example/.test(e.lastHls().url), '起播的是 B');
+    e.video.duration = 2600; e.video.readyState = 1; e.video.fire('loadedmetadata');
+    eq(Math.round(e.video.currentTime), 110, '从卡住的位置接着放');
+    eq(w.lines[0].latency, 300, '没把 A 当成放不了(不改 9998)');
+});
+T('卡顿换线:实际拉分片连续 3 片跟不上码率 → 不等卡就换;多档画质交给 hls.js 自己降档', async () => {
+    const e = makeEnv({ api: { noteSpeed() { } } }); const w = mkWork();
+    e.P.open(e.video, e.opts({ work: w, lineIdx: 0, ep: 0 }));
+    await settle();
+    const h = e.lastHls();
+    h.trigger(EV.MANIFEST_PARSED, { levels: [{}] });
+    e.play(100, 2600);
+    const slowFrag = () => h.trigger(EV.FRAG_LOADED, { frag: { type: 'main', duration: 4, stats: { loaded: 1048576, loading: { start: 0, first: 100, end: 8100 } } } });   // 128KB/s,码率 256KB/s
+    slowFrag(); slowFrag();
+    await settle(20);
+    eq(e.switches.length, 0, '两片慢:还不换');
+    slowFrag();
+    await settle(20);
+    eq(e.switches, [[1, '「线路A」太卡了,换到「线路B」', 0]], '第三片还慢 → 换');
+    const e2 = makeEnv(); const w2 = mkWork();
+    e2.P.open(e2.video, e2.opts({ work: w2, lineIdx: 0, ep: 0 }));
+    await settle();
+    const h2 = e2.lastHls(); h2.levels = [{}, {}];
+    h2.trigger(EV.MANIFEST_PARSED, { levels: h2.levels });
+    e2.play(100, 2600);
+    for (let i = 0; i < 4; i++) h2.trigger(EV.FRAG_LOADED, { frag: { type: 'main', duration: 4, stats: { loaded: 1048576, loading: { start: 0, first: 100, end: 8100 } } } });
+    await settle(20);
+    eq(e2.switches.length, 0, '有多档画质:不换(hls.js 会降档)');
+});
+T('卡顿换线:没有别的本机测通、不慢、有这一集的线路 → 不换,接着放;最多换 2 次', async () => {
+    const e = makeEnv(); const w = mkWork();
+    w.lines[1].slow = true;   // B 这一小时测过视频慢;C 没有第1集
+    e.P.open(e.video, e.opts({ work: w, lineIdx: 0, ep: 0 }));
+    await settle();
+    e.lastHls().trigger(EV.MANIFEST_PARSED, { levels: [{}] });
+    e.play(100, 2600);
+    await playFor(e, 10);
+    starve(e);
+    await e.advance(16000);
+    eq([e.switches.length, e.hls.length, e.fails.length], [0, 1, 0], '没地方换:不换线、不停播');
+    const e2 = makeEnv({ api: { noteSpeed: (l) => { l.slow = true; } } }); const w2 = mkWork();
+    w2.lines.push({ name: '线路D', key: 'siteD', test: 'direct', latency: 600, eps: w2.lines[0].eps.slice() });
+    w2.lines.push({ name: '线路E', key: 'siteE', test: 'direct', latency: 700, eps: w2.lines[0].eps.slice() });
+    e2.P.open(e2.video, e2.opts({ work: w2, lineIdx: 0, ep: 0 }));
+    await settle();
+    for (let round = 0; round < 3; round++) {
+        e2.lastHls().trigger(EV.MANIFEST_PARSED, { levels: [{}] });
+        e2.play(100 + round, 2600);
+        await playFor(e2, 10);
+        starve(e2);
+        await e2.advance(16000);
+    }
+    eq(e2.switches.map(s => s[0]), [1, 3], '换了 2 次就不再因为卡换(多半是自己网络不好)');
 });
 T('没播起来:看门狗 14s → 换线;没有这一集的线路跳过;都不行报全挂', async () => {
     const e = makeEnv(); const w = mkWork();
