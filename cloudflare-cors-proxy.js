@@ -188,17 +188,27 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
             let rewrittenContent = noFilter
                 ? rewriteNoFilter(m3u8Content, targetURL, proxyPrefix)
                 : rewriteM3u8(m3u8Content, targetURL, currentOrigin, plan);
-            // 场景切块的假断点:抽几片核对 PTS 真连续才换成去掉标记的版本(核不了 / 超时 / 核不上 → 原样)
-            if (plan.sceneMerge) {
-                const sm = plan.sceneMerge, ac = new AbortController();
-                const timer = setTimeout(() => ac.abort(), SCENE_PROBE_MS);
-                const head = url => fetchTsHead(url, ac.signal);
-                const res = await Promise.all(sm.runs.map(r => verifySceneMerge(r.probes, head).catch(e => ({ ok: false, why: e.name || 'error' }))));
-                clearTimeout(timer);
-                const skip = new Set();
-                sm.runs.forEach((r, k) => { if (res[k].ok) for (const gi of r.gis) skip.add(gi); });
-                if (skip.size) rewrittenContent = sm.build(skip);
-                console.log(`[AdFilter] scene-cut: dropped ${skip.size}/${sm.of} DISCONTINUITY (${res.map((x, k) => `run ${sm.runs[k].gis.length}: ${x.why}`).join('; ')})`);
+            // 假断点(场景切块 / 删掉插播的接缝):抽几片核对 PTS 真连续才换成去掉标记的版本(核不了 / 超时 / 核不上 → 原样)。
+            //   核对结果按上游清单结构指纹缓存:有缓存谁来都直接用(不用等);没缓存时只有原生播放器自己来拉时当场核(wantsMerge),
+            //   页面的 fetch(测速 / 嗅探)和 hls.js(按每个 cc 重新对齐、不怕假断点)不该为它多等几百毫秒。?merge=0 = 一律不去
+            if (plan.merge && mergeParam(request) !== '0') {
+                const pm = plan.merge, key = mergeCacheKey(currentOrigin, targetURL, m3u8Content);
+                const hit = await mergeCacheGet(key);
+                let skip = null, how = '';
+                if (hit) {
+                    skip = new Set(hit.filter(gi => Number.isInteger(gi) && gi > 0 && gi <= pm.of));
+                    how = 'cached';
+                } else if (wantsMerge(request)) {
+                    const ac = new AbortController();
+                    const timer = setTimeout(() => ac.abort(), MERGE_PROBE_MS);
+                    const r = await runMergePlan(pm, url => fetchTsHead(url, ac.signal));
+                    clearTimeout(timer);
+                    skip = r.skip;
+                    how = `${pm.probes} probes${r.complete ? '' : ', incomplete'}: ` + r.res.map((x, k) => `${pm.units[k].scene ? 'run' : 'seam'} ${pm.units[k].gis.length} ${x.why}`).join('; ');
+                    await mergeCachePut(key, [...skip], r.complete ? MERGE_CACHE_SEC : MERGE_RETRY_SEC);
+                }
+                if (skip && skip.size) rewrittenContent = pm.build(skip);
+                if (skip) console.log(`[AdFilter] merge: dropped ${skip.size}/${pm.of} DISCONTINUITY (${how})`);
             }
 
             responseHeaders.set('Content-Type', 'application/vnd.apple.mpegurl');
@@ -249,8 +259,10 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
  *     —— 无尽(adfg8.vip)/稀饭(playxf.top)整片就在这类 CDN 上;且这类"组内单片删除"超过 20% 时一律不删(只删追踪像素)
  *   - ?nofilter=1 → 完全跳过广告判定，只做 CORS/URL 重写（前端兜底通道）
  *   - v2.5 场景切块的假断点:正片碎块之间的 DISCONTINUITY 去掉(iPad / Safari 原生 HLS 每个断点顿一下声音)。
- *     rewriteM3u8 只出计划(plan.sceneMerge),handleProxyRequest 按"连成一串"的边界每串抽首尾 2 片核对 PTS 真连续,核上的串才去掉标记,
+ *     rewriteM3u8 只出计划(plan.merge),handleProxyRequest 按"连成一串"的边界每串抽首尾 2 片核对 PTS 真连续,核上的串才去掉标记,
  *     核不了就原样 —— 见第三步 C 与 verifySceneMerge。nofilter / 直播 / 主清单 / 保险丝放行 都不碰。
+ *   - v2.6 删掉插播的接缝也核(前一组末片 vs 后一组首片,正片 PTS 接得上才去标记);只在原生播放器自己来拉清单时当场核
+ *     (wantsMerge 看请求头,页面 fetch / hls.js 不等);结论按清单结构指纹缓存 24h(没核完的存 10 分钟),有缓存谁来都直接用。
  */
 function rewriteM3u8(content, baseUrl, proxyOrigin, plan) {
     const baseOrigin = baseUrl.origin;
@@ -296,9 +308,9 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan) {
     }
 
     // 第二步：按 DISCONTINUITY 分组(每组额外记下各分段时长 durs 与"host+目录" locs,供下面的打包豁免判定;
-    //    discLines = 这组前面那几行 DISCONTINUITY 的行号、firstUrl = 首片绝对地址,供下面"去掉假断点"用)
+    //    discLines = 这组前面那几行 DISCONTINUITY 的行号,供下面"去掉假断点"用)
     const groups = [];
-    const newGroup = () => ({ segments: [], duration: 0, segCount: 0, durs: [], locs: [], discLines: [], firstUrl: '' });
+    const newGroup = () => ({ segments: [], duration: 0, segCount: 0, durs: [], locs: [], discLines: [] });
     let currentGroup = newGroup();
 
     for (let i = bodyStartIdx; i < lines.length; i++) {
@@ -337,9 +349,7 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan) {
                 i++;
                 currentGroup.segments.push(lines[i]);
                 const u = lines[i].trim();
-                const abs = u && !u.startsWith('#') ? resolveUrl(u, baseOrigin, basePath) : '';
-                if (currentGroup.segCount === 1) currentGroup.firstUrl = abs;
-                currentGroup.locs.push(abs ? segLocation(abs) : null);
+                currentGroup.locs.push(u && !u.startsWith('#') ? segLocation(resolveUrl(u, baseOrigin, basePath)) : null);
             } else {
                 currentGroup.locs.push(null);
             }
@@ -356,8 +366,8 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan) {
     if (currentGroup.segCount > 0) {
         groups.push(currentGroup);
     }
-    // oi = 原清单里的组序号、start = 这组首片在原清单(含被删的组)里的累计时长:判"相邻"和核对 PTS 用
-    for (let gi = 0, acc = 0; gi < groups.length; gi++) { groups[gi].oi = gi; groups[gi].start = acc; acc += groups[gi].duration; }
+    // oi = 原清单里的组序号:判"两组在原清单里紧挨着"用
+    groups.forEach((g, gi) => { g.oi = gi; });
 
     // 如果只有一组或无组，不需要过滤
     if (groups.length <= 1) {
@@ -541,45 +551,80 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan) {
     //    每集 ~140 个 DISCONTINUITY,可标记前后 PTS 一帧不差、音频也是连着的(2026-11-30 抽 3 部剧 18 个断点逐片 ffprobe +
     //    解码比对)。只是每个断点后音频都比画面早 60-78ms 开始 —— Safari / iPad 原生 HLS 在这种断点上会把声音顿一下
     //    (零点几秒,画面照常、不跑同步;WebKit bug 256038 一类),hls.js 按每个 cc 的最早 PTS 重新对齐,所以电脑上没事。
-    //    这里只挑"两组在原清单里紧挨着(中间没删过组)、都是正片碎块、组内也没删过单片"的边界,交给 handleProxyRequest
-    //    先按串抽片核对 PTS 确实连续(verifySceneMerge)再去掉标记;核不了 / 核不上就原样输出,和以前一模一样。
-    //    定长切块(如意/dytt/模都)不碰:那边的插播是真断点(PTS 重启 / 时钟架桥)。
-    const mergeAt = [];   // keptGroups 下标 gi:它前面的 DISCONTINUITY 可以去掉
-    if (plan && !chunkMode && !lines.some(l => /^#EXT-X-(KEY|MAP)\b/.test(l.trim()) && !/METHOD=NONE/.test(l))) {
+    //    v2.6 删掉插播的接缝(2026-12-01):非凡 / 纯净 / 最大 / ikun / 1080 这类插播自带一条时间轴(PTS 从 1.4s 重启),正片时钟
+    //    跨过插播原样接上 —— worker 删掉插播后,接缝两边的正片 PTS 一帧不差,可这里一直照留 DISCONTINUITY:非凡每集固定在
+    //    第 6 / 28 分钟各顿一下,纯净每集 1-3 下(2026-12-01 普查 非凡/纯净/魔都/量子/ikun/1080/优质/360 约 20 集,接缝两边
+    //    vJump = aJump = 0.000 无一例外,音频照样比画面早 47-78ms)。现在接缝也核:前一组末片 + 后一组首片,后者 PTS = 前者 +
+    //    那一片时长 才去标记;时钟架桥(差一个插播长)/ 重启的照留。
+    //    定长切块(如意/西瓜/dytt)worker 不碰:每 5-6 片一个标记,只核首尾会把"切成同样块、PTS 重启、正片时钟架桥"的藏身插播
+    //    两边也一起去掉;逐组核对要上百个子请求。iOS 上如意 / dytt 由页面的播放前剪插播(adCut,本来就逐组读首片)顺手去掉。
+    //    核对只在苹果原生播放器来拉时做(见 wantsMerge):hls.js 按每个 cc 重新对齐,多等几百毫秒对它毫无用处。
+    const mergeUnits = (build) => {
+        if (!plan || chunkMode || keptGroups.length < 2) return;
+        if (lines.some(l => /^#EXT-X-(KEY|MAP)\b/.test(l.trim()) && !/METHOD=NONE/.test(l))) return;
+        // 每个保留组(删过单片之后)真正输出的分片和它在输出时间轴上的位置:接缝核对要"前一组末片 / 后一组首片"
+        let t = 0;
+        for (const g of keptGroups) {
+            g.segList = segListOf(g.segments, baseOrigin, basePath);
+            g.outStart = t;
+            g.outDur = g.segList.reduce((s, x) => s + x.dur, 0);
+            t += g.outDur;
+        }
+        // 边界 gi(keptGroups[gi] 前面那个标记)分两种:
+        //   scene = 原清单紧挨着、两边都是正片碎块、组内没删过单片 —— 连成串的一起核(串首组首片 vs 串尾组首片,2 片管一整串)
+        //   local = 其余(删过插播的接缝、不是碎块的相邻组)—— 就地核(前一组末片 vs 后一组首片)
+        const kind = [];
         for (let gi = 1; gi < keptGroups.length; gi++) {
             const a = keptGroups[gi - 1], b = keptGroups[gi];
-            if (b.oi === a.oi + 1 && !a.inlineDropped && !b.inlineDropped && b.discLines.length &&
-                isScenePiece(a, false) && isScenePiece(b, b.oi === groups.length - 1)) mergeAt.push(gi);
+            if (!a.segList.length || !b.segList.length) continue;
+            if (b.oi === a.oi + 1) {
+                if (!b.discLines.length) continue;
+                kind[gi] = (!a.inlineDropped && !b.inlineDropped && isScenePiece(a, false) && isScenePiece(b, b.oi === groups.length - 1)) ? 'scene' : 'local';
+            } else {
+                kind[gi] = 'local';
+            }
         }
-    }
-    // 按"连成一串"分段核对:一串 = 连续可去的边界,串里没删过任何东西,首片 PTS 之差必须正好等于串内累计时长。
-    //    不能拿整集首尾比:删掉的插播处正片时钟常常"架桥"(停一个插播长,2026-11-30 实测纯净 3 集都差 15s / 38s),
-    //    那里的标记本来就保留,不该连累别处。每集通常 2 串(被删的插播 / 余数短片隔开),最多核对 SCENE_RUNS_MAX 串,其余照旧标。
-    const sceneMergePlan = (build) => {
-        if (mergeAt.length < SCENE_MERGE_MIN) return;
-        const runs = [];
-        for (const gi of mergeAt) {
-            const r = runs[runs.length - 1];
-            if (r && r.gis[r.gis.length - 1] === gi - 1) r.gis.push(gi); else runs.push({ gis: [gi] });
+        // 核对单位:每个 local 边界一个;scene 边界按"连成一串"合成一个(只有 1 个的串当 local 核,就地核更准)。
+        //   探片的 at = 它在输出时间轴上的起点:两片 PTS 之差必须等于 at 之差(verifySceneMerge)
+        const units = [];
+        const firstOf = g => ({ url: g.segList[0].url, at: g.outStart });
+        const lastOf = g => { const s = g.segList[g.segList.length - 1]; return { url: s.url, at: g.outStart + g.outDur - s.dur }; };
+        for (let gi = 1; gi < keptGroups.length; gi++) {
+            if (kind[gi] !== 'scene') continue;
+            const u = units[units.length - 1];
+            if (u && u.scene && u.gis[u.gis.length - 1] === gi - 1) u.gis.push(gi); else units.push({ scene: true, gis: [gi] });
         }
-        const pick = runs.filter(r => r.gis.length >= 2).sort((x, y) => y.gis.length - x.gis.length).slice(0, SCENE_RUNS_MAX)
-            .map(r => ({ gis: r.gis, probes: [keptGroups[r.gis[0] - 1], keptGroups[r.gis[r.gis.length - 1]]].map(g => ({ url: g.firstUrl, at: g.start })) }))
-            .filter(r => r.probes.every(p => /^https?:\/\//i.test(p.url)));
-        const n = pick.reduce((s, r) => s + r.gis.length, 0);
-        if (n < SCENE_MERGE_MIN) return;
-        plan.sceneMerge = { n, of: groups.length - 1, runs: pick, build };
+        for (const u of units) {
+            if (u.gis.length === 1) { u.scene = false; kind[u.gis[0]] = 'local'; }
+        }
+        const out = units.filter(u => u.scene);
+        for (const u of out) u.probes = [firstOf(keptGroups[u.gis[0] - 1]), firstOf(keptGroups[u.gis[u.gis.length - 1]])];
+        for (let gi = 1; gi < keptGroups.length; gi++) {
+            if (kind[gi] === 'local') out.push({ scene: false, gis: [gi], probes: [lastOf(keptGroups[gi - 1]), firstOf(keptGroups[gi])] });
+        }
+        // 探片预算(每片一个子请求,每个单位 2 片):先核能去掉标记最多的单位(长串),一样多的按位置先后;超出预算的照旧标
+        const pick = [];
+        const seen = new Set();
+        out.filter(u => u.probes.every(p => /^https?:\/\//i.test(p.url)) && u.probes[0].at < u.probes[1].at)
+            .sort((x, y) => (y.gis.length - x.gis.length) || (x.gis[0] - y.gis[0]))
+            .forEach(u => {
+                const add = u.probes.filter(p => !seen.has(p.url)).length;
+                if (seen.size + add > MERGE_PROBES_MAX) return;
+                u.probes.forEach(p => seen.add(p.url));
+                pick.push(u);
+            });
+        if (!pick.length) return;
+        plan.merge = { n: pick.reduce((s, u) => s + u.gis.length, 0), of: keptGroups.length - 1, units: pick, probes: seen.size, build };
     };
 
     // 如果没有过滤掉任何组，直接做 URL 重写
     if (adsRemoved === 0) {
-        if (mergeAt.length) {
-            // 这条路径没删任何东西:keptGroups 就是原清单的全部组,去掉对应的 DISCONTINUITY 行再走同一个 URL 重写
-            sceneMergePlan((skip) => {
-                const drop = new Set();
-                for (const gi of skip) for (const li of keptGroups[gi].discLines) drop.add(li);
-                return rewriteUrlsOnly(lines.filter((_, li) => !drop.has(li)), baseOrigin, basePath, proxyOrigin);
-            });
-        }
+        // 这条路径没删任何东西:keptGroups 就是原清单的全部组,去掉对应的 DISCONTINUITY 行再走同一个 URL 重写
+        mergeUnits((skip) => {
+            const drop = new Set();
+            for (const gi of skip) for (const li of keptGroups[gi].discLines) drop.add(li);
+            return rewriteUrlsOnly(lines.filter((_, li) => !drop.has(li)), baseOrigin, basePath, proxyOrigin);
+        });
         return rewriteUrlsOnly(lines, baseOrigin, basePath, proxyOrigin);
     }
 
@@ -652,17 +697,111 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan) {
         return rewriteUrlsOnly(lines, baseOrigin, basePath, proxyOrigin);
     }
 
-    if (mergeAt.length) sceneMergePlan((skip) => emit(skip).join('\n'));
+    mergeUnits((skip) => emit(skip).join('\n'));
     console.log(`[AdFilter] Removed ${adsRemoved} ad groups (${adDuration.toFixed(1)}s), kept ${keptGroups.length} content groups (${groups.length} total)`);
 
     return full.join('\n');
 }
 
-// 场景切块去假断点(v2.5):至少这么多个边界才值得多花几个子请求去核对;核对总时限(超时 = 不去,原样输出)
-const SCENE_MERGE_MIN = 5;
-const SCENE_RUNS_MAX = 3;   // 最多核对几串(每串 2 个子请求)
-const SCENE_PROBE_MS = 2000;
+// 去假断点(v2.5 场景切块 / v2.6 接缝):每份清单最多抽几片核对(每片一个子请求,免费版每次调用上限 50 个);
+//   核对总时限(超时的单位 = 不去,原样标;这次结果不进缓存,下一个请求再核);核对结果按清单指纹缓存多久
+const MERGE_PROBES_MAX = 20;
+const MERGE_PROBE_MS = 3000;
+const MERGE_CACHE_SEC = 24 * 3600;
+const MERGE_RETRY_SEC = 600;    // 没核完(有片取不到 / 超时)的结论存多久:这段时间里照这次的结论用,不再每个请求都等
+const MERGE_CACHE_VER = 'm3';   // 改了出计划 / 核对的规则就换一个,旧缓存(边界下标的含义变了)自动作废
 const TS_HEAD_BYTES = 16384;
+
+/** 一个组(segments 行)真正输出的分片:[{url 绝对地址, dur}] —— EXTINF 之后的第一行非注释行是分片地址 */
+function segListOf(segLines, baseOrigin, basePath) {
+    const out = [];
+    let dur = 0;
+    for (const line of segLines) {
+        const t = line.trim();
+        if (t.startsWith('#EXTINF:')) { dur = parseFloat(t.slice(8)) || 0; continue; }
+        if (!t || t.startsWith('#')) continue;
+        out.push({ url: resolveUrl(t, baseOrigin, basePath), dur });
+        dur = 0;
+    }
+    return out;
+}
+
+/**
+ * 当场核对只给"原生播放器自己来拉清单"做:苹果原生 HLS(iPhone / iPad / Mac Safari 的 <video>、AVPlayer、AirPlay)在假断点上
+ *   顿声音,值得多等几百毫秒;页面自己的 fetch()(测速 / 嗅探分辨率 / 预拉下一集 / adCut 拉清单)和 hls.js 的 XHR 不该等。
+ *   区分靠请求头(2026-12-01 iPad 模拟器实测):原生播放器带 X-Playback-Session-Id、Sec-Fetch-Dest: video;页面 fetch 是
+ *   Sec-Fetch-Dest: empty(UA 分不出来:iPad 的 Safari 默认发 Mac 桌面 UA,页面和播放器同一个 UA)。老系统 / AirPlay 接收端
+ *   是 AppleCoreMedia/… UA。?merge=1 / ?merge=0 强制开 / 关(测试用;0 连缓存的结论也不用)。
+ */
+function mergeParam(request) {
+    try { return new URL(request.url).searchParams.get('merge'); } catch (e) { return null; }
+}
+function wantsMerge(request) {
+    try {
+        const m = mergeParam(request);
+        if (m === '1') return true;
+        if (m === '0') return false;
+        const h = request.headers;
+        if (h.get('x-playback-session-id')) return true;
+        if (/^(video|audio)$/i.test(h.get('sec-fetch-dest') || '')) return true;
+        return /AppleCoreMedia/i.test(h.get('user-agent') || '');
+    } catch (e) { return false; }
+}
+
+/** 32 位 FNV-1a(缓存键用:同一份上游清单 → 同一个键) */
+function fnv32(s) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return h.toString(36);
+}
+
+// 核对结果的缓存:两层 —— 本 isolate 内存(同一台边缘机器上的重复请求)+ Cache API(同一机房;只在自定义域名上生效,
+//   workers.dev 上 put 是空操作,失败一律当没缓存)。存的是"去掉哪些边界"(keptGroups 下标),不是整份清单:
+//   键里有上游清单全文的指纹,内容一变就换键;规则一改就换 MERGE_CACHE_VER。
+//   指纹只算清单结构:分片地址的查询串去掉(纯净这类分片带每次都变的 ?sign=,带着算就永远命中不了)。
+//   没核完的结论(有片取不到 / 超时)也存,只存 MERGE_RETRY_SEC:CDN 封了 CF 出口时不至于每个请求都白等 3 秒,过一阵再核。
+const mergeMem = new Map();   // key → { v: skip 数组, exp: 过期时刻 ms }
+function mergeCacheKey(origin, targetURL, text) {
+    const shape = text.split('\n').map(l => { const t = l.trim(); return t && t[0] !== '#' ? t.split('?')[0] : t; }).join('\n');
+    return `${origin}/__merge/${MERGE_CACHE_VER}/${fnv32(targetURL.origin + targetURL.pathname)}-${fnv32(shape)}-${shape.length}`;
+}
+async function mergeCacheGet(key) {
+    const m = mergeMem.get(key);
+    if (m && m.exp > Date.now()) return m.v;
+    if (m) mergeMem.delete(key);
+    try {
+        if (typeof caches === 'undefined' || !caches.default) return null;
+        const r = await caches.default.match(new Request(key));
+        if (!r) return null;
+        const v = await r.json();
+        if (!Array.isArray(v)) return null;
+        mergeMem.set(key, { v, exp: Date.now() + 60e3 });   // Cache API 自己管过期;内存里只放一分钟,省得超过它的 max-age
+        return v;
+    } catch (e) { return null; }
+}
+async function mergeCachePut(key, skip, ttlSec = MERGE_CACHE_SEC) {
+    mergeMem.set(key, { v: skip, exp: Date.now() + ttlSec * 1000 });
+    if (mergeMem.size > 500) mergeMem.delete(mergeMem.keys().next().value);
+    try {
+        if (typeof caches === 'undefined' || !caches.default) return;
+        await caches.default.put(new Request(key), new Response(JSON.stringify(skip), {
+            headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${ttlSec}` },
+        }));
+    } catch (e) { }
+}
+
+/**
+ * 按计划核对并给出可以去掉的边界(keptGroups 下标)。每片只取一次(单位之间可能共用探片);
+ *   complete = 每片都取到了(核不上的是真断点,结果可以缓存;有片取不到 / 超时 → 不缓存,下个请求再核)。
+ */
+async function runMergePlan(pm, head) {
+    const memo = new Map();
+    const get = url => { if (!memo.has(url)) memo.set(url, head(url)); return memo.get(url); };
+    const res = await Promise.all(pm.units.map(u => verifySceneMerge(u.probes, get).catch(e => ({ ok: false, why: e.name || 'error', final: false }))));
+    const skip = new Set();
+    pm.units.forEach((u, k) => { if (res[k].ok) for (const gi of u.gis) skip.add(gi); });
+    return { skip, res, complete: res.every(r => r.final !== false) };
+}
 
 /**
  * TS 分片开头里第一个视频 / 音频 PES 的 PTS(90kHz,33 位)。PAT → PMT → 流 PID → PES 头。
@@ -705,15 +844,16 @@ function tsFirstPts(u8) {
 }
 
 /**
- * 核对场景切块计划里抽的几片:相对第一片,每片首帧 PTS 之差 ≈ 清单累计时长之差(视频必须、有音频也要)。
- *   容差 0.3s + 0.15% 跨度(EXTINF 写 2.000、实际 2.002 这类累计漂移);真断点差的是整片长(PTS 重启)或一段插播长(时钟架桥),
- *   远超容差。任何一片取不到 / 认不出 → false(不去标记,原样输出)。head(url) → Promise<Uint8Array|null>。
+ * 核对一个去标记单位抽的几片(场景切块一串的首尾 / 接缝两边):相对第一片,每片首帧 PTS 之差 ≈ 输出时间轴上的位置之差(at,
+ *   视频必须、有音频也要)。容差 0.3s + 0.15% 跨度(EXTINF 写 2.000、实际 2.002 这类累计漂移);真断点差的是整片长(PTS 重启)
+ *   或一段插播长(时钟架桥),远超容差。任何一片取不到 / 认不出 → false(不去标记,原样输出),final:false = 这次的结论不能缓存。
+ *   head(url) → Promise<Uint8Array|null>。
  */
 async function verifySceneMerge(probes, head) {
     const W = 8589934592;   // 2^33
     const heads = await Promise.all(probes.map(p => head(p.url).catch(() => null)));
     const t = heads.map(h => (h ? tsFirstPts(h) : null));
-    if (t.some(x => !x)) return { ok: false, why: 'probe failed' };
+    if (t.some(x => !x)) return { ok: false, why: 'probe failed', final: false };
     const d = (x, y) => { let r = (x - y) % W; if (r < 0) r += W; if (r > W / 2) r -= W; return r / 90000; };
     for (let k = 1; k < probes.length; k++) {
         const want = probes[k].at - probes[0].at, tol = 0.3 + 0.0015 * Math.abs(want);
@@ -738,7 +878,7 @@ async function fetchTsHead(url, signal) {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
         },
     });
-    if (!r.ok || !r.body) return null;
+    if (!r.ok || !r.body) { try { if (r.body) r.body.cancel().catch(() => { }); } catch (e) { } return null; }   // 403/404 也要放掉连接(每次调用最多同时开 6 个)
     const reader = r.body.getReader();
     const buf = new Uint8Array(TS_HEAD_BYTES);
     let n = 0;
