@@ -1829,9 +1829,19 @@
     }
     P.midSeg = midSeg;
     P.topVariant = topVariant;
-    // 拉一片的开头,算首字节之后的速度(KB/s);total = 这一片多大(Content-Length,拿不到 0)。
+    // 提前下结论(和网页版 DgStall.segVerdict 同一条):首字节后收到 ≥128KB 且速度 ≥ 码率×2.5 → 快;首字节后过了 1.2 秒速度还不到码率×0.6 → 慢
+    function segVerdict(got, ms, need) {
+        var rate = ms > 0 ? got / 1024 / (ms / 1000) : (got > 0 ? Infinity : 0);
+        if (got >= 128 * 1024 && rate >= need * 2.5) return 'fast';
+        if (ms >= 1200 && rate < need * 0.6) return 'slow';
+        return null;
+    }
+    P.segVerdict = segVerdict;
+    // 一片的码率(KB/s):大小 / 时长;拿不到按 250
+    function segNeed(total, dur) { return (total > 50 * 1024 && dur >= 1 && dur <= 30) ? Math.max(80, Math.min(1500, total / 1024 / dur)) : SEG_NEED; }
+    // 拉一片的开头,算首字节之后的速度(KB/s);total = 这一片多大(Content-Length,拿不到 0)。结论明显了(segVerdict)就提前停。
     //   网络错 / 4xx / 被叫停 → null(不知道,不算慢);4 秒连 32KB 都没到 → 按总时间算(很慢)
-    function segSlice(url, alive) {
+    function segSlice(url, alive, dur) {
         return new Promise(function (resolve) {
             var x = new XMLHttpRequest(), t0 = now(), t1 = 0, b1 = 0, tl = 0, bl = 0, total = 0, done = false, tick = 0;
             function note(e) {
@@ -1856,7 +1866,7 @@
                 x.open('GET', url, true);
                 x.responseType = 'arraybuffer';
             } catch (e) { resolve(null); return; }
-            x.onprogress = function (e) { if (bad()) { fin(false); return; } note(e); if (bl >= SEG_BYTES) fin(true); };
+            x.onprogress = function (e) { if (bad()) { fin(false); return; } note(e); if (bl >= SEG_BYTES || segVerdict(bl - b1, tl - t1, segNeed(total, dur))) fin(true); };
             x.onload = function (e) { if (bad()) { fin(false); return; } note(e); fin(true); };
             x.onerror = function () { fin(false); };
             tick = setInterval(function () { if (!alive()) fin(false); else if (now() - t0 >= SEG_MS) fin(true); }, 200);
@@ -1881,11 +1891,9 @@
                 if (!seg || !alive()) return null;
                 var su = seg.url;
                 if (https && /^http:\/\//i.test(su)) { if (!px) return null; su = px + '/?nofilter=1&url=' + enc(su); }
-                return segSlice(su, alive).then(function (r) {
+                return segSlice(su, alive, seg.dur).then(function (r) {
                     if (!r || !alive()) return null;
-                    var need = SEG_NEED;
-                    if (r.total > 50 * 1024 && seg.dur >= 1 && seg.dur <= 30) need = Math.max(80, Math.min(1500, r.total / 1024 / seg.dur));
-                    return { kbps: r.kbps, need: Math.round(need) };
+                    return { kbps: r.kbps, need: Math.round(segNeed(r.total, seg.dur)) };
                 });
             });
         }).then(null, function () { return null; });

@@ -78,12 +78,32 @@ const sl = { kbps: 100, need: 250 }, fa = { kbps: 900, need: 250 };
 ok(W.fragSlow([fa, sl, sl, sl]) && !W.fragSlow([sl, fa, sl]) && !W.fragSlow([sl, sl]), 'fragSlow:最近 3 片都跟不上码率才算');
 eq(W.fragMid([{ kbps: 50, need: 200 }, { kbps: 400, need: 260 }, { kbps: 120, need: 240 }]), { kbps: 120, need: 240 }, 'fragMid:最近 3 片取中位');
 
+console.log('②\' 视频测速提前下结论');
+const VCASES = [
+    [[200 * 1024, 100, 250], 'fast', '快线路:首字节后 0.1 秒就到 200KB(远超码率)→ 不用拉满'],
+    [[100 * 1024, 50, 250], null, '还不到 128KB:先别下结论(慢启动)'],
+    [[300 * 1024, 1000, 250], null, '300KB/s 对 250 码率:不算明显快也不算明显慢 → 接着拉'],
+    [[150 * 1024, 1300, 250], 'slow', '首字节后 1.3 秒只到 115KB/s(不到码率 0.6 倍)→ 慢'],
+    [[150 * 1024, 1100, 250], null, '1.2 秒以内不判慢'],
+    [[0, 1500, 250], 'slow', '首字节后 1.5 秒一点都没再来 → 慢'],
+    [[600 * 1024, 0, 250], 'fast', '一下子全到了 → 快'],
+];
+for (const [a, want, name] of VCASES) eq(W.segVerdict(...a), want, name);
+
 console.log('③ 和电视版同一套规则');
 ok(JSON.stringify(W.STALL) === JSON.stringify(T.STALL), '阈值相同', { web: W.STALL, tv: T.STALL });
 for (const [name, segs] of CASES) eq(sim(T, segs), sim(W, segs), '电视版同结果:' + name);
 eq(sim(T, [stall(24000)], 0), sim(W, [stall(24000)], 0), '电视版同结果:起播就卡');
 eq(T.fragRate({ loaded: 1048576, loading: { start: 0, first: 200, end: 4200 } }, 4), W.fragRate({ loaded: 1048576, loading: { start: 0, first: 200, end: 4200 } }, 4), '电视版 fragRate 同结果');
 ok(T.fragSlow([fa, sl, sl, sl]) === W.fragSlow([fa, sl, sl, sl]) && T.fragSlow([sl, fa, sl]) === W.fragSlow([sl, fa, sl]), '电视版 fragSlow 同结果');
+
+{
+    // 电视版 segVerdict 在 api.js(_pure):单独抽函数体跑
+    const API = fs.readFileSync(path.join(ROOT, 'public/tv/api.js'), 'utf8').split('\r\n').join('\n');
+    const fm = /\n    function segVerdict\(got, ms, need\) \{\n[\s\S]*?\n    \}\n/.exec(API);
+    ok(!!fm, '电视版 api.js 里有 segVerdict');
+    if (fm) { const tvV = vm.runInNewContext(fm[0] + ';segVerdict;', { Infinity }); for (const [a, , name] of VCASES) eq(tvV(...a), W.segVerdict(...a), '电视版 segVerdict 同结果:' + name); }
+}
 
 console.log('④ 接线');
 const m = (name) => { const i = HTML.indexOf('                ' + name + '('); if (i < 0) return ''; const j = HTML.indexOf('\n                },', i); return HTML.slice(i, j); };
@@ -96,6 +116,13 @@ ok(/STALL\.MAX_SW/.test(swFn) && /!s\._slow/.test(swFn) && /_sourceHasEpisode\(s
 ok(/_saveProgressOnUnload\(\)/.test(swFn) && swFn.indexOf('_saveProgressOnUnload') < swFn.indexOf('this.switchSource(next)'), '换线前先存进度(换过去从这里接着放)');
 ok(/_segSet\(cur\.site_key/.test(swFn), '换走的线路记成视频慢(1 小时)');
 ok(/太卡了,换到/.test(swFn), '提示「太卡了,换到…」');
+const probeFn = m('async _segProbe'), gateFn = m('async _segGate'), runFn = m('_segRun'), preFn = m('_segPrefetch'), cpFn = m('async _clientProbe');
+ok(/DgStall\.segVerdict\(bl - b1, tl - t1, need\)/.test(probeFn), '视频测速:结论明显了就提前停');
+ok(/this\._segPlGet\(/.test(probeFn) && /this\._segPlPut\(videoUrl, txt\)/.test(cpFn) && /this\._segPlPut\(proxyUrl, ptxt\)/.test(cpFn), '视频测速接着用测延迟拉到的清单(直连 / 代理两份都记)');
+ok(/this\._segRun\(s, alive\)/.test(gateFn) && !/this\._segProbe\(/.test(gateFn), '起播前的闸走 _segRun(和测延迟时的预测共用一份,不重复测)');
+ok(/P\.map\.has\(k\)\) return P\.map\.get\(k\)/.test(runFn), '_segRun:同一次打开里同一个站只测一份');
+ok(/P\.n >= 3/.test(preFn) && /!this\._segPlaying\(\)/.test(preFn) && /source\.latency < 2000/.test(preFn), '_segPrefetch:最多 3 条、开始放了就停、只测 <2s 的测通线路');
+ok(/if \(clientOK\) this\._segPrefetch\(source, _openSeq\)/.test(HTML), '测延迟测通一条就先测它的视频(不 await)');
 
 console.log('\n' + (fail ? `FAILED: ${pass} passed, ${fail} failed` : `ALL PASSED: ${pass} passed, 0 failed`));
 process.exit(fail ? 1 : 0);
