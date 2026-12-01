@@ -1133,6 +1133,53 @@ await (async () => {
         await d2.advance(5000);
         same(d2.goes, [{ name: 'player', line: 0, ep: 0 }], '没按:3.5 秒到了自动开播,只开一次');
     }
+    // —— ④b 搜索结果流式画墙(search.js + 真 ui.js):每一批都按线路数重排,前 N 部不一定还是墙上那 N 部 ——
+    //   以前按位置截(results.slice(墙上张数)):重排后重复画已经在墙上的、漏掉排到前面的;先到的站只带 1 条线路,卡片一直写「1 线」
+    {
+        const UI_JS = fs.readFileSync(path.join(ROOT, 'public/tv/ui.js'), 'utf8');
+        const SR_JS = fs.readFileSync(path.join(ROOT, 'public/tv/search.js'), 'utf8');
+        const body = new FEl('body');
+        let factory = null, partialCb = null, resolveFinal = null, opened = null;
+        const store = {};
+        const TV = {
+            screen(name, f) { if (name === 'search') factory = f; },
+            el(html) { const d = new FEl('div'); d.innerHTML = String(html).replace(/^\s+/, ''); return d.firstChild; },
+            $: (sel, root) => (root || body).querySelector(sel),
+            on(el, ev, fn) { el.addEventListener(ev, fn); return el; },
+            each(a, f) { for (let i = 0; i < (a ? a.length : 0); i++) f(a[i], i); },
+            esc: s => s == null ? '' : String(s).replace(/[&<>"']/g, c => ESC[c]),
+            lazy() { }, focused: () => null, focusFirst: () => false, back() { }, openItem(it) { opened = it; }, noBackKey: false,
+            store: { get: (k, d) => (k in store ? store[k] : d), set: (k, v) => { store[k] = v; }, del: k => { delete store[k]; } },
+            api: {
+                workCard: w => ({ title: w.title, badge: w.lines.length + ' 线', kind: 'work', work: w, key: 'work:' + w.key }),
+                searchWorks: (word, onPartial) => new Promise(r => { partialCb = onPartial; resolveFinal = r; }),
+                suggest: () => Promise.resolve([]), hotWords: () => Promise.resolve([]),
+            },
+        };
+        const doc = { createElement: () => new FEl('div') };
+        vm.runInNewContext(UI_JS, { window: { TV }, document: doc }, { filename: 'ui.js' });
+        vm.runInNewContext(SR_JS, { window: { TV }, document: doc, setTimeout: () => 0, clearTimeout() { } }, { filename: 'search.js' });
+        const scr = factory({ q: '不为人知的故事' });
+        body.appendChild(scr.el);
+        const mk = (key, n) => ({ key, title: key, lines: Array.from({ length: n }, (_, i) => ({ key: key + i })) });
+        const setN = (w, n) => { w.lines = mk(w.key, n).lines; };   // 同一个作品对象(api.js mergeWorks 跨批保持同一个对象)
+        const A = mk('A', 1), B = mk('B', 1), C = mk('C', 1);
+        const view = () => TV.$('.wall', scr.el).querySelectorAll('.card').map(c => c.querySelector('.nm').textContent + ':' + c.querySelector('.badge').textContent);
+        partialCb([A]);
+        same(view(), ['A:1 线'], '搜索流式:第一批只有 A(1 条线路)');
+        setN(A, 3); setN(B, 5);
+        partialCb([B, A]);   // 第二批:A 补到 3 条、B 新来 5 条 → 按线路数重排成 [B, A]
+        same(view(), ['A:3 线', 'B:5 线'], '搜索流式:重排后不重复画 A、也不漏 B,A 的线路数跟着更新');
+        setN(A, 24); setN(C, 2);
+        resolveFinal([A, B, C]);
+        await sleep(0); await sleep(0);
+        same(view(), ['A:24 线', 'B:5 线', 'C:2 线'], '搜索流式:最终结果一部一张、线路数都是最新的');
+        ok(TV.$('.sres-t .dim', scr.el).textContent === '共 3 部', '搜索流式:标题写「共 3 部」', TV.$('.sres-t .dim', scr.el).textContent);
+        const cA = TV.$('.wall', scr.el).querySelectorAll('.card')[0];
+        let ev = { type: 'tvok', target: cA };
+        for (let x = cA; x; x = x.parentNode) (x.ls.tvok || []).forEach(f => f(ev));
+        ok(opened && opened.work === A && opened.work.lines.length === 24, '搜索流式:点开的卡片拿到的是最新的作品(24 条线路)', opened && opened.work.lines.length);
+    }
 })();
 
 console.log(fail ? `\nFAILED: ${pass} passed, ${fail} failed` : `\nALL PASSED: ${pass} passed, 0 failed`);

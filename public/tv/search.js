@@ -129,10 +129,23 @@
                 right.innerHTML = '<div class="sres-t">「' + TV.esc(word) + '」<span class="dim">' + (final ? '' : '还在找…') + '</span></div>';
                 resultWall = TV.ui.wall(function (it) { TV.openItem(it); });   // 墙上是 workCard 卡片({ kind:'work', work }),不是 Work 本身
                 resultWall.classList.add('w4');
+                resultWall._byKey = {};
                 right.appendChild(resultWall);
             }
-            var shown = resultWall._items.length;
-            if (results.length > shown) resultWall.add(results.slice(shown).map(TV.api.workCard));
+            // 流式结果每一批都按线路数重排,前 N 部不一定还是墙上那 N 部:按作品 key 认,没上墙的才追加(以前按位置截,
+            //   会重复画已有的、漏掉排到前面的);已经在墙上的卡片把线路数补成最新的(先到的站只带 1 条线路,以前一直显示「1 线」)
+            var fresh = [];
+            TV.each(results, function (w) {
+                var card = TV.api.workCard(w), at = resultWall._byKey[card.key];
+                if (at == null) { resultWall._byKey[card.key] = resultWall._items.length + fresh.length; fresh.push(card); return; }
+                var it = resultWall._items[at];
+                if (it && it.badge !== card.badge) {
+                    it.badge = card.badge; it.work = card.work;
+                    var b = TV.$('.card[data-i="' + at + '"] .badge', resultWall);
+                    if (b) b.textContent = card.badge;
+                }
+            });
+            if (fresh.length) resultWall.add(fresh);
             var t = TV.$('.sres-t .dim', right);
             if (t) t.textContent = final ? '共 ' + results.length + ' 部' : '还在找…';
             if (!hadFocus && final && TV.focused() && !el.contains(TV.focused())) TV.focusFirst(resultWall);
