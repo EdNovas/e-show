@@ -477,6 +477,49 @@
         var nd = list.slice(-3).map(function (r) { return r.need; }).sort(function (a, b) { return a - b; });
         return { kbps: k[Math.floor(k.length / 2)], need: nd[Math.floor(nd.length / 2)] };
     }
+    // 播放时在后台给其余线路测视频速度(和网页版 DgStall.segBgGate / segBgKeep / segBgTrust 同一条):不能抢正在放的视频的带宽。
+    //   开始拉 = 正在放(没暂停、没在拖、画面够)、页面在前台、有网;前面缓冲 ≥ 20 秒(或已经缓冲到片尾、还有 ≥ 2 秒);
+    //   播放器这会儿没在拉分片,上一片拉完已经停了 ≥ 0.4 秒(缓冲攒够了,在等下一片;连着攒缓冲时两片之间只隔几十毫秒)。
+    //   原生播放不知道拉没拉:loading=false、idleMs=Infinity
+    //   接着拉 = 没在拖、在前台、有网、画面没卡住,前面缓冲还有 ≥ 8 秒;不满足马上停,让给播放。播放器又开始拉分片不停
+    //   (2 秒一片的线路缓冲攒满了也每 2 秒拉一片,停了就测不完;缓冲够,不会卡),但记下它在拉的时间占比(share,见 segBgTrust)
+    //   x = { paused, seeking, ready(readyState), hidden, offline, ahead, toEnd(到片尾还有几秒), loading, idleMs }
+    var SEGBG = { AHEAD: 20, KEEP: 8, IDLE: 400, SHARE: 0.25, WARM: 8000, CAP: 768 * 1024, NAV_BYTES: 20 * 1024 * 1024, PAGE_BYTES: 40 * 1024 * 1024, TRIES: 3 };
+    function segBgAhead(x, min) { return x.ahead >= min || (x.toEnd >= 0 && x.ahead >= 2 && x.ahead >= x.toEnd - 1); }
+    function segBgGate(x) {
+        return !!x && !x.paused && !x.seeking && x.ready >= 3 && !x.hidden && !x.offline &&
+            segBgAhead(x, SEGBG.AHEAD) && !x.loading && x.idleMs >= SEGBG.IDLE;
+    }
+    function segBgKeep(x) {
+        return !!x && !x.seeking && !x.hidden && !x.offline && (x.paused || x.ready >= 3) && segBgAhead(x, SEGBG.KEEP);
+    }
+    // 测出来的算不算数:拉的这段时间里播放器也在拉分片(share = 它在拉的时间占比),两边分本机带宽,量出来偏低 ——
+    //   占比 ≤ 25% 照算;超过了只认「够快」(偏低了还够快就是够快),「慢」的这回不算(稍后再测),不把好线路记成慢
+    function segBgTrust(r) { return !!r && (!(r.share > SEGBG.SHARE) || r.kbps >= (r.need || 250) * 1.3); }
+    // 这一刻播放的样子(给 segBgGate / segBgKeep):还没放起来 / 放不了 / 在分诊换地址 / 番剧源 → null。原生播放(不走 hls.js)不知道拉没拉分片
+    function bgSnap(S) {
+        var c = S.cur, v = S.video;
+        if (!c || !v || c.tok !== S.tok || S.dead || !c.started || S.halted || S.triage || c.kz) return null;
+        var h = c.native ? null : S.hls, t = now(), off = false;
+        try { off = navigator.onLine === false; } catch (e) { }
+        var lt = (h && h._tvLoadT) || 0, dt = (h && h._tvDoneT) || 0, loading = !!h && lt > dt && t - lt < 15000, d = v.duration;
+        return {
+            paused: v.paused, seeking: v.seeking, ready: v.readyState, hidden: docHidden(), offline: off, ahead: bufAhead(v),
+            toEnd: (isFinite(d) && d > 0) ? d - v.currentTime : -1, loading: loading, idleMs: h ? (loading ? 0 : t - Math.max(lt, dt)) : Infinity
+        };
+    }
+    // 播放器(hls.js)到现在一共拉了多少毫秒的分片(正在拉的那片算到此刻);原生播放 0
+    function bgBusy(S) {
+        var c = S.cur, h = (c && !c.native) ? S.hls : null;
+        if (!h) return 0;
+        var t = now(), lt = h._tvLoadT || 0;
+        return (h._tvBusyMs || 0) + ((lt > (h._tvDoneT || 0) && t - lt < 15000) ? t - lt : 0);
+    }
+    P._pure.SEGBG = SEGBG;
+    P._pure.segBgGate = segBgGate;
+    P._pure.segBgKeep = segBgKeep;
+    P._pure.segBgTrust = segBgTrust;
+    P._pure.bgSnap = bgSnap;
     P._pure.STALL = STALL;
     P._pure.stallNew = stallNew;
     P._pure.stallStep = stallStep;
@@ -930,6 +973,14 @@
             // 现在的位置(失败框"重试"用:播不起来时 video.currentTime 是 0,要回到续播点)
             time: function () { var c = S.cur; if (c && c.started && video.currentTime > 1) return video.currentTime; return S.pos || (c && c.resumeAt) || S.at || 0; },
             skipIntroNow: function () { return skipNow(S); },
+            // 后台视频测速问的(api.segBackground):这一刻能不能开始拉(warmOnly:只看放稳没有,不管播放器在不在拉分片)/ 拉着能不能接着拉
+            bgGate: function (warmOnly) {
+                var x = bgSnap(S);
+                if (x && warmOnly) { x.loading = false; x.idleMs = Infinity; }
+                return segBgGate(x);
+            },
+            bgKeep: function () { return segBgKeep(bgSnap(S)); },
+            bgBusy: function () { return bgBusy(S); },
             _state: S
         };
 
@@ -1028,6 +1079,16 @@
                 // 暂停 / 在后台时 hls.js 还在攒缓冲:慢分片照记,但不换线(换过去会替用户开播);接着放了下一片还慢再换
                 if (cc.started && !v.paused && !v.ended && !docHidden() && !(hls.levels && hls.levels.length > 1) && fragSlow(cc.frags)) stallSwitch(S, 'slowfrag');
             });
+            // 播放器什么时候在拉分片(后台视频测速要让着它,见 bgSnap / bgBusy):开始拉记 _tvLoadT,拉完 / 出错 / 中止记 _tvDoneT,一共拉了多少毫秒累计进 _tvBusyMs
+            var fragDone = function () {
+                var n = now(), lt = hls._tvLoadT || 0;
+                if (lt > (hls._tvDoneT || 0)) hls._tvBusyMs = (hls._tvBusyMs || 0) + Math.min(n - lt, 15000);
+                hls._tvDoneT = n;
+            };
+            if (Hl.Events.FRAG_LOADING) hls.on(Hl.Events.FRAG_LOADING, function () { hls._tvLoadT = now(); });
+            if (Hl.Events.FRAG_LOADED) hls.on(Hl.Events.FRAG_LOADED, fragDone);
+            if (Hl.Events.FRAG_LOAD_EMERGENCY_ABORTED) hls.on(Hl.Events.FRAG_LOAD_EMERGENCY_ABORTED, fragDone);
+            hls.on(Hl.Events.ERROR, function (e, d) { if (d && d.frag) fragDone(); });
             hls.on(Hl.Events.ERROR, function (e, d) {
                 if (S.hls !== hls || !d) return;
                 if (d.fatal) onErr(S, tok, 'hls:' + d.type + '/' + d.details);

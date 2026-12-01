@@ -198,6 +198,23 @@
         }
         function closeNext() { clearInterval(nextT); if (nextCard) nextCard.close(); }
 
+        // 线路块里的内容:名字 · 分级 · 分辨率 · 视频速度
+        function lineChip(l) {
+            return TV.esc(l.name) +
+                (l.tag ? '<span class="tg ' + (l.tagCls || '') + '">' + TV.esc(l.tag) + '</span>' : '') + (l.res ? '<small>' + TV.esc(l.res) + '</small>' : '') +
+                (TV.api.speedText && TV.api.speedText(l) ? '<small class="' + (TV.api.speedClass ? TV.api.speedClass(l) : '') + '">' + TV.esc(TV.api.speedText(l)) + '</small>' : (l.segNa ? '<small class="spd-na">视频测不通</small>' : ''));
+        }
+        var lineSpeedUpd = null;
+        // 放起来以后在后台给其余线路测视频速度(TV.api.segBackground,让着播放;规则见 play.js segBgGate,和网页版同一条)。
+        //   在播的那条不测;session 每次开播都换,这里随时问当前的
+        var segBg = (TV.api.segBackground && work.lines.length > 1) ? TV.api.segBackground(work.lines, {
+            gate: function (warmOnly) { return !!session && !!session.bgGate && session.bgGate(warmOnly); },
+            keep: function () { return !!session && !!session.bgKeep && session.bgKeep(); },
+            busy: function () { return (session && session.bgBusy) ? session.bgBusy() : 0; },
+            skip: function (l) { return l === line(); },
+            onLine: function (l) { if (lineSpeedUpd) lineSpeedUpd(work.lines.indexOf(l)); }
+        }) : null;
+
         // ---------- 控制栏(底部):上面一排按钮,下面是焦点所在按钮的内容 ----------
         function openPanel(focusWhat) {
             if (panel) return;
@@ -219,9 +236,7 @@
                 var b = '';
                 if (t === 'eps') TV.each(eps(), function (e, i) { b += '<div class="chip f' + (i === epIdx ? ' on' : '') + '" data-ep="' + i + '">' + TV.esc(e.name) + '</div>'; });
                 else if (t === 'lines') TV.each(work.lines, function (l, i) {
-                    b += '<div class="chip f' + (i === lineIdx ? ' on' : '') + '" data-line="' + i + '">' + TV.esc(l.name) +
-                        (l.tag ? '<span class="tg ' + (l.tagCls || '') + '">' + TV.esc(l.tag) + '</span>' : '') + (l.res ? '<small>' + TV.esc(l.res) + '</small>' : '') +
-                        (TV.api.speedText && TV.api.speedText(l) ? '<small class="' + (TV.api.speedClass ? TV.api.speedClass(l) : '') + '">' + TV.esc(TV.api.speedText(l)) + '</small>' : '') + '</div>';
+                    b += '<div class="chip f' + (i === lineIdx ? ' on' : '') + '" data-line="' + i + '">' + lineChip(l) + '</div>';
                 });
                 else if (t === 'speed') TV.each(SPEEDS, function (s) { b += '<div class="chip f' + (s === rate ? ' on' : '') + '" data-rate="' + s + '">' + (s === 1 ? '正常' : s + 'x') + '</div>'; });
                 else if (t === 'skip') {
@@ -235,9 +250,15 @@
                 var on0 = TV.$('.chip.on', body);
                 if (on0) TV.reveal(on0);
             }
+            // 后台视频测速测出一条:线路这一页开着就只改那一块的内容(块本身不换,遥控器焦点不丢)
+            lineSpeedUpd = function (i) {
+                if (shown !== 'lines' || i < 0) return;
+                var c = TV.$('[data-line="' + i + '"]', body);
+                if (c) c.innerHTML = lineChip(work.lines[i]);
+            };
             el.classList.add('osd', 'pnl-on');
             clearTimeout(osdT);
-            panel = TV.layer(p, { onClose: function () { panel = null; el.classList.remove('pnl-on'); showOsd(2500); } });
+            panel = TV.layer(p, { onClose: function () { panel = null; lineSpeedUpd = null; el.classList.remove('pnl-on'); showOsd(2500); } });
             panel.el.classList.add('pnl-l');
             var first = TV.$('[data-t="' + (focusWhat === 'eps' && hasEps ? 'eps' : hasEps ? 'next' : 'speed') + '"]', p) || TV.$('.pnl-tab', p);
             fill(first.getAttribute('data-t'));
@@ -310,6 +331,7 @@
                 save(false);
                 document.removeEventListener('visibilitychange', onVis, false);
                 clearInterval(clockT); clearInterval(saveT); clearTimeout(osdT); clearTimeout(seekT); clearTimeout(msgT); clearInterval(nextT);
+                if (segBg) { segBg.stop(); segBg = null; }
                 if (session) { session.destroy(); session = null; }
                 try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) { }
                 try { TV.api.flushHistory(); } catch (e) { }

@@ -810,6 +810,90 @@ await (async () => {
         const l = w.lines[0];
         ok(l.segNeed === 1465 && !l.slow && l.segKBps >= 2000, '第一次 progress 就到 512KB 以上:等首字节后满 50ms 再算(按之后的速度),高码率线路不被记成视频慢', l.segKBps + ' / 码率 ' + l.segNeed);
     }
+    // 放起来以后在后台测其余线路的视频速度(播放器线路面板;和网页版 _segBgTick 同一套,判定表在 stall-switch-test ⑨)
+    {
+        const K = { AHEAD: 20, KEEP: 8, IDLE: 400, SHARE: 0.25, WARM: 0, CAP: 768 * 1024, NAV_BYTES: 20 * 1048576, PAGE_BYTES: 40 * 1048576, TRIES: 3 };
+        const trust = r => !!r && (!(r.share > K.SHARE) || r.kbps >= (r.need || 250) * 1.3);
+        const seg = n => '#EXTM3U\n#EXTINF:4,\n' + n + '0.ts\n#EXTINF:4,\n' + n + '1.ts\n#EXTINF:4,\n' + n + '2.ts\n';
+        const mkL = (key, o) => Object.assign({ key, name: key.toUpperCase(), vodId: '1', test: 'direct', latency: 200, playUrl: '第1集$https://' + key + '/1.m3u8' }, o || {});
+        const until = async (f, ms) => { const t0 = Date.now(); while (!f() && Date.now() - t0 < ms) await new Promise(r => setTimeout(r, 50)); return f(); };
+        {
+            const e = makeEnv({ ls: { donggua_seg_speed: JSON.stringify({ g: { kbps: 700, need: 200, ts: Date.now() } }) } });
+            e.TV.play = { _pure: { SEGBG: K, segBgTrust: trust } };
+            e.route('GET', 'https://b/1.m3u8', () => ({ body: seg('b') }));
+            e.route('GET', 'https://px/?nofilter=1&url=', () => ({ body: seg('https://c/c') }));
+            e.route('GET', 'https://b/b1.ts', () => ({ chunks: [[5, 40000], [205, 560000]], total: 1000000, delay: 300, body: '' }));
+            e.route('GET', 'https://c/c1.ts', () => ({ chunks: [[5, 40000], [205, 560000]], total: 1000000, delay: 300, body: '' }));
+            const lines = [mkL('a'), mkL('b'), mkL('c', { test: 'proxy', useProxy: true, proxyUrl: 'https://px' }), mkL('d', { test: 'server' }), mkL('e', { kz: true }), mkL('f', { playUrl: '' }), mkL('g'), mkL('i', { latency: 9999 })];
+            const got = [];
+            const bgr = e.api.segBackground(lines, { gate: () => true, keep: () => true, skip: l => l === lines[0], onLine: l => got.push(l.key) });
+            await until(() => got.includes('b') && got.includes('c') && got.includes('g'), 6000);
+            bgr.stop();
+            const L = k => lines.find(l => l.key === k);
+            ok(L('b').segKBps > 1000 && L('c').segKBps > 1000 && L('g').segKBps === 700, '电视后台测速:b(直连)/ c(代理)测出来,g 套上 1 小时内的缓存', lines.map(l => l.key + ':' + l.segKBps).join(' '));
+            ok(!e.reqs(/\/a\/|\/d\/|\/e\/|\/g\/|\/i\//).length && !e.reqs(/api\/detail/).length, '在播的 a、服务器才通的 d、番剧源 e、缓存里的 g、连不上的 i 不拉;不知道地址的 f 不去问服务器');
+            ok(e.reqs(/b1\.ts/).length === 1 && e.reqs(/c1\.ts/).length === 1, '每条拉中间那一片', e.requests.map(r => r.url));
+            const sc = JSON.parse(e.store.donggua_seg_speed || '{}');
+            ok(sc.b && sc.c && !('share' in sc.b), '结果写进 donggua_seg_speed(和网页共用,只存速度 / 码率)');
+        }
+        {
+            // 拉的时候播放器一直在拉分片(busy 跟着时钟走)、量出慢:这回不算,最多 3 回;量出快的照记
+            const e = makeEnv();
+            e.TV.play = { _pure: { SEGBG: K, segBgTrust: trust } };
+            for (const k of ['b', 'c']) e.route('GET', 'https://' + k + '/1.m3u8', () => ({ body: seg(k) }));
+            e.route('GET', 'https://b/b1.ts', () => ({ chunks: [[5, 40000], [1005, 142400]], total: 1000000, delay: 1100, body: '' }));
+            e.route('GET', 'https://c/c1.ts', () => ({ chunks: [[5, 40000], [205, 560000]], total: 1000000, delay: 300, body: '' }));
+            const lines = [mkL('a'), mkL('b'), mkL('c')];
+            const bgr = e.api.segBackground(lines, { gate: () => true, keep: () => true, busy: () => Date.now(), skip: l => l === lines[0], onLine() { } });
+            await until(() => typeof lines[2].segKBps === 'number' && e.reqs(/b1\.ts/).length >= 3, 9000);
+            await new Promise(r => setTimeout(r, 600));
+            bgr.stop();
+            ok(e.reqs(/b1\.ts/).length === 3 && lines[1].segKBps == null, '电视:播放器同时一直在拉、量出慢(偏低不能信)→ 不标,最多试 3 回', e.reqs(/b1\.ts/).length);
+            ok(lines[2].segKBps > 1000, '电视:播放器同时在拉、量出来还是快 → 照记', lines[2].segKBps);
+        }
+        {
+            const e = makeEnv();
+            e.TV.play = { _pure: { SEGBG: K, segBgTrust: trust } };
+            let segNow = '';
+            for (const k of ['b', 'c']) {
+                e.route('GET', 'https://' + k + '/1.m3u8', () => ({ body: seg(k) }));
+                e.route('GET', 'https://' + k + '/' + k + '1.ts', () => { segNow = k; return { chunks: [[5, 40000], [1005, 142400]], total: 1000000, delay: 1100, body: '' }; });
+            }
+            const lines = [mkL('a'), mkL('b'), mkL('c')];
+            const live = segLive(e);
+            const bgr = e.api.segBackground(lines, { gate: () => true, keep: () => segNow !== 'b', skip: l => l === lines[0], onLine() { } });
+            await until(() => typeof lines[2].segKBps === 'number' && e.reqs(/b1\.ts/).length >= 3, 12000);
+            await new Promise(r => setTimeout(r, 1200));
+            bgr.stop();
+            ok(e.reqs(/b1\.ts/).length === 3 && lines[1].segKBps == null && !lines[1].slow && !lines[1].segNa, '电视:拉着时让给播放(缓冲不够 / 拖动 / 后台)→ 稍后再测,最多 3 回;都让了就不标(不算慢、不算测不通)', e.reqs(/b1\.ts/).length);
+            ok(typeof lines[2].segKBps === 'number' && live.max === 1 && live.n === 0, '接着测别的;分片一次只拉一条、让的时候 XHR 都停了', live);
+        }
+        {
+            const e = makeEnv();
+            e.TV.play = { _pure: { SEGBG: K, segBgTrust: trust } };
+            e.route('GET', 'https://b/1.m3u8', () => ({ body: seg('b') }));
+            let gateCalls = 0;
+            const bgr = e.api.segBackground([mkL('a'), mkL('b')], { gate: () => { gateCalls++; return false; }, keep: () => true, onLine() { } });
+            await new Promise(r => setTimeout(r, 1300));
+            bgr.stop();
+            ok(gateCalls > 0 && !e.requests.length, '电视:播放器说不行(没放稳 / 在拉分片 / 缓冲不够)就一个请求都不发');
+        }
+        {
+            // 清单打不开(404 / 域名不存在):标「视频测不通」(灰),不写缓存、不标慢;换线路面板(applySeg)时清掉
+            const e = makeEnv();
+            e.TV.play = { _pure: { SEGBG: K, segBgTrust: trust } };
+            const lines = [mkL('a'), mkL('b')];
+            const seen = [];
+            const bgr = e.api.segBackground(lines, { gate: () => true, keep: () => true, skip: l => l === lines[0], onLine: l => seen.push(l.key) });
+            await until(() => seen.includes('b'), 4000);
+            bgr.stop();
+            ok(lines[1].segNa === true && lines[1].segKBps == null && !lines[1].slow && !JSON.parse(e.store.donggua_seg_speed || '{}').b, '电视:清单打不开 → 标「视频测不通」,不写缓存、不标慢');
+            e.P.applySeg(lines[1], null);
+            ok(lines[1].segNa === false, '电视:重新套测速结果时清掉「测不通」');
+            const PLY = fs.readFileSync(path.join(ROOT, 'public/tv/player.js'), 'utf8'), DET = fs.readFileSync(path.join(ROOT, 'public/tv/detail.js'), 'utf8'), CSS = fs.readFileSync(path.join(ROOT, 'public/tv/tv.css'), 'utf8');
+            ok(/l\.segNa \? '<small class="spd-na">视频测不通<\/small>'/.test(PLY) && /l\.segNa \? ' · <b class="spd-na">视频测不通<\/b>'/.test(DET) && /\.chip small\.spd-na \{ color: #9a9aa3;/.test(CSS), '电视:播放器线路页和详情页都显示灰字「视频测不通」');
+        }
+    }
     // 自动选最快:前 6 条都测(不在中途停),挑最快的;差不多快时按分级挑
     {
         const t = Date.now();

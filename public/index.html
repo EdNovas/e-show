@@ -10093,7 +10093,7 @@
                                     <span>{{ source.site_name }}</span>
                                     <!-- 🎞️ 延迟和视频速度合成一段小字(546ms · 1.4M/s):点的颜色看延迟,速度自己按够不够这条线路的画质上色(绿 / 黄 / 红),说明在悬停提示里(srcTitle) -->
                                     <span class="latency-dot" :class="getLatencyClass(source.latency)"></span>
-                                    <span style="font-size:10px;"><span style="opacity:0.6;">{{ source.latency }}ms</span><template v-if="srcSpeedText(source)"><span style="opacity:0.6;"> · </span><span :class="srcSpeedClass(source)">{{ srcSpeedText(source) }}</span></template></span>
+                                    <span style="font-size:10px;"><span style="opacity:0.6;">{{ source.latency }}ms</span><template v-if="srcSpeedText(source)"><span style="opacity:0.6;"> · </span><span :class="srcSpeedClass(source)">{{ srcSpeedText(source) }}</span></template><span v-else-if="source._segNa" style="opacity:0.45;"> · 视频测不通</span></span>
                                     <span v-if="srcResLabel(source)" class="src-res" :class="{ hd: srcResRank(source) >= 2, uhd: srcResRank(source) >= 3 }">{{ srcResLabel(source) }}</span>
                                     <!-- 广告分级和组标题一样就不重复标(只有「可能无法播放」组里才标各自的分级) -->
                                     <span v-if="srcGroupOf(source) !== g.tier" class="src-tag" :class="'t-' + srcGroupOf(source)">{{ srcTierLabel(source) }}</span>
@@ -13553,7 +13553,22 @@
                 if (ms >= 1200 && rate < need * 0.6) return 'slow';
                 return null;
             };
-            return { STALL, stallNew, stallStep, bufAhead, fragRate, fragSlow, fragMid, segVerdict };
+            // 🎞️ 播放时在后台给其余线路测视频速度(和电视版 play.js segBgGate / segBgKeep / segBgTrust 同一条):不能抢正在放的视频的带宽。
+            //   开始拉 = 正在放(没暂停、没在拖、画面够)、页面在前台、有网;前面缓冲 ≥ 20 秒(或已经缓冲到片尾、还有 ≥ 2 秒);
+            //   播放器这会儿没在拉分片,上一片拉完已经停了 ≥ 0.4 秒(缓冲攒够了,在等下一片;连着攒缓冲时两片之间只隔几十毫秒)。
+            //   原生 HLS(iPad)不知道拉没拉:loading=false、idleMs=Infinity
+            //   接着拉 = 没在拖、在前台、有网、画面没卡住,前面缓冲还有 ≥ 8 秒;不满足马上停,让给播放。播放器又开始拉分片不停
+            //   (2 秒一片的线路缓冲攒满了也每 2 秒拉一片,停了就测不完;缓冲够,不会卡),但记下它在拉的时间占比(share,见 segBgTrust)
+            //   x = { paused, seeking, ready(readyState), hidden, offline, ahead, toEnd(到片尾还有几秒), loading, idleMs }
+            const SEGBG = { AHEAD: 20, KEEP: 8, IDLE: 400, SHARE: 0.25, WARM: 8000, CAP: 768 * 1024, NAV_BYTES: 20 * 1024 * 1024, PAGE_BYTES: 40 * 1024 * 1024, TRIES: 3 };
+            const segBgAhead = (x, min) => x.ahead >= min || (x.toEnd >= 0 && x.ahead >= 2 && x.ahead >= x.toEnd - 1);
+            const segBgGate = (x) => !!x && !x.paused && !x.seeking && x.ready >= 3 && !x.hidden && !x.offline &&
+                segBgAhead(x, SEGBG.AHEAD) && !x.loading && x.idleMs >= SEGBG.IDLE;
+            const segBgKeep = (x) => !!x && !x.seeking && !x.hidden && !x.offline && (x.paused || x.ready >= 3) && segBgAhead(x, SEGBG.KEEP);
+            // 测出来的算不算数:拉的这段时间里播放器也在拉分片(share = 它在拉的时间占比),两边分本机带宽,量出来偏低 ——
+            //   占比 ≤ 25% 照算;超过了只认「够快」(偏低了还够快就是够快),「慢」的这回不算(稍后再测),不把好线路记成慢
+            const segBgTrust = (r) => !!r && (!(r.share > SEGBG.SHARE) || r.kbps >= (r.need || 250) * 1.3);
+            return { STALL, stallNew, stallStep, bufAhead, fragRate, fragSlow, fragMid, segVerdict, SEGBG, segBgGate, segBgKeep, segBgTrust };
         })();
         // </dg-stall-core>
         // ⏭️ 跳过片头的判定核心(纯函数,包络是 10Hz RMS):续接(中段掉窗)/尾部判定(静音、越界)/静音延伸/定位命中和尾部核对/标记迁移的取舍。
@@ -20555,23 +20570,26 @@
                             if (had) this.srcRev++;
                         }
                         if (this._srcLenOff || !/^N\d+\|$/.test(epk) || localStorage.getItem('donggua_srclen_off') === '1') return;
-                        if (!this._srcLenUi) {
-                            const ui = this._srcLenUi = { t: -1e9, ptr: null }, f = () => { ui.t = performance.now(); }, op = { passive: true, capture: true };
-                            document.addEventListener('touchstart', f, op);
-                            document.addEventListener('scroll', f, op);
-                            // 点到别处只有焦点真的离开才清(按页面滚动条时 pointerdown 落在页面上,焦点不动)
-                            document.addEventListener('pointerdown', e => {
-                                const p = (e.target && e.target.closest) ? e.target.closest('.source-pill') : null;
-                                if (p) ui.ptr = p;
-                                else setTimeout(() => { if (document.activeElement !== ui.ptr) ui.ptr = null; });
-                            }, op);
-                            document.addEventListener('focusin', e => { if (e.target !== ui.ptr) ui.ptr = null; }, op);
-                            // 第一次起播前就手点了线路:那次 pointerdown 没听到,这里接上(键盘选的不算)
-                            const a0 = document.activeElement;
-                            if (a0 && a0.closest && a0.closest('.source-pill')) { try { if (!a0.matches(':focus-visible')) ui.ptr = a0; } catch (e) { } }
-                        }
+                        this._srcLenUiInit();
                         this._srcLen = { key, nav: _navSeq, ep: epk, t0: 0, q: null, busy: 0, rows: [], ctrls: new Set(), res: null, pub: null, done: false, diag: { planned: 0, ok: 0, fail: 0, nodata: 0, base: null, long: 0 } };
                     } catch (e) { }
+                },
+                // 听观众有没有在碰线路列表(_srcLenUiBusy 用;线路时长和后台视频测速发布结果前都要看)。只装一次
+                _srcLenUiInit() {
+                    if (this._srcLenUi) return;
+                    const ui = this._srcLenUi = { t: -1e9, ptr: null }, f = () => { ui.t = performance.now(); }, op = { passive: true, capture: true };
+                    document.addEventListener('touchstart', f, op);
+                    document.addEventListener('scroll', f, op);
+                    // 点到别处只有焦点真的离开才清(按页面滚动条时 pointerdown 落在页面上,焦点不动)
+                    document.addEventListener('pointerdown', e => {
+                        const p = (e.target && e.target.closest) ? e.target.closest('.source-pill') : null;
+                        if (p) ui.ptr = p;
+                        else setTimeout(() => { if (document.activeElement !== ui.ptr) ui.ptr = null; });
+                    }, op);
+                    document.addEventListener('focusin', e => { if (e.target !== ui.ptr) ui.ptr = null; }, op);
+                    // 第一次起播前就手点了线路:那次 pointerdown 没听到,这里接上(键盘选的不算)
+                    const a0 = document.activeElement;
+                    if (a0 && a0.closest && a0.closest('.source-pill')) { try { if (!a0.matches(':focus-visible')) ui.ptr = a0; } catch (e) { } }
                 },
                 // timeupdate 里调。没有武装或已完成时几乎零开销;不写响应式数据。
                 //   导航检查必须在 done 之前:关掉详情再从"继续观看"回到同一集时 currentUrl 没变,watch 不触发,只能靠这里重新武装
@@ -20753,6 +20771,7 @@
                     // 🎞️ 小字里的 ms 是打开清单的延迟,后面那个是这一小时实测的视频下载速度
                     const sp = this.srcSpeedText(s);
                     if (sp) parts.push('视频下载速度 ' + sp + '（这一小时实测）' + (s._slow ? '：跟不上这条线路的画质，可能会卡' : ''));
+                    else if (s._segNa) parts.push('视频测不通：这次没能从这条线路下载到视频（地址打不开或出错），换到它可能放不了；点「刷新线路」会重测');
                     const longSec = this.srcLongSec(s);
                     if (longSec) {
                         const sec = Math.round(longSec);
@@ -25221,6 +25240,9 @@
                             return;
                         }
                         this.currentGroup.sourcesTestedAt = Date.now();  // 🕐 记录测速时间(历史回放据此判断缓存新鲜度)
+                        // 🎞️ 视频速度:新换的线路对象上没有 —— 1 小时内测过的先照旧显示,放稳以后后台按显示顺序全部重测一遍(手动刷新 = 要新的)
+                        this.currentGroup.sources.forEach(s => this._segApply(s, this._isKzSource(s) ? null : this._segGet(s.site_key)));
+                        this._segBgNew(true);
 
                         // 按延迟排序
                         this.currentGroup.sources.sort((a, b) => {
@@ -25960,11 +25982,15 @@
                 },
                 // 一条线路:第一集的清单(要代理的走代理,主清单跟到码率最高的子清单)→ 中间一片 → 拉开头。
                 //   整条最多 4 秒(排队等别的线路拉分片的时间不算);alive() 变 false(换剧 / 手动选了线路)马上停。
-                //   拿不到结论(网络错 / 4xx / 超时在分片之前 / 清单把时间用光了)→ null,不算慢
-                async _segProbe(source, alive) {
-                    const end = Date.now() + 4000, left = () => Math.max(300, end - Date.now());
+                //   拿不到结论(网络错 / 4xx / 超时在分片之前 / 清单把时间用光了)→ null,不算慢。
+                //   bg(播放时后台测,见 _segBgTick):{ go(), keep(), busy(), cap, bytes } —— 开播了也照测,但拉分片前 go() 要过(播放器没在拉、缓冲够),
+                //   拉着时 keep() 不过就马上停(没结论);分片最多拉 cap 字节、低优先级;不为它去问服务器要详情;整条最多 8 秒;拉了多少字节记进 bytes;
+                //   结果带上 share = 拉的这段时间里播放器也在拉分片的时间占比(busy() 是它累计拉了多少毫秒;算不算数见 DgStall.segBgTrust)
+                async _segProbe(source, alive, bg) {
+                    const end = Date.now() + (bg ? 8000 : 4000), left = () => Math.max(300, end - Date.now());
                     try {
                         let pu = source.vod_play_url || (source._cachedDetail && source._cachedDetail.vod_play_url) || '';
+                        if (!pu && bg) return null;
                         if (!pu) {
                             const dr = await fetchT(`/api/detail?site_key=${encodeURIComponent(source.site_key)}&id=${encodeURIComponent(source.vod_id)}`, null, left());
                             const v = ((await dr.json()) || {}).list?.[0];
@@ -25977,7 +26003,7 @@
                         const u = parts.length > 1 ? parts[1] : parts[0];
                         if (!u || !/^https?:/i.test(u) || this._isKzUrl(u) || !alive()) return null;
                         let first = (source._useProxy && source._proxyUrl) ? `${source._proxyUrl}/?nofilter=1&url=${encodeURIComponent(u)}` : u;
-                        const text = async (url) => { const r = await fetchT(url, { cache: 'no-store' }, left()); if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); };
+                        const text = async (url) => { const r = await fetchT(url, { cache: 'no-store' }, left()); if (!r.ok) throw new Error('HTTP ' + r.status); const t = await r.text(); if (bg) bg.bytes += t.length; return t; };
                         // 测延迟时刚拉过这份清单(2 分钟内)就直接用,省一次往返
                         const memo = this._segPlGet(source._useProxy && source._proxyUrl
                             ? [`${source._proxyUrl}/?url=${encodeURIComponent(u)}`, `${source._proxyUrl}/?nofilter=1&url=${encodeURIComponent(u)}`] : [u]);
@@ -25997,15 +26023,18 @@
                         // 🎞️ 分片一次只拉一条(_segTake 排队):几条一起拉分的是本机自己的带宽,各自只量到一份 → 好线路被当成「视频慢」记 1 小时。
                         //   排队的时间不算进测速窗口;轮到时这次打开已经开播(play() 跑过了)就不拉,拉着的也停 —— 不和播放抢带宽
                         const rel = await this._segTake(source.site_key);
+                        let bl = 0;
                         try {
+                            // 起播前的测速:这次打开已经开播就不拉、拉着的也停。后台测(bg):播放器没在拉、缓冲够才拉,拉着时它一开始拉分片就停
                             const played = () => this._activePlaySeq === _navSeq;
-                            if (!alive() || played()) return null;
+                            if (!alive() || (bg ? !(await bg.go()) : played())) return null;
                             // 拉开头:首字节之后的速度;结论明显了(DgStall.segVerdict)就提前停
-                            const ctl = new AbortController(), t0 = performance.now(), cap = Math.min(3000, rem);
-                            let t1 = 0, b1 = 0, tl = 0, bl = 0, total = 0, gone = false, capped = false, need = 250;
-                            const tick = setInterval(() => { if (!alive() || played()) { gone = true; ctl.abort(); } else if (performance.now() - t0 >= cap) { capped = true; ctl.abort(); } }, 150);
+                            const ctl = new AbortController(), t0 = performance.now(), cap = Math.min(3000, rem), CAP = bg ? bg.cap : 4 * 1024 * 1024, b0 = bg ? bg.busy() : 0;
+                            let t1 = 0, b1 = 0, tl = 0, total = 0, gone = false, capped = false, need = 250;
+                            const stop = () => !alive() || (bg ? !bg.keep(t0) : played());
+                            const tick = setInterval(() => { if (stop()) { gone = true; ctl.abort(); } else if (performance.now() - t0 >= cap) { capped = true; ctl.abort(); } }, 150);
                             try {
-                                const r = await fetch(seg.url, { cache: 'no-store', signal: ctl.signal });
+                                const r = await fetch(seg.url, bg ? { cache: 'no-store', signal: ctl.signal, priority: 'low' } : { cache: 'no-store', signal: ctl.signal });
                                 if (!r.ok || !r.body) return null;
                                 total = seg.len || +(r.headers.get('content-length') || 0) || 0;   // BYTERANGE:按这一段的长度,不按整个文件
                                 if (total > 50 * 1024 && seg.dur >= 1 && seg.dur <= 30) need = Math.max(80, Math.min(1500, total / 1024 / seg.dur));
@@ -26018,8 +26047,8 @@
                                     if (!t1) { t1 = t; b1 = bl; }
                                     tl = t;
                                     // 首字节后不满 50ms 不下结论,拉够 512KB 也一样(首字节后还得再来 ≥128KB):快线路几毫秒就到一大块,
-                                    //   这时停只能按含首字节等待的时间算 → 线路越快量出来越慢。拉到 4MB 不管多久都停(再快也够了)
-                                    if (bl >= 4 * 1024 * 1024 || (tl - t1 >= 50 && ((bl >= 512 * 1024 && bl - b1 >= 128 * 1024) || DgStall.segVerdict(bl - b1, tl - t1, need)))) { try { ctl.abort(); } catch (e) { } break; }
+                                    //   这时停只能按含首字节等待的时间算 → 线路越快量出来越慢。拉到 4MB(后台测 768KB)不管多久都停(再快也够了)
+                                    if (bl >= CAP || (tl - t1 >= 50 && ((bl >= 512 * 1024 && bl - b1 >= 128 * 1024) || DgStall.segVerdict(bl - b1, tl - t1, need)))) { try { ctl.abort(); } catch (e) { } break; }
                                 }
                             } catch (e) {
                                 if (gone || !alive() || !(e && e.name === 'AbortError')) return null;   // 超时中止 = 慢,照常算
@@ -26030,8 +26059,12 @@
                             if (bl < 32 * 1024) kbps = bl / 1024 / (Math.max(performance.now() - t0, 1) / 1000);
                             else if (tl - t1 < 50) kbps = bl / 1024 / (Math.max(tl - t0, 50) / 1000);   // 一下子全到了:从发请求算起(含首字节等待),给真数字
                             else kbps = (bl - b1) / 1024 / ((tl - t1) / 1000);
-                            return { kbps: Math.round(kbps), need: Math.round(need) };
-                        } finally { rel(); }
+                            // 后台测只拉 768KB:很快的网络首字节后 50ms 内就拉满,这时算的含首字节等待、偏低 —— 偏低到够不上码率就算没结论,别把好线路记成慢
+                            if (bg && bl >= CAP && tl - t1 < 50 && kbps < need * 1.3) { bg.vague = true; return null; }
+                            const res = { kbps: Math.round(kbps), need: Math.round(need) };
+                            if (bg) res.share = Math.max(0, (bg.busy() - b0) / Math.max(performance.now() - t0, 1));
+                            return res;
+                        } finally { rel(); if (bg) bg.bytes += bl; }
                     } catch (e) { return null; }
                 },
                 // ▶ 打开剧一律自动开播。浏览器不让有声音的自动播放时(iPhone / iPad Safari:点开剧以后测速、选线要一会儿,点击算的「手势」过期了)
@@ -26147,17 +26180,165 @@
                 _segPlaying() {
                     try { return this._activePlaySeq === _navSeq && !!(dp && dp.video && !dp.video.paused && dp.video.readyState >= 3 && dp.video.currentTime > 0.5); } catch (e) { return false; }
                 },
-                // 测延迟拉到的清单正文记 2 分钟:视频测速同一份清单不用再拉一次
+                // 🎞️ 放起来以后在后台给其余线路测视频速度,线路面板上每条都显示 M/s(和延迟一样)。timeupdate 里调,没事做时第一行就返回。
+                //   不抢正在放的视频的带宽(规则见 <dg-stall-core> segBgGate / segBgKeep / segBgTrust,和电视版同一条):放稳 8 秒、前面缓冲 ≥ 20 秒、
+                //   播放器两片之间停着才开始拉,一次只拉一条(_segTake 排队)、每条最多 768KB;缓冲掉到 8 秒以下 / 拖动 / 切后台就停下让给播放;
+                //   拉的时候播放器也拉了不少分片(量出来偏低)又量出「慢」的这回不算 —— 这两种这条稍后再测(每次打开最多试 3 回)。按显示顺序测本机测通的(直连 / 代理)线路,在播的那条不测(它的速度按实际拉的分片记,见 _stallFrag);
+                //   1 小时内测过的不重测(donggua_seg_speed,网页和电视共用)。流量:每次打开最多 20MB、这个页面最多 40MB,省流量模式 / 2G 不测。
+                //   测不出来的(网络错 / 4xx / 超时)什么都不标,不算慢。结果马上写缓存,线路上的显示等观众没在碰线路列表时再套上(会换位、变宽)。
+                //   控制台 vueApp._segBg 看这次打开的进度
+                _segBgTick() {
+                    let B = this._segBg;
+                    if (!B || B.nav !== _navSeq) B = this._segBgNew(false);
+                    if (B.pend.length) this._segBgFlush(B);
+                    if (B.done || B.busy) return;
+                    const now = performance.now();
+                    if (now < B.next) return;
+                    const x = this._segBgSnap();
+                    if (!B.warm) {
+                        // 先放稳 8 秒(这时不管播放器在不在拉分片:起播后它一直在攒缓冲)
+                        if (!x || !DgStall.segBgGate(Object.assign({}, x, { loading: false, idleMs: Infinity }))) { B.t0 = 0; return; }
+                        if (!B.t0) { B.t0 = now; return; }
+                        if (now - B.t0 < DgStall.SEGBG.WARM) return;
+                        B.warm = true;
+                    }
+                    if (!x || !DgStall.segBgGate(x) || (this._srcLen && this._srcLen.busy)) return;
+                    if (B.bytes >= DgStall.SEGBG.NAV_BYTES || (this._segBgUsed || 0) >= DgStall.SEGBG.PAGE_BYTES) {
+                        B.done = true;
+                        console.log(`[视频测速] 后台测速到流量上限,不再测(这次打开 ${(B.bytes / 1048576).toFixed(1)}MB)`);
+                        return;
+                    }
+                    const s = this._segBgNext(B);
+                    if (B.pend.length) this._segBgFlush(B);   // 1 小时内测过的(_segBgNext 顺手从缓存套上的)马上显示
+                    if (!s) {
+                        B.done = true;
+                        if (B.ok || B.fail) console.log(`[视频测速] 后台测完:测出 ${B.ok} 条,没测出 ${B.fail} 条,用了 ${(B.bytes / 1048576).toFixed(1)}MB`);
+                        return;
+                    }
+                    B.busy = true;
+                    this._segBgOne(B, s).catch(() => { }).finally(() => { B.busy = false; B.next = performance.now() + 300; });
+                },
+                // 新的一轮(换了剧;或「刷新线路」后 force:1 小时内测过的也全部重测一遍,放稳了就开始)。上一部留下的「视频测不通」清掉
+                _segBgNew(force) {
+                    const old = this._segBg;
+                    const B = this._segBg = { nav: _navSeq, force: !!force, t0: 0, warm: !!(force && old && old.nav === _navSeq && old.warm), busy: false, next: 0, done: false, bytes: 0, tries: new Map(), fails: new Map(), later: new Set(), out: new Set(), pend: [], ok: 0, fail: 0 };
+                    this._srcLenUiInit();
+                    ((this.currentGroup && this.currentGroup.sources) || []).forEach(x => { if (x._segNa) x._segNa = false; });
+                    return B;
+                },
+                // 这一刻播放的样子(给 segBgGate / segBgKeep);不在正常放点播(直播 / 离线副本 / 投屏 / 番剧源 / 正在换源测速 / 跳片头分析在拉)→ null
+                _segBgSnap() {
+                    const v = (typeof dp !== 'undefined' && dp) ? dp.video : null, g = this.currentGroup;
+                    if (!v || !g || !this.currentSource || g._isLive || g._offlineCtx || this._activePlaySeq !== _navSeq) return null;
+                    if (this.isTestingSources || this.autoPicking || this.loadingDetail || this.isAutoRetrying || this._proxyRetrying || this.previewLocked || (this.trial && this.trial.on)) return null;
+                    if (this._liveActive || this._activeOffCached || this._activeKz || (this._isCasting && this._isCasting())) return null;
+                    const c = navigator.connection;
+                    if (c && (c.saveData || /2g/.test(c.effectiveType || ''))) return null;
+                    if ((window.afpOffline && window.afpOffline._busy) || (window.adCut && window.adCut.busy())) return null;
+                    const h = (dp.plugins && dp.plugins.hls) || null, now = performance.now();
+                    const lt = (h && h._dgLoadT) || 0, dt = (h && h._dgDoneT) || 0, loading = !!h && lt > dt && now - lt < 15000, d = v.duration;
+                    return {
+                        paused: v.paused, seeking: v.seeking, ready: v.readyState, hidden: document.hidden, offline: navigator.onLine === false,
+                        ahead: DgStall.bufAhead(v), toEnd: (isFinite(d) && d > 0) ? d - v.currentTime : -1,
+                        loading, idleMs: h ? (loading ? 0 : now - Math.max(lt, dt)) : Infinity
+                    };
+                },
+                // 播放器(hls.js)到现在一共拉了多少毫秒的分片(正在拉的那片算到此刻);原生播放 0
+                _segBgBusy() {
+                    const h = (typeof dp !== 'undefined' && dp && dp.plugins && dp.plugins.hls) || null;
+                    if (!h) return 0;
+                    const now = performance.now(), lt = h._dgLoadT || 0;
+                    return (h._dgBusyMs || 0) + ((lt > (h._dgDoneT || 0) && now - lt < 15000) ? now - lt : 0);
+                },
+                // 下一条要测的:按显示顺序,本机测通(直连 / 代理)、不是在播的那条、这次还没测完 / 放弃的;1 小时内测过的直接套上不测。
+                //   不知道片源地址的不测(不为了测速去问服务器要详情);起播前那几条还在测的(_segRun)先跳过;上回没测成的(B.later)排到最后
+                _segBgNext(B) {
+                    const cur = this.currentSource, P = this._segPending, run = (P && P.seq === _navSeq) ? P.map : null;
+                    let defer = null;
+                    for (const s of this.availableSources) {
+                        const k = s && s.site_key;
+                        if (!k || B.out.has(k) || (cur && cur.site_key === k) || (run && run.has(k))) continue;
+                        if (this._isKzSource(s) || s._kzMismatch || !(s._testType === 'direct' || s._testType === 'proxy') || !(typeof s.latency === 'number' && s.latency < 9000)) continue;
+                        if (!B.force) {
+                            if (typeof s._segKBps === 'number') { B.out.add(k); continue; }
+                            const c = this._segGet(k);
+                            if (c) { B.out.add(k); B.pend.push({ k, r: c }); continue; }
+                        }
+                        if (!(s.vod_play_url || (s._cachedDetail && s._cachedDetail.vod_play_url))) { B.out.add(k); continue; }
+                        if (B.later.has(k)) { if (!defer) defer = s; continue; }
+                        return s;
+                    }
+                    return defer;
+                },
+                async _segBgOne(B, s) {
+                    const k = s.site_key, live = () => B.nav === _navSeq && this._segBg === B, n = (B.tries.get(k) || 0) + 1;
+                    B.tries.set(k, n);
+                    const bg = { cap: DgStall.SEGBG.CAP, bytes: 0, yielded: false };
+                    const check = (keep) => {
+                        if (!live()) return false;
+                        const x = this._segBgSnap();
+                        const ok = !!x && (keep ? DgStall.segBgKeep(x) : DgStall.segBgGate(x));
+                        if (!ok) bg.yielded = true;
+                        return ok;
+                    };
+                    // 清单拉完要拉分片了:播放器这会儿要是在拉,等它拉完(最多 6 秒,不行这条稍后再测)
+                    bg.go = async () => {
+                        for (let i = 0; i < 24 && live(); i++) {
+                            if (check(false)) { bg.yielded = false; return true; }
+                            await new Promise(r => setTimeout(r, 250));
+                        }
+                        return false;
+                    };
+                    bg.keep = () => check(true);
+                    bg.busy = () => this._segBgBusy();
+                    let r = null;
+                    try { r = await this._segProbe(s, live, bg); } catch (e) { r = null; }
+                    if (r && !DgStall.segBgTrust(r)) { r = null; bg.yielded = true; }   // 播放器同时拉了不少、量出来偏低的「慢」:这回不算
+                    B.bytes += bg.bytes;
+                    this._segBgUsed = (this._segBgUsed || 0) + bg.bytes;
+                    if (!live()) return;
+                    if (r) {
+                        this._segSet(k, r);
+                        B.out.add(k); B.ok++;
+                        B.pend.push({ k, r });
+                        console.log(`[视频测速·后台] ${s.site_name}: ${r.kbps}KB/s(这一片码率约 ${r.need}KB/s)${r.kbps < (r.need || 250) * 1.3 ? ' → 视频慢' : ''}`);
+                        this._segBgFlush(B);
+                        return;
+                    }
+                    // 没测成:真没拉下来(清单 / 分片打不开、出错、超时)还是让给播放了 / 快得量不准(vague)。
+                    //   让给播放了、或第一次真没拉下来(可能是一时的网络问题)→ 排到最后稍后再测(每条最多试 3 回)
+                    const real = !bg.yielded && !bg.vague, nf = (B.fails.get(k) || 0) + (real ? 1 : 0);
+                    B.fails.set(k, nf);
+                    if (n < DgStall.SEGBG.TRIES && (bg.yielded || (real && nf < 2))) { B.later.add(k); return; }
+                    B.out.add(k); B.fail++;
+                    // 两回都真没拉下来才标「视频测不通」;一直在让播放、或快得量不准的,什么都不标
+                    if (real && nf >= 2) { B.pend.push({ k, na: true }); this._segBgFlush(B); }
+                },
+                // 后台测出来的速度套到线路上(线路会换位 / 变宽):观众正在碰线路列表时(_srcLenUiBusy)先不套,下一拍再看;
+                //   选集网格被顶下去时补偿滚动(_srcLenPin;播放器大半在视口里时不补偿)
+                _segBgFlush(B) {
+                    if (!B.pend.length || this._srcLenUiBusy()) return;
+                    const pend = B.pend.splice(0), srcs = (this.currentGroup && this.currentGroup.sources) || [];
+                    const pin = this._srcLenPin(), t0 = pin ? pin.g.getBoundingClientRect().top : 0;
+                    pend.forEach(p => srcs.forEach(x => {
+                        if (x.site_key !== p.k) return;
+                        if (p.na) { if (typeof x._segKBps !== 'number' && !x._segNa) x._segNa = true; return; }
+                        this._segApply(x, p.r);
+                        if (x._segNa) x._segNa = false;
+                    }));
+                    if (pin) this.$nextTick(() => { pin.ov.scrollTop += pin.g.getBoundingClientRect().top - t0; });
+                },
+                // 测延迟拉到的清单正文记 10 分钟:视频测速同一份清单不用再拉一次(放起来以后的后台测速也用得上,代理线路少走几趟 worker)
                 _segPlPut(url, text) {
                     if (!url || !text || !/#EXTM3U/.test(text)) return;
                     const m = this._segPl || (this._segPl = new Map()), now = Date.now();
                     m.set(url, { text, ts: now });
-                    if (m.size > 60) for (const [k, v] of m) { if (m.size <= 60 && now - v.ts < 120000) break; m.delete(k); }
+                    if (m.size > 60) for (const [k, v] of m) { if (m.size <= 60 && now - v.ts < 600000) break; m.delete(k); }
                 },
                 _segPlGet(urls) {
                     const m = this._segPl;
                     if (!m) return null;
-                    for (const u of urls) { const v = m.get(u); if (v && Date.now() - v.ts < 120000) return { url: u, text: v.text }; }
+                    for (const u of urls) { const v = m.get(u); if (v && Date.now() - v.ts < 600000) return { url: u, text: v.text }; }
                     return null;
                 },
                 // 自动选中的线路起播前过一道视频测速:1 小时内测过且跟得上 → 立刻用;没测过 → 它和下一条候选各拉一小段(分片排队,
@@ -28531,6 +28712,7 @@
                                     this._maybePreloadNext();  // ⏭️ 临近结尾时预加载下一集(内部有节流/守卫)
                                     this._srcResSniffPlay();   // 📐 主清单没写分辨率的线路:按播放画面补测
                                     this._srcLenTick();        // 🎚️ 播放稳定后比本集各线路时长(内部没事做时第一行就返回)
+                                    try { this._segBgTick(); } catch (e) { }   // 🎞️ 播放稳定后在后台给其余线路测视频速度(让着播放,规则见 segBgGate)
                                 });
 
                                 dp.on('canplay', () => {
@@ -30363,6 +30545,18 @@
                         // 🐢 实际拉分片的速度:记进视频测速 + 连续跟不上码率就换线(_stallFrag);记下这个实例是哪条线路建的
                         h._dgSrc = (this.currentSource && this.currentSource.site_key) || '';
                         if (Hls.Events.FRAG_LOADED) h.on(Hls.Events.FRAG_LOADED, (evt, d) => { try { this._stallFrag(h, d); } catch (e) { } });
+                        // 🎞️ 播放器什么时候在拉分片(后台视频测速要让着它,见 _segBgSnap / _segBgBusy):开始拉记 _dgLoadT,拉完 / 出错 / 中止记 _dgDoneT,
+                        //   一共拉了多少毫秒累计进 _dgBusyMs
+                        const fragBusy = () => { h._dgLoadT = performance.now(); };
+                        const fragDone = () => {
+                            const n = performance.now(), lt = h._dgLoadT || 0;
+                            if (lt > (h._dgDoneT || 0)) h._dgBusyMs = (h._dgBusyMs || 0) + Math.min(n - lt, 15000);
+                            h._dgDoneT = n;
+                        };
+                        if (Hls.Events.FRAG_LOADING) h.on(Hls.Events.FRAG_LOADING, fragBusy);
+                        if (Hls.Events.FRAG_LOADED) h.on(Hls.Events.FRAG_LOADED, fragDone);
+                        if (Hls.Events.FRAG_LOAD_EMERGENCY_ABORTED) h.on(Hls.Events.FRAG_LOAD_EMERGENCY_ABORTED, fragDone);
+                        h.on(Hls.Events.ERROR, (evt, d) => { if (d && d.frag) fragDone(); });
                         let netErrCount = 0;
                         h.on(Hls.Events.ERROR, (evt, data) => {
                             try {
