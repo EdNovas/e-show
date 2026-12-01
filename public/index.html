@@ -10964,18 +10964,25 @@ try {
                     <div class="mb-4">
                         <div class="panel-title" style="display: flex; align-items: center;">
                             切换线路
-                            <span v-if="isTestingSources"
-                                style="font-size: 12px; color: var(--text-8); font-weight: normal; margin-left: 10px;">
-                                <i class="fas fa-spinner fa-spin"></i> 正在测速...
+                            <span v-if="isTestingSources || fastestPicking"
+                                style="font-size: 12px; color: var(--text-8); font-weight: normal; margin-left: auto;">
+                                <i class="fas fa-spinner fa-spin"></i> {{ fastestPicking ? '正在找最快的线路...' : '正在测速...' }}
                             </span>
                             <span v-else-if="!previewLocked" @click="refreshSources"
-                                style="margin-left: 10px; font-size: 12px; color: var(--text-8); cursor: pointer; padding: 2px 8px; border-radius: calc(4px * var(--radius-k)); border: 1px solid var(--line-3); transition: all 0.2s;"
+                                style="margin-left: auto; font-size: 12px; color: var(--text-8); cursor: pointer; padding: 2px 8px; border-radius: calc(4px * var(--radius-k)); border: 1px solid var(--line-3); transition: all 0.2s;"
                                 :style="{ opacity: refreshingSources ? 0.5 : 1, pointerEvents: refreshingSources ? 'none' : 'auto' }"
                                 @mouseenter="$event.target.style.color='var(--text-1)'; $event.target.style.borderColor='var(--line-6)'"
                                 @mouseleave="$event.target.style.color='var(--text-8)'; $event.target.style.borderColor='var(--line-3)'">
                                 <i :class="['fas', refreshingSources ? 'fa-spinner fa-spin' : 'fa-sync-alt']"
                                     style="margin-right: 4px;"></i>
                                 {{ refreshingSources ? '刷新中...' : '刷新线路' }}
+                            </span>
+                            <!-- 🚀 自动选最快线路(默认关,登录了随账号记住):开着时起播前先测几条线路的视频速度,挑最快的再播,起播会慢几秒 -->
+                            <span v-if="!previewLocked" @click="toggleAutoFastest" role="switch" :aria-checked="autoFastest ? 'true' : 'false'"
+                                :title="autoFastest ? '已开：打开剧时先测几条线路的视频速度，挑最快的再播（起播会慢几秒）。点一下关掉' : '打开后：打开剧时先测几条线路的视频速度，挑最快的再播，起播会慢几秒。登录了会随账号记住'"
+                                style="margin-left: 6px; font-size: 12px; font-weight: normal; cursor: pointer; padding: 2px 8px; border-radius: calc(4px * var(--radius-k)); border: 1px solid var(--line-3); transition: all 0.2s;"
+                                :style="{ color: autoFastest ? 'var(--success)' : 'var(--text-8)', borderColor: autoFastest ? 'var(--success)' : 'var(--line-3)' }">
+                                <i class="fas fa-rocket" style="margin-right: 4px;"></i>{{ autoFastest ? '自动选最快 · 开' : '自动选最快' }}
                             </span>
                         </div>
 
@@ -18860,6 +18867,9 @@ try {
                     // ⏭️ 跳过片头/片尾：按钮显示开关(默认开) / 自动跳过(默认关,开了不弹按钮直接跳/切下一集)
                     introSkipShow: (function () { try { return localStorage.getItem('donggua_intro_show') !== 'false'; } catch (e) { return true; } })(),
                     introSkipAuto: (function () { try { return localStorage.getItem('donggua_intro_auto') === 'true'; } catch (e) { return false; } })(),
+                    // 🚀 自动选最快线路(默认关;登录了随账号记住,user_settings.autoFastest):起播前先测几条线路的视频速度,挑最快的再播
+                    autoFastest: (function () { try { return localStorage.getItem('donggua_auto_fastest') === 'true'; } catch (e) { return false; } })(),
+                    fastestPicking: false,   // 正在找最快的线路(标题旁显示)
                     introBtn: { show: false, label: '跳过片头', to: 0, start: 0, kind: 'op', flag: '_introSkipped' },   // 悬浮按钮状态(由 skipManager.check 驱动)
                     coverScale: (function () { try { return parseFloat(localStorage.getItem('donggua_cover_scale')) || 1; } catch (e) { return 1; } })(),  // 📐 封面+文字等比缩放(几档,跨设备)
                     coverScaleLevels: [{ v: 0.9, label: '小' }, { v: 1.0, label: '标准' }, { v: 1.15, label: '大' }, { v: 1.35, label: '特大' }],
@@ -20262,6 +20272,11 @@ try {
                             try { localStorage.setItem('donggua_cover_scale', String(this.coverScale)); } catch (e) { }
                             this.applyCoverScale();
                             console.log('[同步] 已应用封面缩放偏好:', this.coverScale);
+                        }
+                        // 🚀 自动选最快线路开关跨设备同步(本机刚点、还没推上去的不被服务器旧值盖掉)
+                        if (typeof data.settings.autoFastest === 'boolean' && !this._fastPushT) {
+                            this.autoFastest = data.settings.autoFastest;
+                            try { localStorage.setItem('donggua_auto_fastest', this.autoFastest ? 'true' : 'false'); } catch (e) { }
                         }
                         // 🧩 首页板块顺序 / 开关跨设备同步(本机刚改、还没推上去的不被服务器旧值盖掉)
                         if (Array.isArray(data.settings.homeLayout) && !this._homePushT) {
@@ -26321,7 +26336,12 @@ try {
                         gatePending = true;
                         const alive = () => _openSeq === _navSeq && this._manualPickNav !== _openSeq;
                         let final = pick;
-                        try { final = (await this._segGate(pick, () => this.currentGroup && this.currentGroup.sources, maxClass, alive)) || pick; } catch (e) { final = pick; }
+                        const getS = () => this.currentGroup && this.currentGroup.sources;
+                        // 🚀 开了「自动选最快」:测完几条线路的视频速度挑最快的(起播慢几秒);没开:只给选中的那条过视频测速闸
+                        const fastest = this.autoFastest;
+                        if (fastest) this.fastestPicking = true;
+                        try { final = (await (fastest ? this._segFastest(pick, getS, maxClass, alive, _openT0) : this._segGate(pick, getS, maxClass, alive))) || pick; } catch (e) { final = pick; }
+                        if (fastest) this.fastestPicking = false;
                         gatePending = false;
                         if (!alive()) return;
                         console.log(msg + (final !== pick ? `;「${pick.site_name}」视频跟不上,改选「${final.site_name}」` : ''));
@@ -27869,6 +27889,46 @@ try {
                         return { kbps: Math.round(kbps), need: Math.round(need) };
                     } catch (e) { return null; }
                 },
+                // 🚀「自动选最快」开关:本机记住;登录了同步账号的推到服务器(user_settings.autoFastest),连点只推最后一次。下次打开剧时生效
+                toggleAutoFastest() {
+                    this.autoFastest = !this.autoFastest;
+                    try { localStorage.setItem('donggua_auto_fastest', this.autoFastest ? 'true' : 'false'); } catch (e) { }
+                    const msg = this.autoFastest ? '已打开自动选最快：下次打开剧时先测速、挑最快的线路再播' : '已关闭自动选最快';
+                    this.autoRetryMessage = msg;
+                    setTimeout(() => { if (this.autoRetryMessage === msg) this.autoRetryMessage = ''; }, 3000);
+                    if (!(this.syncEnabled && this.syncToken)) return;
+                    clearTimeout(this._fastPushT);
+                    this._fastPushT = setTimeout(() => {
+                        this._fastPushT = 0;
+                        fetch('/api/settings/push', {
+                            method: 'POST', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ token: this.syncToken, settings: { autoFastest: this.autoFastest } })
+                        }).catch(() => { });
+                    }, 600);
+                },
+                // 🚀「自动选最快」开着时代替 _segGate:先等测延迟告一段落(全测完,或开剧满 4 秒),再给排在前面的 6 条本机测通的线路
+                //   (直连 / 代理、<3s,按显示顺序)测视频(一次 2 条,测延迟时已开测的直接用),挑实测最快的。和最快的差不到 15% 的几条里
+                //   再按 分级 → 分辨率 → 延迟 挑(差不多快时别为了快一点点去挑有水印的)。一条都没测出来 / 全慢 → 照常的挑法。整体最多约 12 秒
+                async _segFastest(pick, getSources, maxClass, alive, t0) {
+                    const until = (t0 || Date.now()) + 4000;
+                    while (alive() && Date.now() < until && (getSources() || []).some(s => s.latency === '...')) await new Promise(r => setTimeout(r, 200));
+                    if (!alive()) return pick;
+                    const ok = s => !!s && !!s.site_key && !this._isKzSource(s) && !s._kzMismatch && typeof s.latency === 'number' && s.latency < 3000 &&
+                        (this._srcReachClass(s) === 0 || this._srcReachClass(s) === 1);
+                    const cands = (this.availableSources || []).filter(ok).slice(0, 6);
+                    if (!cands.length) return this._segGate(pick, getSources, maxClass, alive);
+                    const end = Date.now() + 8000, queue = cands.filter(s => typeof s._segKBps !== 'number');
+                    const worker = async () => { while (queue.length && alive() && Date.now() < end) await this._segRun(queue.shift(), alive); };
+                    await Promise.all([worker(), worker()]);
+                    if (!alive()) return pick;
+                    const meas = cands.filter(s => typeof s._segKBps === 'number' && !s._slow);
+                    if (!meas.length) return this._segGate(pick, getSources, maxClass, alive);
+                    const top = Math.max(...meas.map(s => s._segKBps));
+                    const near = meas.filter(s => s._segKBps >= top * 0.85);
+                    const best = this._pickPreferred(near) || near[0];
+                    console.log(`[自动选最快] 测了 ${cands.length} 条,最快 ${this.srcSpeedText(best)}:${best.site_name}`);
+                    return best;
+                },
                 // 测一条线路的视频并记下结果(写缓存、套到同站的线路上);同一次打开里同一个站只测一份,测延迟时开的预测和起播前的闸共用
                 _segRun(s, alive) {
                     let P = this._segPending;
@@ -27893,7 +27953,7 @@ try {
                     if (!(source._testType === 'direct' || source._testType === 'proxy') || !(source.latency < 2000) || typeof source._segKBps === 'number') return;
                     let P = this._segPending;
                     if (!P || P.seq !== seq) P = this._segPending = { seq, map: new Map(), n: 0 };
-                    if (P.map.has(source.site_key) || P.n >= 3) return;
+                    if (P.map.has(source.site_key) || P.n >= (this.autoFastest ? 6 : 3)) return;   // 自动选最快要比 6 条:测延迟时就多开几条
                     P.n++;
                     this._segRun(source, () => seq === _navSeq && !this._segPlaying());
                 },
