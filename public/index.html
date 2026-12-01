@@ -13525,7 +13525,15 @@
                 const k = list.slice(-3).map(r => r.kbps).sort((a, b) => a - b), nd = list.slice(-3).map(r => r.need).sort((a, b) => a - b);
                 return { kbps: k[Math.floor(k.length / 2)], need: nd[Math.floor(nd.length / 2)] };
             };
-            return { STALL, stallNew, stallStep, bufAhead, fragRate, fragSlow, fragMid };
+            // 视频测速提前下结论(和电视版 api.js segVerdict 同一条):首字节后收到 ≥128KB 且速度 ≥ 码率×2.5 → 快,不用拉满 512KB;
+            //   首字节后过了 1.2 秒速度还不到码率×0.6 → 慢,不用等满 3 秒。got = 首字节之后收到的字节,ms = 首字节之后过了多久,need = 码率 KB/s
+            const segVerdict = (got, ms, need) => {
+                const rate = ms > 0 ? got / 1024 / (ms / 1000) : (got > 0 ? Infinity : 0);
+                if (got >= 128 * 1024 && rate >= need * 2.5) return 'fast';
+                if (ms >= 1200 && rate < need * 0.6) return 'slow';
+                return null;
+            };
+            return { STALL, stallNew, stallStep, bufAhead, fragRate, fragSlow, fragMid, segVerdict };
         })();
         // </dg-stall-core>
         // ⏭️ 跳过片头的判定核心(纯函数,包络是 10Hz RMS):续接(中段掉窗)/尾部判定(静音、越界)/静音延伸/定位命中和尾部核对/标记迁移的取舍。
@@ -24518,6 +24526,7 @@
 
                             // 3-4. 用户端直连测速 →(失败或太慢)代理测速,见 _clientProbe(刷新线路共用同一套)
                             const clientOK = await this._clientProbe(source, videoUrl);
+                            if (clientOK) this._segPrefetch(source, _openSeq);   // 🎞️ 清单一到手就先测视频(不等),起播前的闸多半直接拿到结果
 
                             // 5. 如果仍然失败，回退到服务器端测速
                             if (!clientOK) {
@@ -25669,6 +25678,7 @@
                                 const txt = await testRes.clone().text();   // 中止计时器仍在:正文卡住 5s 照样中止
                                 clearTimeout(timeoutId);
                                 this._srcNoteRes(source, txt);
+                                this._segPlPut(videoUrl, txt);   // 🎞️ 视频测速接着用这份清单
                                 tBody = Date.now() - startTime;
                                 bodyOK = await this._m3u8HasFragments(txt, videoUrl);
                                 tAll = Date.now() - startTime;
@@ -25702,6 +25712,7 @@
                                     const ptxt = await proxyTestRes.clone().text();
                                     clearTimeout(proxyTimeoutId);
                                     this._srcNoteRes(source, ptxt);
+                                    this._segPlPut(proxyUrl, ptxt);
                                     ptBody = Date.now() - proxyStartTime;
                                     proxyBodyOK = await this._m3u8HasFragments(ptxt, proxyUrl);
                                     ptAll = Date.now() - proxyStartTime;
@@ -25888,9 +25899,13 @@
                         const parts = pu.split('#')[0].split('$');
                         const u = parts.length > 1 ? parts[1] : parts[0];
                         if (!u || !/^https?:/i.test(u) || this._isKzUrl(u) || !alive()) return null;
-                        const first = (source._useProxy && source._proxyUrl) ? `${source._proxyUrl}/?nofilter=1&url=${encodeURIComponent(u)}` : u;
+                        let first = (source._useProxy && source._proxyUrl) ? `${source._proxyUrl}/?nofilter=1&url=${encodeURIComponent(u)}` : u;
                         const text = async (url) => { const r = await fetchT(url, { cache: 'no-store' }, left()); if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); };
-                        let pl = await text(first), base = first;
+                        // 测延迟时刚拉过这份清单(2 分钟内)就直接用,省一次往返
+                        const memo = this._segPlGet(source._useProxy && source._proxyUrl
+                            ? [`${source._proxyUrl}/?url=${encodeURIComponent(u)}`, `${source._proxyUrl}/?nofilter=1&url=${encodeURIComponent(u)}`] : [u]);
+                        if (memo) first = memo.url;
+                        let pl = memo ? memo.text : await text(first), base = first;
                         if (/#EXT-X-STREAM-INF/i.test(pl)) {
                             base = this._segTopVariant(pl, first);
                             if (!base || !alive()) return null;
@@ -25899,14 +25914,15 @@
                         const seg = this._segMid(pl, base);
                         if (!seg || !alive()) return null;
                         if (location.protocol === 'https:' && /^http:/i.test(seg.url)) return null;   // https 页上的 http 分片本来就播不了
-                        // 拉开头:首字节之后的速度
+                        // 拉开头:首字节之后的速度;结论明显了(DgStall.segVerdict)就提前停
                         const ctl = new AbortController(), t0 = performance.now(), cap = Math.min(3000, end - Date.now());
-                        let t1 = 0, b1 = 0, tl = 0, bl = 0, total = 0, gone = false;
+                        let t1 = 0, b1 = 0, tl = 0, bl = 0, total = 0, gone = false, need = 250;
                         const tick = setInterval(() => { if (!alive()) { gone = true; ctl.abort(); } else if (performance.now() - t0 >= cap) ctl.abort(); }, 150);
                         try {
                             const r = await fetch(seg.url, { cache: 'no-store', signal: ctl.signal });
                             if (!r.ok || !r.body) return null;
                             total = +(r.headers.get('content-length') || 0) || 0;
+                            if (total > 50 * 1024 && seg.dur >= 1 && seg.dur <= 30) need = Math.max(80, Math.min(1500, total / 1024 / seg.dur));
                             const rd = r.body.getReader();
                             for (;;) {
                                 const { done, value } = await rd.read();
@@ -25915,7 +25931,7 @@
                                 bl += value.byteLength;
                                 if (!t1) { t1 = t; b1 = bl; }
                                 tl = t;
-                                if (bl >= 512 * 1024) { try { ctl.abort(); } catch (e) { } break; }
+                                if (bl >= 512 * 1024 || DgStall.segVerdict(bl - b1, tl - t1, need)) { try { ctl.abort(); } catch (e) { } break; }
                             }
                         } catch (e) {
                             if (gone || !alive() || !(e && e.name === 'AbortError')) return null;   // 超时中止 = 慢,照常算
@@ -25925,10 +25941,52 @@
                         if (bl < 32 * 1024) kbps = bl / 1024 / (Math.max(performance.now() - t0, 1) / 1000);
                         else if (tl - t1 < 50) kbps = 99999;   // 一下子全到了
                         else kbps = (bl - b1) / 1024 / ((tl - t1) / 1000);
-                        let need = 250;
-                        if (total > 50 * 1024 && seg.dur >= 1 && seg.dur <= 30) need = Math.max(80, Math.min(1500, total / 1024 / seg.dur));
                         return { kbps: Math.round(kbps), need: Math.round(need) };
                     } catch (e) { return null; }
+                },
+                // 测一条线路的视频并记下结果(写缓存、套到同站的线路上);同一次打开里同一个站只测一份,测延迟时开的预测和起播前的闸共用
+                _segRun(s, alive) {
+                    let P = this._segPending;
+                    if (!P || P.seq !== _navSeq) P = this._segPending = { seq: _navSeq, map: new Map(), n: 0 };
+                    const k = s.site_key;
+                    if (P.map.has(k)) return P.map.get(k);
+                    const p = this._segProbe(s, alive).then(r => {
+                        if (!r) { P.map.delete(k); return null; }   // 没结论(被叫停 / 网络错):之后还能再测
+                        this._segSet(k, r);
+                        ((this.currentGroup && this.currentGroup.sources) || []).forEach(x => { if (x.site_key === k) this._segApply(x, r); });
+                        this._segApply(s, r);
+                        console.log(`[视频测速] ${s.site_name}: ${r.kbps}KB/s(这一片码率约 ${r.need}KB/s)${s._slow ? ' → 视频慢' : ''}`);
+                        return r;
+                    }, () => { P.map.delete(k); return null; });
+                    P.map.set(k, p);
+                    return p;
+                },
+                // 测延迟时就先测视频:前 3 条测通(直连 / 代理、<2s)且 1 小时内没测过的线路,清单一到手马上开测,
+                //   起播前的闸多半直接拿到结果不用等;开始放了就停(不和播放抢带宽)
+                _segPrefetch(source, seq) {
+                    if (!source || !source.site_key || seq !== _navSeq || this._isKzSource(source)) return;
+                    if (!(source._testType === 'direct' || source._testType === 'proxy') || !(source.latency < 2000) || typeof source._segKBps === 'number') return;
+                    let P = this._segPending;
+                    if (!P || P.seq !== seq) P = this._segPending = { seq, map: new Map(), n: 0 };
+                    if (P.map.has(source.site_key) || P.n >= 3) return;
+                    P.n++;
+                    this._segRun(source, () => seq === _navSeq && !this._segPlaying());
+                },
+                _segPlaying() {
+                    try { return this._activePlaySeq === _navSeq && !!(dp && dp.video && !dp.video.paused && dp.video.readyState >= 3 && dp.video.currentTime > 0.5); } catch (e) { return false; }
+                },
+                // 测延迟拉到的清单正文记 2 分钟:视频测速同一份清单不用再拉一次
+                _segPlPut(url, text) {
+                    if (!url || !text || !/#EXTM3U/.test(text)) return;
+                    const m = this._segPl || (this._segPl = new Map()), now = Date.now();
+                    m.set(url, { text, ts: now });
+                    if (m.size > 60) for (const [k, v] of m) { if (m.size <= 60 && now - v.ts < 120000) break; m.delete(k); }
+                },
+                _segPlGet(urls) {
+                    const m = this._segPl;
+                    if (!m) return null;
+                    for (const u of urls) { const v = m.get(u); if (v && Date.now() - v.ts < 120000) return { url: u, text: v.text }; }
+                    return null;
                 },
                 // 自动选中的线路起播前过一道视频测速:1 小时内测过且跟得上 → 立刻用;没测过 → 它和下一条候选各拉一小段(一起拉),
                 //   跟不上就换不慢的;最多两轮(4 条)、约 4.5 秒。返回最终要播的线路(拿不准就原样返回 pick)
@@ -25949,14 +26007,8 @@
                         if (alt && batch.length < 2) batch.push(alt);
                         if (!batch.length) break;
                         batch.forEach(s => tried.add(s.site_key));
-                        const rs = await Promise.all(batch.map(s => this._segProbe(s, alive)));
+                        await Promise.all(batch.map(s => this._segRun(s, alive)));   // 测延迟时已经开测的(_segPrefetch)直接等它那份
                         if (!alive()) return pick;
-                        batch.forEach((s, i) => {
-                            if (!rs[i]) return;
-                            this._segSet(s.site_key, rs[i]);
-                            srcs.forEach(x => { if (x.site_key === s.site_key) this._segApply(x, rs[i]); });
-                            console.log(`[视频测速] ${s.site_name}: ${rs[i].kbps}KB/s(这一片码率约 ${rs[i].need}KB/s)${s._slow ? ' → 视频慢' : ''}`);
-                        });
                         cur = this._autoPick(srcs, maxClass) || pick;
                         if (good(cur) || !eligible(cur)) return cur;
                     }
