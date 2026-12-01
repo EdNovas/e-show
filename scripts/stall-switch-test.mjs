@@ -146,7 +146,12 @@ console.log('②\'\' 线路上显示的视频速度');
             eq([webC({}), tvC({})], ['', ''], '没测过:不上色');
         }
     }
-    ok(/v-if="srcGroupOf\(source\) !== g\.tier" class="src-tag"/.test(HTML), '网页:广告分级和组标题一样就不重复标');
+    {
+        const pill = (/<div v-for="\(source, i\) in g\.items" class="source-pill"[\s\S]*?<\/div>\s*<\/template>/.exec(HTML) || [''])[0];
+        ok(!!pill && !/class="src-tag"/.test(pill) && !/海外受限<\/span>/.test(pill), '网页:线路上不再挂分级 / 海外受限角标(三个分组标题已经说明了)');
+        ok(/<span v-if="srcLongSec\(source\)" class="src-geo">可能有广告<\/span>/.test(pill) && /class="src-res"/.test(pill) && /class="src-vip"/.test(pill), '网页:可能有广告 / 分辨率 / 会员角标照旧');
+        ok(/parts\.push\('海外受限：部分地区网络可能无法播放'\)/.test(HTML) && /const parts = \[g\.label \+ '：'/.test(HTML), '网页:分级和海外受限说明留在悬停提示里(srcTitle),信息不丢');
+    }
     ok(!/视频慢<\/span>|srcSpeedLabel/.test(HTML), '网页:不再单独挂「视频慢」徽章');
     ok(/视频下载速度 ' \+ sp/.test(HTML), '网页:悬停提示里说明速度是什么、慢了会怎样');
     const DET = fs.readFileSync(path.join(ROOT, 'public/tv/detail.js'), 'utf8'), PLY = fs.readFileSync(path.join(ROOT, 'public/tv/player.js'), 'utf8');

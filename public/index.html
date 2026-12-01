@@ -4546,7 +4546,7 @@
         .src-tag.t-ads { color: var(--src-ads); background: var(--src-ads-bg); border-color: var(--src-ads-bg); }
         .src-tag.t-unreach { color: var(--src-unreach); background: var(--src-unreach-bg); border-color: var(--src-unreach-bg); }
 
-        /* 分辨率 / 海外受限:描边小角标(信息性,不抢分级标签的颜色) */
+        /* 分辨率 / 可能有广告:描边小角标(信息性,不抢分组标签的颜色) */
         .src-res,
         .src-geo {
             display: inline-flex;
@@ -4590,7 +4590,7 @@
             opacity: 0.7;
         }
 
-        /* 手机宽度:名称+延迟+分辨率+分级+海外受限 一行放不下(实测 375px 下"海外受限"被截掉)→
+        /* 手机宽度:名称+延迟+视频速度+分辨率+角标 一行放不下(实测 375px 下最后的角标被截掉)→
            角标在线路块内换行,线路块不超出列表宽度 */
         .source-pill {
             max-width: 100%;
@@ -10095,9 +10095,8 @@
                                     <span class="latency-dot" :class="getLatencyClass(source.latency)"></span>
                                     <span style="font-size:10px;"><span style="opacity:0.6;">{{ source.latency }}ms</span><template v-if="srcSpeedText(source)"><span style="opacity:0.6;"> · </span><span :class="srcSpeedClass(source)">{{ srcSpeedText(source) }}</span></template><span v-else-if="source._segNa" style="opacity:0.45;"> · 视频测不通</span></span>
                                     <span v-if="srcResLabel(source)" class="src-res" :class="{ hd: srcResRank(source) >= 2, uhd: srcResRank(source) >= 3 }">{{ srcResLabel(source) }}</span>
-                                    <!-- 广告分级和组标题一样就不重复标(只有「可能无法播放」组里才标各自的分级) -->
-                                    <span v-if="srcGroupOf(source) !== g.tier" class="src-tag" :class="'t-' + srcGroupOf(source)">{{ srcTierLabel(source) }}</span>
-                                    <span v-if="g.tier === 'unreach' && srcProfile(source).geo" class="src-geo">海外受限</span>
+                                    <!-- 线路上不再挂分级(无广告 / 有水印 / 未评测)和「海外受限」角标:三个分组标题已经说明了;各条的分级、海外受限说明在悬停提示里(srcTitle)。
+                                         「可能有广告」不同:是按本集时长比出来的,照旧标 -->
                                     <span v-if="srcLongSec(source)" class="src-geo">可能有广告</span>
                                 </div>
                             </template>
