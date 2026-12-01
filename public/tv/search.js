@@ -134,6 +134,21 @@
             }
             // 流式结果每一批都按线路数重排,前 N 部不一定还是墙上那 N 部:按作品 key 认,没上墙的才追加(以前按位置截,
             //   会重复画已有的、漏掉排到前面的);已经在墙上的卡片把线路数补成最新的(先到的站只带 1 条线路,以前一直显示「1 线」)
+            // 同名作品线路一多会按年份重新拆开、换了 key(「不为人知的故事」→「不为人知的故事 2026」):墙上旧 key 的卡片
+            //   不在结果里了 → 整面墙按这一批重画,焦点尽量留在同一部上(以前多出一张「1 线」的空壳,点进去只有 1 条线路)
+            var live = {}, stale = false;
+            TV.each(results, function (w) { live[TV.api.workCard(w).key] = 1; });
+            TV.each(resultWall._items, function (it) { if (!live[it.key]) stale = true; });
+            var keepKey = null;
+            if (stale) {
+                var f = TV.focused();
+                if (f && resultWall.contains(f)) {
+                    var fc = f.closest ? f.closest('.card') : f, fi = fc ? +fc.getAttribute('data-i') : -1;
+                    if (resultWall._items[fi]) keepKey = resultWall._items[fi].key;
+                }
+                resultWall.clear();
+                resultWall._byKey = {};
+            }
             var fresh = [];
             TV.each(results, function (w) {
                 var card = TV.api.workCard(w), at = resultWall._byKey[card.key];
@@ -146,6 +161,10 @@
                 }
             });
             if (fresh.length) resultWall.add(fresh);
+            if (stale && keepKey) {
+                var at2 = resultWall._byKey[keepKey], c2 = at2 != null ? TV.$('.card[data-i="' + at2 + '"]', resultWall) : null;
+                if (c2) TV.focus(c2); else TV.focusFirst(resultWall);
+            }
             var t = TV.$('.sres-t .dim', right);
             if (t) t.textContent = final ? '共 ' + results.length + ' 部' : '还在找…';
             if (!hadFocus && final && TV.focused() && !el.contains(TV.focused())) TV.focusFirst(resultWall);
