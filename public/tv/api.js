@@ -1125,6 +1125,14 @@
     P.hdPrune = hdPrune;
     // 登录 / 退出后重算线路的档位标签(不改顺序:详情页、播放器拿着线路下标)
     api.refreshTags = function (lines) { TV.each(lines || [], applyMeta); };
+    // 不改顺序,只给出现在该怎么排(下标):播放器出错换线用(work.lines 它拿着下标,不能重排)。
+    //   和自动选线(bestLine / autoPick)同一个标准:本机真测通的(直连 / 代理)先换,没测过的(历史快照里默认 500ms,看着快其实不知道)
+    //   和只有服务器说能通的其后,连不上的最后;同一档里按显示顺序(分级 → 分辨率 → 延迟)
+    api.rankLines = function (lines) {
+        lines = lines || [];
+        function band(l) { var c = reachClass(l); return c < 0 ? 3 : c <= 1 ? c : 2; }
+        return ssort(orderList(lines), function (a, b) { return band(a) - band(b); }).map(function (l) { return lines.indexOf(l); });
+    };
     // 会改 work.lines 的顺序:播放器拿着线路下标时别调
     api.orderLines = function (work) {
         if (!work || !work.lines) return [];

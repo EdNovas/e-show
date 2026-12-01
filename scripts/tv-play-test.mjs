@@ -348,7 +348,9 @@ console.log('② 纯函数表');
     eq([D('siteblock', 'x').act, D('siteblock', 'x').mark], ['direct', true], '源站封 worker + 直连可达 → 记账直连');
     eq([D('siteblock', 'x', { directOK: false }).act, D('siteblock', 'x', { directOK: false }).mark], ['next', true], '源站封 worker + 直连不通 → 记账换线');
     eq(D('siteblock', 'x', { canDirect: false }).act, 'next', 'https 页上的 http 源不能直连 → 换线');
-    eq(P0.failoverOrder(5, 2, { 3: 1 }), [4, 0, 1], '换线绕一圈、跳过失败的');
+    eq(P0.failoverOrder(5, 2, { 3: 1 }), [0, 1, 4], '换线从最好的(列表最前)开始,跳过当前和失败的');
+    eq(P0.failoverOrder(5, 2, { 3: 1 }, [4, 2, 3, 1]), [4, 1, 0], '给了测速排序:按排序走,排序里没有的接在后面');
+    eq(P0.failoverOrder(3, 0, {}, [2, 2, 9, -1, '1']), [2, 1], '排序里的重复 / 越界 / 非数字都不算');
     eq(P0.failoverOrder(1, 0, {}), [], '只有一条线路');
     const t0 = 1e12;
     ok(P0.adBadGet({ s: t0 - 3600e3 }, 's', t0) && !P0.adBadGet({ s: t0 - 13 * 3600e3 }, 's', t0) && !P0.adBadGet(null, 's', t0), '记账 12h 内有效');
@@ -449,7 +451,7 @@ T('源站封 worker + 直连可达 → 记账直连', async () => {
     eq(e.switches.length, 0, '没换线');
 });
 T('源站封 worker + 直连不通 → 换线(记账),新线路对上同一集', async () => {
-    const e = makeEnv({ net: u => u.indexOf(enc('https://cdn-b.example')) >= 0 ? { status: 403, txt: '' } : { status: 200, txt: M3U8_OK } });
+    const e = makeEnv({ net: u => u.indexOf(enc('https://cdn-b.example')) >= 0 ? { status: 403, txt: '' } : { status: 200, txt: M3U8_OK }, api: { rankLines: () => [2, 0, 1] } });
     const w = mkWork();
     const s = e.P.open(e.video, e.opts({ work: w, lineIdx: 1, ep: 1 }));
     await settle();
@@ -459,6 +461,77 @@ T('源站封 worker + 直连不通 → 换线(记账),新线路对上同一集',
     eq([s.lineIdx(), s.epIdx()], [2, 0], '会话的线路 / 集跟着变');
     ok(!!(lsGet(e, 'donggua_adproxy_bad2') || {}).siteB, '记了 siteB');
     eq(e.lastHls().url, W1 + '/?url=' + enc('https://cdn-c.example/2.m3u8'), '新线路照常走 worker');
+});
+// 换线要读候选线路的集数(继续观看:历史里只有上次那条线路的集数)—— 一条条等太慢,前几条一起读
+const lazyWork = () => {
+    const w = mkWork();
+    w.lines.push({ name: '线路D', key: 'siteD', test: 'direct', latency: 350, eps: [{ name: '第1集', url: 'https://cdn-d.example/1.m3u8' }] });
+    w.lines.push({ name: '线路E', key: 'siteE', test: 'direct', latency: 360, eps: [{ name: '第1集', url: 'https://cdn-e.example/1.m3u8' }, { name: '第2集', url: 'https://cdn-e.example/2.m3u8' }] });
+    const full = w.lines.map(l => l.eps);
+    w.lines.forEach((l, i) => { if (i) { l._full = full[i]; l.eps = []; } });
+    return w;
+};
+const lazyEps = (e, delay) => (line) => {
+    e.epsCalls = (e.epsCalls || []).concat(line.key);
+    if (line.eps && line.eps.length) return Promise.resolve(line.eps);
+    const ms = typeof delay === 'function' ? delay(line) : delay;
+    if (ms === 'hang') return new Promise(() => { });
+    return new Promise(r => e.ctx.setTimeout(() => { line.eps = line._full || []; r(line.eps); }, ms));
+};
+T('换线:候选线路的集数一起读,不一条条等', async () => {
+    const e = makeEnv({ api: { rankLines: () => [0, 2, 1, 3, 4] } }); const w = lazyWork();
+    e.api.loadEps = lazyEps(e, 3000);
+    e.P.open(e.video, e.opts({ work: w, lineIdx: 0, ep: 1 }));
+    await settle();
+    e.lastHls().trigger(EV.MANIFEST_PARSED, { levels: [{}] });
+    await e.advance(14000);   // 看门狗 → 换线(清单拿到了、分片不来,不分诊)
+    const calls0 = (e.epsCalls || []).slice();
+    eq(calls0.slice().sort(), ['siteB', 'siteC', 'siteD', 'siteE'], '四条候选一起开始读集数');
+    await e.advance(3100);
+    eq(e.switches, [[2, '「线路A」放不了,换到「线路C」', 0]], '一次读集数的时间(3s)后就换上:C 排第一、有第2集');
+});
+T('换线:没有这一集的候选也是一起读的(不是 3s × 条数)', async () => {
+    const e = makeEnv({ api: { rankLines: () => [0, 3, 1, 2, 4] } }); const w = lazyWork();
+    e.api.loadEps = lazyEps(e, 3000);
+    e.P.open(e.video, e.opts({ work: w, lineIdx: 0, ep: 1 }));
+    await settle();
+    e.lastHls().trigger(EV.MANIFEST_PARSED, { levels: [{}] });
+    await e.advance(14000);
+    await e.advance(3100);
+    eq(e.switches, [[1, '「线路A」放不了,换到「线路B」', 1]], 'D 没有第2集跳过,B 立刻接上(3s,不是 6s)');
+});
+T('换线:读得特别慢的候选先跳过,最后再回来看', async () => {
+    const e = makeEnv({ api: { rankLines: () => [0, 1, 2, 3, 4] } }); const w = lazyWork();
+    e.api.loadEps = lazyEps(e, l => l.key === 'siteB' ? 'hang' : l.key === 'siteC' ? 1000 : 3000);
+    e.P.open(e.video, e.opts({ work: w, lineIdx: 0, ep: 1 }));
+    await settle();
+    e.lastHls().trigger(EV.MANIFEST_PARSED, { levels: [{}] });
+    await e.advance(14000);
+    await e.advance(7000);
+    eq(e.switches.length, 0, 'B 还没读完,8s 内不越过它');
+    await e.advance(1100);
+    eq(e.switches, [[2, '「线路A」放不了,换到「线路C」', 0]], 'B 等满 8s 没回来 → 用已经读好的 C');
+});
+T('继续观看:本机测速早测出连不上的线路不先等超时,直接换;别的都没这一集再回来试它', async () => {
+    const e = makeEnv(); const w = mkWork();
+    w.lines[0].latency = 9999;
+    e.P.open(e.video, e.opts({ work: w, lineIdx: 0, ep: 0, skipDead: true }));
+    await settle(20);
+    eq(e.switches, [[1, '「线路A」现在连不上,换到「线路B」', 0]], '立刻换到 B,提示「现在连不上」');
+    eq(e.hls.length, 1, '没在 A 上白起播');
+    eq(w.lines[0].latency, 9999, '没真试过,不改成 9998');
+    const e2 = makeEnv(); const w2 = mkWork();
+    w2.lines = [w2.lines[0], w2.lines[2]];   // 只剩 C,C 没有第1集
+    w2.lines[0].latency = 9999;
+    e2.P.open(e2.video, e2.opts({ work: w2, lineIdx: 0, ep: 0, skipDead: true }));
+    await settle(20);
+    eq(e2.switches.length, 0, '没地方换:不报换线');
+    eq(e2.lastHls() && e2.lastHls().url, W1 + '/?url=' + enc(RAW_A1), '最后兜底还是试 A 自己');
+    const e3 = makeEnv(); const w3 = mkWork();
+    w3.lines[0].latency = 9999;
+    e3.P.open(e3.video, e3.opts({ work: w3, lineIdx: 0, ep: 0 }));
+    await settle(20);
+    eq([e3.switches.length, e3.lastHls() && e3.lastHls().url], [0, W1 + '/?url=' + enc(RAW_A1)], '用户自己挑的(没 skipDead):照样放 A');
 });
 T('没播起来:看门狗 14s → 换线;没有这一集的线路跳过;都不行报全挂', async () => {
     const e = makeEnv(); const w = mkWork();

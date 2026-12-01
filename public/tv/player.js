@@ -36,6 +36,7 @@
         var session = null, panel = null, nextCard = null;
         var osdT = 0, seekTarget = -1, seekT = 0, seekSeqAt = 0, seekLastAt = 0, saveT = 0, clockT = 0, msgT = 0, nextT = 0;
         var destroyed = false, rate = 1, started = false, quitting = false, lineSeq = 0, halted = false;
+        var skipDeadOnce = !!params.autoLine;   // 只管第一次开播;之后换集 / 换线 / 重试都按用户眼前这条来
 
         function line() { return work.lines[lineIdx]; }
         function isGuest() { return !!(TV.api && TV.api.isGuest && TV.api.isGuest()); }
@@ -122,8 +123,9 @@
             closeNext();
             ttlEl.textContent = title();
             waitEl.style.display = ''; waitT.textContent = '正在连接';
+            var skipDead = skipDeadOnce; skipDeadOnce = false;
             session = TV.play.open(v, {
-                work: work, line: line(), lineIdx: lineIdx, ep: epIdx, at: at || 0,
+                work: work, line: line(), lineIdx: lineIdx, ep: epIdx, at: at || 0, skipDead: skipDead,
                 onStatus: function (t) { if (!destroyed) waitT.textContent = t; },
                 onSwitchLine: function (idx, why, newEp) {
                     if (destroyed) return;
