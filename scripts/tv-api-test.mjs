@@ -98,11 +98,15 @@ function makeEnv(opt) {
             Promise.resolve(r ? r.fn(req) : { status: 404, body: { error: 'no route' } }).then(res => {
                 res = res || { status: 0 };
                 if (res.hang) return;
+                // 分片测速:res.chunks = [[毫秒, 已收字节], ...] 依次发 progress,最后 onload(total = Content-Length)
+                const pe = n => ({ loaded: n, total: res.total || 0, lengthComputable: !!res.total });
+                (res.chunks || []).forEach(([ms, n]) => setTimeout(() => { if (this.aborted) return; this.readyState = 3; this.status = res.status == null ? 200 : res.status; if (this.onprogress) this.onprogress(pe(n)); }, ms));
                 setTimeout(() => {
                     if (this.aborted) return;
                     this.readyState = 4; this.status = res.status == null ? 200 : res.status;
                     this.responseText = typeof res.body === 'string' ? res.body : JSON.stringify(res.body == null ? null : res.body);
                     if (this.onreadystatechange) this.onreadystatechange();
+                    if (this.onload) { const c = res.chunks || []; this.onload(pe(c.length ? c[c.length - 1][1] : 0)); }
                 }, res.delay || 0);
             });
         }
@@ -708,6 +712,61 @@ await (async () => {
         await e3.api.testLines(w3).done;
         const kz = w3.lines.find(l => l.kz);
         ok(kz.test === 'kz' && kz.kzMismatch && kz.latency === 8999 && kz.eps.length === 1 && kz.eps[0].url === '/api/kz/ep/x/tok1', 'Kazumi:拉详情拿选集(/api/kz/ep/ 原样保留),年份不符 → 8999 排最后');
+    }
+
+    // 视频测速:清单快不等于视频快(红牛:清单在国内、分片在美国)
+    {
+        const P = makeEnv().P;
+        const pl = '#EXTM3U\n#EXTINF:3,\nad.ts\n#EXTINF:4,\nmid.ts\n#EXTINF:5,\nend.ts\n';
+        const ms = P.midSeg(pl, 'https://h/v/index.m3u8');
+        ok(ms.url === 'https://h/v/mid.ts' && ms.dur === 4, 'midSeg:挑中间那片(开头结尾常是贴片),带时长,相对地址按清单补全', JSON.stringify(ms));
+        ok(P.topVariant('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nlo/i.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=3000000\nhi/i.m3u8\n', 'https://h/m.m3u8') === 'https://h/hi/i.m3u8', 'topVariant:主清单挑码率最高的子清单');
+        const mk = (key, latency, slow) => ({ key, name: key, vodId: '1', test: 'direct', latency, slow, raw: { site_profile: { tier: 'clean' } } });
+        const lines = [mk('a', 100, true), mk('b', 300, false), mk('c', 400, false)];
+        ok(P.autoPick(lines, 2) === lines[1], 'autoPick:清单最快的那条视频慢 → 挑不慢的');
+        const allSlow = [mk('a', 100, true), Object.assign(mk('s', 50, false), { test: 'server' })];
+        ok(P.autoPick(allSlow, 2) === allSlow[0], 'autoPick:本机测通的全慢 → 照旧挑测通的,不跳到服务器档 / 没测过的');
+        ok(P.orderList([mk('a', 100, true), mk('b', 300, false)])[0].key === 'b', 'orderList:同组里视频慢的排后(出错换线也照这个顺序)');
+    }
+    {
+        const h = { a: 'direct', b: 'direct', c: 'direct' }, t = Date.now();
+        const e = makeEnv({ ls: { donggua_site_health2: JSON.stringify(Object.fromEntries(Object.keys(h).map((k, i) => [k, { latency: 100 + i * 100, testType: 'direct', ts: t }]))) } });
+        const seg = n => '#EXTM3U\n#EXTINF:4,\n' + n + '0.ts\n#EXTINF:4,\n' + n + '1.ts\n#EXTINF:4,\n' + n + '2.ts\n';
+        for (const k of Object.keys(h)) e.route('GET', 'https://' + k + '/1.m3u8', () => ({ body: seg(k) }));
+        // a:清单最快,分片 100KB/s(这片 1MB / 4 秒 ≈ 244KB/s 码率)→ 慢;b:2.5MB/s → 快;c 不用测
+        e.route('GET', 'https://a/a1.ts', () => ({ chunks: [[5, 40000], [1005, 142400]], total: 1000000, delay: 1100, body: '' }));
+        e.route('GET', 'https://b/b1.ts', () => ({ chunks: [[5, 40000], [205, 560000]], total: 1000000, delay: 300, body: '' }));
+        const mkS = k => ({ vod_id: 1, vod_name: 'T', site_key: k, site_name: k.toUpperCase(), vod_play_url: '第1集$https://' + k + '/1.m3u8', site_profile: { tier: 'clean' } });
+        const w = e.P.workFromGroup({ name: 'T', sources: ['a', 'b', 'c'].map(mkS) });
+        let ups = 0;
+        await e.api.testLines(w, () => { ups++; }, { video: true }).done;
+        const L = k => w.lines.find(l => l.key === k);
+        ok(L('a').slow && L('a').segKBps < 150 && !L('b').slow && L('b').segKBps > 1000, '视频测速:a 清单快但视频跟不上码率 → 视频慢;b 够快', L('a').segKBps + ' / ' + L('b').segKBps);
+        ok(w.lines[e.api.bestLine(w)].key === 'b', 'bestLine:不挑视频慢的 a,挑 b');
+        ok(!e.reqs(/https:\/\/c\//).length, '挑出来的那条(b)实测够快就停,c 不拉');
+        ok(e.reqs(/a1\.ts/).length === 1 && !e.reqs(/a0\.ts|a2\.ts/).length, '拉的是清单中间那片');
+        const sc = JSON.parse(e.store.donggua_seg_speed || '{}');
+        ok(sc.a && sc.b && sc.a.need >= 230 && sc.a.need <= 250 && !sc.c, '结果按站存(donggua_seg_speed),码率按这片大小 / 时长算', JSON.stringify(sc));
+        // 1 小时内再开:直接套用,不再拉分片;过了 1 小时重测
+        const n0 = e.requests.length;
+        const w2 = e.P.workFromGroup({ name: 'T', sources: ['a', 'b', 'c'].map(mkS) });
+        await e.api.testLines(w2, null, { video: true }).done;
+        ok(w2.lines.find(l => l.key === 'a').slow && !e.requests.slice(n0).some(r => /\.ts$/.test(r.url)), '1 小时内:套用缓存的视频测速,不再拉分片');
+        sc.a.ts = sc.b.ts = Date.now() - 3601 * 1000; e.store.donggua_seg_speed = JSON.stringify(sc);
+        const n1 = e.requests.length;
+        const w3 = e.P.workFromGroup({ name: 'T', sources: ['a', 'b', 'c'].map(mkS) });
+        await e.api.testLines(w3, null, { video: true }).done;
+        ok(e.requests.slice(n1).some(r => /a1\.ts/.test(r.url)), '过了 1 小时(比如白天测的到了晚上):重测');
+        // 不在详情页了(开播 / 返回):一条分片都不拉
+        const e2 = makeEnv({ ls: { donggua_site_health2: e.store.donggua_site_health2 } });
+        for (const k of Object.keys(h)) e2.route('GET', 'https://' + k + '/', () => ({ body: seg(k) }));
+        const w4 = e2.P.workFromGroup({ name: 'T', sources: ['a', 'b', 'c'].map(mkS) });
+        await e2.api.testLines(w4, null, { video: true, alive: () => false }).done;
+        ok(!e2.reqs(/\.ts$/).length && !e2.reqs(/m3u8/).length, '离开详情页(开播 / 返回)就不测视频,不和播放抢带宽');
+        // 没开 video(别的地方调 testLines):照旧只测清单
+        const e3 = makeEnv({ ls: { donggua_site_health2: e.store.donggua_site_health2 } });
+        await e3.api.testLines(e3.P.workFromGroup({ name: 'T', sources: ['a', 'b'].map(mkS) })).done;
+        ok(!e3.requests.length, '默认不测视频(只有详情页开)');
     }
 
     // 选集 / 直播 / 联想

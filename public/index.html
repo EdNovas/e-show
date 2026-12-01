@@ -10079,6 +10079,7 @@
                                     <span class="src-tag" :class="'t-' + srcGroupOf(source)">{{ srcTierLabel(source) }}</span>
                                     <span v-if="g.tier === 'unreach' && srcProfile(source).geo" class="src-geo">海外受限</span>
                                     <span v-if="srcLongSec(source)" class="src-geo">可能有广告</span>
+                                    <span v-if="source._slow" class="src-geo" title="这一小时实测:这条线路的视频下载速度跟不上画质,可能会卡">视频慢</span>
                                 </div>
                             </template>
                             <div v-if="srcLenNote()" class="src-len-note">标「可能有广告」的线路，这一集比其他线路长，多出来的可能是广告，也可能是片头或花絮。部分线路没有比过，没标不代表没有。</div>
@@ -17957,6 +17958,7 @@
                             // 年份对不上的 kz(多半是同名的另一部)永远垫底;合并后的"无广告"组里它不能压过插播已去除的线路
                             return ((a._kzMismatch ? 1 : 0) - (b._kzMismatch ? 1 : 0)) ||
                                 (unreach ? (this._srcUnreach(a) ? 1 : 0) - (this._srcUnreach(b) ? 1 : 0) : 0) ||   // 本组里用户端测得通的(未评测)排前
+                                ((a._slow ? 1 : 0) - (b._slow ? 1 : 0)) ||   // 🎞️ 视频慢的(实测分片跟不上码率)同组排后,出错换线也照这个顺序
                                 (unreach ? 0 : ((a.latency >= 600) - (b.latency >= 600))) || (ma[0] - mb[0]) || (mb[1] - ma[1]) || (a.latency - b.latency);
                         });
                         // 🎚️ 有判定结果时把偏长线路挪到替代后面(没人判长时与原顺序逐条相同)
@@ -20704,14 +20706,18 @@
                     })[0];
                 },
                 // 按可达档从 0 往 maxClass 找第一个非空档,档内 _pickPreferred。maxLatency:历史回放只认 <3000ms 的旧测速
+                //   🎞️ 「视频慢」(拉分片实测跟不上码率,见 _segProbe)的先不挑:本机测通的(直连 / 代理)里有不慢的就挑它,全慢才照旧
                 _autoPick(sources, maxClass, maxLatency) {
                     const lim = maxLatency || 9000;
                     const list = (sources || []).filter(s => typeof s.latency === 'number' && s.latency < lim);
-                    for (let c = 0; c <= maxClass; c++) {
-                        const cands = list.filter(s => this._srcReachClass(s) === c);
-                        if (cands.length) return this._pickPreferred(cands);
-                    }
-                    return null;
+                    const by = (arr, top) => {
+                        for (let c = 0; c <= top; c++) {
+                            const cands = arr.filter(s => this._srcReachClass(s) === c);
+                            if (cands.length) return this._pickPreferred(cands);
+                        }
+                        return null;
+                    };
+                    return by(list.filter(s => !s._slow), Math.min(maxClass, 1)) || by(list, maxClass);
                 },
                 // ⚡ 测速进行中的提前起播判定(checkEarlyReturn 用;返回 {src, why} 或 null = 继续等):
                 //   ① 第 0 档已有【无广告/无硬广】且 <600ms 的线路 → 立即起播(该档内仍走 _pickPreferred)
@@ -20722,7 +20728,10 @@
                 _earlyPick(sources, elapsedMs, fastMs, needFast) {
                     const FAST = fastMs || 600;
                     const c0 = [], c1 = [];
-                    (sources || []).forEach(s => { const c = this._srcReachClass(s); if (c === 0) c0.push(s); else if (c === 1) c1.push(s); });
+                    // 🎞️ 视频慢的(1 小时内实测跟不上码率)先不进候选;直连 / 代理全是慢的才照旧
+                    const notSlow = (sources || []).filter(s => !s._slow);
+                    const base = notSlow.some(s => { const c = this._srcReachClass(s); return c === 0 || c === 1; }) ? notSlow : (sources || []);
+                    base.forEach(s => { const c = this._srcReachClass(s); if (c === 0) c0.push(s); else if (c === 1) c1.push(s); });
                     const fast = s => s.latency < FAST;
                     const good = s => fast(s) && this.srcTierRank(s) <= SRC_TIER_RANK.noburn;
                     if (c0.some(good)) return { src: this._pickPreferred(c0), why: '已测出无广告快线' };
@@ -24323,6 +24332,19 @@
                     const EARLY_RETURN_COUNT = 2;  // 有几个快速线路后提前返回
                     const MAX_WAIT_TIME = 3000;  // 最长等待时间 (ms)
                     const _openT0 = Date.now();  // 🏷️ 测速起点:_earlyPick 据此决定"含广告/未评测的代理线路"是否已等够(EARLY_SETTLE_MS)
+                    // 🎞️ 自动选中的线路起播前先过视频测速(_segGate:1 小时内测过且跟得上 → 立刻播;否则拉一小段视频,跟不上换不慢的)。
+                    //   闸里在等时 gatePending:别的定时器 / 测速完成路径不再重复选;换剧 / 手动选了线路就作罢
+                    let gatePending = false;
+                    const autoSwitch = async (pick, maxClass, msg) => {
+                        gatePending = true;
+                        const alive = () => _openSeq === _navSeq && this._manualPickNav !== _openSeq;
+                        let final = pick;
+                        try { final = (await this._segGate(pick, () => this.currentGroup && this.currentGroup.sources, maxClass, alive)) || pick; } catch (e) { final = pick; }
+                        gatePending = false;
+                        if (!alive()) return;
+                        console.log(msg + (final !== pick ? `;「${pick.site_name}」视频跟不上,改选「${final.site_name}」` : ''));
+                        this.switchSource(final);
+                    };
 
                     // 检查是否可以提前返回 - 优先用户端测速结果(规则见 _earlyPick;广告分级只在同一可达档内挑,绝不越档)
                     const checkEarlyReturn = () => {
@@ -24332,8 +24354,7 @@
                         const r = this._earlyPick(this.currentGroup.sources, Date.now() - _openT0, FAST_THRESHOLD, EARLY_RETURN_COUNT);
                         if (!r) return;   // 空手不烧标志:等下一个测速回调 / 1.2s 复查 / 3s 定时器 / 测速完成路径
                         hasAutoSelected = true;
-                        console.log(`[快速返回] ${r.why}，自动选择: ${r.src.site_name} (${r.src.latency}ms ${this._srcLogTag(r.src)})`);
-                        this.switchSource(r.src);
+                        autoSwitch(r.src, 1, `[快速返回] ${r.why}，自动选择: ${r.src.site_name} (${r.src.latency}ms ${this._srcLogTag(r.src)})`);
                     };
                     // ⏱️ "非干净代理线路等 1.2s 再起播"的复查:测速回调恰好都在 1.2s 前到齐、之后长时间没有新回调时,
                     //    不至于干等到 3s 定时器(海外用户几乎全是代理线路,这一步直接决定起播速度)
@@ -24361,8 +24382,7 @@
                         const pick = this._autoPick(this.currentGroup.sources, testing ? 1 : 2);
                         if (pick) {
                             hasAutoSelected = true;
-                            console.log(`[超时返回] ${MAX_WAIT_TIME}ms后自动选择: ${pick.site_name} (${pick.latency}ms ${this._srcLogTag(pick)})`);
-                            this.switchSource(pick);
+                            autoSwitch(pick, testing ? 1 : 2, `[超时返回] ${MAX_WAIT_TIME}ms后自动选择: ${pick.site_name} (${pick.latency}ms ${this._srcLogTag(pick)})`);
                         }
                         // 一个都没测完 → 不烧标志,等 checkEarlyReturn/测速完成路径接管
                     }, MAX_WAIT_TIME);
@@ -24374,8 +24394,7 @@
                         const pick = this._autoPick(this.currentGroup.sources, 2);
                         if (pick) {
                             hasAutoSelected = true;
-                            console.log(`[超时返回] 6.5s 兜底自动选择: ${pick.site_name} (${pick.latency}ms ${this._srcLogTag(pick)})`);
-                            this.switchSource(pick);
+                            autoSwitch(pick, 2, `[超时返回] 6.5s 兜底自动选择: ${pick.site_name} (${pick.latency}ms ${this._srcLogTag(pick)})`);
                         }
                     }, 6500);
 
@@ -24530,6 +24549,8 @@
                         source.latency = c.latency; source._testType = c._testType; source._srvOnly = !!c._srvOnly;
                         source._useProxy = c._useProxy; source._proxyUrl = c._proxyUrl;
                     });
+                    // 🎞️ 1 小时内的视频测速结果直接套用(视频慢的先不选、同组排后)
+                    this.currentGroup.sources.forEach(s => this._segApply(s, this._isKzSource(s) ? null : this._segGet(s.site_key)));
                     if (misses.length < this.currentGroup.sources.length) checkEarlyReturn();
                     const testWorker = async (source) => {
                         await latencyWorker(source);
@@ -24574,13 +24595,13 @@
 
                     // 如果还没有选择任何源，选择最快的
                     // (兜底条件含 !this.currentSource:任何路径把 hasAutoSelected 烧掉却没真选到源,这里都要接住——防再现"测出绿灯没人选"死锁)
-                    if (!hasAutoSelected || !this.currentSource) {
+                    //   (视频测速闸还在等:它会自己选,这里别重复选)
+                    if (!gatePending && (!hasAutoSelected || !this.currentSource)) {
                         // 可达性分档依次找:直连(+无广告 kz) → 代理(CF Worker 能拉到、用户端能播) → 服务器测速(可能播不了，靠自动换源兜底)
                         //   → 🎌 maccms 全不可用才轮到其余 Kazumi 源(年份对不上的不自动选)。档内按广告分级挑(_pickPreferred)
                         const pick = this._autoPick(this.currentGroup.sources, 3);
                         if (pick) {
-                            console.log(`[测速完成] 自动选择线路: ${pick.site_name} (${pick.latency}ms ${this._srcLogTag(pick)})`);
-                            this.switchSource(pick);
+                            await autoSwitch(pick, 3, `[测速完成] 自动选择线路: ${pick.site_name} (${pick.latency}ms ${this._srcLogTag(pick)})`);
                         }
                     }
                     // 如果全部不可用，不自动选择，UI会显示提示
@@ -25749,6 +25770,142 @@
                         for (const k of Object.keys(m)) { if (now - (m[k].ts || 0) > MAXTTL) delete m[k]; }  // 剪枝过期
                         localStorage.setItem('donggua_site_health2', JSON.stringify(m));
                     } catch (e) { }
+                },
+                // 🎞️ 视频测速(和电视版 public/tv/api.js segProbe 同一套,共用 donggua_seg_speed):清单快不等于视频快——
+                //   红牛 / 金鹰 / 艾旦的清单在国内、分片在美国,只测清单会把它们排第一,晚高峰视频跨太平洋就卡。
+                //   拉清单中间那片(开头结尾常是贴片)的开头:≤512KB、≤3 秒,只算首字节之后的速度;
+                //   跟不上 = 速度 < 这一片的码率 × 1.3(拿不到大小按 250KB/s)。按站存 1 小时:晚高峰要重测,白天的结果不算数。
+                _segGet(siteKey) {
+                    if (!siteKey) return null;
+                    try {
+                        const r = (JSON.parse(localStorage.getItem('donggua_seg_speed') || '{}') || {})[siteKey];
+                        return (r && typeof r.kbps === 'number' && Date.now() - (r.ts || 0) < 3600 * 1000) ? r : null;
+                    } catch (e) { return null; }
+                },
+                _segSet(siteKey, r) {
+                    if (!siteKey || !r) return;
+                    try {
+                        const now = Date.now(), m = JSON.parse(localStorage.getItem('donggua_seg_speed') || '{}') || {};
+                        m[siteKey] = { kbps: r.kbps, need: r.need, ts: now };
+                        for (const k of Object.keys(m)) { if (!m[k] || now - (m[k].ts || 0) > 3600 * 1000) delete m[k]; }
+                        localStorage.setItem('donggua_seg_speed', JSON.stringify(m));
+                    } catch (e) { }
+                },
+                _segApply(s, r) {
+                    if (!s) return;
+                    if (!r) { s._segKBps = null; s._slow = false; return; }
+                    s._segKBps = r.kbps;
+                    s._slow = r.kbps < (r.need || 250) * 1.3;
+                },
+                // 媒体清单中间那一片 + 它的时长;主清单挑码率最高的子清单
+                _segMid(text, base) {
+                    const segs = []; let dur = 0;
+                    String(text || '').split(String.fromCharCode(10)).forEach(row => {
+                        const x = row.trim();
+                        if (x.indexOf('#EXTINF:') === 0) dur = parseFloat(x.slice(8)) || 0;
+                        else if (x && x[0] !== '#') { try { segs.push({ url: new URL(x, base).href, dur }); } catch (e) { } dur = 0; }
+                    });
+                    return segs.length ? segs[Math.floor(segs.length / 2)] : null;
+                },
+                _segTopVariant(text, base) {
+                    let best = '', bw = -1, pend = null;
+                    String(text || '').split(String.fromCharCode(10)).forEach(row => {
+                        const x = row.trim();
+                        if (/^#EXT-X-STREAM-INF/i.test(x)) { const m = /BANDWIDTH=(\d+)/i.exec(x); pend = m ? +m[1] : 0; }
+                        else if (x && x[0] !== '#' && pend !== null) { if (pend > bw) { bw = pend; best = x; } pend = null; }
+                    });
+                    try { return best ? new URL(best, base).href : ''; } catch (e) { return ''; }
+                },
+                // 一条线路:第一集的清单(要代理的走代理,主清单跟到码率最高的子清单)→ 中间一片 → 拉开头。
+                //   整条最多 4 秒;alive() 变 false(换剧 / 手动选了线路)马上停。拿不到结论(网络错 / 4xx / 超时在分片之前)→ null,不算慢
+                async _segProbe(source, alive) {
+                    const end = Date.now() + 4000, left = () => Math.max(300, end - Date.now());
+                    try {
+                        let pu = source.vod_play_url || (source._cachedDetail && source._cachedDetail.vod_play_url) || '';
+                        if (!pu) {
+                            const dr = await fetchT(`/api/detail?site_key=${encodeURIComponent(source.site_key)}&id=${encodeURIComponent(source.vod_id)}`, null, left());
+                            const v = ((await dr.json()) || {}).list?.[0];
+                            if (!v) return null;
+                            if (!source._cachedDetail) source._cachedDetail = v;
+                            pu = v.vod_play_url || '';
+                        }
+                        if (pu.includes('$$$')) { const sets = pu.split('$$$'); pu = sets.find(x => x.toLowerCase().includes('m3u8')) || sets[0]; }
+                        const parts = pu.split('#')[0].split('$');
+                        const u = parts.length > 1 ? parts[1] : parts[0];
+                        if (!u || !/^https?:/i.test(u) || this._isKzUrl(u) || !alive()) return null;
+                        const first = (source._useProxy && source._proxyUrl) ? `${source._proxyUrl}/?nofilter=1&url=${encodeURIComponent(u)}` : u;
+                        const text = async (url) => { const r = await fetchT(url, { cache: 'no-store' }, left()); if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); };
+                        let pl = await text(first), base = first;
+                        if (/#EXT-X-STREAM-INF/i.test(pl)) {
+                            base = this._segTopVariant(pl, first);
+                            if (!base || !alive()) return null;
+                            pl = await text(base);
+                        }
+                        const seg = this._segMid(pl, base);
+                        if (!seg || !alive()) return null;
+                        if (location.protocol === 'https:' && /^http:/i.test(seg.url)) return null;   // https 页上的 http 分片本来就播不了
+                        // 拉开头:首字节之后的速度
+                        const ctl = new AbortController(), t0 = performance.now(), cap = Math.min(3000, end - Date.now());
+                        let t1 = 0, b1 = 0, tl = 0, bl = 0, total = 0, gone = false;
+                        const tick = setInterval(() => { if (!alive()) { gone = true; ctl.abort(); } else if (performance.now() - t0 >= cap) ctl.abort(); }, 150);
+                        try {
+                            const r = await fetch(seg.url, { cache: 'no-store', signal: ctl.signal });
+                            if (!r.ok || !r.body) return null;
+                            total = +(r.headers.get('content-length') || 0) || 0;
+                            const rd = r.body.getReader();
+                            for (;;) {
+                                const { done, value } = await rd.read();
+                                if (done) break;
+                                const t = performance.now();
+                                bl += value.byteLength;
+                                if (!t1) { t1 = t; b1 = bl; }
+                                tl = t;
+                                if (bl >= 512 * 1024) { try { ctl.abort(); } catch (e) { } break; }
+                            }
+                        } catch (e) {
+                            if (gone || !alive() || !(e && e.name === 'AbortError')) return null;   // 超时中止 = 慢,照常算
+                        } finally { clearInterval(tick); }
+                        if (gone || !alive()) return null;
+                        let kbps;
+                        if (bl < 32 * 1024) kbps = bl / 1024 / (Math.max(performance.now() - t0, 1) / 1000);
+                        else if (tl - t1 < 50) kbps = 99999;   // 一下子全到了
+                        else kbps = (bl - b1) / 1024 / ((tl - t1) / 1000);
+                        let need = 250;
+                        if (total > 50 * 1024 && seg.dur >= 1 && seg.dur <= 30) need = Math.max(80, Math.min(1500, total / 1024 / seg.dur));
+                        return { kbps: Math.round(kbps), need: Math.round(need) };
+                    } catch (e) { return null; }
+                },
+                // 自动选中的线路起播前过一道视频测速:1 小时内测过且跟得上 → 立刻用;没测过 → 它和下一条候选各拉一小段(一起拉),
+                //   跟不上就换不慢的;最多两轮(4 条)、约 4.5 秒。返回最终要播的线路(拿不准就原样返回 pick)
+                async _segGate(pick, getSources, maxClass, alive) {
+                    if (!pick) return pick;
+                    const measured = s => typeof s._segKBps === 'number';
+                    const good = s => !!s && measured(s) && !s._slow;
+                    const eligible = s => !!s && !!s.site_key && !this._isKzSource(s) && (this._srcReachClass(s) === 0 || this._srcReachClass(s) === 1);
+                    if (!eligible(pick) || good(pick)) return pick;
+                    const t0 = Date.now(), tried = new Set();
+                    let cur = pick;
+                    for (let round = 0; round < 2 && alive() && Date.now() - t0 < 4500; round++) {
+                        const srcs = getSources() || [];
+                        const batch = [];
+                        if (eligible(cur) && !measured(cur) && !tried.has(cur.site_key)) batch.push(cur);
+                        const rest = srcs.filter(s => s !== cur && eligible(s) && !s._slow && !measured(s) && !tried.has(s.site_key));
+                        const alt = this._autoPick(rest, Math.min(maxClass, 1));
+                        if (alt && batch.length < 2) batch.push(alt);
+                        if (!batch.length) break;
+                        batch.forEach(s => tried.add(s.site_key));
+                        const rs = await Promise.all(batch.map(s => this._segProbe(s, alive)));
+                        if (!alive()) return pick;
+                        batch.forEach((s, i) => {
+                            if (!rs[i]) return;
+                            this._segSet(s.site_key, rs[i]);
+                            srcs.forEach(x => { if (x.site_key === s.site_key) this._segApply(x, rs[i]); });
+                            console.log(`[视频测速] ${s.site_name}: ${rs[i].kbps}KB/s(这一片码率约 ${rs[i].need}KB/s)${s._slow ? ' → 视频慢' : ''}`);
+                        });
+                        cur = this._autoPick(srcs, maxClass) || pick;
+                        if (good(cur) || !eligible(cur)) return cur;
+                    }
+                    return cur;
                 },
                 // 🛡️ "该站的源站封了 Cloudflare 出口 IP"记账。只在【确诊源站封 CF】(worker 探测本集 m3u8 返回 403/404)
                 //    时才记 —— 绝不因 worker 自身 5xx/超时(临时故障)而记,否则 worker 一次抽风就把好站误关小黑屋、广告全回来。
