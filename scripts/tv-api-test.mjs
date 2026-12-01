@@ -768,6 +768,28 @@ await (async () => {
         await e3.api.testLines(e3.P.workFromGroup({ name: 'T', sources: ['a', 'b'].map(mkS) })).done;
         ok(!e3.requests.length, '默认不测视频(只有详情页开)');
     }
+    // 量得准:快线路首字节后不满 50ms 不下结论(旧版 128KB 一到就停、按含首字节等待算 → 越快的线路量出来越慢、被记成视频慢);
+    //   EXT-X-BYTERANGE(整部一个文件)码率按这一段的长度算,不按整个文件的大小(封顶 1500 → 1MB/s 也算慢)
+    {
+        const br = '#EXTM3U\n#EXT-X-VERSION:4\n#EXTINF:4,\n#EXT-X-BYTERANGE:500000@0\nmovie.mp4\n#EXTINF:4,\n#EXT-X-BYTERANGE:500000@500000\nmovie.mp4\n#EXTINF:4,\n#EXT-X-BYTERANGE:500000@1000000\nmovie.mp4\n';
+        const bm = P.midSeg(br, 'https://h/v/index.m3u8');
+        ok(bm.url === 'https://h/v/movie.mp4' && bm.dur === 4 && bm.len === 500000, 'midSeg:EXT-X-BYTERANGE 带上这一段的长度', JSON.stringify(bm));
+        ok(P.midSeg('#EXTM3U\n#EXTINF:4,\na.ts\n', 'https://h/i.m3u8').len === 0, 'midSeg:普通清单 len = 0(照旧用 Content-Length)');
+        const t = Date.now();
+        const e = makeEnv({ ls: { donggua_site_health2: JSON.stringify({ f: { latency: 100, testType: 'direct', ts: t }, r: { latency: 120, testType: 'direct', ts: t } }) } });
+        e.route('GET', 'https://f/1.m3u8', () => ({ body: '#EXTM3U\n#EXTINF:4,\nf0.ts\n#EXTINF:4,\nf1.ts\n#EXTINF:4,\nf2.ts\n' }));
+        e.route('GET', 'https://r/1.m3u8', () => ({ body: br }));
+        // f:首字节 300ms,之后 5MB/s(64KB 一块、12.8ms 一块);这片 4 秒约 1953KB → 码率 488KB/s。旧版量出约 590K/s(< 488×1.3)→ 视频慢
+        e.route('GET', 'https://f/f1.ts', () => ({ chunks: Array.from({ length: 12 }, (_, i) => [Math.round(300 + i * 12.8), 65536 * (i + 1)]), total: 2000000, delay: 3000, body: '' }));
+        // r:600MB 的整部文件,1MB/s;这一段 500000 字节 / 4 秒 ≈ 122KB/s
+        e.route('GET', 'https://r/movie.mp4', () => ({ chunks: [[100, 40000], [600, 552000]], total: 600 * 1024 * 1024, delay: 3000, body: '' }));
+        const mkS = k => ({ vod_id: 1, vod_name: 'T', site_key: k, site_name: k.toUpperCase(), vod_play_url: '第1集$https://' + k + '/1.m3u8', site_profile: { tier: 'clean' } });
+        const w = e.P.workFromGroup({ name: 'T', sources: ['f', 'r'].map(mkS) });
+        await e.api.testLines(w, null, { video: true }).done;
+        const L = k => w.lines.find(l => l.key === k);
+        ok(!L('f').slow && L('f').segKBps >= 1000, '快线路(5MB/s、首字节 300ms):首字节后满 50ms 才下「快」的结论,不被记成视频慢', L('f').segKBps + ' / 码率 ' + L('f').segNeed);
+        ok(e.reqs(/movie\.mp4/).length === 1 && !L('r').slow && L('r').segNeed === 122, 'BYTERANGE 线路 1MB/s:码率按这一段算(122KB/s),跟得上', L('r').segKBps + ' / 码率 ' + L('r').segNeed);
+    }
     // 自动选最快:前 6 条都测(不在中途停),挑最快的;差不多快时按分级挑
     {
         const t = Date.now();
