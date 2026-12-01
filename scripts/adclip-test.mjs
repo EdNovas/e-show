@@ -501,6 +501,109 @@ console.log('[2c] probeTs');
     ok(!threw, '截断的视频包不抛异常', pt);
 }
 
+// ============ 2g) 假断点(原生 HLS):probeTs 读音频 PTS / mergeCcs / cutPlaylist 去标记 ============
+// iPad / Safari 原生 HLS 在 PTS 原样接上的 DISCONTINUITY 上会顿一下声音(断点后音频比画面早 50-80ms);hls.js 按 cc 重新对齐不怕。
+console.log('[2g] 假断点:apts / mergeCcs / cutPlaylist(merge)');
+{
+    // —— probeTs.apts:拿真实样本(PAT + PMT + 视频包)重拼一个带音频轨的头 ——
+    const TS = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/fixtures/adclip/ts-heads.json'), 'utf8')).samples;
+    const s0 = TS.find(s => s.label === 'rycj 正片 1080x810'), b = Buffer.from(s0.b64, 'base64');
+    const pidOf = (p) => ((b[p + 1] & 0x1f) << 8) | b[p + 2];
+    const pkts = []; for (let p = 0; p + 188 <= b.length; p += 188) pkts.push(b.subarray(p, p + 188));
+    const pmtPkt = pkts[1], pmtPid = pidOf(188);
+    const sec = 4 + 1 + pmtPkt[4];   // section 起点(pointer_field 之后)
+    const vEs = (() => { const pil = ((pmtPkt[sec + 10] & 0x0f) << 8) | pmtPkt[sec + 11]; const e = sec + 12 + pil; return { type: pmtPkt[e], pid: ((pmtPkt[e + 1] & 0x1f) << 8) | pmtPkt[e + 2] }; })();
+    const A_PID = 0x101 === vEs.pid ? 0x102 : 0x101;
+    const mkPmt = (withAudio) => {
+        const body = [0x02, 0, 0, 0x00, 0x01, 0xc1, 0, 0, 0xe0 | (vEs.pid >> 8), vEs.pid & 0xff, 0xf0, 0x00,
+            vEs.type, 0xe0 | (vEs.pid >> 8), vEs.pid & 0xff, 0xf0, 0x00];
+        if (withAudio) body.push(0x0f, 0xe0 | (A_PID >> 8), A_PID & 0xff, 0xf0, 0x00);
+        const len = body.length - 3 + 4;
+        body[1] = 0xb0 | (len >> 8); body[2] = len & 0xff;
+        const out = Buffer.alloc(188, 0xff);
+        out[0] = 0x47; out[1] = 0x40 | (pmtPid >> 8); out[2] = pmtPid & 0xff; out[3] = 0x10; out[4] = 0;
+        Buffer.from(body.concat([0, 0, 0, 0])).copy(out, 5);
+        return out;
+    };
+    const ptsB = (pts90) => { const hi = Math.floor(pts90 / 1073741824), mid = Math.floor(pts90 / 32768) % 32768, lo = pts90 % 32768; return [0x21 | (hi << 1), mid >> 7, ((mid & 0x7f) << 1) | 1, lo >> 7, ((lo & 0x7f) << 1) | 1]; };
+    const aPes = (apts) => { const out = Buffer.alloc(188, 0xff); out[0] = 0x47; out[1] = 0x40 | (A_PID >> 8); out[2] = A_PID & 0xff; out[3] = 0x10; Buffer.from([0, 0, 1, 0xc0, 0, 0, 0x80, 0x80, 5, ...ptsB(Math.round(apts * 90000)), 0xff, 0xf1, 0x50, 0x80]).copy(out, 4); return out; };
+    const vMore = (() => { const out = Buffer.alloc(188, 0xff); out[0] = 0x47; out[1] = 0x40 | (vEs.pid >> 8); out[2] = vEs.pid & 0xff; out[3] = 0x10; Buffer.from([0, 0, 1, 0xe0, 0, 0, 0x80, 0x80, 5, ...ptsB(Math.round((s0.pts + 0.04) * 90000)), 0, 0, 0, 1, 0x09]).copy(out, 4); return out; })();
+    const head = (layout) => Buffer.concat(layout.map(x => x === 'PMT+A' ? mkPmt(true) : x === 'PMT' ? mkPmt(false) : x === 'A' ? aPes(s0.pts - 0.068) : x === 'V2' ? vMore : x));
+    const vid = pkts.slice(2);
+    const pBefore = C.probeTs(new Uint8Array(head([pkts[0], 'PMT+A', 'A', ...vid, 'V2'])));
+    ok(pBefore && Math.abs(pBefore.apts - (s0.pts - 0.068)) < 1e-4 && Math.abs(pBefore.pts - s0.pts) < 1e-6 && pBefore.width === s0.width, 'apts:音频 PES 在视频前面', pBefore);
+    const pAfter = C.probeTs(new Uint8Array(head([pkts[0], 'PMT+A', ...vid, 'V2', 'A'])));
+    ok(pAfter && Math.abs(pAfter.apts - (s0.pts - 0.068)) < 1e-4 && pAfter.width === s0.width && Math.abs(pAfter.pts - s0.pts) < 1e-6, 'apts:音频 PES 在第二个视频 PES 后面也找得到', pAfter);
+    const pNoA = C.probeTs(new Uint8Array(head([pkts[0], 'PMT', ...vid, 'V2'])));
+    ok(pNoA && pNoA.apts === null && pNoA.width === s0.width, 'apts:PMT 里没有音频轨 → null,视频照常', pNoA);
+    const pMiss = C.probeTs(new Uint8Array(head([pkts[0], 'PMT+A', ...vid, 'V2'])));
+    ok(pMiss && pMiss.apts === null && Math.abs(pMiss.pts - s0.pts) < 1e-6, 'apts:有音频轨但头里没有音频 PES → null', pMiss);
+
+    // —— mergeCcs ——
+    const G = (durs) => { let t = 0; return durs.map((d, cc) => { const g = { cc, start: t, end: t + d, dur: d, n: 5, sn0: cc * 5 }; t += d; return g; }); };
+    const pr = (pts, apts, w = 1920, h = 1080) => ({ pts, apts, width: w, height: h, codec: 'avc' });
+    {
+        // 定长切块(每组 20s),PTS 一路接着走,音频早 68ms → 全是假断点
+        const g = G([20, 20, 20, 20, 20]);
+        const P = cc => pr(1.48 + g[cc].start, 1.412 + g[cc].start);
+        ok(JSON.stringify(C.mergeCcs(g, P, [])) === '[1,2,3,4]', 'mergeCcs:定长切块、PTS 一路接上 → 全是假断点');
+        ok(JSON.stringify(C.mergeCcs(g, cc => cc === 2 ? undefined : P(cc), [])) === '[1,4]', 'mergeCcs:有一组没探到 → 它两边的标记照留');
+        ok(JSON.stringify(C.mergeCcs(g, cc => cc === 3 ? pr(P(3).pts, P(3).apts, 1280, 720) : P(cc), [])) === '[1,2]', 'mergeCcs:分辨率变了 → 不去(两边都留)');
+        ok(JSON.stringify(C.mergeCcs(g, cc => cc === 3 ? pr(P(3).pts, P(3).apts + 0.5) : P(cc), [])) === '[1,2]', 'mergeCcs:视频接上、音频差 0.5s → 不去');
+        ok(JSON.stringify(C.mergeCcs(g, cc => cc === 3 ? pr(P(3).pts, null) : P(cc), [])) === '[1,2,3,4]', 'mergeCcs:一边没读到音频 → 按视频判');
+        ok(JSON.stringify(C.mergeCcs(g, cc => pr(1.48 + g[cc].start * 1.001, 1.412 + g[cc].start * 1.001), [])) === '[1,2,3,4]', 'mergeCcs:EXTINF 与实际差 0.1% 的累计漂移在容差内');
+        ok(JSON.stringify(C.mergeCcs(g, cc => cc === 4 ? pr(P(4).pts + 1, P(4).apts + 1) : P(cc), [])) === '[1,2,3]', 'mergeCcs:差 1s(真断点)→ 不去');
+    }
+    {
+        // 正片 | 插播(PTS 从 1.4667 重新开始)| 正片(时钟"停"了一个插播长:接着插播前的正片走)
+        const g = G([30, 30, 17.6, 30, 30]);
+        const pts = [1.48, 31.48, 1.4667, 61.48, 91.48];
+        const P = cc => pr(pts[cc], pts[cc] - 0.068);
+        ok(JSON.stringify(C.mergeCcs(g, P, [2])) === '[1,3,4]', 'mergeCcs:剪掉插播后,接缝两边正片 PTS 接得上 → 接缝也是假断点');
+        ok(JSON.stringify(C.mergeCcs(g, P, [])) === '[1,4]', 'mergeCcs:插播没剪 → 它两边是真断点');
+        const bridged = [1.48, 31.48, 1.4667, 79.08, 109.08];   // 正片时钟跨过插播一直在走(+17.6s)
+        ok(JSON.stringify(C.mergeCcs(g, cc => pr(bridged[cc], bridged[cc] - 0.068), [2])) === '[1,4]', 'mergeCcs:时钟架桥(剪掉后差一个插播长)→ 接缝照留');
+        ok(JSON.stringify(C.mergeCcs([], P, [])) === '[]' && JSON.stringify(C.mergeCcs(null, P, null)) === '[]', 'mergeCcs:空输入不抛');
+    }
+
+    // —— cutPlaylist(merge):真实的兰香如故第 1 集(电影天堂,定长切块 113 组 + 2 段插播),每组首帧 PTS 用实测值 ——
+    const raw = fs.readFileSync(path.join(ROOT, 'scripts/fixtures/adclip/dytt-lxrg1.m3u8'), 'utf8');
+    const BASE = 'https://cdn.example/20260911/x/3000k/hls/mixed.m3u8';
+    const fr = parseM3u8(raw), gg = C.groupsFromFrags(fr);
+    const lx = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/fixtures/adclip/dytt.json'), 'utf8')).episodes.find(e => e.key === 'dytt_lxrg_0');
+    const byCc = new Map(gg.map((g, i) => [g.cc, i]));
+    const probeOf = cc => { const i = byCc.get(cc); const [w, h] = lx.g[i][1].split('x').map(Number); return { pts: lx.g[i][2], apts: null, width: w, height: h, codec: 'avc' }; };
+    const cuts = C.planCuts(gg, cc => lx.g[byCc.get(cc)][1], null, { offOf: cc => lx.g[byCc.get(cc)][2] - gg[byCc.get(cc)].start });
+    const ccs = []; cuts.forEach(c => { for (let k = c.cc0; k <= c.cc1; k++) ccs.push(k); });
+    const merges = C.mergeCcs(gg, probeOf, ccs);
+    const plain = C.cutPlaylist(raw, BASE, ccs), merged = C.cutPlaylist(raw, BASE, ccs, merges);
+    const discN = t => (t.match(/#EXT-X-DISCONTINUITY\n/g) || []).length;
+    const segsOf = t => t.split('\n').filter(l => l && l[0] !== '#');
+    ok(merges.length >= 100 && merges.every(cc => !ccs.includes(cc)), '兰香如故:剪掉 2 段插播后,假断点 ≥100 个(都不在剪掉的组里)', { merges: merges.length, groups: gg.length });
+    ok(merged && segsOf(merged.text).join() === segsOf(plain.text).join() && merged.kept === plain.kept && merged.removed === plain.removed && merged.removedDur === plain.removedDur,
+        'cutPlaylist(merge):分片、剪掉的段、总时长与不去标记时完全一致');
+    ok(merged.merged === discN(plain.text) - discN(merged.text) && discN(merged.text) === discN(plain.text) - merges.length && discN(merged.text) <= 8,
+        'cutPlaylist(merge):只少了这些标记', { plain: discN(plain.text), merged: discN(merged.text), n: merges.length });
+    // 剩下的标记 = 真断点(PTS 接不上 / 分辨率变了);再分组后每组首帧 PTS 都对得上 EXTINF 累计(没有被吞掉的跳变)
+    const g2 = C.groupsFromFrags(parseM3u8(merged.text));
+    const inner = merged.text.slice(merged.text.indexOf('#EXTINF:'));   // 这份清单第一片前面本来就有一个标记(不分组)
+    ok(g2.length === discN(inner) + 1, '去标记后再分组:组数 = 分片之间的标记数 + 1', { groups: g2.length, inner: discN(inner) });
+    const lead = gg.map(g => ({ g, p: probeOf(g.cc) }));
+    const keptG = lead.filter(x => !ccs.includes(x.g.cc));
+    ok(g2.every((g, i) => i === 0 || !merges.includes(keptG.find(x => Math.abs(x.g.start - (g.start + cuts.filter(c => c.end <= x.g.start + 1e-6).reduce((a, c) => a + c.dur, 0))) < 1e-6).g.cc)),
+        '去标记后每个留下的标记都不在假断点上');
+    ok(JSON.stringify(C.cutPlaylist(raw, BASE, ccs, [])) === JSON.stringify(Object.assign({}, plain, { merged: 0 })) && plain.merged === 0,
+        'cutPlaylist:不传 / 传空 merge 与旧行为逐字一致(hls.js 的 cc 编号不能变)');
+    // 不剪只去假断点:两段插播(4 组)两边的 PTS 都接不上(插播自带时间轴),这 4 个真断点必须留着,其余全去
+    const m0 = C.mergeCcs(gg, probeOf, []), kept0 = gg.map(g => g.cc).filter(c => !m0.includes(c));
+    const adCcs = ccs.slice().sort((a, b) => a - b), adNext = adCcs.map(c => c + 1).filter(c => !adCcs.includes(c));
+    ok(JSON.stringify(kept0.slice(1)) === JSON.stringify(adCcs.filter(c => !adCcs.includes(c - 1)).concat(adNext).sort((a, b) => a - b)),
+        '不剪只去假断点:留下的恰好是插播进出两边的标记', { kept: kept0, ads: adCcs });
+    const onlyMerge = C.cutPlaylist(raw, BASE, [], m0);
+    ok(onlyMerge && onlyMerge.removed === 0 && onlyMerge.kept === fr.length && discN(onlyMerge.text) === kept0.length, '不剪只去假断点:一片不少,标记数 = 留下的组数(含第一片前那个)', onlyMerge && discN(onlyMerge.text));
+    ok(g2.length > 1 || discN(inner) === 0, '剪后再分组的检查不是空过');
+}
+
 // ============ 3) worker 真实清单 + 合成分辨率/时间戳 ============
 // ============ 2f) 2026-11 热门剧真实数据(嫁金钗等):整集判定与真值逐组一致,跨站净时长一致 ============
 console.log('[2f] 2026-11 热门剧真实数据');
@@ -694,6 +797,15 @@ console.log('[5] 接线');
     const tag = html.match(/\{ src: 'libs\/js\/ad-clip-core\.js\?v=([^']+)', ok: function \(\) \{ return !!window\.AdClipCore; \} \}/);   // 🧩 按需加载(window.dgLoadPlayerLibs)
     ok(!!tag, 'index.html 由 dgLoadPlayerLibs 按需引入 ad-clip-core.js?v=');
     ok(tag && sw.indexOf("'./libs/js/ad-clip-core.js?v=" + tag[1] + "'") > 0, 'sw.js 预缓存同一个 ?v=(改库必须同步升版)');
+    ok(tag && +tag[1] === C.VERSION, '?v= 跟判定核心 VERSION 一致(计划缓存按 VERSION 作废,脚本版本也得跟上)', { v: tag && tag[1], VERSION: C.VERSION });
+    // 假断点只在原生 HLS 交付时去掉:hls.js 通道(_apply 出的 text)的 cc 编号不能变;计划缓存连同 merges 一起存 / 取
+    const adCutSrc = html.slice(html.indexOf('window.adCut = {'), html.indexOf('window.adCut = {') + 60000);
+    const applyFn = adCutSrc.slice(adCutSrc.indexOf('_apply(text, baseUrl, cuts, info) {'), adCutSrc.indexOf('async _plan('));
+    ok(/AdClipCore\.cutPlaylist\(text, baseUrl, ccs\);/.test(applyFn) && !/merges\)/.test(applyFn.replace(/merges: info\.merges \|\| \[\]/, '')), 'hls.js 通道(_apply):剪后清单不去标记');
+    const nativeFn = adCutSrc.slice(adCutSrc.indexOf('async _nativeRun(video, job) {'), adCutSrc.indexOf('async _nativeRun(video, job) {') + 6000);
+    ok(/AdClipCore\.cutPlaylist\(text, url, ccs, merges\)/.test(nativeFn) && /res\.merges/.test(nativeFn), '原生 HLS 交付(_nativeRun):剪后清单带 merges 去掉假断点');
+    ok(/AdClipCore\.mergeCcs\(gs, cc => first\[cc\], ccsOf\(cuts\)\)/.test(adCutSrc) && /cuts: cuts\.map\([^\n]*\), m: merges \}/.test(adCutSrc) && /Array\.isArray\(hit\.m\)/.test(adCutSrc),
+        '扫描完按探到的首片算 merges,计划缓存连同 merges 一起存 / 取');
     const ct = html.slice(html.indexOf('window._dgHlsCustomType = function'), html.indexOf('function buildOfflineHlsConfig()'));
     ok(/adClipSkip\.attach\(hls, video\)[\s\S]*hls\.loadSource\(video\.src\)/.test(ct), '唯一的 new Hls 处在 loadSource 之前挂 attach(要收 MANIFEST_PARSED)');
     ok(/window\.adClipSkip\.check\(dp\.video\.currentTime\)\) return;\s*\n\s*if \(dp\.video && window\.skipManager\) window\.skipManager\.check/.test(html), 'timeupdate 里去插播先于跳片头,动作了本 tick 直接 return');
