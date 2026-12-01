@@ -6889,9 +6889,11 @@
             background: var(--film-base);
             background: linear-gradient(90deg, var(--film-hole) 5px, transparent 5px) 3px 2px / 12px 3px repeat-x, var(--film-base);
         }
-        /* 首页每一栏 = 一盘片子:REEL 01 / 02 …(窄屏让给标题) */
+        /* 首页每一栏 = 一盘片子:REEL 01 / 02 …(窄屏让给标题)。
+           计数记在每栏外壳 .section-container 自己身上:外壳开了 content-visibility:auto(带样式隔离),
+           记在里面的 .section-header 上会被关在栏里各数各的 —— 每栏都成 REEL 01 */
         html[data-style="film"] .home-flow { counter-reset: film-reel; }
-        html[data-style="film"] .home-flow .section-header { counter-increment: film-reel; }
+        html[data-style="film"] .home-flow > .section-container { counter-increment: film-reel; }
         html[data-style="film"] .home-flow .section-title::before {
             content: 'REEL ' counter(film-reel, decimal-leading-zero); content: 'REEL ' counter(film-reel, decimal-leading-zero) / '';
             flex: none; padding: 4px 6px 3px; border: 1px solid rgba(var(--accent-rgb), 0.5); border-radius: 2px;
