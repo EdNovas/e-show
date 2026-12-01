@@ -14015,6 +14015,7 @@
                                     try {
                                         stats.loading.start = now; stats.loading.first = now; stats.loading.end = now;
                                         stats.loaded = stats.total = rec.size || 0;
+                                        stats._dgIdb = true;   // 🐢 本地库给的(hls 把它当 frag.stats):_stallFrag 别记成线路速度 —— 没缓存完的集、没认成离线副本的集也从这里取片
                                     } catch (e) { }
                                     callbacks.onSuccess({ url: context.url, data: rec.data }, stats, context, null);
                                 } else {
@@ -26164,7 +26165,9 @@
                     if (this.loadingDetail || this._activeOffCached || this._activePlaySeq !== _navSeq || !d || !d.frag || (d.frag.type && d.frag.type !== 'main')) return;
                     if (typeof dp === 'undefined' || !dp || !dp.plugins || dp.plugins.hls !== h) return;
                     if (h._dgSrc && h._dgSrc !== (this.currentSource && this.currentSource.site_key)) return;   // 这个 hls 是别的线路建的:速度别记到当前线路头上
-                    const r = DgStall.fragRate(d.frag.stats || d.stats, d.frag.duration);
+                    const fst = d.frag.stats || d.stats;
+                    if (fst && fst._dgIdb) return;   // 📦 这片是 OfflineLoader 从本地库取的(没缓存完 / 下载失败留下的分段,_activeOffCached 认不出):不是线路速度
+                    const r = DgStall.fragRate(fst, d.frag.duration);
                     if (!r) return;
                     const fr = h._dgFrags = h._dgFrags || [];
                     fr.push(r); if (fr.length > 12) fr.shift();
