@@ -240,6 +240,9 @@ const DETAIL = {
         last_episode_to_air: { season_number: 1, episode_number: 50, air_date: '2019-08-07' },
     },
     '/tv/104': { id: 104, name: '未上架剧', original_name: '未上架剧', overview: '资源站还没有的剧。', first_air_date: '2026-12-01', number_of_seasons: 1, seasons: [{ season_number: 1, episode_count: 10 }] },
+    // 404 页写片名用(资源站没有;搜索引擎留着的老地址)
+    '/movie/705': { id: 705, title: '零女特警2', original_title: 'Zero WOMAN II', overview: '0 课女刑警。', release_date: '1995-09-05', production_countries: [{ iso_3166_1: 'JP' }], recommendations: { results: [{ id: 201, media_type: 'movie' }] } },
+    '/movie/707': { id: 707, title: '某某艳情录', original_title: 'X', overview: '情色片。', release_date: '1984-01-01' },
     '/tv/300': { id: 300, name: '红楼梦', original_name: '红楼梦', overview: '87 版红楼梦。', first_air_date: '1987-01-01', number_of_seasons: 1, number_of_episodes: 36, seasons: [{ season_number: 1, episode_count: 36 }] },
     '/tv/701': { id: 701, name: '寻找', original_name: '寻找', overview: '一部叫寻找的剧。', first_air_date: '2010-01-01', number_of_seasons: 1, number_of_episodes: 20, seasons: [{ season_number: 1, episode_count: 20 }] },
     '/movie/702': { id: 702, title: '寻找', original_title: '寻找', overview: '一部叫寻找的电影。', release_date: '2015-01-01', runtime: 90 },
@@ -584,6 +587,34 @@ try {
         const a2 = await get('/tv/999'), b2 = await get('/movie/101'), d2 = await get('/tv/104');
         ok(a2.status === 404 && b2.status === 404 && d2.status === 404 && T.calls.length === 0, '再来一次(清掉内存缓存也一样):还是 404、0 次 TMDB', [a2.status, b2.status, d2.status, T.calls]);
         ok(db.prepare("SELECT count(*) AS n FROM seo_miss WHERE k IN ('tv:999', 'movie:101', 'tv:104')").get().n === 3 && !title('tv', 104), '认不出的记进 seo_miss;不进片库');
+        ok(titleOf(a.body) === '页面不存在 | E视界' && titleOf(d2.body) === '《未上架剧》暂无片源 | E视界', 'TMDB 没这部 → 普通 404;TMDB 认得、没片源 → 404 写片名', [titleOf(a.body), titleOf(d2.body)]);
+    }
+    {
+        // 搜索引擎留着的老地址:TMDB 认得、资源站没有 → 还是 404 + noindex,但写片名、给站内搜索、列片库里同系列 + 相近的
+        const { searchKw } = createSeo;
+        ok(searchKw('零女特警2') === '零女特警' && searchKw('复仇者联盟4：终局之战') === '复仇者联盟' && searchKw('门2：东京日记') === '门2：东京日记'
+            && searchKw('被抛弃的青春') === '被抛弃的青春' && searchKw('仙逆剧场版：弑仙之战') === '仙逆剧场版' && searchKw('Zero WOMAN II') === 'Zero WOMAN II'
+            && searchKw('八佰') === '八佰' && searchKw('魔戒III') === '魔戒',
+            'searchKw:去掉续集号 / 副标题,剩不到 2 个汉字就退回去', ['零女特警2', '复仇者联盟4：终局之战', '门2：东京日记', '仙逆剧场版：弑仙之战', '魔戒III'].map(searchKw));
+        db.prepare("INSERT INTO seo_title (type, id, nk, name, year, cat, play, poster, t, area) VALUES ('movie', 706, '零女特警', '零女特警', 2012, 'movie', '零女特警', '/zw.jpg', ?, 'JP')").run(NOW);
+        seo._clearCaches();
+        T.calls = [];
+        const r = await get('/movie/705');
+        const i706 = r.body.indexOf('href="/movie/706"'), i201 = r.body.indexOf('href="/movie/201"');
+        ok(r.status === 404 && robotsOf(r.body) === 'noindex,follow' && titleOf(r.body) === '《零女特警2》暂无片源 | E视界' && r.body.includes('<h1>《零女特警2》<small>（1995）</small>暂时没有片源</h1>'),
+            '404 + noindex,标题和 h1 写片名 / 年份', [r.status, robotsOf(r.body), titleOf(r.body)]);
+        ok(r.body.includes('href="/?search=' + enc('零女特警') + '" rel="nofollow">在站内搜「零女特警」</a>'), '站内搜:去掉续集号的词');
+        ok(i706 > 0 && i201 > i706 && !r.body.includes('href="/movie/705"') && r.body.includes('href="/today"'), '先列同系列(名字开头一样的),再列 TMDB 推荐里片库有的;不链自己;带列表页链接', [i706, i201]);
+        ok(T.calls.join() === '/movie/705', '只花现查那 1 次 TMDB', T.calls);
+        seo._clearCaches();
+        T.calls = [];
+        const r2 = await get('/movie/705');
+        ok(r2.status === 404 && r2.body.includes('暂时没有片源') && r2.body.includes('href="/movie/706"') && T.calls.length === 0, '再来(记进 seo_miss 了):同样的页面,0 次 TMDB', T.calls);
+        const n = await get('/movie/707');
+        ok(n.status === 404 && titleOf(n.body) === '页面不存在 | E视界' && !n.body.includes('艳情'), '情色片名 → 普通 404,不写片名', titleOf(n.body));
+        db.prepare("DELETE FROM seo_title WHERE type = 'movie' AND id = 706").run();
+        db.prepare("DELETE FROM seo_miss WHERE k IN ('movie:705', 'movie:707')").run();
+        seo._clearCaches();
     }
     {
         db.prepare("DELETE FROM seo_tmdb WHERE k = 'movie:201'").run();
