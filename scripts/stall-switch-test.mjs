@@ -71,7 +71,7 @@ ok(W.STALL.MAX_SW === 2 && W.STALL.POLL === 500, '最多换 2 次、0.5 秒一�
 console.log('② 分片速度');
 eq(W.fragRate({ loaded: 1048576, loading: { start: 0, first: 200, end: 4200 } }, 4), { kbps: 256, need: 256 }, 'fragRate:首字节之后的速度 + 这片码率(KB/s)');
 eq(W.fragRate({ loaded: 1048576, loading: { start: 100, first: 0, end: 4100 } }, 4), { kbps: 256, need: 256 }, 'fragRate:没有首字节时间按开始算');
-eq(W.fragRate({ loaded: 1048576, loading: { start: 0, first: 200, end: 210 } }, 4).kbps, 99999, 'fragRate:一下子全到 = 很快');
+eq(W.fragRate({ loaded: 1048576, loading: { start: 0, first: 200, end: 210 } }, 4).kbps, 4876, 'fragRate:首字节后一下子全到 → 改从发请求算(1MB / 0.21 秒),给真数字');
 eq(W.fragRate({ loaded: 1000, loading: { start: 0, first: 1, end: 2 } }, 4), null, 'fragRate:太小的片不算');
 eq(W.fragRate({ loaded: 1048576, loading: { start: 0, first: 1, end: 900 } }, 0.5), null, 'fragRate:太短的片不算');
 const sl = { kbps: 100, need: 250 }, fa = { kbps: 900, need: 250 };
@@ -120,15 +120,28 @@ console.log('②\'\' 线路上显示的视频速度');
             [15000, false, '15M/s', '10M/s 以上不带小数'],
             [800, false, '800K/s', '不到 1M/s 用 K/s'],
             [120, true, '120K/s', '慢的也只写速度(慢不慢靠标红,不加字)'],
-            [99999, false, '很快', '一下子全到(测不出具体数):很快,不编数字'],
         ];
         for (const [k, slow, want, name] of LCASES) {
             eq(web(k == null ? {} : { _segKBps: k, _slow: slow }), want, '网页 ' + name);
             eq(tv(k == null ? {} : { segKBps: k, slow }), want, '电视 ' + name);
         }
     }
-    ok(/\{\{ source\.latency \}\}ms<template v-if="srcSpeedText\(source\)"> · <span :class="\{ 'src-speed-bad': source\._slow \}">/.test(HTML), '网页:延迟和视频速度合成一段小字,慢的速度标红');
-    ok(/source\._slow \? 'dot-red' : getLatencyClass\(source\.latency\)/.test(HTML), '网页:视频慢时那个点变红');
+    ok(/\{\{ source\.latency \}\}ms<\/span><template v-if="srcSpeedText\(source\)">/.test(HTML) && /<span :class="srcSpeedClass\(source\)">\{\{ srcSpeedText\(source\) \}\}<\/span>/.test(HTML), '网页:延迟和视频速度合成一段小字,速度按够不够画质上色');
+    ok(/class="latency-dot" :class="getLatencyClass\(source\.latency\)"/.test(HTML), '网页:点的颜色只看延迟(速度自己有颜色)');
+    ok(/\.spd-g \{ color: var\(--src-clean\); \}/.test(HTML) && /\.spd-r \{ color: var\(--src-unreach\)/.test(HTML), '网页:速度颜色用主题变量(亮色主题也看得清)');
+    {
+        const wc = /\n                srcSpeedClass\(s\) \{\n([\s\S]*?)\n                \},/.exec(HTML);
+        const tcm = /\n    function speedClass\(l\) \{\n[\s\S]*?\n    \}\n/.exec(API);
+        ok(!!wc && !!tcm, '网页 srcSpeedClass / 电视 speedClass 都在');
+        if (wc && tcm) {
+            const webC = new Function('s', wc[1]), tvC = vm.runInNewContext(tcm[0] + ';speedClass;', { SEG_NEED: 250 });
+            for (const [k, need, want, name] of [[2000, 250, 'spd-g', '8 倍码率:绿'], [500, 250, 'spd-g', '正好 2 倍:绿'], [400, 250, 'spd-y', '1.6 倍:黄'], [300, 250, 'spd-r', '1.2 倍(会卡):红'], [400, undefined, 'spd-y', '不知道码率按 250 算']]) {
+                eq(webC({ _segKBps: k, _segNeed: need }), want, '网页颜色 ' + name);
+                eq(tvC({ segKBps: k, segNeed: need }), want, '电视颜色 ' + name);
+            }
+            eq([webC({}), tvC({})], ['', ''], '没测过:不上色');
+        }
+    }
     ok(/v-if="srcGroupOf\(source\) !== g\.tier" class="src-tag"/.test(HTML), '网页:广告分级和组标题一样就不重复标');
     ok(!/视频慢<\/span>|srcSpeedLabel/.test(HTML), '网页:不再单独挂「视频慢」徽章');
     ok(/视频下载速度 ' \+ sp/.test(HTML), '网页:悬停提示里说明速度是什么、慢了会怎样');

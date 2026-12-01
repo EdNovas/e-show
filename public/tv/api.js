@@ -1783,7 +1783,8 @@
     function segGet(siteKey) {
         if (!siteKey) return null;
         var r = (lsJSON(SEG_KEY, {}) || {})[siteKey];
-        return (r && typeof r.kbps === 'number' && now() - (r.ts || 0) < SEG_TTL) ? r : null;
+        // kbps ≥ 99999 = 旧版「一下子全到、测不出具体数」的记号:不认,重测出真数字
+        return (r && typeof r.kbps === 'number' && r.kbps < 99999 && now() - (r.ts || 0) < SEG_TTL) ? r : null;
     }
     function segSet(siteKey, r) {
         if (!siteKey || !r) return;
@@ -1793,23 +1794,30 @@
         lsSet(SEG_KEY, m);
     }
     function applySeg(l, r) {
-        if (!r) { l.segKBps = null; l.slow = false; return; }
+        if (!r) { l.segKBps = null; l.segNeed = null; l.slow = false; return; }
         l.segKBps = r.kbps;
+        l.segNeed = r.need || SEG_NEED;
         l.slow = r.kbps < (r.need || SEG_NEED) * 1.3;
     }
     P.segGet = segGet;
     P.segSet = segSet;
     P.applySeg = applySeg;
-    // 线路上的视频速度小字(和网页版 srcSpeedText 同一套):没测过 '';'1.4M/s' / '120K/s' / '15M/s';
-    //   一下子全到(测不出具体数,记成 99999)写「很快」—— 不编成多少 M/s。慢不慢看 l.slow(标红),不写进字里
+    // 线路上的视频速度小字(和网页版 srcSpeedText / srcSpeedClass 同一套):没测过 '';'1.4M/s' / '120K/s' / '15M/s'
     function speedText(l) {
         var k = l && l.segKBps;
         if (typeof k !== 'number' || !(k >= 0)) return '';
-        if (k >= 99999) return '很快';
         return k >= 1024 ? (k / 1024).toFixed(k >= 10240 ? 0 : 1) + 'M/s' : Math.round(k) + 'K/s';
     }
+    // 速度的颜色:和这条线路的码率比 —— ≥2 倍绿 / 1.3~2 倍黄 / 不到 1.3 倍红(会卡,就是「视频慢」)
+    function speedClass(l) {
+        var k = l && l.segKBps, need = (l && l.segNeed) || SEG_NEED;
+        if (typeof k !== 'number') return '';
+        return k >= need * 2 ? 'spd-g' : k >= need * 1.3 ? 'spd-y' : 'spd-r';
+    }
     api.speedText = speedText;
+    api.speedClass = speedClass;
     P.speedText = speedText;
+    P.speedClass = speedClass;
     // 播放器实际拉分片的速度(play.js FRAG_LOADED / 卡顿换线时):记进视频测速缓存,下次选线不用另测
     api.noteSpeed = function (line, r) {
         if (!line || !line.key || line.kz || !r || typeof r.kbps !== 'number') return;
@@ -1867,7 +1875,7 @@
                 if (!ok) { resolve(null); return; }
                 var kbps;
                 if (bl < 32 * 1024) kbps = bl / 1024 / (Math.max(now() - t0, 1) / 1000);
-                else if (tl - t1 < 50) kbps = 99999;   // 一下子全到了
+                else if (tl - t1 < 50) kbps = bl / 1024 / (Math.max(tl - t0, 50) / 1000);   // 一下子全到了:从发请求算起(含首字节等待),给真数字
                 else kbps = (bl - b1) / 1024 / ((tl - t1) / 1000);
                 resolve({ kbps: Math.round(kbps), total: total });
             }

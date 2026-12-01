@@ -187,7 +187,7 @@
                 // 延迟和这一小时实测的视频速度合成一段(546ms · 8.5M/s);视频跟不上画质时速度标红
                 var vs = TV.api.speedText ? TV.api.speedText(l) : '';
                 var sp = l.latency >= 9000 ? '<span class="lp-bad">连不上</span>' :
-                    l.test ? '<span class="lp-ms">' + (l.test === 'server' ? '可能放不了' : l.latency + 'ms' + (vs ? ' · <b class="' + (l.slow ? 'bad' : '') + '">' + TV.esc(vs) + '</b>' : '')) + '</span>' : '<span class="lp-ms dim">测速中</span>';
+                    l.test ? '<span class="lp-ms">' + (l.test === 'server' ? '可能放不了' : l.latency + 'ms' + (vs ? ' · <b class="' + (TV.api.speedClass ? TV.api.speedClass(l) : '') + '">' + TV.esc(vs) + '</b>' : '')) + '</span>' : '<span class="lp-ms dim">测速中</span>';
                 return '<div class="lp-i f' + (i === lineIdx ? ' on' : '') + '" data-l="' + i + '"><div class="lp-n">' + TV.esc(l.name) +
                     (l.tag ? '<span class="tg ' + (l.tagCls || '') + '">' + TV.esc(l.tag) + '</span>' : '') + (l.res ? '<span class="tg">' + TV.esc(l.res) + '</span>' : '') +
                     (TV.api.hdLocked && TV.api.hdLocked(l) ? '<span class="tg vip">会员</span>' : '') +
