@@ -427,7 +427,7 @@
     // ---------- 卡顿换线(点播,和网页版 <dg-stall-core> 同一套规则) ----------
     //   卡 = 没暂停 / 没在拖动 / 页面在前台 / 有网,画面不走、前面缓冲不到 1 秒。
     //   一次卡满 15 秒,或 2 分钟里卡了 3 次(每次 ≥2 秒)→ 换线;起播 8 秒内、拖动 / 跳广告后 4 秒内不算。
-    //   另外看实际拉分片的速度(hls.js FRAG_LOADED):连续 3 片都跟不上码率(只有一档画质时)→ 不等卡就换。
+    //   另外看实际拉分片的速度(hls.js FRAG_LOADED):连续 3 片都跟不上码率(只有一档画质、没暂停、在前台时)→ 不等卡就换。
     //   一个会话最多因为卡换 2 次(换了还卡多半是自己网络不好,再换没用)
     var STALL = { POLL: 500, MIN: 2000, LONG: 15000, COUNT: 3, WINDOW: 120000, WARM: 8000, AFTER_SEEK: 4000, MAX_SW: 2 };
     function stallNew() { return { lastT: NaN, seekAt: 0, wasSeeking: false, cur: 0, eps: [] }; }
@@ -1025,7 +1025,8 @@
                 (cc.frags = cc.frags || []).push(r);
                 if (cc.frags.length > 12) cc.frags.shift();
                 if (cc.frags.length === 3 && !cc.kz) { try { var a = api(); if (has(a, 'noteSpeed')) a.noteSpeed(cc.line, fragMid(cc.frags)); } catch (x) { } }
-                if (cc.started && !(hls.levels && hls.levels.length > 1) && fragSlow(cc.frags)) stallSwitch(S, 'slowfrag');
+                // 暂停 / 在后台时 hls.js 还在攒缓冲:慢分片照记,但不换线(换过去会替用户开播);接着放了下一片还慢再换
+                if (cc.started && !v.paused && !v.ended && !docHidden() && !(hls.levels && hls.levels.length > 1) && fragSlow(cc.frags)) stallSwitch(S, 'slowfrag');
             });
             hls.on(Hl.Events.ERROR, function (e, d) {
                 if (S.hls !== hls || !d) return;
