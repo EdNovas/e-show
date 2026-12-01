@@ -27557,6 +27557,8 @@ try {
                 },
                 _introUpload(titleKeyOrName, site, ep, os, oe, bump, outro, outroDuration, extra) {
                     try {
+                        // 🔓 开放访问没登录:服务器只收登录用户的片头标记(自动跳过片头是登录福利),传了只会换一个 401
+                        if (this.dgAnon) return;
                         const token = localStorage.getItem('emax_auth_hash') || '';
                         const body = { token, title: (this.currentGroup && this.currentGroup.name) || titleKeyOrName, site, ep, ch: this._introChannel() };
                         if (isFinite(os) && isFinite(oe) && oe > os) { body.op_start = os; body.op_end = oe; }
@@ -29818,6 +29820,7 @@ try {
                                     _envUpload(o, rec) {
                                         try {
                                             const st = this._st[o.title + '|' + o.site], json = this._envJson(rec);
+                                            if (o.vue && o.vue.dgAnon) return;   // 🔓 开放访问没登录:服务器只收登录用户的(传了只会 401)
                                             if (st) { if (st.envSent === json || st.envSrv === json) return; st.envSent = json; }
                                             const token = localStorage.getItem('emax_auth_hash') || '';
                                             const title = (o.vue && o.vue.currentGroup && o.vue.currentGroup.name) || o.title;

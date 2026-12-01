@@ -315,5 +315,27 @@ console.log('④ 电视版 player.js 沙箱');
     ok(!t.W.confirms.length, '登录用户在【倍速】上按 OK:照旧把焦点放进倍速档');
 }
 
+// ⑤ 片头标记 / 片头特征上传:开放访问没登录不传(服务器只收登录用户的,传了只会 401;2026-12-01 线上实测每集好几个 401)
+console.log('⑤ 片头上传:没登录不传');
+{
+    const iu = member('_introUpload'), eu = member('_envUpload');
+    const mk = (m) => vm.runInNewContext('(function(' + m.params + ') {' + m.body + '})', {
+        localStorage: { getItem: () => 'tok' }, JSON, isFinite, Math, Number, Object,
+        fetch: (u, o) => { calls.push(u); return { catch() { } }; },
+    });
+    let calls = [];
+    const intro = mk(iu), env = mk(eu);
+    const vueThis = (anon) => ({ dgAnon: anon, currentGroup: { name: '剧' }, _introChannel: () => 'w', _cutBaseDur: d => d });
+    calls = []; intro.call(vueThis(true), '剧', 'wsyzy', 3, 5, 85);
+    ok(calls.length === 0, '没登录:片头标记不传(不再 POST /api/intro/mark → 401)', calls);
+    calls = []; intro.call(vueThis(false), '剧', 'wsyzy', 3, 5, 85);
+    ok(calls.length === 1 && calls[0] === '/api/intro/mark', '登录了:片头标记照常传', calls);
+    const envThis = () => ({ _st: {}, _envJson: r => JSON.stringify(r) });
+    calls = []; env.call(envThis(), { vue: { dgAnon: true, currentGroup: { name: '剧' } }, title: '剧', site: 'wsyzy' }, { a: 1 });
+    ok(calls.length === 0, '没登录:片头特征不传(不再 POST /api/intro/env → 401)', calls);
+    calls = []; env.call(envThis(), { vue: { dgAnon: false, currentGroup: { name: '剧' } }, title: '剧', site: 'wsyzy' }, { a: 1 });
+    ok(calls.length === 1 && calls[0] === '/api/intro/env', '登录了:片头特征照常传', calls);
+}
+
 console.log(fail ? `\nFAILED: ${pass} passed, ${fail} failed` : `\nALL PASSED: ${pass} passed, 0 failed`);
 process.exit(fail ? 1 : 0);
