@@ -214,13 +214,16 @@ async function main() {
     });
     if (!ok) return;
 
-    ok = await step('结果第一部 → 详情有线路', async () => {
+    // 打开一部片直接开播(app.js TV.openWork 带 autoplay);返回键回到详情页挑集数、换线路
+    ok = await step('结果第一部 → 直接开播,返回到详情有线路', async () => {
         await js(`var a=TV.$$('[data-scr="search"] .card'),p=null;for(var i=0;i<a.length&&!p;i++)if((a[i].textContent||'').indexOf(${JSON.stringify(PICK)})>=0)p=a[i];TV.focus(p||a[0]);return 1`);
         await key('ok');
-        await expectScr('detail');
+        await expectScr('player', 20000);
+        await key('back');
+        await expectScr('detail', 8000);
         const r = await waitFor('var e=TV.$(\'[data-scr="detail"]\'),w=TV.$(".dt-warn",e),p=TV.$(\'[data-act="play"]\',e);return w?{warn:w.textContent}:p?{play:p.textContent,eps:TV.$$(".ep",e).length}:null', 30000, '播放按钮或提示');
         if (r.warn) throw new Error('详情页说:' + r.warn);
-        return r.play + (r.eps ? ' · ' + r.eps + ' 集' : '');
+        return '直接开播 → 返回详情 · ' + r.play + (r.eps ? ' · ' + r.eps + ' 集' : '');
     });
     if (!ok) return;
 
