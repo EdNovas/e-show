@@ -226,7 +226,8 @@
             if (!eps.length) { TV.toast('这条线路读不到集数,换一条试试'); openLines(); return; }
             epIdx = Math.max(0, Math.min(eps.length - 1, i));
             var at = TV.api.getResume(work, eps[epIdx].name, eps.length === 1);   // 单集与否按这条线路算(同 saveProgress)
-            TV.go('player', { work: work, line: lineIdx, ep: epIdx, at: at });
+            // autoLine:线路不是用户自己挑的(继续观看接着上次那条 / 测速自动选的)→ 播放器发现本机早测出它连不上就直接换,不先等超时
+            TV.go('player', { work: work, line: lineIdx, ep: epIdx, at: at, autoLine: !lineChosenByUser });
         }
         function playResume() {
             if (!work) return;

@@ -108,10 +108,13 @@
         if (cls === 'workerdown') return { act: 'backup', cls: cls };
         return { act: c.directOK && c.canDirect ? 'direct' : 'next', mark: true, cls: 'siteblock' };
     }
-    // 换线顺序:从当前线路往后绕一圈(列表已按分级排好,当前线路可能在中间),跳过本次已失败的
-    function failoverOrder(n, cur, failed) {
-        var out = [];
-        for (var k = 1; k < n; k++) { var i = (cur + k) % n; if (!(failed && failed[i])) out.push(i); }
+    // 换线顺序:从最好的一条开始(rank = 按现在的测速结果排好的下标,api.rankLines;没有就按列表顺序),
+    //   跳过当前这条和本次已失败的。原来是从当前线路往后绕一圈:当前线路在中间时,排在前面更快的线路要绕到最后才试
+    function failoverOrder(n, cur, failed, rank) {
+        var out = [], seen = {};
+        function add(i) { if (typeof i === 'number' && i >= 0 && i < n && i !== cur && !seen[i] && !(failed && failed[i])) { seen[i] = 1; out.push(i); } }
+        if (rank) for (var r = 0; r < rank.length; r++) add(rank[r]);
+        for (var k = 0; k < n; k++) add(k);
         return out;
     }
     var ADBAD_TTL = 12 * 3600 * 1000;
@@ -866,6 +869,8 @@
             if (S.epIdx >= line.eps.length) S.epIdx = line.eps.length - 1;
             S.epName = line.eps[S.epIdx].name;
             S.single = line.eps.length <= 1;
+            // 不是用户自己挑的线路(继续观看接着上次那条),本机测速又早已测出它连不上:不先白等起播超时,直接从最好的一条换起(它自己放到最后兜底)
+            if (opts.skipDead && typeof line.latency === 'number' && line.latency >= 9000) { lineFailed(S, S.at, 'dead'); return; }
             startEp(S, { seekTo: S.at });
         }, function () { if (tok0 === S.tok && !S.dead) lineFailed(S, S.at, 'eps'); });
         return session;
@@ -1061,32 +1066,60 @@
         }, function () { end(); });
     }
 
+    // 自动换线的先后:和详情页显示顺序同一套排法,但按现在的测速结果重算(work.lines 不能动,播放页拿着下标)
+    function rankOf(S) {
+        var a = api(), r = null;
+        try { if (has(a, 'rankLines')) r = a.rankLines(S.lines); } catch (e) { r = null; }
+        return r && r.length ? r : null;
+    }
+    // 换线时读候选线路的集数:要问服务器(/api/detail,服务器在海外,国内一条要几秒)。
+    //   前 EPS_PREFETCH 条一起问,按顺序用;一条最多等 EPS_WAIT,超时的挪到最后(那时多半已经读完)再看一次
+    var EPS_PREFETCH = 6, EPS_WAIT = 8000;
+    function epsWithin(p, ms) {
+        return new Promise(function (resolve) {
+            var done = false;
+            var t = setTimeout(function () { if (!done) { done = true; resolve(false); } }, ms);
+            Promise.resolve(p).then(function () { if (!done) { done = true; clearTimeout(t); resolve(true); } },
+                function () { if (!done) { done = true; clearTimeout(t); resolve(true); } });   // 读失败 = 读完了(没集数),照常往下
+        });
+    }
     // 这条线路放不了:没播起来过 → 换下一条有这一集的线路;播起来过 → 交给播放页(不悄悄换线)
+    //   why = 'dead':继续观看接着上次的线路,但本机测速早就测出它连不上 —— 没真试过,不记失败,放到最后兜底
     function lineFailed(S, at, why) {
         if (S.dead || S.halted) return;
         if (S.epStarted || (S.cur && S.cur.started)) { halt(S, '播放中断了,网络可能不太好'); return; }
-        var cur = S.lineIdx, from = S.lines[cur];
-        S.failed[cur] = 1;
-        if (from) from.latency = 9998;   // 本机这次放不了(网页同样记 9998,排序沉底)
-        var order = failoverOrder(S.lines.length, cur, S.failed).filter(function (i) {
+        var cur = S.lineIdx, from = S.lines[cur], skipped = why === 'dead';
+        if (!skipped) {
+            S.failed[cur] = 1;
+            if (from) from.latency = 9998;   // 本机这次放不了(网页同样记 9998,排序沉底)
+        }
+        var order = failoverOrder(S.lines.length, cur, S.failed, rankOf(S)).filter(function (i) {
             var l = S.lines[i];
             return l && !(l.latency >= 9998) && !l.kzMismatch && !(l.raw && l.raw._kzMismatch);
         });
-        var tok = ++S.tok;
+        if (skipped) order.push(cur);
+        var tok = ++S.tok, pre = {}, late = {};
+        function epsP(l) { try { return loadEps(l); } catch (e) { return Promise.resolve([]); } }
         stopMedia(S);
         status(S, '正在换线路');
+        TV.each(order.slice(0, EPS_PREFETCH), function (i) { pre[i] = epsP(S.lines[i]); });
         (function tryNext(k) {
             if (tok !== S.tok || S.dead) return;
             if (k >= order.length) { halt(S, '所有线路都放不了'); return; }
             var i = order[k], ln = S.lines[i];
-            loadEps(ln).then(function () {
+            epsWithin(pre[i] || (pre[i] = epsP(ln)), EPS_WAIT).then(function (ready) {
                 if (tok !== S.tok || S.dead) return;
+                if (!ready) {
+                    if (!late[i]) { late[i] = 1; order.push(i); }   // 这条读得慢:先试后面的,最后再回来看
+                    tryNext(k + 1);
+                    return;
+                }
                 var ei = pickEp(S, ln);
                 if (ei < 0) { tryNext(k + 1); return; }   // 这条线路没有这一集
                 S.lineIdx = i; S.epIdx = ei;
-                call(S.opts.onSwitchLine, i, '「' + ((from && from.name) || '这条线路') + '」放不了,换到「' + (ln.name || '下一条') + '」', ei);
+                if (i !== cur) call(S.opts.onSwitchLine, i, '「' + ((from && from.name) || '这条线路') + '」' + (skipped ? '现在连不上' : '放不了') + ',换到「' + (ln.name || '下一条') + '」', ei);
                 startEp(S, { seekTo: at });
-            }, function () { tryNext(k + 1); });
+            });
         })(0);
     }
     function halt(S, msg) {

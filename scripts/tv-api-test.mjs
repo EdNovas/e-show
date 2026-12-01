@@ -679,6 +679,15 @@ await (async () => {
         ok(L('n').latency === 9999 && L('n').srvOnly, '空清单(没有 #EXTINF)→ 直连代理都不算通 → 服务器也说不通 → 9999');
         const hc = JSON.parse(e.store.donggua_site_health2);
         ok(hc.a.testType === 'direct' && hc.d.useProxy === true && hc.d.proxyUrl === 'https://w.example' && !hc.n && !hc.h, '测通的写回健康缓存(同网页版格式);瞬态失败 / 只测了一部剧的服务器档不写');
+        const before = w.lines.map(l => l.key).join();
+        const rank = e.api.rankLines(w.lines);
+        ok(w.lines.map(l => l.key).join() === before && rank.length === w.lines.length && new Set(rank).size === rank.length, 'rankLines:只给下标(每条一次),不动 work.lines(播放器拿着下标)');
+        const rk = rank.map(i => w.lines[i]);
+        const lastMeasured = Math.max(...rk.map((l, i) => (l.test === 'direct' || l.test === 'proxy') && l.latency < 9000 ? i : -1));
+        const firstOther = rk.findIndex(l => !((l.test === 'direct' || l.test === 'proxy') && l.latency < 9000));
+        ok(lastMeasured < firstOther && rk[rk.length - 1].key === 'n', 'rankLines:本机真测通的(直连 / 代理)先换,服务器档其后,连不上的最后', rk.map(l => l.key + ':' + l.test).join(' '));
+        const tw = { lines: [{ key: 'x', test: '', latency: 500 }, { key: 'y', test: 'direct', latency: 900 }].map(l => Object.assign({ name: l.key, vodId: '1' }, l)) };
+        ok(e.api.rankLines(tw.lines)[0] === 1, 'rankLines:历史快照里没测过的(默认 500ms)排在测通的 900ms 后面');
         e.api.orderLines(w);
         ok(w.lines[w.lines.length - 1].key === 'n' && w.lines[0].latency < 600, 'orderLines:快线在前,测不通的垫底');
         const b = w.lines[e.api.bestLine(w)];
