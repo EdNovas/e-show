@@ -27,7 +27,7 @@ const ok = (c, msg, extra) => { if (c) pass++; else { fail++; console.log('  ✗
 const blockM = /\/\/ <dg-client-ip>\n([\s\S]*?)\n\/\/ <\/dg-client-ip>/.exec(SJ);
 if (!blockM) { console.log('✗ server.js 里找不到 <dg-client-ip> 段'); process.exit(1); }
 const warns = [];
-const loadIp = (env) => vm.runInNewContext(blockM[1] + '\n;({ getClientIP, ipNorm, ipParse, ipIsCloudflare, ipIsProxyHop, CF_IP_CIDRS, LOCAL_PROXY_CIDRS });', {
+const loadIp = (env) => vm.runInNewContext(blockM[1] + '\n;({ getClientIP, viaCloudflare, ipNorm, ipParse, ipIsCloudflare, ipIsProxyHop, CF_IP_CIDRS, LOCAL_PROXY_CIDRS });', {
     require, process: { env: env || {} }, console: { warn: (...a) => warns.push(a.join(' ')), log() { } }
 });
 const IP = loadIp({});
@@ -73,6 +73,10 @@ console.log('① getClientIP(server.js)');
     ok(G('fd12:3456::1', { 'x-real-ip': '203.0.113.72' }) === '203.0.113.72' && G('fc00::1', { 'x-real-ip': '203.0.113.72' }) === '203.0.113.72', 'fc00::/7 唯一本地地址算内网反代');
     ok(G('172.15.255.255', { 'x-real-ip': '1.2.3.4' }) === '172.15.255.255' && G('172.32.0.0', { 'x-real-ip': '1.2.3.4' }) === '172.32.0.0' && G('172.31.255.255', { 'x-real-ip': '1.2.3.4' }) === '1.2.3.4', '172.16.0.0/12 边界');
     ok(G('100.64.0.1', { 'x-real-ip': '1.2.3.4' }) === '100.64.0.1', '100.64/10(运营商 NAT)不算自家反代');
+    // viaCloudflare:CF 加的头(CF-IPCountry)只在这一跳真是 CF 时才信(测速共享按国家分)
+    const V = (peer, headers) => IP.viaCloudflare(R(peer, headers));
+    ok(V('127.0.0.1', { 'x-real-ip': '172.70.12.34', 'cf-connecting-ip': '198.51.100.7' }) === true && V('104.16.5.6', {}) === true, 'viaCloudflare:nginx + X-Real-IP 是 CF / CF 直连 node → 是');
+    ok(V('203.0.113.9', { 'cf-connecting-ip': '1.1.1.1' }) === false && V('127.0.0.1', { 'x-real-ip': '203.0.113.50' }) === false && V('127.0.0.1', {}) === false && V(undefined, {}) === false, 'viaCloudflare:直连 / 绕过 CF 打源站 / 本机 / 断开 → 不是');
     // XFF 很长:最多往回看 20 段
     const longXff = ['198.51.100.99'].concat(Array.from({ length: 30 }, (_, i) => '10.0.0.' + (i + 1))).join(', ');
     ok(G('127.0.0.1', { 'x-forwarded-for': longXff }) === '10.0.0.11', 'XFF 超长全是内网 → 最多往回 20 段,停在内网地址', G('127.0.0.1', { 'x-forwarded-for': longXff }));
