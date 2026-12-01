@@ -72,6 +72,13 @@ const catM = /\/\/ <dg-catalog-core>\n([\s\S]*?)\n\s*\/\/ <\/dg-catalog-core>/.e
 const WebCat = vm.runInNewContext(catM[1] + '\n;DgCatalog;', { Math, String, Array, Object, Number, Date, RegExp, JSON, parseInt });
 
 // ---------- vm 里的电视页 ----------
+// 分片 XHR 同时在拉几条(.ts / .mp4):send 起算,segSlice 收尾时一定 abort()
+function segLive(e) {
+    const X = e.sb.XMLHttpRequest.prototype, send = X.send, abort = X.abort, live = { n: 0, max: 0, seen: 0 };
+    X.send = function (b) { if (/\.(ts|mp4)$/.test(this.url)) { this._seg = true; live.n++; live.seen++; live.max = Math.max(live.max, live.n); } return send.call(this, b); };
+    X.abort = function () { if (this._seg && !this._segEnd) { this._segEnd = true; live.n--; } return abort.call(this); };
+    return live;
+}
 function makeEnv(opt) {
     opt = opt || {};
     const store = Object.assign({}, opt.ls || {});
@@ -739,9 +746,11 @@ await (async () => {
         const mkS = k => ({ vod_id: 1, vod_name: 'T', site_key: k, site_name: k.toUpperCase(), vod_play_url: '第1集$https://' + k + '/1.m3u8', site_profile: { tier: 'clean' } });
         const w = e.P.workFromGroup({ name: 'T', sources: ['a', 'b', 'c'].map(mkS) });
         let ups = 0;
+        const live = segLive(e);
         await e.api.testLines(w, () => { ups++; }, { video: true }).done;
         const L = k => w.lines.find(l => l.key === k);
         ok(L('a').slow && L('a').segKBps < 150 && !L('b').slow && L('b').segKBps > 1000, '视频测速:a 清单快但视频跟不上码率 → 视频慢;b 够快', L('a').segKBps + ' / ' + L('b').segKBps);
+        ok(live.max === 1 && live.n === 0 && live.seen === 2, '一次测 2 条:分片排队一条条拉(两条一起拉分的是本机带宽,各自只量到一份 → 好线路被记成视频慢)', live);
         ok(w.lines[e.api.bestLine(w)].key === 'b', 'bestLine:不挑视频慢的 a,挑 b');
         ok(!e.reqs(/https:\/\/c\//).length, '挑出来的那条(b)实测够快就停,c 不拉');
         ok(e.reqs(/a1\.ts/).length === 1 && !e.reqs(/a0\.ts|a2\.ts/).length, '拉的是清单中间那片');
@@ -790,6 +799,16 @@ await (async () => {
         ok(!L('f').slow && L('f').segKBps >= 1000, '快线路(5MB/s、首字节 300ms):首字节后满 50ms 才下「快」的结论,不被记成视频慢', L('f').segKBps + ' / 码率 ' + L('f').segNeed);
         ok(e.reqs(/movie\.mp4/).length === 1 && !L('r').slow && L('r').segNeed === 122, 'BYTERANGE 线路 1MB/s:码率按这一段算(122KB/s),跟得上', L('r').segKBps + ' / 码率 ' + L('r').segNeed);
     }
+    // 第一次 progress 就攒了 ≥512KB(首字节后还不到 50ms)也不马上停:旧版按含首字节等待算 600KB / 0.5 秒 ≈ 1172K/s,码率 1465 时记成视频慢
+    {
+        const e = makeEnv({ ls: { donggua_site_health2: JSON.stringify({ h: { latency: 100, testType: 'direct', ts: Date.now() } }) } });
+        e.route('GET', 'https://h/1.m3u8', () => ({ body: '#EXTM3U\n#EXTINF:4,\nh0.ts\n#EXTINF:4,\nh1.ts\n#EXTINF:4,\nh2.ts\n' }));
+        e.route('GET', 'https://h/h1.ts', () => ({ chunks: [[500, 600000], [700, 1200000]], total: 6000000, delay: 3000, body: '' }));
+        const w = e.P.workFromGroup({ name: 'T', sources: [{ vod_id: 1, vod_name: 'T', site_key: 'h', site_name: 'H', vod_play_url: '第1集$https://h/1.m3u8', site_profile: { tier: 'clean' } }] });
+        await e.api.testLines(w, null, { video: true }).done;
+        const l = w.lines[0];
+        ok(l.segNeed === 1465 && !l.slow && l.segKBps >= 2000, '第一次 progress 就到 512KB 以上:等首字节后满 50ms 再算(按之后的速度),高码率线路不被记成视频慢', l.segKBps + ' / 码率 ' + l.segNeed);
+    }
     // 自动选最快:前 6 条都测(不在中途停),挑最快的;差不多快时按分级挑
     {
         const t = Date.now();
@@ -804,8 +823,13 @@ await (async () => {
         const mkS = k => ({ vod_id: 1, vod_name: 'T', site_key: k, site_name: k.toUpperCase(), vod_play_url: '第1集$https://' + k + '/1.m3u8', site_profile: { tier: 'clean' } });
         const w = e.P.workFromGroup({ name: 'T', sources: keys.map(mkS) });
         let fired = 0;
+        const live = segLive(e);
         await e.api.testLines(w, null, { video: true, fastest: true, onFastest: () => { fired++; } }).done;
         ok(fired === 1, '自动选最快:测完调一次 onFastest(详情页据此换线 / 接着播)');
+        ok(live.max === 1 && live.seen === 3, '自动选最快(两个 worker):分片照样一条条拉', live);
+        ok(/FAST_N = 6, FAST_MS = 8000;/.test(API_JS) && /if \(!queue\.length \|\| !alive\(\) \|\| now\(\) >= end\) return null;/.test(API_JS) &&
+            /Promise\.race\(\[Promise\.all\(\[worker\(\), worker\(\)\]\), new Promise\(function \(r\) \{ t = setTimeout\(r, FAST_MS\); \}\)\]\)/.test(API_JS),
+            '自动选最快:排队拉以后 6 条可能要十几秒 —— 8 秒到了不再开新的、也不等还在测的(和网页版同一条)');
         ok(['a1', 'b1', 'c1'].every(n => e.reqs(new RegExp(n + '\\.ts')).length === 1), '前几条都测,不像普通模式挑到不慢的就停');
         const L = k => w.lines.find(l => l.key === k);
         ok(w.lines[e.api.fastestLine(w)].key === 'c' && L('a').slow, 'fastestLine:挑实测最快的 c(a 慢的不算)', w.lines.map(l => l.key + ':' + l.segKBps).join(' '));

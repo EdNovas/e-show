@@ -1730,10 +1730,10 @@
     }
     // ---------- 视频测速:清单快不等于视频快 ----------
     //   好几个站清单在国内、分片在美国(红牛 / 金鹰 / 艾旦),只测清单会把它们排第一,晚高峰视频跨太平洋就卡。
-    //   自动选线会挑的那几条(本机测通的)各拉一片视频的开头:清单中间那片(开头结尾常是贴片),≤512KB、≤4 秒,只算首字节之后的速度;
+    //   自动选线会挑的那几条(本机测通的)各拉一片视频的开头:清单中间那片(开头结尾常是贴片),512KB 上下(最多 4MB)、≤4 秒,只算首字节之后的速度;
     //   跟不跟得上 = 速度 ≥ 这一片的码率 × 1.3(拿不到大小按 250KB/s)。结果按站存 1 小时(晚高峰要重测,白天的不算数)。
-    //   「视频慢」的:自动选线先挑不慢的、同组排后、线路面板标出来。一次 2 条,最多 8 条;离开详情页(开播 / 返回)马上停,不和播放抢带宽
-    var SEG_KEY = 'donggua_seg_speed', SEG_TTL = 3600 * 1000, SEG_BYTES = 512 * 1024, SEG_MS = 4000, SEG_NEED = 250, SEG_MAX = 8;
+    //   「视频慢」的:自动选线先挑不慢的、同组排后、线路面板标出来。一次 2 条(分片排队一条条拉),最多 8 条;离开详情页(开播 / 返回)马上停,不和播放抢带宽
+    var SEG_KEY = 'donggua_seg_speed', SEG_TTL = 3600 * 1000, SEG_BYTES = 512 * 1024, SEG_CAP = 4 * 1024 * 1024, SEG_MS = 4000, SEG_NEED = 250, SEG_MAX = 8;
     function segGet(siteKey) {
         if (!siteKey) return null;
         var r = (lsJSON(SEG_KEY, {}) || {})[siteKey];
@@ -1840,13 +1840,26 @@
                 x.open('GET', url, true);
                 x.responseType = 'arraybuffer';
             } catch (e) { resolve(null); return; }
-            // 首字节后不满 50ms 不下结论(和网页版同一条):快线路 128KB 几毫秒就到,这时停只能按含首字节等待的时间算 → 线路越快量出来越慢
-            x.onprogress = function (e) { if (bad()) { fin(false); return; } note(e); if (bl >= SEG_BYTES || (tl - t1 >= 50 && segVerdict(bl - b1, tl - t1, segNeed(total, dur)))) fin(true); };
+            // 首字节后不满 50ms 不下结论,拉够 512KB 也一样(首字节后还得再来 ≥128KB;和网页版同一条):第一次 progress 就攒了一大块时,
+            //   这时停只能按含首字节等待的时间算 → 线路越快量出来越慢。拉到 4MB 不管多久都停
+            x.onprogress = function (e) {
+                if (bad()) { fin(false); return; }
+                note(e);
+                if (bl >= SEG_CAP || (tl - t1 >= 50 && ((bl >= SEG_BYTES && bl - b1 >= 128 * 1024) || segVerdict(bl - b1, tl - t1, segNeed(total, dur))))) fin(true);
+            };
             x.onload = function (e) { if (bad()) { fin(false); return; } note(e); fin(true); };
             x.onerror = function () { fin(false); };
             tick = setInterval(function () { if (!alive()) fin(false); else if (now() - t0 >= SEG_MS) fin(true); }, 200);
             try { x.send(); } catch (e) { fin(false); }
         });
+    }
+    // 分片一次只拉一条(和网页版 _segTake 同一条):两条一起拉分的是本机自己的带宽,各自只量到一份 → 好线路被记成视频慢 1 小时。
+    //   轮到了 segSlice 才开始算 SEG_MS(排队的时间不算);轮到时已经不测了(离开详情页)就不拉。清单照旧可以并行
+    var segQ = Promise.resolve();
+    function segTurn(alive, fn) {
+        var p = segQ.then(function () { return alive() ? fn() : null; });
+        segQ = p.then(null, function () { });
+        return p;
     }
     // 一条线路:第一集的清单(要代理的走代理,主清单跟到码率最高的子清单)→ 中间一片 → 拉开头。分片和播放时同一条路(https 页上的 http 分片经 worker)
     function segProbe(l, alive) {
@@ -1866,7 +1879,7 @@
                 if (!seg || !alive()) return null;
                 var su = seg.url;
                 if (https && /^http:\/\//i.test(su)) { if (!px) return null; su = px + '/?nofilter=1&url=' + enc(su); }
-                return segSlice(su, alive, seg.dur, seg.len).then(function (r) {
+                return segTurn(alive, function () { return segSlice(su, alive, seg.dur, seg.len); }).then(function (r) {
                     if (!r || !alive()) return null;
                     return { kbps: r.kbps, need: Math.round(segNeed(r.total, seg.dur)) };
                 });
@@ -1906,13 +1919,14 @@
     P.segRun = segRun;
     P.segProbe = segProbe;
     // 「自动选最快」开着时代替 segRun(和网页版 _segFastest 同一套):排在前面的 6 条本机测通线路(直连 / 代理、<3s,按换线顺序)
-    //   都测视频(一次 2 条,1 小时内测过的直接用),不在中途停
-    var FAST_N = 6;
+    //   都测视频(一次 2 条,1 小时内测过的直接用),不在中途停。分片排队一条条拉,6 条全测可能要十几秒:
+    //   8 秒到了就不再开新的、也不等还在测的(按已经测出来的挑;它们测完照样记下,离开详情页就停)
+    var FAST_N = 6, FAST_MS = 8000;
     function segRunFastest(lines, alive, onLine) {
         var cands = api.rankLines(lines).map(function (i) { return lines[i]; }).filter(fastCand).slice(0, FAST_N);
-        var queue = cands.filter(function (l) { return typeof l.segKBps !== 'number'; });
+        var queue = cands.filter(function (l) { return typeof l.segKBps !== 'number'; }), end = now() + FAST_MS;
         function worker() {
-            if (!queue.length || !alive()) return null;
+            if (!queue.length || !alive() || now() >= end) return null;
             var l = queue.shift();
             return segProbe(l, alive).then(function (r) {
                 if (r && alive()) {
@@ -1922,7 +1936,8 @@
                 }
             }).then(worker);
         }
-        return Promise.all([worker(), worker()]);
+        var t = 0;
+        return Promise.race([Promise.all([worker(), worker()]), new Promise(function (r) { t = setTimeout(r, FAST_MS); })]).then(function () { clearTimeout(t); });
     }
     function fastCand(l) { var c = reachClass(l); return (c === 0 || c === 1) && !l.kz && !!l.key && typeof l.latency === 'number' && l.latency < 3000; }
     // 测完以后挑哪条:实测最快的;和最快的差不到 15% 的几条里按 分级 → 分辨率 → 延迟 挑(差不多快时别为了快一点点去挑有水印的)。
