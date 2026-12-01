@@ -176,7 +176,10 @@
             var p = TV.el('<div class="lp"><div class="lp-box"><div class="lp-t">选择线路 <span class="dim">共 ' + work.lines.length + ' 条</span></div><div class="lp-l sy"></div></div></div>');
             var list = TV.$('.lp-l', p);
             function row(l, i) {
-                var sp = l.latency >= 9000 ? '<span class="lp-bad">连不上</span>' : l.slow ? '<span class="lp-bad">视频慢</span>' : l.test ? '<span class="lp-ms">' + (l.test === 'server' ? '可能放不了' : l.latency + 'ms') + '</span>' : '<span class="lp-ms dim">测速中</span>';
+                // 延迟和这一小时实测的视频速度合成一段(546ms · 8.5M/s);视频跟不上画质时速度标红
+                var vs = TV.api.speedText ? TV.api.speedText(l) : '';
+                var sp = l.latency >= 9000 ? '<span class="lp-bad">连不上</span>' :
+                    l.test ? '<span class="lp-ms">' + (l.test === 'server' ? '可能放不了' : l.latency + 'ms' + (vs ? ' · <b class="' + (l.slow ? 'bad' : '') + '">' + TV.esc(vs) + '</b>' : '')) + '</span>' : '<span class="lp-ms dim">测速中</span>';
                 return '<div class="lp-i f' + (i === lineIdx ? ' on' : '') + '" data-l="' + i + '"><div class="lp-n">' + TV.esc(l.name) +
                     (l.tag ? '<span class="tg ' + (l.tagCls || '') + '">' + TV.esc(l.tag) + '</span>' : '') + (l.res ? '<span class="tg">' + TV.esc(l.res) + '</span>' : '') +
                     '</div>' + sp + (i === lineIdx ? '<span class="lp-ck">正在用</span>' : '') + '</div>';

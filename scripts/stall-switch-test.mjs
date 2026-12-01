@@ -105,6 +105,37 @@ ok(T.fragSlow([fa, sl, sl, sl]) === W.fragSlow([fa, sl, sl, sl]) && T.fragSlow([
     if (fm) { const tvV = vm.runInNewContext(fm[0] + ';segVerdict;', { Infinity }); for (const [a, , name] of VCASES) eq(tvV(...a), W.segVerdict(...a), '电视版 segVerdict 同结果:' + name); }
 }
 
+console.log('②\'\' 线路上显示的视频速度');
+{
+    const wm = /\n                srcSpeedText\(s\) \{\n([\s\S]*?)\n                \},/.exec(HTML);
+    const API = fs.readFileSync(path.join(ROOT, 'public/tv/api.js'), 'utf8').split('\r\n').join('\n');
+    const tm = /\n    function speedText\(l\) \{\n[\s\S]*?\n    \}\n/.exec(API);
+    ok(!!wm && !!tm, '网页 srcSpeedText / 电视 speedText 都在');
+    if (wm && tm) {
+        const web = new Function('s', wm[1]);
+        const tv = vm.runInNewContext(tm[0] + ';speedText;', {});
+        const LCASES = [
+            [null, false, '', '没测过:不显示'],
+            [8704, false, '8.5M/s', '和延迟一样的小字:8.5M/s'],
+            [15000, false, '15M/s', '10M/s 以上不带小数'],
+            [800, false, '800K/s', '不到 1M/s 用 K/s'],
+            [120, true, '120K/s', '慢的也只写速度(慢不慢靠标红,不加字)'],
+            [99999, false, '很快', '一下子全到(测不出具体数):很快,不编数字'],
+        ];
+        for (const [k, slow, want, name] of LCASES) {
+            eq(web(k == null ? {} : { _segKBps: k, _slow: slow }), want, '网页 ' + name);
+            eq(tv(k == null ? {} : { segKBps: k, slow }), want, '电视 ' + name);
+        }
+    }
+    ok(/\{\{ source\.latency \}\}ms<template v-if="srcSpeedText\(source\)"> · <span :class="\{ 'src-speed-bad': source\._slow \}">/.test(HTML), '网页:延迟和视频速度合成一段小字,慢的速度标红');
+    ok(/source\._slow \? 'dot-red' : getLatencyClass\(source\.latency\)/.test(HTML), '网页:视频慢时那个点变红');
+    ok(/v-if="srcGroupOf\(source\) !== g\.tier" class="src-tag"/.test(HTML), '网页:广告分级和组标题一样就不重复标');
+    ok(!/视频慢<\/span>|srcSpeedLabel/.test(HTML), '网页:不再单独挂「视频慢」徽章');
+    ok(/视频下载速度 ' \+ sp/.test(HTML), '网页:悬停提示里说明速度是什么、慢了会怎样');
+    const DET = fs.readFileSync(path.join(ROOT, 'public/tv/detail.js'), 'utf8'), PLY = fs.readFileSync(path.join(ROOT, 'public/tv/player.js'), 'utf8');
+    ok(/TV\.api\.speedText\(l\)/.test(DET) && /TV\.api\.speedText\(l\)/.test(PLY), '电视详情页线路面板、播放器线路选项都显示');
+}
+
 console.log('④ 接线');
 const m = (name) => { const i = HTML.indexOf('                ' + name + '('); if (i < 0) return ''; const j = HTML.indexOf('\n                },', i); return HTML.slice(i, j); };
 const sw = m('async switchSource'), tick = m('_stallTick'), fragFn = m('_stallFrag'), swFn = m('_stallSwitch');
@@ -121,8 +152,19 @@ ok(/DgStall\.segVerdict\(bl - b1, tl - t1, need\)/.test(probeFn), '视频测速:
 ok(/this\._segPlGet\(/.test(probeFn) && /this\._segPlPut\(videoUrl, txt\)/.test(cpFn) && /this\._segPlPut\(proxyUrl, ptxt\)/.test(cpFn), '视频测速接着用测延迟拉到的清单(直连 / 代理两份都记)');
 ok(/this\._segRun\(s, alive\)/.test(gateFn) && !/this\._segProbe\(/.test(gateFn), '起播前的闸走 _segRun(和测延迟时的预测共用一份,不重复测)');
 ok(/P\.map\.has\(k\)\) return P\.map\.get\(k\)/.test(runFn), '_segRun:同一次打开里同一个站只测一份');
-ok(/P\.n >= 3/.test(preFn) && /!this\._segPlaying\(\)/.test(preFn) && /source\.latency < 2000/.test(preFn), '_segPrefetch:最多 3 条、开始放了就停、只测 <2s 的测通线路');
+ok(/P\.n >= \(this\.autoFastest \? 6 : 3\)/.test(preFn) && /!this\._segPlaying\(\)/.test(preFn) && /source\.latency < 2000/.test(preFn), '_segPrefetch:最多 3 条(开了自动选最快 6 条)、开始放了就停、只测 <2s 的测通线路');
 ok(/if \(clientOK\) this\._segPrefetch\(source, _openSeq\)/.test(HTML), '测延迟测通一条就先测它的视频(不 await)');
+
+console.log('⑤ 自动选最快线路开关');
+const togFn = m('toggleAutoFastest'), fastFn = m('async _segFastest');
+ok(/autoFastest: \(function \(\) \{ try \{ return localStorage\.getItem\('donggua_auto_fastest'\) === 'true'; \}/.test(HTML), '默认关(本机没存过 = 关)');
+ok(/@click="toggleAutoFastest"/.test(HTML) && HTML.indexOf('@click="toggleAutoFastest"') > HTML.indexOf("{{ refreshingSources ? '刷新中...' : '刷新线路' }}"), '按钮在「刷新线路」旁边');
+ok(/fa-rocket/.test(HTML) && /\.fa-rocket:/.test(fs.readFileSync(path.join(ROOT, 'public/libs/css/fa-sub.css'), 'utf8')), '图标在字体子集里(fa-rocket)');
+ok(/settings: \{ autoFastest: this\.autoFastest \}/.test(togFn) && /donggua_auto_fastest/.test(togFn), '点了本机记住,登录了推到账号设置');
+ok(/typeof data\.settings\.autoFastest === 'boolean' && !this\._fastPushT/.test(HTML), '登录后从账号设置拉回来(本机刚点还没推上去的不被盖掉)');
+ok(/fastest \? this\._segFastest\(pick, getS, maxClass, alive, _openT0\) : this\._segGate\(/.test(HTML), '开着:起播前走 _segFastest;关着:照旧只过视频测速闸');
+ok(/slice\(0, 6\)/.test(fastFn) && /top \* 0\.85/.test(fastFn) && /this\._pickPreferred\(near\)/.test(fastFn) && /return this\._segGate\(/.test(fastFn), '_segFastest:比前 6 条,差不到 15% 的里按分级挑;测不出来退回照常的挑法');
+ok(/fastestPicking \? '正在找最快的线路\.\.\.'/.test(HTML), '找最快线路时标题旁显示「正在找最快的线路...」');
 
 console.log('\n' + (fail ? `FAILED: ${pass} passed, ${fail} failed` : `ALL PASSED: ${pass} passed, 0 failed`));
 process.exit(fail ? 1 : 0);

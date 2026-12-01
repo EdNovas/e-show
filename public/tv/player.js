@@ -220,7 +220,8 @@
                 if (t === 'eps') TV.each(eps(), function (e, i) { b += '<div class="chip f' + (i === epIdx ? ' on' : '') + '" data-ep="' + i + '">' + TV.esc(e.name) + '</div>'; });
                 else if (t === 'lines') TV.each(work.lines, function (l, i) {
                     b += '<div class="chip f' + (i === lineIdx ? ' on' : '') + '" data-line="' + i + '">' + TV.esc(l.name) +
-                        (l.tag ? '<span class="tg ' + (l.tagCls || '') + '">' + TV.esc(l.tag) + '</span>' : '') + (l.res ? '<small>' + TV.esc(l.res) + '</small>' : '') + '</div>';
+                        (l.tag ? '<span class="tg ' + (l.tagCls || '') + '">' + TV.esc(l.tag) + '</span>' : '') + (l.res ? '<small>' + TV.esc(l.res) + '</small>' : '') +
+                        (TV.api.speedText && TV.api.speedText(l) ? '<small' + (l.slow ? ' class="bad"' : '') + '>' + TV.esc(TV.api.speedText(l)) + '</small>' : '') + '</div>';
                 });
                 else if (t === 'speed') TV.each(SPEEDS, function (s) { b += '<div class="chip f' + (s === rate ? ' on' : '') + '" data-rate="' + s + '">' + (s === 1 ? '正常' : s + 'x') + '</div>'; });
                 else if (t === 'skip') {
