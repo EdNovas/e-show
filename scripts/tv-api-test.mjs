@@ -797,7 +797,7 @@ await (async () => {
         // 没开 video(别的地方调 testLines):照旧只测清单
         const e3 = makeEnv({ ls: { donggua_site_health2: e.store.donggua_site_health2 } });
         await e3.api.testLines(e3.P.workFromGroup({ name: 'T', sources: ['a', 'b'].map(mkS) })).done;
-        ok(!e3.requests.length, '默认不测视频(只有详情页开)');
+        ok(!e3.requests.filter(q => q.url.indexOf('/api/seg-speed') !== 0).length && e3.requests.filter(q => q.url === '/api/seg-speed').length <= 1, '默认不测视频(只有详情页开);只拉一次同地区的视频测速');
     }
     // 量得准:快线路首字节后不满 50ms 不下结论(旧版 128KB 一到就停、按含首字节等待算 → 越快的线路量出来越慢、被记成视频慢);
     //   EXT-X-BYTERANGE(整部一个文件)码率按这一段的长度算,不按整个文件的大小(封顶 1500 → 1MB/s 也算慢)
@@ -897,7 +897,7 @@ await (async () => {
             const bgr = e.api.segBackground([mkL('a'), mkL('b')], { gate: () => { gateCalls++; return false; }, keep: () => true, onLine() { } });
             await new Promise(r => setTimeout(r, 1300));
             bgr.stop();
-            ok(gateCalls > 0 && !e.requests.length, '电视:播放器说不行(没放稳 / 在拉分片 / 缓冲不够)就一个请求都不发');
+            ok(gateCalls > 0 && !e.requests.filter(q => q.url.indexOf('/api/seg-speed') !== 0).length, '电视:播放器说不行(没放稳 / 在拉分片 / 缓冲不够)就一个探测请求都不发(只拉同地区的视频测速)');
         }
         {
             // 清单打不开(404 / 域名不存在):标「视频测不通」(灰),不写缓存、不标慢;换线路面板(applySeg)时清掉
