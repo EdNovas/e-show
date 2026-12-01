@@ -267,7 +267,7 @@
         }
 
         // ---------- 自动选最快(我的 → 设置里开;网页版「刷新线路」旁的同一个开关,随账号走) ----------
-        //   开着时:前 6 条测通的线路测完视频,换到最快的;测完前按了播放,先记下,测完(最多 15 秒)换好再播。
+        //   开着时:按视频速度挑(1 小时内测过的直接用;可能更快的线路测完视频,最多 6 条),换到挑出来的那条;挑完前按了播放,先记下,挑完(最多 15 秒)换好再播。
         //   继续观看接着上次那条、用户自己挑了线路:不管
         function onFastest() {
             if (dead || fastDone) return;
@@ -344,7 +344,7 @@
             // 测速(和网页版共用测速缓存);没用过的片子测完换到最好的线路
             var picked = fromHistory;
             //   清单测完再拉几条线路的一小段视频(清单在国内、视频在国外的线路晚高峰会卡);开播 / 离开详情页就停
-            //   开了「自动选最快」(继续观看接着上次那条时不管):前 6 条都测视频,测完换到最快的(onFastest)
+            //   开了「自动选最快」(继续观看接着上次那条时不管):按视频速度挑,可能更快的线路都测视频(最多 6 条),挑好换过去(onFastest)
             var fastest = !fromHistory && !!(TV.api.autoFastest && TV.api.autoFastest());
             fastDone = !fastest;
             tester = TV.api.testLines(work, function () {
@@ -361,10 +361,11 @@
                 params.autoplay = false;   // 只开一次:从播放器返回到这一页不再自动开播
                 if (fromHistory || fastest) playResume();
                 else (function waitPick() {
-                    // 起播线路定下来再开播:选中的是本机测通(直连 / 代理)的快线(<600ms)就走;否则等到 3.5 秒自动挑线结束
+                    // 起播线路定下来再开播:选中的是本机测通(直连 / 代理)的快线(清单 <600ms,或 1 小时内测过视频、够快 ≥码率×3.4)就走;
+                    //   否则等到 3.5 秒自动挑线结束
                     if (dead || !autoGo) return;   // 等的时候用户自己按了播放:已经开播了
                     var l = work.lines[lineIdx];
-                    if (picked || (l && (l.test === 'direct' || l.test === 'proxy') && l.latency < 600 && TV.api.bestLine(work) === lineIdx)) { playResume(); return; }
+                    if (picked || (l && (l.test === 'direct' || l.test === 'proxy') && (l.latency < 600 || TV.api.segFull(l)) && TV.api.bestLine(work) === lineIdx)) { playResume(); return; }
                     setTimeout(waitPick, 200);
                 })();
             }

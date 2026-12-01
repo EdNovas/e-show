@@ -42,7 +42,7 @@ function extractMember(name) {
 const cStart = HTML.indexOf('const SRC_TIER_RANK = {'), cEnd = HTML.indexOf('const EARLY_SETTLE_MS = 1200;');
 const consts = HTML.slice(cStart, cEnd + 'const EARLY_SETTLE_MS = 1200;'.length);
 const methods = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_clipNativeSet', '_srcUnreach', '_kzWorkerOk', 'srcGroupOf', '_srcAdBad', 'srcTierRank', '_srcResRankOf', 'srcResRank', 'srcResLabel', 'srcTierLabel', 'srcTitle', '_resTagOf', '_srcResMemo', '_srcRealRes', '_srcResLieLow', '_srcResOf', '_srcSetRes', '_srcNoteRes',
-    '_srcReachClass', '_pickPreferred', '_autoPick', '_earlyPick', '_srcLogTag', '_failoverNext', '_isKzSource', '_srcLenId', '_srcLenPub', '_srcLenDem', 'srcLongSec', 'srcLenNote',
+    '_srcReachClass', '_pickPreferred', '_segSp', '_segFull', '_srcBetter', '_autoPick', '_autoPickIn', '_earlyPick', '_srcLogTag', '_failoverNext', '_isKzSource', '_srcLenId', '_srcLenPub', '_srcLenDem', 'srcLongSec', 'srcLenNote',
     'srcHdLocked', '_srcHdPrune', '_hdGuardTick', '_hdMasterChild', 'pickSourceManual', '_srcResSniffPlay'];
 const computed = ['playableSources', 'sourceGroups', 'availableSources', 'fastSources', 'slowSources'];
 let objSrc = '{\n';
@@ -289,7 +289,7 @@ console.log('③ 接线');
     const sn = extractMember('_srcResSniffPlay').body;
     ok(sn.indexOf('this._hdGuardTick(v, s)') > 0 && sn.indexOf('this._hdGuardTick(v, s)') < sn.indexOf('t < 120'), '_srcResSniffPlay 开头(不等 2 分钟)先跑 _hdGuardTick');
     ok(/this\.srcHdLocked\(bestSource\)/.test(HTML), '历史回放:上次那条是 2K/4K 时不直接恢复');
-    for (const n of ['_pickPreferred', '_autoPick', '_earlyPick', '_failoverNext', 'pickSourceManual']) {
+    for (const n of ['_pickPreferred', '_autoPickIn', '_earlyPick', '_failoverNext', 'pickSourceManual']) {
         const b = extractMember(n).body;
         const at = b.search(/srcHdLocked|_srcHdPrune/), g = b.indexOf('this.dgAnon');
         ok(at > 0 && g > 0 && g < at, n + ':新逻辑先看 this.dgAnon(登录用户、没有 dgAnon 的老测试桩都不受影响)');
