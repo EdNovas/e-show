@@ -1,0 +1,101 @@
+#!/usr/bin/env node
+// 卡顿换线回归(离线、零网络):
+//   node scripts/stall-switch-test.mjs
+//  ① <dg-stall-core>(网页)在沙箱里跑判定表:卡满 15 秒 / 2 分钟卡 3 次 → 换;小抖动、隔太开、拖动后、暂停、后台、断网、前面有缓冲、起播 8 秒内 → 不换
+//  ② 分片速度:fragRate / fragSlow / fragMid
+//  ③ 和电视版 public/tv/play.js stallStep 同一套规则:同一批场景两边结果逐条相同(改一处两处同步)
+//  ④ 接线:switchSource 起看门狗、hls FRAG_LOADED 挂 _stallFrag、换线前存进度、最多换 2 次、候选不含视频慢 / 没这一集的
+// 改卡顿判定、hls 配置、换源逻辑后必跑。
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const HTML = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8').split('\r\n').join('\n');
+const PLAY = fs.readFileSync(path.join(ROOT, 'public/tv/play.js'), 'utf8');
+let pass = 0, fail = 0;
+const ok = (c, msg, extra) => { if (c) pass++; else { fail++; console.log('  ✗ ' + msg + (extra === undefined ? '' : '  ->  ' + JSON.stringify(extra))); } };
+const eq = (a, b, msg) => ok(JSON.stringify(a) === JSON.stringify(b), msg, { got: a, want: b });
+
+const coreM = /\/\/ <dg-stall-core>\n([\s\S]*?)\n\s*\/\/ <\/dg-stall-core>/.exec(HTML);
+if (!coreM) { console.log('✗ index.html 里找不到 <dg-stall-core> 段'); process.exit(1); }
+const W = vm.runInNewContext(coreM[1] + '\n;DgStall;', { Math, Number, JSON });
+// 电视版:play.js 在最小沙箱里跑,取 _pure
+const tvBox = { TV: { each(a, f) { for (let i = 0; i < (a ? a.length : 0); i++) f(a[i], i); }, log() { }, api: {} }, window: {}, document: {}, navigator: {}, location: { href: 'https://x/tv/', hostname: 'x', protocol: 'https:' }, setTimeout, clearTimeout, setInterval, clearInterval, console };
+tvBox.window = tvBox;
+vm.runInNewContext(PLAY, tvBox, { filename: 'play.js' });
+const T = tvBox.TV.play._pure;
+
+// 每 500ms 一拍;segs = [[持续 ms, { moving, ahead, paused, hidden, offline, jump, seeking }]]
+const sim = (core, segs, start = 60000) => {
+    const st = core.stallNew(); let n = 0, t = 50, out = null;
+    for (const [ms, s] of segs) {
+        for (let k = 0; k < ms; k += 500) {
+            n += 500;
+            if (s.jump && k === 0) t += s.jump; else if (s.moving) t += 0.5;
+            const d = core.stallStep(st, { now: n, t, paused: !!s.paused, seeking: !!(s.seeking && (k === 0 || s.stuck)), ended: false, rate: 1, hidden: !!s.hidden, offline: !!s.offline, ahead: s.ahead == null ? (s.moving ? 20 : 0) : s.ahead, sinceStart: start + n });
+            if (d && !out) out = d + '@' + n;
+        }
+    }
+    return out;
+};
+const play = ms => [ms, { moving: true }], stall = ms => [ms, {}];
+const CASES = [
+    ['卡不到 15 秒:不换', [play(5000), stall(15000)], null],
+    ['一次卡满 15 秒 → long', [play(5000), stall(15500)], 'long'],
+    ['2 分钟里卡 3 次(每次 ≥2 秒)→ often', [play(5000), stall(2500), play(5000), stall(2500), play(5000), stall(2500)], 'often'],
+    ['每次不到 2 秒的小抖动不算', [play(5000), stall(1500), play(5000), stall(1500), play(5000), stall(1500), play(5000), stall(1500)], null],
+    ['隔得太开(2 分钟窗口外)不算', [play(5000), stall(2500), play(65000), stall(2500), play(60000), stall(2500)], null],
+    ['拖动 / 跳广告后 4 秒内的缓冲不算', [play(5000), [500, { jump: 60, seeking: true }], stall(3500), play(5000), stall(2500), play(5000), stall(2500)], null],
+    ['跳过去以后真卡了:4 秒后开始算', [play(5000), [500, { jump: 60 }], stall(20000)], 'long'],
+    ['慢线路上拖过去一直等数据(seeking 一直挂着):宽限 4 秒后照样算卡', [play(5000), [20000, { jump: 300, seeking: true, stuck: true }]], 'long'],
+    ['拖动 2 秒就接上了:不算', [play(5000), [2000, { jump: 300, seeking: true, stuck: true }], play(20000)], null],
+    ['暂停不算', [play(5000), [20000, { paused: true }]], null],
+    ['页面在后台不算', [play(5000), [20000, { hidden: true }]], null],
+    ['断网不算(换线没用)', [play(5000), [20000, { offline: true }]], null],
+    ['前面还有缓冲(画面停是别的原因)不算', [play(5000), [20000, { ahead: 5 }]], null],
+];
+
+console.log('① 网页 <dg-stall-core> 判定表');
+for (const [name, segs, want] of CASES) { const got = sim(W, segs); eq(got && got.split('@')[0], want, name); }
+eq(sim(W, [stall(20000)], 0), null, '起播 8 秒内不算(从第 8 秒起才开始数)');
+eq(sim(W, [stall(24000)], 0) && sim(W, [stall(24000)], 0).split('@')[0], 'long', '起播就卡:第 8 秒起数满 15 秒 → long');
+ok(W.STALL.MAX_SW === 2 && W.STALL.POLL === 500, '最多换 2 次、0.5 秒一拍');
+{
+    const v = { currentTime: 10, buffered: { length: 2, start: i => [0, 12][i], end: i => [10.4, 40][i] } };
+    eq(+W.bufAhead(v).toFixed(2), 0.4, 'bufAhead:当前段里还剩多少');
+    v.currentTime = 11; eq(W.bufAhead(v), 0, 'bufAhead:不在任何段里 = 0');
+}
+
+console.log('② 分片速度');
+eq(W.fragRate({ loaded: 1048576, loading: { start: 0, first: 200, end: 4200 } }, 4), { kbps: 256, need: 256 }, 'fragRate:首字节之后的速度 + 这片码率(KB/s)');
+eq(W.fragRate({ loaded: 1048576, loading: { start: 100, first: 0, end: 4100 } }, 4), { kbps: 256, need: 256 }, 'fragRate:没有首字节时间按开始算');
+eq(W.fragRate({ loaded: 1048576, loading: { start: 0, first: 200, end: 210 } }, 4).kbps, 99999, 'fragRate:一下子全到 = 很快');
+eq(W.fragRate({ loaded: 1000, loading: { start: 0, first: 1, end: 2 } }, 4), null, 'fragRate:太小的片不算');
+eq(W.fragRate({ loaded: 1048576, loading: { start: 0, first: 1, end: 900 } }, 0.5), null, 'fragRate:太短的片不算');
+const sl = { kbps: 100, need: 250 }, fa = { kbps: 900, need: 250 };
+ok(W.fragSlow([fa, sl, sl, sl]) && !W.fragSlow([sl, fa, sl]) && !W.fragSlow([sl, sl]), 'fragSlow:最近 3 片都跟不上码率才算');
+eq(W.fragMid([{ kbps: 50, need: 200 }, { kbps: 400, need: 260 }, { kbps: 120, need: 240 }]), { kbps: 120, need: 240 }, 'fragMid:最近 3 片取中位');
+
+console.log('③ 和电视版同一套规则');
+ok(JSON.stringify(W.STALL) === JSON.stringify(T.STALL), '阈值相同', { web: W.STALL, tv: T.STALL });
+for (const [name, segs] of CASES) eq(sim(T, segs), sim(W, segs), '电视版同结果:' + name);
+eq(sim(T, [stall(24000)], 0), sim(W, [stall(24000)], 0), '电视版同结果:起播就卡');
+eq(T.fragRate({ loaded: 1048576, loading: { start: 0, first: 200, end: 4200 } }, 4), W.fragRate({ loaded: 1048576, loading: { start: 0, first: 200, end: 4200 } }, 4), '电视版 fragRate 同结果');
+ok(T.fragSlow([fa, sl, sl, sl]) === W.fragSlow([fa, sl, sl, sl]) && T.fragSlow([sl, fa, sl]) === W.fragSlow([sl, fa, sl]), '电视版 fragSlow 同结果');
+
+console.log('④ 接线');
+const m = (name) => { const i = HTML.indexOf('                ' + name + '('); if (i < 0) return ''; const j = HTML.indexOf('\n                },', i); return HTML.slice(i, j); };
+const sw = m('async switchSource'), tick = m('_stallTick'), fragFn = m('_stallFrag'), swFn = m('_stallSwitch');
+ok(/this\._stallEnsure\(\)/.test(sw), 'switchSource 时确保看门狗起着');
+ok(/Hls\.Events\.FRAG_LOADED\) h\.on\(Hls\.Events\.FRAG_LOADED, \(evt, d\) => \{ try \{ this\._stallFrag\(h, d\)/.test(HTML), 'hls FRAG_LOADED 挂 _stallFrag(在 _attachHlsErrorHook 里,每个 hls 实例都挂)');
+ok(/_liveActive/.test(tick) && /_offlineCtx/.test(tick) && /_isCasting\(\)/.test(tick) && /isAutoRetrying/.test(tick) && /_proxyRetrying/.test(tick) && /_activePlaySeq !== _navSeq/.test(tick), '直播 / 离线缓存 / 投屏 / 正在换源或分诊 / 旧导航:不管');
+ok(/dp\.plugins\.hls !== h/.test(fragFn) && /levels\.length > 1/.test(fragFn) && /fr\.length === 3/.test(fragFn), '_stallFrag:只认当前 hls;多档画质不按分片速度换;第 3 片时记一次速度');
+ok(/STALL\.MAX_SW/.test(swFn) && /!s\._slow/.test(swFn) && /_sourceHasEpisode\(s, epName\) !== false/.test(swFn) && /_failNav !== nav/.test(swFn) && /'direct' \|\| s\._testType === 'proxy'/.test(swFn), '_stallSwitch:最多 2 次;候选是本机测通、不慢、有这一集、这次没放失败过的');
+ok(/_saveProgressOnUnload\(\)/.test(swFn) && swFn.indexOf('_saveProgressOnUnload') < swFn.indexOf('this.switchSource(next)'), '换线前先存进度(换过去从这里接着放)');
+ok(/_segSet\(cur\.site_key/.test(swFn), '换走的线路记成视频慢(1 小时)');
+ok(/太卡了,换到/.test(swFn), '提示「太卡了,换到…」');
+
+console.log('\n' + (fail ? `FAILED: ${pass} passed, ${fail} failed` : `ALL PASSED: ${pass} passed, 0 failed`));
+process.exit(fail ? 1 : 0);

@@ -1754,6 +1754,13 @@
     P.segGet = segGet;
     P.segSet = segSet;
     P.applySeg = applySeg;
+    // 播放器实际拉分片的速度(play.js FRAG_LOADED / 卡顿换线时):记进视频测速缓存,下次选线不用另测
+    api.noteSpeed = function (line, r) {
+        if (!line || !line.key || line.kz || !r || typeof r.kbps !== 'number') return;
+        var x = { kbps: Math.round(r.kbps), need: Math.round(r.need || SEG_NEED) };
+        segSet(line.key, x);
+        applySeg(line, x);
+    };
     // 媒体清单中间那一片 + 它的时长
     function midSeg(text, base) {
         var rows = String(text || '').split('\n'), segs = [], dur = 0;
