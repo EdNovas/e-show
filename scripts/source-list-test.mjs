@@ -660,5 +660,87 @@ console.log('[5b] 真实分辨率(4K/2K/1080P/720P/标清)');
     eq(vm.srcResLabel(plain), '标清', '没标 resLie 的站照旧信清单(真是 1080x608 的就是标清)');
 }
 
+console.log('[11] 补齐线路 _srcFill(别的词顺带搜出来的卡 / 没搜全就开了 / 继续观看的旧快照)');
+{
+    const fnStart = html.indexOf('function splitSameNameWorks(');
+    const split = new Function('SRC_TIER_RANK', html.slice(fnStart, matchBrace(html, html.indexOf('{', fnStart)) + 1) + '\nreturn splitSameNameWorks;')({ clean: 0, noburn: 1, insert: 2, unknown: 3, ads: 4 });
+    const fill = extractMember('_srcFill');
+    const esList = [];
+    class FakeES {
+        constructor(url) { this.url = url; this.ls = {}; this.closed = false; esList.push(this); }
+        addEventListener(n, f) { (this.ls[n] = this.ls[n] || []).push(f); }
+        close() { this.closed = true; }
+        send(items) { if (this.onmessage) this.onmessage({ data: JSON.stringify(items) }); }
+        done() { (this.ls.done || []).forEach(f => f({})); }
+    }
+    const env = new Function('splitSameNameWorks', 'EventSource', 'console', 'setTimeout',
+        'let _navSeq = 1; const o = { _srcFill(' + fill.params + ') ' + fill.body + ' }; return { o, setNav(v) { _navSeq = v; } };')(split, FakeES, { log() { } }, () => 0);
+    const eps = (k, n) => Array.from({ length: n }, (_, i) => '第' + (i + 1) + '集$https://' + k + '.example/' + (i + 1) + '.m3u8').join('#');
+    const it = (k, vid, o) => Object.assign({ site_key: k, site_name: k.toUpperCase(), vod_id: vid, vod_name: '大秦赋', vod_year: '2020', type_name: '国产剧', vod_play_url: eps(k, 78) }, o || {});
+    const mkApp = (srcs) => {
+        const g = { name: '大秦赋', sources: srcs.map(x => Object.assign({}, x, { latency: 300, _testType: 'proxy' })) };
+        const app = Object.assign(Object.create(env.o), { currentGroup: g, tested: [], live: 0, maxLive: 0, hold: false, _isKzSource: x => /^kz_/.test(x.site_key) });
+        app._srcTestOne = function (src) { this.tested.push(src.site_key); this.live++; this.maxLive = Math.max(this.maxLive, this.live); const done = () => { this.live--; src.latency = 200; }; if (this.hold) return new Promise(r => { (this.waits = this.waits || []).push(() => { done(); r(); }); }); done(); return Promise.resolve(); };
+        return app;
+    };
+    {
+        const app = mkApp([it('bfzy', 6544), it('lzi', 6881)]);
+        const before = app.currentGroup.sources.slice();
+        app._srcFill('card');
+        const es = esList[esList.length - 1];
+        ok(/\/api\/search\?wd=%E5%A4%A7%E7%A7%A6%E8%B5%8B&stream=true/.test(es.url), '按卡片自己的片名流式搜(不是搜索框里的词)');
+        es.send([it('ffzy', 1), it('wsyzy', 2), Object.assign(it('x', 9), { vod_name: '庆余年' }), it('rycj', 3)]);
+        const keys = app.currentGroup.sources.map(x => x.site_key);
+        eq(keys.join(','), 'bfzy,lzi,ffzy,wsyzy,rycj', '同名同一部缺的站追加在后面;别的片名(庆余年)不进');
+        ok(before.every((x, i) => app.currentGroup.sources[i] === x && x.latency === 300), '已有线路(含在播的)一条不动');
+        eq(app.tested.join(','), 'ffzy,wsyzy,rycj', '只测新加的');
+        ok(app.currentGroup.sources.slice(2).every(x => x.latency === 200 && x._useProxy === false), '新加的测完就有结果(测之前标「测速中」不显示)');
+        const old = (k, i) => Object.assign(it(k, 100 + i), { vod_year: '2009', vod_play_url: eps(k, 40) });
+        // mdzy 同时有两部(2020 / 78 集、2009 / 40 集)= 拆作品的证据:2009 那部(mdzy 的旧版 + o1 / o2)是另一张卡
+        es.send([Object.assign(it('ffzy', 77)), it('mdzy', 4), old('mdzy', 9), old('o1', 1), old('o2', 2), it('kz_qx', 6)]);
+        eq(app.currentGroup.sources.map(x => x.site_key).join(','), 'bfzy,lzi,ffzy,wsyzy,rycj,mdzy', '下一批再并:已有的站不重复加;另一部同名作品(2009 年、40 集)不并进来;番剧规则源不并');
+        ok(app.currentGroup.sources.find(x => x.site_key === 'mdzy').vod_year === '2020', '同一个站两部都有:并进来的是同一部(2020)那条');
+        const card = split(app.currentGroup.sources.concat([old('o4', 4)])).find(w => w.items.some(x => x.site_key === 'bfzy'));
+        ok(card && card.items.some(x => x.site_key === 'o4'), '(只有一个站的不同版本,搜索页本来也放在同一张卡里 —— 补齐和搜索页一致)');
+        es.done();
+        ok(es.closed, '搜完就关');
+    }
+    {
+        const app = mkApp([it('bfzy', 6544), it('lzi', 6881)]);
+        app._srcFill('card');
+        const es = esList[esList.length - 1];
+        env.setNav(2);
+        es.send([it('ffzy', 1)]);
+        env.setNav(1);
+        ok(app.currentGroup.sources.length === 2 && es.closed, '换剧了:不并、关掉搜索');
+        const app2 = mkApp([it('bfzy', 6544)]);
+        app2._srcFill('card');
+        const es2 = esList[esList.length - 1];
+        app2.currentGroup.sources = [it('bfzy', 6544), it('ffzy', 1), it('wsyzy', 2)];
+        es2.send([it('rycj', 3)]);
+        ok(app2.currentGroup.sources.length === 3 && es2.closed, '刷新线路换了整个列表(它自己是全的):这边作罢');
+    }
+    {
+        const app = mkApp([it('bfzy', 6544)]);
+        app.hold = true;
+        app._srcFill('history');
+        const es = esList[esList.length - 1];
+        es.send(['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((k, i) => it('s' + k, i + 1)));
+        ok(app.tested.length === 4 && app.maxLive === 4, '新加的一次最多测 4 条', app.tested);
+        while (app.waits && app.waits.length) app.waits.shift()();
+        await new Promise(r => setTimeout(r, 0));
+        while (app.waits && app.waits.length) app.waits.shift()();
+        await new Promise(r => setTimeout(r, 0));
+        ok(app.tested.length === 7 && app.maxLive === 4, '一条测完补下一条,全部测完', app.tested);
+    }
+    {
+        const od = extractMember('openDetail').body, ph = extractMember('playFromHistory').body;
+        ok(/const fillWanted = !!\(group && group\.name && !group\._isLive && !group\._offlineCtx &&\s*\(String\(group\.name\)\.trim\(\) !== String\(this\.keyword \|\| ''\)\.trim\(\) \|\| this\._evtSource\)\)/.test(od) &&
+            od.indexOf('const fillWanted') < od.indexOf('this._cancelDeepLink(true)'), 'openDetail:卡片名和搜索词不一样、或搜索还没到齐 → 要补齐(在作废深链之前判)');
+        ok(/if \(fillWanted\) this\._srcFill\('card'\);/.test(od) && od.indexOf("this._srcFill('card')") > od.indexOf("this.currentGroup.sources.forEach(s => { s.latency = '...'; });"), 'openDetail:换成新线路对象、套完缓存以后才开始补齐');
+        ok(/跳过重测'\);\s*\/\/[^\n]*\n\s*this\._srcFill\('history'\);/.test(ph), '继续观看:快照 24 小时内不重测时,按片名补齐缺的线路');
+    }
+}
+
 console.log('\n' + (fail ? 'FAILED' : 'ALL PASSED') + ': ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
