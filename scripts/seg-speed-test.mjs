@@ -179,31 +179,19 @@ try {
     ok(up, '服务器起来了');
     let g = await get({});
     ok(g.status === 200 && g.cc === 'no-store' && g.j && g.j.country === 'XX' && g.j.ttl === 3600 && g.j.minReporters === 2 && same(g.j.sites, {}), '本机直连 → XX、ttl 3600、minReporters 2、空表、no-store(有登录墙也不用令牌)', g);
-    // 两个日本用户经 CF 上报
+    // main 不按国家分(没有 v2b 那套按「这一跳是谁」认 IP 的逻辑,认不出 CF-IPCountry 真假;SEG_SPEED_TRUST_CF=1 才分):
+    //   带什么国家头都进同一个池子(XX)
     let r = await report(viaCF('203.0.113.1', 'JP'), { items: [{ k: 'example1', kbps: 1000, need: 200, src: 'probe' }, { k: 'nosuch', kbps: 5000 }, { k: 'example2', kbps: 'fast' }] });
     ok(r.status === 204 && r.headers.get('cache-control') === 'no-store', '上报 → 204 + no-store', r.status);
     g = await get(viaCF('198.51.100.50', 'JP'));
-    ok(g.j && g.j.country === 'JP' && same(g.j.sites, {}), '只有 1 个上报者 → 日本还看不到', g.j);
+    ok(g.j && g.j.country === 'XX' && same(g.j.sites, {}), 'main 不按国家分:带 JP 头也是 XX;只有 1 个上报者 → 还看不到', g.j);
     r = await report(viaCF('203.0.113.2', 'JP'), { items: [{ k: 'example1', kbps: 3000, need: 300, src: 'play' }] }, 'text/plain;charset=UTF-8');
     ok(r.status === 204, 'sendBeacon 那种 text/plain 也收');
-    g = await get(viaCF('198.51.100.50', 'JP'));
-    ok(g.j && same(g.j.sites, { example1: { kbps: 1000, need: 300, n: 2 } }), '2 个不同 IP → 日本看到 example1(速度偏低那票、码率偏高那票);站点表里没有的 nosuch、kbps 不是数字的 example2 没进来', g.j);
-    r = await report(viaCF('203.0.113.1', 'JP'), { items: [{ k: 'example1', kbps: 2000, need: 200 }] });
-    g = await get(viaCF('198.51.100.50', 'jp'));
-    ok(g.j && g.j.country === 'JP' && same(g.j.sites, { example1: { kbps: 2000, need: 300, n: 2 } }), '同一 IP 再报 → 盖掉自己上次的,还是 2 票;小写国家头也认', g.j);
     g = await get(viaCF('198.51.100.50', 'US'));
-    ok(g.j && g.j.country === 'US' && same(g.j.sites, {}), '美国看不到日本的', g.j);
-    g = await get(viaCF('198.51.100.50', 'T1'));
-    ok(g.j && g.j.country === 'XX', 'Tor(T1)→ XX', g.j);
-    // 绕过 CF 直连源站带假国家头:不认,进 XX
-    g = await get(direct('203.0.113.9', 'JP'));
-    ok(g.j && g.j.country === 'XX' && same(g.j.sites, {}), '直连源站带假 CF-IPCountry: JP → 当 XX,看不到日本的', g.j);
-    await report(direct('203.0.113.10', 'JP'), { items: [{ k: 'example2', kbps: 800 }] });
-    await report(direct('203.0.113.11', 'JP'), { items: [{ k: 'example2', kbps: 900 }] });
-    g = await get(viaCF('198.51.100.50', 'JP'));
-    ok(g.j && !g.j.sites.example2, '直连冒充日本的上报进不了日本', g.j);
+    ok(g.j && g.j.country === 'XX' && same(g.j.sites, { example1: { kbps: 1000, need: 300, n: 2 } }), '2 个不同 IP → 看到 example1(速度偏低那票、码率偏高那票);站点表里没有的 nosuch、kbps 不是数字的 example2 没进来;带 US 头也是同一个池子', g.j);
+    r = await report(viaCF('203.0.113.1', 'JP'), { items: [{ k: 'example1', kbps: 2000, need: 200 }] });
     g = await get(direct('203.0.113.12'));
-    ok(g.j && g.j.country === 'XX' && same(g.j.sites, { example2: { kbps: 800, need: 250, n: 2 } }), '直连的进 XX(本机开发照样能用)', g.j);
+    ok(g.j && g.j.country === 'XX' && same(g.j.sites, { example1: { kbps: 2000, need: 300, n: 2 } }), '同一 IP 再报 → 盖掉自己上次的,还是 2 票', g.j);
     // 垃圾 body
     const before = JSON.stringify((await get(viaCF('198.51.100.50', 'JP'))).j);
     const junk = [
@@ -224,7 +212,8 @@ try {
     ok(r.status === 204, '第 21 次上报 → 还是 204(不报错)', r.status);
     await report(viaCF('203.0.113.41', 'DE'), { items: [{ k: 'example1', kbps: 400 }, { k: 'example2', kbps: 400 }] });
     g = await get(viaCF('198.51.100.51', 'DE'));
-    ok(g.j && g.j.sites.example1 && g.j.sites.example1.n === 2 && g.j.sites.example1.kbps === 119 && !g.j.sites.example2, '第 21 次上报没记(example2 只有 1 票);前 20 次的最后一次算数', g.j);
+    // main 一个池子:example1 前面已有 203.0.113.1 / .2 两票,加上 .40 / .41 一共 4 票
+    ok(g.j && g.j.sites.example1 && g.j.sites.example1.n === 4 && !g.j.sites.example2, '第 21 次上报没记(example2 只有 1 票);前 20 次照样算一票', g.j);
     // 读限次:每 IP 每分钟 120 次,超了 429 + no-store
     let last = null;
     for (let i = 0; i < 121; i++) last = await fetch(B + '/api/seg-speed', { headers: viaCF('203.0.113.60', 'JP') });

@@ -918,14 +918,13 @@ await (async () => {
     // 自动选最快是会员功能;没开时先用上次手动选的线路;开着时换集换到更快的线路(和网页版同一套)
     {
         const mkL2 = (key, o) => Object.assign({ key, name: key.toUpperCase(), vodId: '1', test: 'direct', latency: 200, raw: { site_profile: { tier: 'clean' } } }, o || {});
+        // main 没有开放访问(没有访客,isGuest 恒 false):自动选最快人人可用
         const g = makeEnv({ ls: { tv_open_access: '1', donggua_auto_fastest: 'true' } });
-        ok(g.api.autoFastest() === false, '开放访问没登录(访客):以前本机开过自动选最快也不生效');
-        g.api.setAutoFastest(true);
-        ok(g.store.donggua_auto_fastest === 'true' && g.api.autoFastest() === false, '访客点开关:不写设置、仍然关着');
+        ok(g.api.autoFastest() === true, 'main 没有访客:开放访问标记不影响自动选最快');
         const m = makeEnv({ ls: { donggua_auto_fastest: 'true' } });
-        ok(m.api.autoFastest() === true, '会员(非开放访问站 / 登录了):照旧生效');
+        ok(m.api.autoFastest() === true, '开着就生效');
         const MINE = fs.readFileSync(path.join(ROOT, 'public/tv/mine.js'), 'utf8');
-        ok(MINE.includes("去广告、跳过片头、自动选最快线路:登录后开启") && MINE.indexOf("data-a=\"fast\"") > MINE.indexOf("} else {"), '电视「我的」:访客只看到登录福利,开关只给会员');
+        ok(MINE.includes('data-a="fast"'), '电视「我的」:自动选最快开关人人都有');
 
         const e = makeEnv();
         const w = { lines: [mkL2('a', { latency: 100 }), mkL2('b', { latency: 400 }), mkL2('c', { latency: 300, test: 'server' })] };
