@@ -462,7 +462,8 @@
         var ld = stats && stats.loading, bytes = stats && (stats.loaded || stats.total);
         if (!ld || !(bytes > 50 * 1024) || !(dur >= 1) || !(ld.end > 0)) return null;
         var first = ld.first > 0 ? ld.first : ld.start, ms = ld.end - first;
-        return { kbps: Math.round(ms < 30 ? 99999 : bytes / 1024 / (ms / 1000)), need: Math.round(bytes / 1024 / dur) };
+        var span = ms >= 30 ? ms : Math.max(ld.end - ld.start, 30);   // 首字节后一下子全到:改从发请求算(含首字节等待),给真数字
+        return { kbps: Math.round(bytes / 1024 / (span / 1000)), need: Math.round(bytes / 1024 / dur) };
     }
     // 最近 3 片都跟不上码率(×0.9 余量)
     function fragSlow(list) {
