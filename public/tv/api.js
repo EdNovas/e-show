@@ -45,6 +45,9 @@
     }
 
     function getJ(url, ms) { return TV.http(url, { timeout: ms || 10000 }); }
+    // main 没有开放访问(OPEN_ACCESS):没有访客,也没有 2K / 4K 会员门槛 —— 后台测速 / 自动选最快 / 手选线路里的判断都按「会员、不锁」走
+    function isGuest() { return false; }
+    function hdLocked() { return false; }
     function postJ(url, body, ms) { return TV.http(url, { method: 'POST', body: body || {}, timeout: ms || 10000 }); }
     // 并发池:同时最多 limit 个(老盒子连接数少、CPU 慢)。worker 返回 Promise;单个失败不影响其余
     function pool(items, limit, worker) {
@@ -1017,11 +1020,13 @@
     P.reachClass = reachClass;
     function tierRank(l, env) { return SRC_TIER_RANK[profileOf(l, env).tier]; }
     // 视频速度(和网页版 SEG_PICK / _segSp 同一套):实测下载速度 ÷ 这条线路的码率,封顶 SEG_PLENTY 倍(再快也算一样快);没测过 null。
-    //   和最快那条差 SEG_NEAR 以内(15%)算差不多快
-    var SEG_PLENTY = 4, SEG_NEAR = 0.85;
+    //   和最快那条差 SEG_NEAR 以内(15%)算差不多快。封顶 2.5 和测速提前下「快」结论的门槛同一把尺(见网页版 SEG_PICK)
+    var SEG_PLENTY = 2.5, SEG_NEAR = 0.85;
     function segSp(l) { var k = l && l.segKBps; return typeof k === 'number' ? Math.min(SEG_PLENTY, k / (l.segNeed || 250)) : null; }
-    // 视频测过、够快(≥ 码率 × 3.4):别的线路速度上赢不了它,只可能赢在分级 / 分辨率
-    function segFull(l) { var v = segSp(l); return v !== null && v >= SEG_PLENTY * SEG_NEAR; }
+    // 不封顶的速度倍数,没测过 0:都够快以后同档里比真实快慢
+    function segRaw(l) { var k = l && l.segKBps; return typeof k === 'number' ? k / (l.segNeed || 250) : 0; }
+    // 视频测过、够快(≥ 码率 × 2.45,也就是到了封顶):别的线路速度上赢不了它,只可能赢在分级 / 分辨率
+    function segFull(l) { var v = segSp(l); return v !== null && v >= SEG_PLENTY * 0.98; }
     function rankKey(l, env) { var p = profileOf(l, env); return [SRC_TIER_RANK[p.tier], Math.min(2, resRankOf(env && env.resOf ? env.resOf(l, p) : resOf(l, p)))]; }
     // a 的分级更好,或分级一样、分辨率更高(只比到 1080P)(和网页版 _srcBetter 同一条)
     function betterThan(a, b, env) { var x = rankKey(a, env), y = rankKey(b, env); return x[0] !== y[0] ? x[0] < y[0] : x[1] > y[1]; }
@@ -1045,21 +1050,28 @@
         var top = -1;
         TV.each(pool_, function (s) { var v = segSp(s); if (v !== null && v > top) top = v; });
         if (top >= 0) pool_ = pool_.filter(function (s) { var v = segSp(s); return v === null || v >= top * SEG_NEAR; });
-        var meta = pool_.map(function (s) { return rankKey(s, env); }), sp = pool_.map(segSp);
+        var meta = pool_.map(function (s) { return rankKey(s, env); }), sp = pool_.map(segSp), rc = pool_.map(function (s) { return reachClass(s, env); });
         var idx = pool_.map(function (s, i) { return i; });
+        // 测过的分三等:够快在前 → 没测过 → 测过但不够快(和网页版同一条)
+        function lv(i) { return sp[i] === null ? 1 : (segFull(pool_[i]) ? 0 : 2); }
         idx = ssort(idx, function (a, b) {
-            return (meta[a][0] - meta[b][0]) || (meta[b][1] - meta[a][1]) || ((sp[a] === null ? 1 : 0) - (sp[b] === null ? 1 : 0)) || ((sp[b] || 0) - (sp[a] || 0)) || (pool_[a].latency - pool_[b].latency);
+            return (meta[a][0] - meta[b][0]) || (meta[b][1] - meta[a][1]) || (rc[a] - rc[b]) || (lv(a) - lv(b)) || ((sp[b] || 0) - (sp[a] || 0)) ||
+                (segRaw(pool_[b]) - segRaw(pool_[a])) || (pool_[a].latency - pool_[b].latency);
         });
         return pool_[idx[0]];
     }
     P.pickPreferred = pickPreferred;
     // 「视频慢」(拉分片实测跟不上码率,见 segProbe)的先不挑:本机测通的(直连 / 代理)里有不慢的就挑它,全慢才照旧
-    function autoPickIn(lines, maxClass, maxLatency, env) {
+    //   merge01:自动选最快把直连和代理当一档比速度(和网页版 _autoPickIn 同一条)
+    function autoPickIn(lines, maxClass, maxLatency, env, merge01) {
         var lim = maxLatency || 9000;
         var list = (lines || []).filter(function (s) { return typeof s.latency === 'number' && s.latency < lim; });
+        var noNa = list.filter(function (s) { return !s.segNa; });   // 视频测不通的先不挑,全是这种才照旧
+        if (noNa.length) list = noNa;
+        function band(s) { var c = reachClass(s, env); return (merge01 && c === 1) ? 0 : c; }
         function by(arr, top) {
             for (var c = 0; c <= top; c++) {
-                var cands = arr.filter(function (s) { return reachClass(s, env) === c; });
+                var cands = arr.filter(function (s) { return band(s) === c; });
                 if (cands.length) return { pick: pickPreferred(cands, env), cands: cands, cls: c };
             }
             return null;
@@ -1123,10 +1135,21 @@
         TV.each(sorted, function (l) { work.lines.push(l); });
         return work.lines;
     };
+    // 上次手动选的线路(站;和网页版同一个键 donggua_pref_site,记 30 天):没开自动选最快时,这部剧有这个站、本机测得通 → 先用它
+    function prefKey() { try { var r = JSON.parse(localStorage.getItem('donggua_pref_site') || 'null'); return (r && r.k && now() - (r.ts || 0) < 30 * 86400e3) ? String(r.k) : ''; } catch (e) { return ''; } }
+    api.setPrefLine = function (l) { try { if (l && l.key && !l.kz) localStorage.setItem('donggua_pref_site', JSON.stringify({ k: String(l.key), ts: now() })); } catch (e) { } };
     api.bestLine = function (work, maxLatency) {
         var lines = (work && work.lines) || [];
         if (!lines.length) return -1;
+        var pk = api.autoFastest() ? '' : prefKey();
+        if (pk) {
+            for (var pi = 0; pi < lines.length; pi++) {
+                var pl = lines[pi];
+                if (pl && pl.key === pk && !pl.kz && (pl.test === 'direct' || pl.test === 'proxy') && typeof pl.latency === 'number' && pl.latency < 9000 && !pl.segNa) return pi;
+            }
+        }
         var pick = autoPick(lines, 2, maxLatency) || find(lines, function (l) { return typeof l.latency === 'number' && l.latency < 9000; }) || lines[0];
+
         return lines.indexOf(pick);
     };
 
@@ -1853,7 +1876,7 @@
                 done = true; clearInterval(tick);
                 try { x.onprogress = x.onload = x.onerror = null; x.abort(); } catch (e) { }
                 if (bg) bg.bytes += bl;
-                if (!ok) { resolve(null); return; }
+                if (!ok || !bl) { resolve(null); return; }   // 4 秒连首字节都没等到:量不出,没结论(不记成 0K/s、标红 1 小时;和网页版同一条)
                 var kbps;
                 if (bl < 32 * 1024) kbps = bl / 1024 / (Math.max(now() - t0, 1) / 1000);
                 else if (tl - t1 < 50) kbps = bl / 1024 / (Math.max(tl - t0, 50) / 1000);   // 一下子全到了:从发请求算起(含首字节等待),给真数字
@@ -1889,8 +1912,8 @@
     }
     // 一条线路:第一集的清单(要代理的走代理,主清单跟到码率最高的子清单)→ 中间一片 → 拉开头。分片和播放时同一条路(https 页上的 http 分片经 worker)。
     //   bg(播放时后台测,见 api.segBackground):不为它去问服务器要详情;轮到拉分片时先等 bg.go()(播放器没在拉、缓冲够),拉着时让着播放(segSlice)
+    //   继续观看(历史同步来的)线路没有选集地址:要一次详情(只拉站点接口,不拉 m3u8;后台一次一条)
     function segProbe(l, alive, bg) {
-        if (bg && !l.playUrl) return Promise.resolve(null);
         var p = l.playUrl ? Promise.resolve(l.playUrl) : detailOf(l).then(function (v) { return v ? String(v.vod_play_url || '') : ''; });
         return p.then(function (pu) {
             var ep = pickRoad(pu || '').split('#')[0].split('$'), u = ep.length > 1 ? ep[1] : ep[0];
@@ -1959,7 +1982,8 @@
     //   1 小时内测过的不重测(donggua_seg_speed,网页和电视共用);不知道片源地址的不测(不为测速去问服务器要详情);
     //   每个播放页最多 20MB、这个页面最多 40MB,省流量模式 / 2G 不测。测不出来的(网络错 / 4xx / 超时)什么都不标,不算慢。
     //   o.gate(warmOnly) / o.keep() / o.busy():播放器那边的判断(play.js session.bgGate / bgKeep / bgBusy);o.onLine(l):测出(或从缓存套上)一条。返回 { stop() }
-    var segBgUsed = 0;
+    //   流量:每次打开播放器最多 20MB、每小时最多 40MB(电视页一开就是一整晚,不能测两三部就再也不测)
+    var segBgUsed = 0, segBgUsedT = 0;
     function segBackground(lines, o) {
         var PP = (TV.play && TV.play._pure) || {}, K = PP.SEGBG || null, trust = PP.segBgTrust || function (r) { return !!r; };
         var dead = false, done = false, t0 = 0, warm = false, busy = false, nextT = 0, bytes = 0, tries = {}, fails = {}, later = {}, out = {}, ok = 0, bad = 0, timer = 0;
@@ -1974,10 +1998,10 @@
                 var l = lines[i], k = l && l.key;
                 if (!k || out['$' + k] || (o.skip && o.skip(l))) continue;
                 if (l.kz || l.kzMismatch || !(l.test === 'direct' || l.test === 'proxy') || !(typeof l.latency === 'number' && l.latency < 9000)) continue;
+                if (isGuest() && hdLocked(l)) { out['$' + k] = 1; continue; }   // 没登录看不了的 2K / 4K 不测
                 if (typeof l.segKBps === 'number') { out['$' + k] = 1; continue; }
                 var c = segGet(k);
                 if (c) { out['$' + k] = 1; applyAll(k, c); note(l); continue; }
-                if (!l.playUrl) { out['$' + k] = 1; continue; }
                 if (later['$' + k]) { if (!defer) defer = l; continue; }
                 return l;
             }
@@ -2004,7 +2028,7 @@
                 });
             };
             return segProbe(l, function () { return !dead; }, bg).then(function (r) {
-                bytes += bg.bytes; segBgUsed += bg.bytes;
+                bytes += bg.bytes; segBgUsed += bg.bytes; if (!segBgUsedT) segBgUsedT = now();
                 if (dead) return;
                 if (r && !trust(r)) { r = null; bg.yielded = true; }   // 播放器同时拉了不少、量出来偏低的「慢」:这回不算
                 if (r) { r = { kbps: r.kbps, need: r.need }; segSet(k, r); out['$' + k] = 1; ok++; applyAll(k, r); note(l); return; }
@@ -2028,9 +2052,15 @@
                 warm = true;
             }
             if (!o.gate()) return;
+            if (segBgUsedT && now() - segBgUsedT > 3600e3) { segBgUsed = 0; segBgUsedT = 0; }
             if (bytes >= K.NAV_BYTES || segBgUsed >= K.PAGE_BYTES) { finish('视频测速:后台测速到流量上限,不再测'); return; }
             var l = next();
-            if (!l) { finish((ok || bad) ? '视频测速:后台测完,测出 ' + ok + ' 条,没测出 ' + bad + ' 条' : ''); return; }
+            if (!l) {
+                // 详情页还在测延迟(播放器下面没销毁):还有没测完的线路可能变成直连 / 代理,先别收工,过几秒再看
+                if (find(lines, function (x) { return !!x && !x.kz && (!!x._pend || x.latency === '...'); })) { nextT = now() + 3000; return; }
+                finish((ok || bad) ? '视频测速:后台测完,测出 ' + ok + ' 条,没测出 ' + bad + ' 条' : '');
+                return;
+            }
             busy = true;
             var fin = function () { busy = false; nextT = now() + 300; };
             one(l).then(fin, fin);
@@ -2045,7 +2075,7 @@
     //   (速度封顶 4 倍,够快以后比的是分级)。best 自己没测过排第一。还在测延迟(l._pend)、可能比它好的线路 → pend(等它们测完,最多到开测满 4 秒)。
     //   测不了的(番剧源 / 服务器档 / 清单 ≥3 秒 / 这次测过没结论的 tried)不测,按现有的挑
     function segPlan(lines, tried, env) {
-        var r = autoPickIn(lines, 2, undefined, env);
+        var r = autoPickIn(lines, 2, undefined, env, true);
         if (!r || !r.pick) return { best: null, todo: [], pend: false };
         var best = r.pick;
         function can(l) {
@@ -2104,12 +2134,29 @@
             })();
         });
     }
+    // 换集时换到更快的线路(和网页版 _epFasterLine 同一条;只在开着自动选最快、这一部没手动选过线路时):现在这条实测 <码率 2 倍,
+    //   另一条有这一集、分级不比它差、本机测通、测过够快(≥2.45 倍)→ 返回它的下标,否则 -1
+    api.fasterLine = function (work, curIdx, epName) {
+        var lines = (work && work.lines) || [], cur = lines[curIdx];
+        if (!api.autoFastest() || !cur || cur.kz) return -1;
+        var v = segSp(cur);
+        if (v === null || v >= 2) return -1;
+        var cands = lines.filter(function (l) {
+            return l !== cur && l.key !== cur.key && !l.kz && !l.kzMismatch && !l.segNa && (l.test === 'direct' || l.test === 'proxy') && typeof l.latency === 'number' && l.latency < 3000 &&
+                segFull(l) && !hdLocked(l) && tierRank(l) <= tierRank(cur) &&
+                (!epName || (l.eps && l.eps.length ? api.matchEp(l, epName, -1) >= 0 : api.hasEp(l, epName) !== false));
+        });
+        var p = cands.length ? pickPreferred(cands) : null;
+        return p ? lines.indexOf(p) : -1;
+    };
     // 自动选最快测完以后挑哪条:就是现在的 bestLine(视频速度为主,见 pickPreferred)
     api.fastestLine = function (work) { return api.bestLine(work); };
     P.segPick = segPick;
     // 「自动选最快」开关(和网页版同一个键;登录了同步账号的随账号走:user_settings.autoFastest)
-    api.autoFastest = function () { try { return localStorage.getItem('donggua_auto_fastest') === 'true'; } catch (e) { return false; } };
+    //   会员功能(和网页版一样):开放访问没登录的(isGuest)一律当关着,以前本机开过的也不生效
+    api.autoFastest = function () { if (isGuest()) return false; try { return localStorage.getItem('donggua_auto_fastest') === 'true'; } catch (e) { return false; } };
     api.setAutoFastest = function (on) {
+        if (isGuest()) return;
         try { localStorage.setItem('donggua_auto_fastest', on ? 'true' : 'false'); } catch (e) { }
         if (isSync()) postJ('/api/settings/push', { token: token(), settings: { autoFastest: !!on } }, 10000).then(null, function () { });
     };

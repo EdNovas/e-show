@@ -281,7 +281,7 @@ console.log('① 移植的纯函数 ↔ index.html 原文');
     same(VIS.map(v => [P.catalog.visible(v, true), P.catalog.visible(v, false)]), VIS.map(v => [WebCat.visible(v, true), WebCat.visible(v, false)]), 'DgCatalog.visible 与网页版一致');
 
     // 选线 / 线路顺序:网页版的 _pickPreferred / _autoPick / availableSources 装进桩对象,和电视版跑同一批线路
-    const methods = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_srcUnreach', '_kzWorkerOk', '_srcAdBad', 'srcTierRank', '_srcResRankOf', '_resTagOf', '_srcResLieLow', '_srcResMemo', '_srcRealRes', '_srcResOf', '_srcReachClass', '_pickPreferred', '_segSp', '_segFull', '_srcBetter', '_autoPick', '_autoPickIn', '_segPlan', '_isKzSource'];
+    const methods = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_srcUnreach', '_kzWorkerOk', '_srcAdBad', 'srcTierRank', '_srcResRankOf', '_resTagOf', '_srcResLieLow', '_srcResMemo', '_srcRealRes', '_srcResOf', '_srcReachClass', '_pickPreferred', '_segSp', '_segRaw', '_segFull', '_srcBetter', '_autoPick', '_autoPickIn', '_segPlan', '_isKzSource'];
     let objSrc = '{\n' + methods.map(n => { const m = extractMember(n); return '  ' + n + '(' + m.params + ') ' + m.body; }).join(',\n');
     objSrc += ',\n' + ['playableSources', 'sourceGroups', 'availableSources'].map(n => '  get ' + n + '() ' + extractMember(n).body).join(',\n') + '\n}';
     const factory = new Function('stubs', 'window', 'localStorage', 'location', CONSTS + '\nlet _navSeq = 1;\nreturn Object.assign(' + objSrc + ', stubs);');
@@ -852,7 +852,7 @@ await (async () => {
             bgr.stop();
             const L = k => lines.find(l => l.key === k);
             ok(L('b').segKBps > 1000 && L('c').segKBps > 1000 && L('g').segKBps === 700, '电视后台测速:b(直连)/ c(代理)测出来,g 套上 1 小时内的缓存', lines.map(l => l.key + ':' + l.segKBps).join(' '));
-            ok(!e.reqs(/\/a\/|\/d\/|\/e\/|\/g\/|\/i\//).length && !e.reqs(/api\/detail/).length, '在播的 a、服务器才通的 d、番剧源 e、缓存里的 g、连不上的 i 不拉;不知道地址的 f 不去问服务器');
+            ok(!e.reqs(/\/a\/|\/d\/|\/e\/|\/g\/|\/i\//).length && e.reqs(/api\/detail/).length >= 1 && e.reqs(/api\/detail/).every(r => /site_key=f/.test(r.url)), '在播的 a、服务器才通的 d、番剧源 e、缓存里的 g、连不上的 i 不拉;不知道地址的 f 要一次详情(继续观看的线路没有选集地址)');
             ok(e.reqs(/b1\.ts/).length === 1 && e.reqs(/c1\.ts/).length === 1, '每条拉中间那一片', e.requests.map(r => r.url));
             const sc = JSON.parse(e.store.donggua_seg_speed || '{}');
             ok(sc.b && sc.c && !('share' in sc.b), '结果写进 donggua_seg_speed(和网页共用,只存速度 / 码率)');
@@ -914,6 +914,47 @@ await (async () => {
             const PLY = fs.readFileSync(path.join(ROOT, 'public/tv/player.js'), 'utf8'), DET = fs.readFileSync(path.join(ROOT, 'public/tv/detail.js'), 'utf8'), CSS = fs.readFileSync(path.join(ROOT, 'public/tv/tv.css'), 'utf8');
             ok(/l\.segNa \? '<small class="spd-na">视频测不通<\/small>'/.test(PLY) && /l\.segNa \? ' · <b class="spd-na">视频测不通<\/b>'/.test(DET) && /\.chip small\.spd-na \{ color: #9a9aa3;/.test(CSS), '电视:播放器线路页和详情页都显示灰字「视频测不通」');
         }
+    }
+    // 自动选最快是会员功能;没开时先用上次手动选的线路;开着时换集换到更快的线路(和网页版同一套)
+    {
+        const mkL2 = (key, o) => Object.assign({ key, name: key.toUpperCase(), vodId: '1', test: 'direct', latency: 200, raw: { site_profile: { tier: 'clean' } } }, o || {});
+        const g = makeEnv({ ls: { tv_open_access: '1', donggua_auto_fastest: 'true' } });
+        ok(g.api.autoFastest() === false, '开放访问没登录(访客):以前本机开过自动选最快也不生效');
+        g.api.setAutoFastest(true);
+        ok(g.store.donggua_auto_fastest === 'true' && g.api.autoFastest() === false, '访客点开关:不写设置、仍然关着');
+        const m = makeEnv({ ls: { donggua_auto_fastest: 'true' } });
+        ok(m.api.autoFastest() === true, '会员(非开放访问站 / 登录了):照旧生效');
+        const MINE = fs.readFileSync(path.join(ROOT, 'public/tv/mine.js'), 'utf8');
+        ok(MINE.includes("去广告、跳过片头、自动选最快线路:登录后开启") && MINE.indexOf("data-a=\"fast\"") > MINE.indexOf("} else {"), '电视「我的」:访客只看到登录福利,开关只给会员');
+
+        const e = makeEnv();
+        const w = { lines: [mkL2('a', { latency: 100 }), mkL2('b', { latency: 400 }), mkL2('c', { latency: 300, test: 'server' })] };
+        ok(e.api.bestLine(w) === 0, '(没记过手选的站:按平常挑延迟低的)');
+        e.api.setPrefLine(w.lines[1]);
+        ok(e.api.bestLine(w) === 1, '没开自动选最快:上次手动选的站有这部剧、测得通 → 先用它');
+        e.api.setPrefLine(w.lines[2]);
+        ok(e.api.bestLine(w) === 0, '上次手选的站这部剧只有服务器能通:不用它,照平常挑');
+        e.store.donggua_auto_fastest = 'true';
+        e.api.setPrefLine(w.lines[1]);
+        ok(e.api.bestLine(w) === 0, '开着自动选最快:不管上次手选的,按快慢挑');
+
+        const f = makeEnv({ ls: { donggua_auto_fastest: 'true' } });
+        const eps2 = [{ name: '第1集', url: 'u1' }, { name: '第2集', url: 'u2' }];
+        const wf = { lines: [mkL2('c', { segKBps: 480, segNeed: 300, eps: eps2 }), mkL2('f', { latency: 300, segKBps: 1500, segNeed: 300, eps: eps2 })] };
+        ok(f.api.fasterLine(wf, 0, '第2集') === 1, '换集:现在这条 1.6 倍、另一条 5 倍 → 下一集换过去');
+        wf.lines[0].segKBps = 720;
+        ok(f.api.fasterLine(wf, 0, '第2集') === -1, '现在这条 2.4 倍(够用):不换');
+        wf.lines[0].segKBps = 480;
+        wf.lines[1].raw = { site_profile: { tier: 'ads' } };
+        ok(f.api.fasterLine(wf, 0, '第2集') === -1, '更快的那条分级更差:不换');
+        wf.lines[1].raw = { site_profile: { tier: 'clean' } };
+        wf.lines[1].eps = [{ name: '第1集', url: 'x1' }];
+        ok(f.api.fasterLine(wf, 0, '第2集') === -1, '更快的那条没有这一集:不换');
+        f.store.donggua_auto_fastest = 'false';
+        wf.lines[1].eps = eps2;
+        ok(f.api.fasterLine(wf, 0, '第2集') === -1, '没开自动选最快:不换');
+        const PLY2 = fs.readFileSync(path.join(ROOT, 'public/tv/player.js'), 'utf8');
+        ok(PLY2.includes('manualLine = true;') && PLY2.includes("TV.api.fasterLine(work, lineIdx, nm)") && PLY2.includes('TV.api.setPrefLine(work.lines[i])'), '电视播放器:手动换线记下站名、这一部不再自动换;换集时问 fasterLine');
     }
     // 自动选最快(segPick,视频速度为主):缓存里的速度够定下来就不等;测的时候挑出来的那条够快(≥码率×3.4)就停;不够快才把可能更快的都测
     {
@@ -979,9 +1020,9 @@ await (async () => {
         eq(at([mk('a', 1000, 'clean', 500), mk('b', 900, 'clean', 200)]), 'b', 'fastestLine:按「速度 ÷ 码率」比,不按绝对速度(900K/s 码率 200 胜 1000K/s 码率 500)');
         eq(at([mk('x', 100, 'clean'), mk('y', 200, 'clean')]), 'y', 'fastestLine:全慢 → 挑慢里最快的');
         ok(P.segPick && P.segPlan && typeof api.autoFastest === 'function' && typeof api.segFull === 'function', '导出齐全');
-        ok(/var SEG_PLENTY = 4, SEG_NEAR = 0\.85;/.test(API_JS) && /var FAST_N = 6, FAST_MS = 8000;/.test(API_JS) && /end = latEnd \+ FAST_MS/.test(API_JS) && /active >= 2\) return;/.test(API_JS),
-            '电视:速度封顶 4 倍 / 差 15% 内算一样快;自动选最快最多测 6 条、一次两条,还在测延迟的最多等 4 秒、再多等 8 秒(和网页版同一条)');
-        ok(/const SEG_PICK = \{ PLENTY: 4, NEAR: 0\.85 \};/.test(HTML), '网页版同一组常数');
+        ok(/var SEG_PLENTY = 2\.5, SEG_NEAR = 0\.85;/.test(API_JS) && /var FAST_N = 6, FAST_MS = 8000;/.test(API_JS) && /end = latEnd \+ FAST_MS/.test(API_JS) && /active >= 2\) return;/.test(API_JS),
+            '电视:速度封顶 2.5 倍 / 差 15% 内算一样快;自动选最快最多测 6 条、一次两条,还在测延迟的最多等 4 秒、再多等 8 秒(和网页版同一条)');
+        ok(/const SEG_PICK = \{ PLENTY: 2\.5, NEAR: 0\.85 \};/.test(HTML), '网页版同一组常数');
     }
     {
         const e = makeEnv();

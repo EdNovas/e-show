@@ -175,7 +175,7 @@ ok(/this\._segPlGet\(/.test(probeFn) && /this\._segPlPut\(videoUrl, txt\)/.test(
 ok(/this\._segRun\(s, alive, true\)/.test(gateFn) && !/this\._segProbe\(/.test(gateFn), '起播前的闸走 _segRun(和测延迟时的预测共用一份,不重复测;want = 分片排队时插到前面)');
 ok(/: now0 \+ 4500, MAX = fastest \? 6 : 4;/.test(gateFn) && /if \(Date\.now\(\) >= end\) return best;/.test(gateFn) && /await this\._segWait\(Promise\.race\(/.test(gateFn), '闸平常最多测 4 条、等 4.5 秒:到点按已经测出来的挑,排着的不等;每测完一条就重新挑一次');
 ok(/P\.map\.has\(k\)\) return P\.map\.get\(k\)/.test(runFn), '_segRun:同一次打开里同一个站只测一份');
-ok(/P\.n >= \(this\.autoFastest \? 6 : 3\)/.test(preFn) && /!this\._segPlaying\(\)/.test(preFn) && /source\.latency < 2000/.test(preFn), '_segPrefetch:最多 3 条(开了自动选最快 6 条)、开始放了就停、只测 <2s 的测通线路');
+ok(/P\.n >= \(this\._fastOn\(\) \? 6 : 3\)/.test(preFn) && /if \(this\._segSaving\(\)\) return;/.test(preFn) && /!this\._segPlaying\(\)/.test(preFn) && /source\.latency < 2000/.test(preFn), '_segPrefetch:最多 3 条(开了自动选最快 6 条)、开始放了就停、只测 <2s 的测通线路、省流量 / 2G 不测');
 ok(/if \(clientOK\) this\._segPrefetch\(source, _openSeq\)/.test(HTML), '测延迟测通一条就先测它的视频(不 await)');
 
 console.log('⑤ 自动选最快线路开关');
@@ -218,7 +218,7 @@ ok(/fastestPicking \? '正在找最快的线路\.\.\.'/.test(HTML), '找最快�
             }
             return { open: () => open.call(vm), close: () => leave.call(vm) };`);
         const mkVm = (fastest, leaveSrc) => {
-            const pend = [], vm = { autoFastest: fastest, autoPicking: false, fastestPicking: false, _manualPickNav: 0, currentGroup: { sources: [] }, switched: [] };
+            const pend = [], vm = { autoFastest: fastest, _fastOn() { return this.autoFastest; }, autoPicking: false, fastestPicking: false, _manualPickNav: 0, currentGroup: { sources: [] }, switched: [] };
             vm._segPick = (pick) => new Promise(r => pend.push(() => r(pick)));
             vm.srcSpeedText = () => '';
             vm.switchSource = (s) => { vm.switched.push(s); };
@@ -568,7 +568,7 @@ console.log('⑧ 视频测速实跑(_segProbe 原文在假网络里跑,虚拟时
         const mkGate = (segs, extra) => {
             const memo = {}, sg = {}, S = {};
             for (const k of Object.keys(segs)) { memo['https://' + k + '/i.m3u8'] = media(k, 4); sg['https://' + k + '/' + k + '1.ts'] = segs[k]; S[k] = { site_key: k, site_name: k, latency: 100, vod_play_url: '第1集$https://' + k + '/i.m3u8' }; }
-            const E = mkProbe({ memo, seg: sg }, ['async _segPick', '_segPlan', '_segSp', '_segFull', '_segWait', '_segRun', '_segApply', ...(extra || [])]);
+            const E = mkProbe({ memo, seg: sg }, ['async _segPick', '_segPlan', '_segSp', '_segRaw', '_segFull', '_segWait', '_segRun', '_segApply', ...(extra || [])]);
             const self = E.self;
             const pickIn = (l) => {
                 const c = l.filter(s => typeof s.latency === 'number' && s.latency < 9000), nf = c.filter(s => !s._slow), cands = nf.length ? nf : c;
@@ -715,7 +715,7 @@ console.log('⑧ 视频测速实跑(_segProbe 原文在假网络里跑,虚拟时
             let asked = 0;
             const E = mkProbe({ pl: new Proxy({}, { get(t, k) { if (String(k).indexOf('/api/detail') === 0) asked++; return undefined; } }) });
             const r = await E.settle(E.self._segProbe({ site_key: 'x', vod_id: 1 }, () => true, mkBg()));
-            ok(r === null && !E.st.segs.length && asked === 0, '后台测:不知道片源地址 → 不测(不为测速去问服务器要详情)', { asked });
+            ok(r === null && !E.st.segs.length && asked === 1, '后台测:不知道片源地址(继续观看的快照只留上次那条的选集)→ 要一次详情(只拉站点接口,不拉 m3u8)', { asked });
         }
         {
             const body = media('p', 4);
@@ -740,7 +740,9 @@ console.log('⑨ 播放时在后台测其余线路的视频速度');
     const base = { paused: false, seeking: false, ready: 4, hidden: false, offline: false, ahead: 30, toEnd: 1200, loading: false, idleMs: 3000 };
     const GCASES = [
         [{}, true, '正常放、缓冲 30 秒、播放器闲了 3 秒 → 开始拉'],
-        [{ paused: true }, false, '暂停了不拉'],
+        [{ paused: true }, true, '暂停了也拉(缓冲够、播放器闲着,这时网最空)'],
+        [{ paused: true, ahead: 10 }, false, '暂停了但缓冲不到 20 秒:不拉'],
+        [{ afp: true }, false, '跳片头分析正在下一片:不开始(它下完这片就让)'],
         [{ seeking: true }, false, '在拖动不拉'],
         [{ ready: 2 }, false, '画面不够(卡住 / 在缓冲)不拉'],
         [{ hidden: true }, false, '页面在后台不拉'],
@@ -769,6 +771,8 @@ console.log('⑨ 播放时在后台测其余线路的视频速度');
         [{ seeking: true }, false, '拖动:停'],
         [{ hidden: true }, false, '切到后台:停'],
         [{ offline: true }, false, '断网:停'],
+        [{ abr: true, loading: true }, false, '多码率线路上播放器开始拉分片:停(不让 hls.js 估低带宽降画质)'],
+        [{ abr: false, loading: true }, true, '只有一档画质:播放器拉分片不停(只记占比)'],
     ];
     for (const [o, want, name] of KCASES) {
         const x = Object.assign({}, base, o);
@@ -795,7 +799,7 @@ console.log('⑨ 播放时在后台测其余线路的视频速度');
     ok(/hls\.on\(Hl\.Events\.FRAG_LOADING, function \(\) \{ hls\._tvLoadT = now\(\); \}\)/.test(PLAY) && /hls\.on\(Hl\.Events\.FRAG_LOADED, fragDone\)/.test(PLAY), '电视:同样记');
     const PLY = fs.readFileSync(path.join(ROOT, 'public/tv/player.js'), 'utf8');
     ok(/TV\.api\.segBackground\(work\.lines, \{/.test(PLY) && /if \(segBg\) \{ segBg\.stop\(\); segBg = null; \}/.test(PLY) && /skip: function \(l\) \{ return l === line\(\); \}/.test(PLY), '电视播放器:开后台测速、在播的那条不测、离开播放器就停');
-    ok(/if \(c\) c\.innerHTML = lineChip\(work\.lines\[i\]\);/.test(PLY), '电视播放器:线路页开着时只改测出来的那一块(遥控器焦点不丢)');
+    ok(/c\.innerHTML = lineChip\(work\.lines\[i\]\);/.test(PLY) && /if \(c\.classList\.contains\('fo'\) && TV\.reveal\) TV\.reveal\(c\);/.test(PLY), '电视播放器:线路页开着时只改测出来的那一块(遥控器焦点不丢),焦点块变宽了还在可见范围');
 
     // 网页 _segBg* 在沙箱里真跑(_segProbe 换成假的)
     const NAMES = ['_segBgTick', '_segBgNew', '_segBgSnap', '_segBgNext', 'async _segBgOne', '_segBgFlush'];
@@ -828,10 +832,10 @@ console.log('⑨ 播放时在后台测其余线路的视频速度');
         await drive(app, 7500);
         eq(app.probes, [], '放稳 8 秒前不测');
         await drive(app, 5000);
-        eq(app.probes, ['b', 'c'], '按显示顺序一条条测本机测通的:在播的 a、只有服务器能通的 d、番剧源 e、不知道地址的 f、1 小时内测过的 g、已有速度的 h、连不上的 i 都不拉');
+        eq(app.probes, ['b', 'c', 'f'], '按显示顺序一条条测本机测通的:在播的 a、只有服务器能通的 d、番剧源 e、1 小时内测过的 g、已有速度的 h、连不上的 i 都不拉;不知道地址的 f 也测(要一次详情)');
         ok(['b', 'c', 'g'].every(k => app.applied.includes(k)) && !app.applied.includes('a'), '测出来的 b / c 和缓存里的 g 都套到线路上', app.applied);
-        eq(app.set, ['b', 'c'], '测出来的写进缓存(1 小时,网页和电视共用)');
-        ok(app._segBg.done && app._segBg.ok === 2, '测完就停', app._segBg);
+        eq(app.set, ['b', 'c', 'f'], '测出来的写进缓存(1 小时,网页和电视共用)');
+        ok(app._segBg.done && app._segBg.ok === 3, '测完就停', app._segBg);
     }
     {
         clock = 0; const h = setDp();
@@ -892,7 +896,7 @@ console.log('⑨ 播放时在后台测其余线路的视频速度');
         ['投屏', a => { a._isCasting = () => true; }],
         ['放的是离线副本', a => { a._activeOffCached = true; }],
         ['缓冲只有 10 秒', () => { box.dp.video.buffered = { length: 1, start: () => 90, end: () => 110 }; }],
-        ['跳片头分析在拉', () => { box.window.afpOffline = { _busy: true }; }, () => { delete box.window.afpOffline; }],
+        ['跳片头分析在定位本集片头(赶在片头放完前出按钮)', () => { box.window.afpOffline = { _busy: true, _urgent: { at: clock, until: 240 } }; }, () => { delete box.window.afpOffline; }],
     ]) {
         clock = 0; setDp();
         const app = mkApp();
@@ -910,7 +914,7 @@ console.log('⑨ 播放时在后台测其余线路的视频速度');
         await drive(app, 30000);
         const S = k => app.currentGroup.sources.find(x => x.site_key === k);
         ok(S('b')._segNa === true && !app.set.includes('b') && S('b')._slow !== true, '清单 / 分片拉不下来:标「视频测不通」,不写缓存、不标慢');
-        eq(app.probes.slice(0, 3), ['b', 'c', 'b'], '第一次没拉下来(可能一时的网络问题)先不标,排到最后再测一回(第二回还不行才标)');
+        eq(app.probes.slice(0, 4), ['b', 'c', 'f', 'b'], '第一次没拉下来(可能一时的网络问题)先不标,排到最后再测一回(第二回还不行才标)');
         ok(!S('c')._segNa && app.probes.filter(k => k === 'c').length === 3, '一直在让播放(3 回都没测成):什么都不标');
         clock = 0; setDp();
         const app2 = mkApp();
@@ -927,13 +931,39 @@ console.log('⑨ 播放时在后台测其余线路的视频速度');
         clock = 0; setDp();
         const app = mkApp();
         await drive(app, 12000);
-        eq(app.probes, ['b', 'c'], '(先按平常测完一轮)');
+        eq(app.probes, ['b', 'c', 'f'], '(先按平常测完一轮)');
         app._segBgNew(true);
         await drive(app, 3000);
         ok(['b', 'c', 'g', 'h'].every(k => app.probes.includes(k)) && !app.probes.includes('a') && !app.probes.includes('d'), '刷新线路以后:1 小时内测过的(g)/ 已有速度的(h)也重测;在播的 a、服务器才通的 d 照旧不测', app.probes);
         ok(app._segBg.force && app._segBg.warm, '已经放稳的:刷新以后不用再等 8 秒');
         const rs = m('async refreshSources');
-        ok(/this\.currentGroup\.sources\.forEach\(s => this\._segApply\(s, this\._isKzSource\(s\) \? null : this\._segGet\(s\.site_key\)\)\);\s*this\._segBgNew\(true\);/.test(rs), '刷新线路:新线路对象先套上 1 小时内的速度(不会一刷新速度全没了),再开一轮全部重测');
+        ok(/this\.currentGroup\.sources\.forEach\(s => this\._segApply\(s, this\._isKzSource\(s\) \? null : this\._segGet\(s\.site_key\)\)\);\s*this\._segBgNew\(auto !== true\);/.test(rs), '刷新线路:新线路对象先套上 1 小时内的速度(不会一刷新速度全没了),再开一轮全部重测');
+    }
+    {
+        // 和跳片头分析轮流下:它在下一片(_netN)时探测叫它停(_bgWant),等它下完;它一直不停(卡住)→ 这回让、稍后再测;不算进 6 秒
+        clock = 0; setDp();
+        const A = box.window.afpOffline = { _busy: true, _netN: 1 };
+        const app = mkApp();
+        let want = -1;
+        app.results.b = async (bg) => { const ok = await bg.go(); want = A._bgWant; return ok ? { kbps: 800, need: 200 } : null; };
+        await drive(app, 9000);
+        ok(want === 1 && A._bgWant === 0 && !app.set.includes('b') && app._segBg.later.has('b'), '跳片头分析一直在下:探测请它停(_bgWant=1)、等不到就这回让(稍后再测),结束后撤回请求', { want, bgWant: A._bgWant });
+        A._netN = 0;
+        app.results.b = async (bg) => { const ok = await bg.go(); return ok ? { kbps: 800, need: 200 } : null; };
+        await drive(app, 2000);
+        ok(app.set.includes('b'), '跳片头分析下完手上这片:探测接着测');
+        delete box.window.afpOffline;
+    }
+    {
+        // 暂停时也测(缓冲够、播放器闲着);页面流量按小时算
+        clock = 0; setDp(); box.dp.video.paused = true;
+        const app = mkApp();
+        await drive(app, 12000);
+        ok(app.probes.includes('b'), '暂停时也测(网最空)');
+        const app2 = mkApp({ _segBgUsed: W.SEGBG.PAGE_BYTES, _segBgUsedT: Date.now() - 3601e3 });
+        clock = 0; setDp();
+        await drive(app2, 12000);
+        ok(app2.probes.includes('b'), '页面流量一小时前就用满了:到点重新算,接着测');
     }
     {
         clock = 0; setDp();

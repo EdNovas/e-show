@@ -95,6 +95,8 @@
             }, { wide: true });
         }
         function switchLine(i) {
+            manualLine = true;   // 这一部手动选过线路:换集时不再自动换到更快的(gotoEp)
+            if (TV.api.setPrefLine) TV.api.setPrefLine(work.lines[i]);
             var oldName = eps()[epIdx] ? eps()[epIdx].name : '';
             // 位置用会话记的(还没播起来 / 失败菜单里换线路时 currentTime 已经是 0,src 被清掉了)
             var at = (session && session.time && session.time()) || v.currentTime || 0;
@@ -165,9 +167,21 @@
         }
 
         // ---------- 换集 ----------
+        var manualLine = false;
         function gotoEp(i, at) {
             if (i < 0 || i >= eps().length) return false;
             save(false);
+            // 开着自动选最快、这一部没手动选过线路:现在这条勉强跟得上、另一条有这一集且测过够快 → 下一集在它上面放(TV.api.fasterLine)
+            var nm = eps()[i].name, fl = (!manualLine && TV.api.fasterLine) ? TV.api.fasterLine(work, lineIdx, nm) : -1;
+            if (fl >= 0 && work.lines[fl].eps && work.lines[fl].eps.length) {
+                var j = TV.api.matchEp(work.lines[fl], nm, i);
+                if (j >= 0) {
+                    msg('换到更快的线路「' + work.lines[fl].name + '」', 4000);
+                    lineIdx = fl; epIdx = j;
+                    start(at != null ? at : TV.api.getResume(work, nm, eps().length === 1));
+                    return true;
+                }
+            }
             epIdx = i;
             start(at != null ? at : TV.api.getResume(work, eps()[i].name, eps().length === 1));   // 单集与否按这条线路算(同 saveProgress),别让 api 去猜
             return true;
@@ -254,7 +268,9 @@
             lineSpeedUpd = function (i) {
                 if (shown !== 'lines' || i < 0) return;
                 var c = TV.$('[data-line="' + i + '"]', body);
-                if (c) c.innerHTML = lineChip(work.lines[i]);
+                if (!c) return;
+                c.innerHTML = lineChip(work.lines[i]);
+                if (c.classList.contains('fo') && TV.reveal) TV.reveal(c);   // 焦点块变宽了:还在可见范围里
             };
             el.classList.add('osd', 'pnl-on');
             clearTimeout(osdT);
