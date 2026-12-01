@@ -28045,7 +28045,7 @@ try {
                     return cur;
                 },
                 // 🐢 卡顿换线(规则见 <dg-stall-core>):播起来以后一直卡 → 换一条本机测通、视频不慢、有这一集的线路,接着原位置放。
-                //   一个定时器管全场(switchSource 时确保起着),每 0.5 秒看当前播放;直播 / 投屏 / 离线缓存 / 正在换源或分诊时不管
+                //   一个定时器管全场(play / switchSource 时确保起着:继续观看 / 收藏 / 短剧看完整版直接走 play),每 0.5 秒看当前播放;直播 / 投屏 / 离线缓存 / 正在换源或分诊时不管
                 _stallEnsure() {
                     if (this._stallTimer) return;
                     this._stallTimer = setInterval(() => { try { this._stallTick(); } catch (e) { } }, DgStall.STALL.POLL);
@@ -28053,8 +28053,8 @@ try {
                 _stallTick() {
                     const v = (typeof dp !== 'undefined' && dp) ? dp.video : null;
                     const src = this.currentSource, g = this.currentGroup;
-                    if (!v || !src || !this.currentUrl || this._liveActive || (g && (g._isLive || g._offlineCtx)) || this._activePlaySeq !== _navSeq ||
-                        this.isAutoRetrying || this._proxyRetrying || this.loadingDetail || this._isCasting()) return;
+                    if (!v || !src || !this.currentUrl || this._liveActive || (g && (g._isLive || g._offlineCtx)) || this._activeOffCached || this._activePlaySeq !== _navSeq ||
+                        this.isAutoRetrying || this._proxyRetrying || this.loadingDetail || this._isCasting()) return;   // 📦 本集放的是离线副本:换线也还是放它
                     const key = _navSeq + '|' + src.site_key + '|' + this.currentUrl + '|' + (this._playToken || 0);
                     let S = this._stallS;
                     if (!S || S.key !== key) S = this._stallS = { key, st: DgStall.stallNew(), startedAt: 0 };
@@ -28067,8 +28067,10 @@ try {
                 },
                 // hls.js 每拉完一片:前 3 片的实际速度记进视频测速(1 小时,下次选线不用另测);播起来后连续 3 片跟不上码率(只有一档画质)→ 不等卡就换
                 _stallFrag(h, d) {
-                    if (this._activePlaySeq !== _navSeq || !d || !d.frag || (d.frag.type && d.frag.type !== 'main')) return;
+                    // 正在换源等详情(当前线路 / 选集已换成新的,拉片的还是旧线路)、本集放的是离线副本(本地库里取,快得离谱)→ 不记也不判
+                    if (this.loadingDetail || this._activeOffCached || this._activePlaySeq !== _navSeq || !d || !d.frag || (d.frag.type && d.frag.type !== 'main')) return;
                     if (typeof dp === 'undefined' || !dp || !dp.plugins || dp.plugins.hls !== h) return;
+                    if (h._dgSrc && h._dgSrc !== (this.currentSource && this.currentSource.site_key)) return;   // 这个 hls 是别的线路建的:速度别记到当前线路头上
                     const r = DgStall.fragRate(d.frag.stats || d.stats, d.frag.duration);
                     if (!r) return;
                     const fr = h._dgFrags = h._dgFrags || [];
@@ -28078,12 +28080,13 @@ try {
                         const m = DgStall.fragMid(fr);
                         this._segSet(src.site_key, m); this._segApply(src, m);
                     }
-                    const S = this._stallS;
-                    if (S && S.startedAt && !(h.levels && h.levels.length > 1) && DgStall.fragSlow(fr)) this._stallSwitch('slowfrag');
+                    // 暂停 / 放完 / 在后台时不按分片速度换(和 stallStep 一样算闲着):暂停时 hls 还在往前拉,换过去新线路会自己开播
+                    const S = this._stallS, v = dp.video;
+                    if (S && S.startedAt && v && !v.paused && !v.ended && !document.hidden && !(h.levels && h.levels.length > 1) && DgStall.fragSlow(fr)) this._stallSwitch('slowfrag');
                 },
                 _stallSwitch(why) {
                     const S = this._stallS, cur = this.currentSource;
-                    if (!S || !cur || this.isAutoRetrying || this._proxyRetrying || this._isCasting()) return;
+                    if (!S || !cur || this.loadingDetail || this.isAutoRetrying || this._proxyRetrying || this._isCasting()) return;
                     S.st = DgStall.stallNew();   // 判过一次就从头数:换不成也别每 0.5 秒再判
                     const nav = _navSeq;
                     const n = (this._stallSwNav && this._stallSwNav.nav === nav) ? this._stallSwNav.n : 0;
@@ -28100,12 +28103,23 @@ try {
                     const h = (typeof dp !== 'undefined' && dp && dp.plugins) ? dp.plugins.hls : null;
                     const m = DgStall.fragMid(h && h._dgFrags), need = m ? m.need : 250;
                     if (!this._isKzSource(cur)) { const r = { kbps: Math.min(m ? m.kbps : 0, need), need }; this._segSet(cur.site_key, r); this._segApply(cur, r); }
-                    try { if (this._saveProgressOnUnload) this._saveProgressOnUnload(); } catch (e) { }   // 换过去从这里接着放(switchVideo 按进度恢复)
+                    try { if (this._saveProgressOnUnload) this._saveProgressOnUnload(); } catch (e) { }   // 历史 / 进度记忆照常更新
+                    // 换过去接着这里放:进度记忆开头 1 分钟不存、最后 2 分钟清掉(算看完),靠不住 → 记下确切位置(原时间轴),新线路起播时用一次(_stallResumeTake)
+                    const v = (typeof dp !== 'undefined' && dp) ? dp.video : null;
+                    this._stallResume = (v && v.currentTime > 1) ? { nav, ep: epName, one: (this.episodeList || []).length === 1, t: this._cutToBase(v.currentTime) } : null;
                     const msg = `「${cur.site_name}」太卡了,换到「${next.site_name}」`;
                     console.log(`[卡顿换线] ${why}:${msg}`);
                     this.autoRetryMessage = msg;
                     setTimeout(() => { if (this.autoRetryMessage === msg) this.autoRetryMessage = ''; }, 4000);
                     this.switchSource(next);
+                },
+                // 🐢 卡顿换线换过来的这次起播:换线前的确切位置(原时间轴),用一次就清;换了剧 / 不是同一集 → null(照常按进度记忆恢复)
+                _stallResumeTake(url) {
+                    const r = this._stallResume; this._stallResume = null;
+                    if (!r || r.nav !== _navSeq) return null;
+                    const list = this.episodeList || [], ep = (list.find(e => e.url === url) || {}).name;
+                    const same = (r.one && list.length === 1) || (!!ep && !!r.ep && (ep === r.ep || this._epMatchKey(ep) === this._epMatchKey(r.ep)));
+                    return same ? r.t : null;
                 },
                 // 🛡️ "该站的源站封了 Cloudflare 出口 IP"记账。只在【确诊源站封 CF】(worker 探测本集 m3u8 返回 403/404)
                 //    时才记 —— 绝不因 worker 自身 5xx/超时(临时故障)而记,否则 worker 一次抽风就把好站误关小黑屋、广告全回来。
@@ -28152,6 +28166,7 @@ try {
                         return;
                     }
                     this._libWaitTok = (this._libWaitTok || 0) + 1;   // 库已在:还在等库的那一次作废
+                    this._stallEnsure();   // 🐢 卡顿换线的看门狗:继续观看 / 收藏 / 短剧看完整版不经 switchSource,直接走这里
                     // ⬇️ 离线缓存重定向:本集(剧名|集名)已完整缓存 → 本次播放【完全走本地】:
                     //    ①URL 不同(资源站轮换/换过线路)→ 改播下载时的 URL 并钉回选集条目;
                     //    ②跳过线路代理/广告过滤包装(内容出自 IDB,不需要 CORS/过滤;包装形态差异曾导致静默走网络);
@@ -31221,6 +31236,9 @@ try {
                             ensurePlaybackSpeed(dp);
 
                             if (progressRestored) return;
+                            // 🐢 卡顿换线换过来的(换线时重建了播放器):接着换线前的确切位置,不看进度记忆的 1 分钟 / 结尾 2 分钟门槛
+                            const _sr = this._stallResumeTake(this.currentUrl);
+                            if (_sr != null) { progressRestored = true; safeSeek(this._cutToPlay(_sr)); dp.notice('▶ 已接着原位置播放', 2000); return; }
 
                             try {
                                 const currentKey = getProgressKey();
@@ -31444,6 +31462,12 @@ try {
 
                             if (progressRestored) return;
                             progressRestored = true;
+                            // 🐢 卡顿换线换过来的:接着换线前的确切位置(进度记忆开头 1 分钟不存、最后 2 分钟清掉,靠不住)
+                            const _sr = this._stallResumeTake(url);
+                            if (_sr != null) {
+                                setTimeout(() => { if (this._playToken !== playToken) return; safeSeek(this._cutToPlay(_sr)); dp.notice('▶ 已接着原位置播放', 2000); }, 500);
+                                return;
+                            }
 
                             try {
                                 const saved = localStorage.getItem(progressKey);
@@ -32178,7 +32202,8 @@ try {
                             } catch (e) { }
                         };
                         if (Hls.Events.LEVEL_LOADED) h.on(Hls.Events.LEVEL_LOADED, onLevel);
-                        // 🐢 实际拉分片的速度:记进视频测速 + 连续跟不上码率就换线(_stallFrag)
+                        // 🐢 实际拉分片的速度:记进视频测速 + 连续跟不上码率就换线(_stallFrag);记下这个实例是哪条线路建的
+                        h._dgSrc = (this.currentSource && this.currentSource.site_key) || '';
                         if (Hls.Events.FRAG_LOADED) h.on(Hls.Events.FRAG_LOADED, (evt, d) => { try { this._stallFrag(h, d); } catch (e) { } });
                         let netErrCount = 0;
                         h.on(Hls.Events.ERROR, (evt, data) => {

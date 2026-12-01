@@ -5,6 +5,8 @@
 //  ② 分片速度:fragRate / fragSlow / fragMid
 //  ③ 和电视版 public/tv/play.js stallStep 同一套规则:同一批场景两边结果逐条相同(改一处两处同步)
 //  ④ 接线:switchSource 起看门狗、hls FRAG_LOADED 挂 _stallFrag、换线前存进度、最多换 2 次、候选不含视频慢 / 没这一集的
+//  ⑦ 网页 _stall* 在沙箱里真跑:继续观看走 play() 也起看门狗、暂停 / 后台不按慢片换、换线接着确切位置(开头 1 分钟 / 结尾 2 分钟)、
+//     换源等详情时不记不换、离线副本不记速度
 // 改卡顿判定、hls 配置、换源逻辑后必跑。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -188,6 +190,117 @@ console.log('⑥ 打开剧一律自动开播');
     ok(/TV\.openWork = function \(work\) \{ TV\.go\('detail', \{ work: [^}]*autoplay: true \}\); \};/.test(APP), '电视:搜索结果点开直接开播');
     ok((APP.match(/autoplay: true/g) || []).length >= 5, '电视:追剧 / 首页卡片 / 继续观看 / ?play= 都带 autoplay', (APP.match(/autoplay: true/g) || []).length);
     ok(/if \(fromHistory \|\| fastest\) playResume\(\);/.test(DET2) && /function waitPick\(\)/.test(DET2) && /params\.autoplay = false;/.test(DET2), '电视:接着上次的线路马上播;没看过的等起播线路定下来(最多 3.5 秒);只开一次');
+}
+
+console.log('⑦ 卡顿换线回归(网页 _stall* 在沙箱里真跑)');
+{
+    const meth = (name) => { const s = m(name); return s ? s + '\n                }' : ''; };
+    const NAMES = ['_stallEnsure', '_stallTick', '_stallFrag', '_stallSwitch', '_stallResumeTake', '_epMatchKey'];
+    ok(NAMES.every(n => meth(n).trim().startsWith(n + '(')), '抽得出 ' + NAMES.join(' / '));
+    let nInterval = 0;
+    const box = { DgStall: W, _navSeq: 1, dp: null, document: { hidden: false }, navigator: { onLine: true }, console: { log() { } }, setTimeout: () => 0, setInterval: () => ++nInterval };
+    const P = vm.runInNewContext('({' + NAMES.map(meth).join(',\n') + '})', box);
+    const A = { site_key: 'a', site_name: 'A', _testType: 'direct', latency: 100 }, B = { site_key: 'b', site_name: 'B', _testType: 'direct', latency: 200 }, C = { site_key: 'c', site_name: 'C', _testType: 'proxy', latency: 300 };
+    const mkVid = (o) => Object.assign({ paused: false, ended: false, seeking: false, readyState: 4, currentTime: 100, playbackRate: 1, buffered: { length: 0 } }, o);
+    const mkApp = (o) => Object.assign(Object.create(P), {
+        _activePlaySeq: 1, _playToken: 1, loadingDetail: false, _activeOffCached: false, isAutoRetrying: false, _proxyRetrying: false, _liveActive: false,
+        currentSource: A, currentGroup: { name: 'X' }, currentUrl: 'a5', episodeList: [{ name: '第5集', url: 'a5' }, { name: '第6集', url: 'a6' }],
+        availableSources: [A, B, C], segs: [], switched: [], saved: 0,
+        _isKzSource: () => false, _isCasting: () => false, _sourceHasEpisode: () => true, _autoPick: c => c[0], _cutToBase: t => t,
+        _segSet(k, r) { this.segs.push(k); }, _segApply() { }, _saveProgressOnUnload() { this.saved++; }, switchSource(s) { this.switched.push(s.site_key); }
+    }, o);
+    const playing = () => ({ key: 'k', st: W.stallNew(), startedAt: 1 });
+    // 慢片:400KB / 8 秒 = 50K/s,码率 100K/s;离线副本:本地库一下子给齐(30ms 下限 → 3 万多 K/s)
+    const slowD = () => ({ frag: { type: 'main', duration: 4, stats: { loaded: 400 * 1024, loading: { start: 0, first: 100, end: 8100 } } } });
+    const offD = () => ({ frag: { type: 'main', duration: 4, stats: { loaded: 1048576, loading: { start: 5, first: 5, end: 5 } } } });
+    const feed = (app, h, n, d) => { for (let i = 0; i < n; i++) app._stallFrag(h, (d || slowD)()); };
+    const setDp = (h, v) => { box.dp = { plugins: { hls: h }, video: v || mkVid() }; return box.dp.video; };
+
+    // #1 继续观看 / 收藏 / 短剧看完整版直接走 play():看门狗也要起
+    const playFn = m('play');
+    ok(/^\s*play\(url\) \{/.test(playFn) && /this\._stallEnsure\(\);/.test(playFn), 'play() 也起看门狗(继续观看 / 收藏 / 短剧看完整版不经 switchSource)');
+    ok(/this\.play\(targetEpisode\.url\)/.test(m('async playFromHistory')) && !/switchSource/.test(m('async playFromHistory')), '继续观看确实只走 play()(所以看门狗必须在 play 里起)');
+    { const app = mkApp(); app._stallEnsure(); app._stallEnsure(); eq(nInterval, 1, '_stallEnsure 反复调只起一个定时器'); }
+
+    // #2 暂停 / 后台 / 放完时 hls 还在往前拉:连续慢片不换(换过去新线路会自己开播)
+    { const h = { _dgSrc: 'a' }; setDp(h); const app = mkApp({ _stallS: playing() }); feed(app, h, 3); eq(app.switched, ['b'], '播着、连续 3 片跟不上码率 → 换线'); }
+    { const h = { _dgSrc: 'a' }; setDp(h, mkVid({ paused: true })); const app = mkApp({ _stallS: playing() }); feed(app, h, 5); eq(app.switched, [], '暂停了(hls 还在拉)连续慢片:不换'); }
+    { const h = { _dgSrc: 'a' }; setDp(h, mkVid({ ended: true })); const app = mkApp({ _stallS: playing() }); feed(app, h, 3); eq(app.switched, [], '放完了:不换'); }
+    { const h = { _dgSrc: 'a' }; setDp(h); box.document.hidden = true; const app = mkApp({ _stallS: playing() }); feed(app, h, 3); box.document.hidden = false; eq(app.switched, [], '页面在后台:不换(和 stallStep 一样算闲着)'); }
+    { const h = { _dgSrc: 'a' }; const v = setDp(h, mkVid({ paused: true })); const app = mkApp({ _stallS: playing() }); feed(app, h, 3); v.paused = false; feed(app, h, 1); eq(app.switched, ['b'], '暂停时攒下的慢片照样算:点了播放、下一片还慢 → 换'); }
+
+    // #3 换线接着原位置:进度记忆开头 1 分钟不存、最后 2 分钟清掉,靠不住 → 记确切位置,新线路起播用一次
+    {
+        const h = { _dgSrc: 'a' }; setDp(h, mkVid({ currentTime: 42.5 }));
+        const app = mkApp({ _stallS: playing() });
+        app._stallSwitch('slowfrag');
+        eq(app.switched, ['b'], '开头 42 秒卡了 → 换线');
+        eq(app._stallResume && app._stallResume.t, 42.5, '换线前记下确切位置(开头 1 分钟进度记忆不存)');
+        ok(app.saved === 1, '历史 / 进度记忆照常存一次');
+        app.currentSource = B; app.episodeList = [{ name: '05', url: 'b5' }, { name: '06', url: 'b6' }];
+        eq(app._stallResumeTake('b5'), 42.5, '新线路同一集(集名写法不同也认)→ 接着 42.5 秒放');
+        eq(app._stallResumeTake('b5'), null, '只用一次');
+    }
+    {
+        const h = { _dgSrc: 'a' }; setDp(h, mkVid({ currentTime: 2610 }));
+        const app = mkApp({ _stallS: playing() });
+        app._stallSwitch('often');
+        app.episodeList = [{ name: '第5集', url: 'b5' }, { name: '第6集', url: 'b6' }];
+        eq(app._stallResumeTake('b5'), 2610, '最后 2 分钟卡(进度记忆当看完清掉了)也接得上');
+    }
+    {
+        const h = { _dgSrc: 'a' }; setDp(h, mkVid({ currentTime: 300 }));
+        const app = mkApp({ _stallS: playing() }); app._stallSwitch('long');
+        app.episodeList = [{ name: '第5集', url: 'b5' }, { name: '第6集', url: 'b6' }];
+        eq(app._stallResumeTake('b6'), null, '新线路起播的不是同一集(用户点了别的集):不用');
+        eq(app._stallResume, null, '…而且作废,不留给以后');
+    }
+    {
+        const h = { _dgSrc: 'a' }; setDp(h, mkVid({ currentTime: 300 }));
+        const app = mkApp({ _stallS: playing() }); app._stallSwitch('long');
+        box._navSeq = 2; eq(app._stallResumeTake('a5'), null, '换了剧:不用'); box._navSeq = 1;
+    }
+    {
+        const h = { _dgSrc: 'a' }; setDp(h, mkVid({ currentTime: 30 }));
+        const app = mkApp({ _stallS: playing(), currentUrl: 'm1', episodeList: [{ name: 'HD', url: 'm1' }] }); app._stallSwitch('long');
+        app.episodeList = [{ name: '正片', url: 'n1' }];
+        eq(app._stallResumeTake('n1'), 30, '电影(只有一集,各线路集名不同):照样接');
+    }
+    { const h = { _dgSrc: 'a' }; setDp(h, mkVid({ currentTime: 0.4 })); const app = mkApp({ _stallS: playing() }); app._stallSwitch('long'); eq(app._stallResume, null, '还没播出 1 秒:不记(照常起播)'); }
+    {
+        const fresh = /if \(progressRestored\) return;\n\s*\/\/ 🐢[^\n]*\n\s*const _sr = this\._stallResumeTake\(this\.currentUrl\);\n\s*if \(_sr != null\) \{ progressRestored = true; safeSeek\(this\._cutToPlay\(_sr\)\); [^\n]*return; \}\n\n\s*try \{\n\s*const currentKey = getProgressKey\(\);/.test(HTML);
+        const swi = /progressRestored = true;\n\s*\/\/ 🐢[^\n]*\n\s*const _sr = this\._stallResumeTake\(url\);\n\s*if \(_sr != null\) \{\n\s*setTimeout\(\(\) => \{ if \(this\._playToken !== playToken\) return; safeSeek\(this\._cutToPlay\(_sr\)\);[^\n]*\}, 500\);\n\s*return;\n\s*\}\n[\s\S]{0,400}const saved = localStorage\.getItem\(progressKey\);/.test(HTML);
+        ok(fresh && swi, '起播恢复进度(新建播放器 / 复用播放器两处)先看卡顿换线的位置,用上了就不再按进度记忆跳', { fresh, swi });
+    }
+
+    // #4 换源等详情(当前线路 / 选集已换成新的,拉片的还是旧线路):不记、不判、不换
+    {
+        const h = { _dgSrc: 'a' }; setDp(h);
+        const app = mkApp({ _stallS: playing(), loadingDetail: true, currentSource: B, episodeList: [] });
+        feed(app, h, 3);
+        eq([app.switched, app.segs], [[], []], '等 B 的详情时 A 的慢片:不换、不把 A 的速度记到 B 头上');
+        app._stallSwitch('long');
+        eq([app.switched, app.saved, app._stallSwNav], [[], 0, undefined], '_stallSwitch 自己也拦(不存空集名的进度、不占换线次数)');
+    }
+    {
+        const h = { _dgSrc: 'a' }; setDp(h);
+        const app = mkApp({ _stallS: playing(), currentSource: B });
+        feed(app, h, 3);
+        eq([app.switched, app.segs], [[], []], 'hls 是 A 建的、当前线路已是 B(详情没拉到还挂着 A):不记不换');
+    }
+    { const h = { _dgSrc: 'a' }; setDp(h); const app = mkApp({ _stallS: { key: 'k', st: W.stallNew(), startedAt: 0 } }); feed(app, h, 3, offD); eq(app.segs, ['a'], '自己线路的前 3 片照常记速度'); }
+    ok(/h\._dgSrc = \(this\.currentSource && this\.currentSource\.site_key\) \|\| '';\n\s*if \(Hls\.Events\.FRAG_LOADED\) h\.on\(/.test(HTML), '每个 hls 实例挂 FRAG_LOADED 时记下是哪条线路建的');
+
+    // #5 在线播放但本集走离线副本(分片从本地库取,速度假得离谱):不记成线路视频速度、不按卡顿换线
+    {
+        const h = { _dgSrc: 'a' }; setDp(h);
+        const app = mkApp({ _stallS: playing(), _activeOffCached: true });
+        feed(app, h, 3, offD);
+        eq(app.segs, [], '离线副本的前 3 片:不记成线路视频速度(不然 1 小时里一直显示 3 万多 K/s、自动选最快总挑它)');
+        feed(app, h, 3); eq(app.switched, [], '离线副本:不按分片速度换线');
+        app._stallS = null; app._stallTick(); eq(app._stallS, null, '离线副本:卡顿看门狗不管(换线了也还是放它)');
+        app._activeOffCached = false; app._stallTick(); ok(!!(app._stallS && app._stallS.startedAt), '在线播放:看门狗照常起算');
+    }
 }
 
 console.log('\n' + (fail ? `FAILED: ${pass} passed, ${fail} failed` : `ALL PASSED: ${pass} passed, 0 failed`));
