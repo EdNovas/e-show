@@ -32,6 +32,7 @@
         var posterImg = TV.$('.dt-poster img', el), posterPh = TV.$('.dt-poster .ph', el), bgEl = TV.$('.dt-bg', el);
 
         var work = null, lineIdx = 0, epIdx = 0, eps = [], tester = null, dead = false, lineChosenByUser = false;
+        var fastDone = true, fastWait = null, fastT = 0;   // 自动选最快:测完没有 / 测完前按了播放记下的动作 / 最多等 15 秒
         var rangeSize = 30, rangeIdx = 0, digitBuf = '', digitT = 0, epsSeq = 0;
 
         // ---------- 头部 ----------
@@ -204,8 +205,8 @@
                 if (i !== lineIdx) { lineChosenByUser = true; switchLine(i); }
             });
         }
-        // epName:按这一集对位(从播放器回来时用历史里记的那集);不给 = 当前选中的那集
-        function switchLine(i, epName) {
+        // epName:按这一集对位(从播放器回来时用历史里记的那集);不给 = 当前选中的那集。then:集数读完(或没读到)后调
+        function switchLine(i, epName, then) {
             var oldEpName = epName || (eps[epIdx] ? eps[epIdx].name : '');
             var my = ++epsSeq;   // 和 paintEps 共用序号:前一次没读完的集数晚到了也不会盖掉这条线路的
             lineIdx = i;
@@ -218,12 +219,42 @@
                 epIdx = Math.max(0, TV.api.matchEp(line, oldEpName, 0));
                 drawEps();
                 paintBtns();
-            }, function () { if (dead || my !== epsSeq) return; eps = []; drawEps(); paintBtns(); });
+                if (then) then();
+            }, function () { if (dead || my !== epsSeq) return; eps = []; drawEps(); paintBtns(); if (then) then(); });
+        }
+
+        // ---------- 自动选最快(我的 → 设置里开;网页版「刷新线路」旁的同一个开关,随账号走) ----------
+        //   开着时:前 6 条测通的线路测完视频,换到最快的;测完前按了播放,先记下,测完(最多 15 秒)换好再播。
+        //   继续观看接着上次那条、用户自己挑了线路:不管
+        function onFastest() {
+            if (dead || fastDone) return;
+            fastDone = true; clearTimeout(fastT);
+            var b = lineChosenByUser ? -1 : TV.api.fastestLine(work);
+            if (b >= 0 && b !== lineIdx) {
+                if (fastWait) TV.toast('换到最快的线路「' + work.lines[b].name + '」', 2000);
+                switchLine(b, null, runFastWait);
+            } else runFastWait();
+        }
+        function runFastWait() {
+            var w = fastWait;
+            fastWait = null;
+            if (!w || dead) return;
+            if (w.kind === 'resume') playResume();
+            else { var k = TV.api.matchEp(curLine(), w.name, -1); playEp(k >= 0 ? k : 0); }
+        }
+        function waitFastest(w) {
+            if (fastDone || lineChosenByUser) return false;
+            fastWait = w;
+            TV.toast('正在找最快的线路…', 3000);
+            clearTimeout(fastT);
+            fastT = setTimeout(function () { if (!dead && !fastDone) { fastDone = true; runFastWait(); } }, 15000);
+            return true;
         }
 
         // ---------- 播放 ----------
         function playEp(i, fromGrid) {
             if (!work) return;
+            if (waitFastest({ kind: 'ep', name: eps[i] ? eps[i].name : '' })) return;
             var line = curLine();
             if (!line) { TV.toast('没有可用的线路'); return; }
             if (!eps.length) { TV.toast('这条线路读不到集数,换一条试试'); openLines(); return; }
@@ -234,6 +265,7 @@
         }
         function playResume() {
             if (!work) return;
+            if (waitFastest({ kind: 'resume' })) return;
             if (!eps.length && curLine()) {
                 // 集数还没读完:读完马上播
                 TV.api.loadEps(curLine()).then(function (list) { if (dead) return; eps = list || []; if (eps.length) playResume(); else { TV.toast('这条线路读不到集数,换一条试试'); openLines(); } });   // 读的时候退出了详情:别再弹出播放器
@@ -262,6 +294,9 @@
             // 测速(和网页版共用测速缓存);没用过的片子测完换到最好的线路
             var picked = fromHistory;
             //   清单测完再拉几条线路的一小段视频(清单在国内、视频在国外的线路晚高峰会卡);开播 / 离开详情页就停
+            //   开了「自动选最快」(继续观看接着上次那条时不管):前 6 条都测视频,测完换到最快的(onFastest)
+            var fastest = !fromHistory && !!(TV.api.autoFastest && TV.api.autoFastest());
+            fastDone = !fastest;
             tester = TV.api.testLines(work, function () {
                 if (dead) return;
                 if (!picked && !lineChosenByUser) {
@@ -269,7 +304,7 @@
                     if (b >= 0 && b !== lineIdx && work.lines[b].latency < 9000) { switchLine(b); }
                 }
                 paintBtns();
-            }, { video: true, alive: function () { var c = TV.current(); return !dead && !!c && c.name === 'detail'; } });
+            }, { video: true, fastest: fastest, onFastest: onFastest, alive: function () { var c = TV.current(); return !dead && !!c && c.name === 'detail'; } });
             setTimeout(function () { picked = true; }, 3500);   // 3.5 秒后不再自动换线路,免得用户正要按 OK 时按钮变了
             if (params.autoplay) { params.autoplay = false; playResume(); }
         }
@@ -351,7 +386,7 @@
                     if (b) TV.focus(b, { noScroll: true });
                 }
             },
-            destroy: function () { dead = true; clearTimeout(digitT); if (tester && tester.cancel) tester.cancel(); }
+            destroy: function () { dead = true; clearTimeout(digitT); clearTimeout(fastT); if (tester && tester.cancel) tester.cancel(); }
         };
     });
 })();

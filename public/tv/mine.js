@@ -35,6 +35,8 @@
             h += '<div class="chip f" data-a="skip">自动跳过片头:' + onOff(skip) + '</div>';
             h += '<div class="chip f" data-a="ad">去广告:' + onOff(ad) + '</div>';
             h += '<div class="chip f" data-a="clear">清空观看记录</div>';
+            // 自动选最快线路(和网页版「刷新线路」旁的开关是同一个设置,登录了随账号走)
+            h += '<div class="chip f" data-a="fast">自动选最快线路:' + onOff(TV.api.autoFastest && TV.api.autoFastest()) + '</div>';
             if (canRunWeb()) h += '<div class="chip f" data-a="web">关闭 TV 模式(换网页版)</div>';
             if (TV.api.cfg && TV.api.cfg.app_download) h += '<div class="chip f" data-a="app">下载 App(手机 / 盒子)</div>';
             h += '<div class="chip f" data-a="reload">刷新</div>';
@@ -47,6 +49,12 @@
             var a = e.target.getAttribute('data-a');
             if (a === 'skip') { TV.store.set('tv_skip_intro', !(TV.store.get('tv_skip_intro', true) !== false)); paintBtns(); refocus(a); }
             else if (a === 'ad') { TV.store.set('donggua_ad_filter_enabled', TV.api.adFilterOn() ? 'false' : 'true'); paintBtns(); refocus(a); }
+            else if (a === 'fast') {
+                var fon = !TV.api.autoFastest();
+                TV.api.setAutoFastest(fon);
+                paintBtns(); refocus(a);
+                TV.toast(fon ? '打开片子时先测几条线路的视频速度,挑最快的再播(起播会慢几秒)' : '已关闭自动选最快', 3000);
+            }
             else if (a === 'clear') TV.confirm('清空观看记录?', '首页「继续观看」会清空,已同步到账号的记录也会一起删掉。', '清空', function () {
                 TV.each(TV.api.historyCards(200), function (c) { TV.api.removeHistory(c.hist ? c.hist.name : c.title); });
                 TV.api.flushHistory();
