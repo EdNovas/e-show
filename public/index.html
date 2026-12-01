@@ -19607,6 +19607,8 @@
                                         this.refreshSources();
                                     } else {
                                         console.log('[观看历史] 用本地测速缓存(' + _cacheAgeH.toFixed(1) + 'h 前)，跳过重测');
+                                        // 🧩 快照可能是当时那张不全的卡(别的词顺带搜出来的 / 没搜全就开了):按片名补齐缺的线路,只测新加的
+                                        this._srcFill('history');
                                     }
                                     return;
                                 }
@@ -24437,6 +24439,9 @@
                 },
                 async openDetail(group) {
                     try { window.dgLoadPlayerLibs().catch(() => { }); } catch (e) { }   // 🧩 播放器库现在就开始下(和测速并行;play() 会等它)
+                    // 🧩 这张卡可能不全(见 _srcFill):不是按它自己的片名搜出来的,或者搜索还没到齐 → 测速开始后在后台按片名补齐线路
+                    const fillWanted = !!(group && group.name && !group._isLive && !group._offlineCtx &&
+                        (String(group.name).trim() !== String(this.keyword || '').trim() || this._evtSource));
                     // 🔗 用户自己开了一部(深链自己落地时 tryOpenDeepLink 先置 done 再调这里,不受影响)→ 作废还在等的深链
                     this._cancelDeepLink(true);
                     // ⬇️ 断网守卫:设备离线且该剧有离线缓存 → 跳过测速直接进离线上下文
@@ -24704,6 +24709,7 @@
                     // 🎞️ 1 小时内的视频测速结果直接套用(视频慢的先不选、同组排后)
                     this.currentGroup.sources.forEach(s => this._segApply(s, this._isKzSource(s) ? null : this._segGet(s.site_key)));
                     if (misses.length < this.currentGroup.sources.length) checkEarlyReturn();
+                    if (fillWanted) this._srcFill('card');
                     const testWorker = async (source) => {
                         await latencyWorker(source);
                         // ⏱️ 超时(_timedOut)得出的不可用是瞬态信号,不写 12h 死亡缓存(否则弱网一次就封线路半天);
@@ -25093,6 +25099,101 @@
                 },
 
                 // 🔄 强制刷新线路列表（重新测速）
+                // 🧩 补齐线路:打开的卡可能不全 —— 别的词顺带搜出来的(搜「庆余年之少年风流」时模糊搜索的站顺带返回「大秦赋」,那张卡上只有 2 条)、
+                //   流式搜索还没到齐就点开了(深链 1.2 秒就开)、「继续观看」的线路快照是当时那张不全的卡(24 小时内不重测,一直只有那几条)。
+                //   按片名在后台再搜一次(流式,来一批并一批),同一部(认法同 refreshSources:含现有线路最多的那部)缺的站追加进来,
+                //   标「测速中」先不显示、测完一条出现一条(_srcTestOne,一次 4 条);已有线路、在播的那条都不动。换剧 / 换了线路列表就作罢
+                _srcFill(why) {
+                    const g = this.currentGroup, seq = _navSeq;
+                    if (!g || g._isLive || g._offlineCtx || !g.name || !Array.isArray(g.sources)) return;
+                    const name = String(g.name).trim();
+                    if (this._fillEs) { try { this._fillEs.close(); } catch (e) { } this._fillEs = null; }
+                    let es;
+                    try { es = this._fillEs = new EventSource(`/api/search?wd=${encodeURIComponent(name)}&stream=true`); } catch (e) { return; }
+                    const arr = g.sources, n0 = arr.length, acc = [], queue = [];
+                    let running = 0, closed = false;
+                    const alive = () => seq === _navSeq && this.currentGroup === g && g.sources === arr;   // 刷新线路换了整个列表:它自己是全的,这边作罢
+                    const close = () => {
+                        if (closed) return;
+                        closed = true;
+                        try { es.close(); } catch (e) { }
+                        if (this._fillEs === es) this._fillEs = null;
+                        if (alive() && g.sources.length > n0) console.log(`[补齐线路] 《${name}》(${why}):${n0} → ${g.sources.length} 条`);
+                    };
+                    const pump = () => {
+                        while (running < 4 && queue.length && alive()) {
+                            const s = queue.shift();
+                            running++;
+                            this._srcTestOne(s, seq).finally(() => { running--; pump(); });
+                        }
+                    };
+                    const merge = () => {
+                        if (!alive()) { close(); return; }
+                        const have = g.sources.slice(), siteHas = new Set(have.map(s => s.site_key));
+                        // 现有线路排前面:同站 / 同片源去重时留卡上原来那条
+                        const works = splitSameNameWorks(have.concat(acc));
+                        let w = null, best = 0;
+                        works.forEach(x => { const n = (x.all || x.items).filter(it => have.includes(it)).length; if (n > best) { best = n; w = x; } });
+                        if (!w) return;
+                        w.items.forEach(it => {
+                            if (!it || !it.site_key || siteHas.has(it.site_key) || have.includes(it)) return;
+                            siteHas.add(it.site_key);
+                            g.sources.push(Object.assign({}, it, { latency: '...', _useProxy: false }));
+                            queue.push(g.sources[g.sources.length - 1]);   // 从响应式数组里取回来再测:直接改原对象界面不更新
+                        });
+                        pump();
+                    };
+                    es.onmessage = (e) => {
+                        try {
+                            const items = JSON.parse(e.data);
+                            if (!Array.isArray(items)) return;
+                            const hit = items.filter(it => it && String(it.vod_name || '').trim() === name && !this._isKzSource(it));
+                            if (!hit.length) { if (!alive()) close(); return; }
+                            hit.forEach(it => acc.push(it));
+                            merge();
+                        } catch (err) { }
+                    };
+                    es.addEventListener('done', close);
+                    es.onerror = close;
+                    setTimeout(close, 60000);
+                },
+                // 测一条补齐进来的线路(和 openDetail 的测速同一套):站点健康缓存命中就套用;否则 拿地址 → 用户端直连 / 代理(_clientProbe)
+                //   → 都不通问服务器(/api/check,只问站点,不拉 m3u8)。1 小时内的视频测速套上。换剧就停
+                async _srcTestOne(source, seq) {
+                    const alive = () => seq === _navSeq;
+                    try {
+                        const c = this._siteHealthGet(source.site_key);
+                        if (c) {
+                            source.latency = c.latency; source._testType = c._testType; source._srvOnly = !!c._srvOnly;
+                            source._useProxy = c._useProxy; source._proxyUrl = c._proxyUrl;
+                        } else {
+                            let pu = source.vod_play_url || '';
+                            if (!pu) {
+                                const dr = await fetchT(`/api/detail?site_key=${encodeURIComponent(source.site_key)}&id=${encodeURIComponent(source.vod_id)}`, null, 8000);
+                                const v = ((await dr.json()) || {}).list?.[0];
+                                if (!v) { source.latency = 9999; source._noDeadCache = true; return; }
+                                source._cachedDetail = v;
+                                pu = v.vod_play_url || '';
+                            }
+                            if (!alive()) return;
+                            if (pu.includes('$$$')) { const sets = pu.split('$$$'); pu = sets.find(x => x.toLowerCase().includes('m3u8')) || sets[0]; }
+                            const parts = pu.split('#')[0].split('$'), u = parts.length > 1 ? parts[1] : parts[0];
+                            if (!u || !u.startsWith('http') || this._isKzUrl(u)) { source.latency = 9999; source._noDeadCache = true; return; }
+                            const srv = async () => {
+                                source._srvOnly = true;
+                                try { const r = await fetchT(`/api/check?key=${source.site_key}`, null, 6000); this._applyServerCheck(source, await r.json()); }
+                                catch (e) { source.latency = 9999; source._timedOut = true; }
+                            };
+                            if (location.protocol === 'https:' && u.startsWith('http:')) await srv();   // https 页上的 http 分片放不了:归「可能无法播放」
+                            else if (!(await this._clientProbe(source, u))) await srv();
+                            if (!alive()) return;
+                            const srvOK = !!source._srvOnly && !source._timedOut && !source._clientTimeout && !source._noServerCache &&
+                                source._testType === 'server' && source.latency < 9000 && this._siteServerConfirmed(source.site_key, source.vod_id);
+                            this._siteHealthSet(source.site_key, source, !source._timedOut && !source._noDeadCache, srvOK);
+                        }
+                        if (alive()) this._segApply(source, this._segGet(source.site_key));
+                    } catch (e) { source.latency = 9999; source._timedOut = true; }
+                },
                 async refreshSources() {
                     if (this.currentGroup && this.currentGroup._isLive) return;  // 📺 直播不走 VOD 重搜(线路切换在直播面板)
                     if (!this.currentGroup || this.isTestingSources) return;
