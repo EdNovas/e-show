@@ -188,48 +188,51 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
             let rewrittenContent = noFilter
                 ? rewriteNoFilter(m3u8Content, targetURL, proxyPrefix)
                 : rewriteM3u8(m3u8Content, targetURL, currentOrigin, plan);
-            // 假断点(场景切块 / 删掉插播的接缝):抽几片核对 PTS 真连续才换成去掉标记的版本(核不了 / 超时 / 核不上 → 原样)。
-            //   核对结果按上游清单结构指纹缓存:有缓存谁来都直接用(不用等);没缓存时只有原生播放器自己来拉时当场核(wantsMerge),
-            //   页面的 fetch(测速 / 嗅探)和 hls.js(按每个 cc 重新对齐、不怕假断点)不该为它多等几百毫秒。?merge=0 = 一律不去
-            if (plan.merge && mergeParam(request) !== '0') {
-                const pm = plan.merge, key = await mergeCacheKey(currentOrigin, targetURL, m3u8Content);
+            // 抽片核 PTS 的两件事(核不了 / 超时 / 核不上 → 照今天的规则原样):
+            //   ① 拿不准的组(v2.7,plan.verify):规则删掉的组里救回正片、规则留着的组里删掉藏着的插播 —— 带着结论重跑一遍出那个版本;
+            //   ② 假断点(v2.5 / 2.6,plan.merge):在①定下的那个版本上,PTS 真连续的标记去掉(①沿正片时钟核过的接缝不再抽片)。
+            //   结论按上游清单结构指纹缓存 {k, d, s}:有缓存谁来都直接用(Chrome 也一样拿到救回的正片、不用等);没缓存时只有原生播放器
+            //   自己来拉时当场核(wantsMerge),页面的 fetch(测速 / 嗅探)和 hls.js 不该为它多等。?merge=0 = 只用今天的规则(不核、不用缓存)
+            if ((plan.merge || plan.verify) && mergeParam(request) !== '0') {
+                const key = await mergeCacheKey(currentOrigin, targetURL, m3u8Content);
                 const hit = await mergeCacheGet(key);
-                let skip = null, how = '';
+                let res = null, how = '';
                 if (hit) {
-                    skip = new Set(hit.filter(gi => Number.isInteger(gi) && gi > 0 && gi <= pm.of));
+                    res = applyRefine(m3u8Content, targetURL, currentOrigin, plan, rewrittenContent, hit);
                     how = 'cached';
                 } else if (wantsMerge(request)) {
-                    // 最多当场等 MERGE_PROBE_MS:到点先交已经核上的(按播放顺序先核前面的);没核完的放到后台(ctx.waitUntil)接着核,
-                    //   核完存成完整结论 —— 定长切块一集上百片,头一个人只等这几秒,之后谁来都直接用
+                    // 最多当场等 MERGE_PROBE_MS:到点先交已经核上的(定组没核完就先交今天的版本);没核完的放到后台(ctx.waitUntil)
+                    //   接着核,核完存成完整结论 —— 头一个人只等这几秒,之后谁来都直接用。①②共用一个探片器,同一片只取一次
                     const bg = (ctx && typeof ctx.waitUntil === 'function') ? (pr => ctx.waitUntil(pr)) : null;
                     const ac = new AbortController();
                     const killer = setTimeout(() => ac.abort(), bg ? MERGE_BG_MS : MERGE_PROBE_MS);
-                    const job = startMergePlan(pm, makeProber(currentOrigin, ac.signal, bg));
+                    const job = startRefine(m3u8Content, targetURL, currentOrigin, plan, rewrittenContent, makeProber(currentOrigin, ac.signal, bg));
                     let settled = false;
                     const finish = job.done.then(async r => {
                         settled = true;
                         clearTimeout(killer);
-                        await mergeCachePut(key, [...r.skip], r.complete ? MERGE_CACHE_SEC : MERGE_RETRY_SEC);
+                        await mergeCachePut(key, r.v, r.complete ? MERGE_CACHE_SEC : MERGE_RETRY_SEC);
                         return r;
                     });
                     if (bg) bg(finish.catch(() => { }));   // 马上登记:观众在等的这 3 秒里断开,后台也要接着核完
                     let waitT;
-                    const r = await Promise.race([finish, new Promise(res => { waitT = setTimeout(() => res(null), MERGE_PROBE_MS); })]);
+                    const r = await Promise.race([finish.catch(() => null), new Promise(rs => { waitT = setTimeout(() => rs(null), MERGE_PROBE_MS); })]);
                     clearTimeout(waitT);
                     if (r) {
-                        skip = r.skip;
-                        how = `${pm.probes} probes${r.complete ? '' : ', incomplete'}: ` + mergeSummary(pm, r.res);
+                        res = r;
+                        how = r.how;
                     } else {
-                        const snap = job.snapshot();
-                        skip = snap.skip;
-                        how = `${pm.probes} probes, ${MERGE_PROBE_MS}ms partial: ` + mergeSummary(pm, snap.res) + (bg ? ', rest in background' : '');
+                        res = job.snapshot();
+                        how = `${MERGE_PROBE_MS}ms partial: ${res.how}` + (bg ? ', rest in background' : '');
                         // 部分结论只记在本 isolate 内存(不排在没取完的探片后面写 Cache API,3 秒上限才守得住);
                         //   完整结论已经开始写了就不再写,免得 60 秒的部分结论盖掉 24 小时的完整结论
-                        if (!settled) mergeCachePut(key, [...skip], MERGE_PARTIAL_SEC, true);
+                        if (!settled) mergeCachePut(key, res.v, MERGE_PARTIAL_SEC, true);
                     }
                 }
-                if (skip && skip.size) rewrittenContent = pm.build(skip);
-                if (skip) console.log(`[AdFilter] merge: dropped ${skip.size}/${pm.of} DISCONTINUITY (${how})`);
+                if (res) {
+                    rewrittenContent = res.out;
+                    console.log(`[AdFilter] PTS: kept ${res.v.k.length} deleted group(s), dropped ${res.v.d.length} insert(s), merged ${res.v.s.length}/${res.of} DISCONTINUITY (${how})`);
+                }
             }
 
             responseHeaders.set('Content-Type', 'application/vnd.apple.mpegurl');
@@ -284,8 +287,12 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
  *     核不了就原样 —— 见第三步 C 与 verifySceneMerge。nofilter / 直播 / 主清单 / 保险丝放行 都不碰。
  *   - v2.6 删掉插播的接缝也核(前一组末片 vs 后一组首片,正片 PTS 接得上才去标记);只在原生播放器自己来拉清单时当场核
  *     (wantsMerge 看请求头,页面 fetch / hls.js 不等);结论按清单结构指纹缓存 24h(没核完的存 10 分钟),有缓存谁来都直接用。
+ *   - v2.7 拿不准的组按 PTS 定(第三步 A'):规则删掉的组若节奏像正片(rescue)、场景切块里规则留着的 ≤120s 非整片组(hidden),
+ *     出核对计划 plan.verify;verifyRun 沿正片时钟核,decided = { keep, drop }(原清单组下标)带回来重跑一遍出另一份清单,
+ *     decided.cont(核对时顺带核过的接缝)让那一版的去假断点少抽几片。decided 只对当前仍是 rescue / hidden 的组生效
+ *     (缓存里的旧下标对不上就不管)。结论和去掉的标记一起按清单指纹缓存 {k, d, s},见 applyRefine / startRefine。
  */
-function rewriteM3u8(content, baseUrl, proxyOrigin, plan) {
+function rewriteM3u8(content, baseUrl, proxyOrigin, plan, decided) {
     const baseOrigin = baseUrl.origin;
     const basePath = baseUrl.pathname.substring(0, baseUrl.pathname.lastIndexOf('/') + 1);
     const lines = content.split('\n');
@@ -423,9 +430,10 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan) {
     //    编码器的节奏(5,5,5,2.567 / 3,3,5,3,3,0.64 / 4.87,3.33,5.6…)或在另一个 host/目录(…/adjump/…),
     //    所以"每片都等于正片主导时长 且 与正片同 host+目录"的组一定是正片碎块。全集最后一组的最后一片允许更短
     //    (编码余数,如 2,2,2,2,1.24 —— 片尾字幕)。反例 wsyzy:同目录但 2.1,2,2,1.967,1.933,1.767 的 12s 棋牌片照删。
-    const isScenePiece = (g, isLastGroup) => domDur > 0 && !!mainDir &&
+    const exactRhythm = (g, isLastGroup) => domDur > 0 &&
         g.durs.every((d, k) => Math.abs(d - domDur) < 0.002 ||
-            (isLastGroup && k === g.durs.length - 1 && d < domDur)) &&
+            (isLastGroup && k === g.durs.length - 1 && d < domDur));
+    const isScenePiece = (g, isLastGroup) => exactRhythm(g, isLastGroup) && !!mainDir &&
         g.locs.every(l => l && l.dir === mainDir);
 
     // 豁免 B②「定长切块」(ryplay 系 v2.3 事故那种:每 N 片一个 DISCONTINUITY;如意/模都/dytt 都是):≥70% 的组恰好 N 片
@@ -491,17 +499,41 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan) {
     let totalDuration = 0;
     let exempted = 0;
 
+    // 先按上面的规则定"今天的结论"(baseAd),再看 PTS 核对的结论(decided)要不要改
+    const lastGi = groups.length - 1;
+    for (let gi = 0; gi < groups.length; gi++) {
+        const g = groups[gi];
+        if (chunkMode) {
+            g.baseAd = chunkAd[gi] || (looksLikeAd(g) && foreignGroup(g));
+            if (!g.baseAd && looksLikeAd(g)) exempted++;
+        } else {
+            g.baseAd = looksLikeAd(g);
+            if (g.baseAd && isScenePiece(g, gi === lastGi)) { g.baseAd = false; exempted++; }
+        }
+    }
+
+    // 第三步 A':拿不准的组 —— 规则只看清单,有两类它判错、只有分片里的 PTS 说得清(v2.7,2026-12-01 普查):
+    //    ① 被删的正片(rescue):qwe132456 系(最大/最大点播/闪电/OK/快车/牛牛/鸭鸭)每集 15-20 分钟那段有 150-166 片改从
+    //       yyvNN.qwe132456.cc 出(主 host 是 snvNN.tscjzy.com),节奏同样一片 2.000s、画面是正片(顶上烧了条横幅)、PTS 和两边
+    //       正片一帧不差 —— 只因 host 不同不算场景碎块,<15 片的被当插播删掉,每集少 106-184s 正片(删出来的接缝还是真跳变)。
+    //       非凡:最后一段插播之后的正片尾巴只有 9-14 片(33-53s),同样被删。这类组的分段节奏和正片一样(含正片主导时长)。
+    //    ② 漏掉的插播(hidden):同一后端真插播是 15-22 片、29-44s 的棋牌片(15×2 + 0.08 / 1.28 尾片,也有整 22×2.000 的,
+    //       都在 yyv host),≥15 片所以规则留着它。它自带时间轴(PTS 从 ~1.48s 重启),两边正片跨过它接得严丝合缝。
+    //    核对办法见 verifyRun(沿正片时钟走一遍);核不了(超时 / 非原生播放器又没有缓存的结论)→ 照今天的规则。
+    //    rescue 只要"分段节奏像正片"(含 ≥2 片正片主导时长;1 片的组那一片就得是)—— 非凡插播 4.867,3.333,5.6… 只含 1 片;
+    //    hidden 只在场景切块的清单里找:≤120s、又不是"主目录里的整 2.000s 碎块"的组(yyv 上那几组长的正片也算,核了才知道),首尾组不算。
+    const sceneMode = !chunkMode && exempted >= 5;
+    const domN = g => g.durs.reduce((n, d) => n + (Math.abs(d - domDur) < 0.002 ? 1 : 0), 0);
+    const rescueCand = gi => !chunkMode && domDur > 0 && groups[gi].baseAd && domN(groups[gi]) >= Math.min(2, groups[gi].segCount);
+    const hiddenCand = gi => sceneMode && gi > 0 && gi < lastGi && !groups[gi].baseAd &&
+        groups[gi].duration >= 3 && groups[gi].duration <= HIDDEN_AD_MAX_SEC && !isScenePiece(groups[gi], false);
+    let rescued = 0, dropped = 0;
     for (let gi = 0; gi < groups.length; gi++) {
         const g = groups[gi];
         totalDuration += g.duration;
-        let isAd;
-        if (chunkMode) {
-            isAd = chunkAd[gi] || (looksLikeAd(g) && foreignGroup(g));
-            if (!isAd && looksLikeAd(g)) exempted++;
-        } else {
-            isAd = looksLikeAd(g);
-            if (isAd && isScenePiece(g, gi === groups.length - 1)) { isAd = false; exempted++; }
-        }
+        let isAd = g.baseAd;
+        if (decided && decided.keep && decided.keep.has(gi) && rescueCand(gi)) { isAd = false; rescued++; }
+        else if (decided && decided.drop && decided.drop.has(gi) && hiddenCand(gi)) { isAd = true; dropped++; }
 
         if (isAd) {
             adsRemoved++;
@@ -512,6 +544,9 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan) {
     }
     if (exempted > 0) {
         console.log(`[AdFilter] ${chunkMode ? `chunk packaging (every ${chunkN} segs)` : `scene-cut packaging (${domDur}s segs)`}: ${exempted} short group(s) kept as content`);
+    }
+    if (rescued || dropped) {
+        console.log(`[AdFilter] PTS-verified: ${rescued} deleted group(s) kept as content, ${dropped} inserted group(s) removed`);
     }
 
     // 🚨 "均匀切块"不是广告 —— 事故根因(2026-08 生产实测):部分资源站(如 ryplay17 系)开始把整集按【每 5 个分段
@@ -528,6 +563,85 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan) {
     if (adsRemoved > 0 && (keptGroups.length === 0 || adShare > 0.2)) {
         console.log(`[AdFilter] SKIP: ${adsRemoved}/${groups.length} groups look like ads (${adDuration.toFixed(0)}s / ${totalDuration.toFixed(0)}s = ${(adShare * 100).toFixed(0)}%) → uniform chunking, not SSAI ads; passing playlist through unfiltered`);
         return rewriteUrlsOnly(lines, baseOrigin, basePath, proxyOrigin);
+    }
+
+    // 第三步 A' 的核对计划(只在第一遍出;带着 decided 重跑时不再出):把拿不准的组按"夹在两段确定正片之间"切成一段段(run),
+    //    每段抽:前面那段正片的末片(Q)、每个拿不准的组的首片、后面那段正片的首片(R)。确定的插播(规则删、节奏不像正片)不抽。
+    //    没有 Q(在片头)的段不核;没有 R(在片尾)的段要有 rescue 才核(hidden 得等后面再有一片对上正片时钟才删)。
+    //    加密 / fMP4 抽了也读不出 PTS,不核。
+    if (plan && !decided && !chunkMode && !lines.some(l => /^#EXT-X-(KEY|MAP)\b/.test(l.trim()) && !/METHOD=NONE/.test(l))) {
+        const anchor = gi => !groups[gi].baseAd && !hiddenCand(gi);
+        // 片首 / 片末那片:跳过 <0.5s 的(追踪像素之类不是 TS);lead = 选中那片在组内的起点,tail = 选中那片起点到组尾
+        const firstProbe = gi => {
+            const segs = segListOf(groups[gi].segments, baseOrigin, basePath);
+            let lead = 0;
+            for (const s of segs) { if (s.dur >= 0.5 && /^https?:\/\//i.test(s.url)) return { url: s.url, lead }; lead += s.dur; }
+            return null;
+        };
+        const lastProbe = gi => {
+            const segs = segListOf(groups[gi].segments, baseOrigin, basePath);
+            let tail = 0;
+            for (let k = segs.length - 1; k >= 0; k--) { tail += segs[k].dur; if (segs[k].dur >= 0.5 && /^https?:\/\//i.test(segs[k].url)) return { url: segs[k].url, tail }; }
+            return null;
+        };
+        const runs = [];
+        let qi = -1;
+        for (let gi = 0; gi < groups.length;) {
+            if (anchor(gi)) { qi = gi++; continue; }
+            let j = gi;
+            while (j < groups.length && !anchor(j)) j++;
+            const mid = [];
+            for (let k = gi; k < j; k++) mid.push(k);
+            const hasR = j < groups.length;
+            if (qi >= 0 && (mid.some(rescueCand) || (hasR && mid.some(hiddenCand)))) {
+                const q = lastProbe(qi), r = hasR ? firstProbe(j) : null;
+                const items = mid.map(k => {
+                    const kind = rescueCand(k) ? 'rescue' : hiddenCand(k) ? 'hidden' : 'skip';
+                    const p = kind === 'skip' ? null : firstProbe(k);
+                    return { oi: k, kind: p || kind === 'skip' ? kind : 'skip', dur: groups[k].duration, url: p ? p.url : '', lead: p ? p.lead : 0 };
+                });
+                if (q && (!hasR || r) && items.some(it => it.kind !== 'skip')) {
+                    const prev = runs[runs.length - 1];
+                    let gap = 0;
+                    if (prev && prev.r) for (let k = prev.r.oi; k <= qi; k++) if (anchor(k)) gap += groups[k].duration;
+                    if (prev && prev.r && gap <= VERIFY_CHAIN_GAP_SEC) {
+                        // 和上一段之间只隔着一小截确定的正片 → 接成一段走(那截正片不抽,期望照它的时长往后推),省掉两头各一片;
+                        //    中间夹着的确定插播(没出段的)照样 skip
+                        for (let k = prev.r.oi; k <= qi; k++) prev.items.push({ oi: k, kind: anchor(k) ? 'anchor' : 'skip', dur: groups[k].duration, url: '', lead: 0 });
+                        prev.items.push(...items);
+                        prev.r = r ? { oi: j, url: r.url, lead: r.lead } : null;
+                    } else {
+                        runs.push({ q: { oi: qi, url: q.url, tail: q.tail }, r: r ? { oi: j, url: r.url, lead: r.lead } : null, items });
+                    }
+                }
+            }
+            gi = j;
+        }
+        for (const run of runs) run.stake = run.items.reduce((s, it) => s + (it.kind === 'rescue' || it.kind === 'hidden' ? it.dur : 0), 0);
+        // 探片预算:先核"拿不准的秒数"最多的段,一样多的按位置先后;放不下的段从后面截短(截掉的组和 R 照今天的规则,
+        //    截短的段没有 R:hidden 要等段内后面有片对上才删),连 Q 加一片都放不下的段不核
+        const pick = [], seen = new Set();
+        runs.slice().sort((x, y) => (y.stake - x.stake) || (x.q.oi - y.q.oi)).forEach(run => {
+            const need = [run.q.url, ...run.items.filter(it => it.url).map(it => it.url), ...(run.r ? [run.r.url] : [])];
+            if (seen.size + need.filter(u => !seen.has(u)).length <= VERIFY_PROBES_MAX) {
+                need.forEach(u => seen.add(u));
+                pick.push(run);
+                return;
+            }
+            const room = new Set(seen);
+            if (!room.has(run.q.url)) room.add(run.q.url);
+            const items = [];
+            for (const it of run.items) {
+                if (it.url && !room.has(it.url)) { if (room.size >= VERIFY_PROBES_MAX) break; room.add(it.url); }
+                items.push(it);
+            }
+            if (room.size > VERIFY_PROBES_MAX || !items.some(it => it.url)) return;
+            while (items.length && !items[items.length - 1].url) items.pop();   // 截在最后一个抽片的组上
+            room.forEach(u => seen.add(u));
+            pick.push({ ...run, items, r: null, stake: run.stake, cut: true });
+        });
+        pick.sort((x, y) => x.q.oi - y.q.oi);
+        if (pick.length) plan.verify = { runs: pick, probes: seen.size, of: groups.length };
     }
 
     // 第三步 B：清理组内嵌入的单条广告/追踪分段
@@ -582,6 +696,8 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan) {
     //    核对只在苹果原生播放器来拉时做(见 wantsMerge):hls.js 按每个 cc 重新对齐,多等几百毫秒对它毫无用处。
     const mergeUnits = (build) => {
         if (!plan || keptGroups.length < 2) return;
+        plan.build = build;                  // 缓存命中时按存下的边界下标直接出(不管这次计划里有没有那几个单位)
+        plan.of = keptGroups.length - 1;
         if (lines.some(l => /^#EXT-X-(KEY|MAP)\b/.test(l.trim()) && !/METHOD=NONE/.test(l))) return;
         // 每个保留组(删过单片之后)真正输出的分片和它在输出时间轴上的位置:接缝核对要"前一组末片 / 后一组首片"
         let t = 0;
@@ -625,6 +741,16 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan) {
                 kind[gi] = 'local';
             }
         }
+        // v2.7:定组核对(verifyRun)沿正片时钟已经核过的接缝 —— 前一组和后一组的首片都对上了正片时钟、中间没有别的正片 ——
+        //   不用再抽片,直接算核上(pre)。只认 local 边界(删过插播 / 救回正片的接缝),组内删过单片的不认(输出时间轴变了)
+        const pre = new Set();
+        const cont = decided && decided.cont;
+        if (cont && cont.size) {
+            for (let gi = 1; gi < keptGroups.length; gi++) {
+                const a = keptGroups[gi - 1], b = keptGroups[gi];
+                if (kind[gi] === 'local' && cont.get(b.oi) === a.oi && !a.inlineDropped && !b.inlineDropped) { pre.add(gi); kind[gi] = undefined; }
+            }
+        }
         // 核对单位:每个 local 边界一个;scene 边界按"连成一串"合成一个(只有 1 个的串当 local 核,就地核更准)。
         //   探片的 at = 它在输出时间轴上的起点:两片 PTS 之差必须等于 at 之差(verifySceneMerge)
         const units = [];
@@ -654,8 +780,8 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan) {
                 u.probes.forEach(p => seen.add(p.url));
                 pick.push(u);
             });
-        if (!pick.length) return;
-        plan.merge = { n: pick.reduce((s, u) => s + u.gis.length, 0), of: keptGroups.length - 1, units: pick, probes: seen.size, build };
+        if (!pick.length && !pre.size) return;
+        plan.merge = { n: pick.reduce((s, u) => s + u.gis.length, 0), of: keptGroups.length - 1, units: pick, probes: seen.size, build, pre };
     };
 
     // 如果没有过滤掉任何组，直接做 URL 重写
@@ -754,7 +880,7 @@ const MERGE_PARTIAL_SEC = 60;         // 当场没核完、后台还在核时,�
 const PROBE_CACHE_VER = 'p2';
 const MERGE_CACHE_SEC = 24 * 3600;
 const MERGE_RETRY_SEC = 600;    // 没核完(有片取不到 / 超时)的结论存多久:这段时间里照这次的结论用,不再每个请求都等
-const MERGE_CACHE_VER = 'm5';   // 改了出计划 / 核对的规则就换一个,旧缓存(边界下标的含义变了)自动作废
+const MERGE_CACHE_VER = 'm6';   // 改了出计划 / 核对的规则就换一个,旧缓存(边界下标的含义变了)自动作废(m6:值从 skip 数组改成 {k,d,s})
 const TS_HEAD_BYTES = 16384;
 
 /** 一个组(segments 行)真正输出的分片:[{url 绝对地址, dur}] —— EXTINF 之后的第一行非注释行是分片地址 */
@@ -801,11 +927,12 @@ function fnv32(s) {
 }
 
 // 核对结果的缓存:两层 —— 本 isolate 内存(同一台边缘机器上的重复请求)+ Cache API(同一机房;只在自定义域名上生效,
-//   workers.dev 上 put 是空操作,失败一律当没缓存)。存的是"去掉哪些边界"(keptGroups 下标),不是整份清单:
+//   workers.dev 上 put 是空操作,失败一律当没缓存)。存的是结论,不是整份清单:{ k: 核对后救回的组, d: 核对后删掉的组
+//   (都是原清单组下标), s: 那个版本里去掉哪些边界(它的 keptGroups 下标)}。
 //   键里有上游清单全文的指纹,内容一变就换键;规则一改就换 MERGE_CACHE_VER。
 //   指纹只算清单结构:分片地址的查询串去掉(纯净这类分片带每次都变的 ?sign=,带着算就永远命中不了)。
 //   没核完的结论(有片取不到 / 超时)也存,只存 MERGE_RETRY_SEC:CDN 封了 CF 出口时不至于每个请求都白等 3 秒,过一阵再核。
-const mergeMem = new Map();   // key → { v: skip 数组, exp: 过期时刻 ms }
+const mergeMem = new Map();   // key → { v: {k, d, s}, exp: 过期时刻 ms }
 //   键用 SHA-256(代理是公开的:32 位哈希能被人凑出碰撞,拿自己的清单把别人那集的结论换掉)
 async function mergeCacheKey(origin, targetURL, text) {
     const shape = text.split('\n').map(l => { const t = l.trim(); return t && t[0] !== '#' ? t.split('?')[0] : t; }).join('\n');
@@ -824,18 +951,18 @@ async function mergeCacheGet(key) {
         const r = await caches.default.match(new Request(key));
         if (!r) return null;
         const v = await r.json();
-        if (!Array.isArray(v)) return null;
+        if (!v || !Array.isArray(v.k) || !Array.isArray(v.d) || !Array.isArray(v.s)) return null;
         mergeMem.set(key, { v, exp: Date.now() + 60e3 });   // Cache API 自己管过期;内存里只放一分钟,省得超过它的 max-age
         return v;
     } catch (e) { return null; }
 }
-async function mergeCachePut(key, skip, ttlSec = MERGE_CACHE_SEC, memOnly = false) {
-    mergeMem.set(key, { v: skip, exp: Date.now() + ttlSec * 1000 });
+async function mergeCachePut(key, v, ttlSec = MERGE_CACHE_SEC, memOnly = false) {
+    mergeMem.set(key, { v, exp: Date.now() + ttlSec * 1000 });
     if (mergeMem.size > 500) mergeMem.delete(mergeMem.keys().next().value);
     if (memOnly) return;
     try {
         if (typeof caches === 'undefined' || !caches.default) return;
-        await caches.default.put(new Request(key), new Response(JSON.stringify(skip), {
+        await caches.default.put(new Request(key), new Response(JSON.stringify(v), {
             headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${ttlSec}` },
         }));
     } catch (e) { }
@@ -861,6 +988,68 @@ function startMergePlan(pm, head) {
     return { done, snapshot: () => sum(false) };
 }
 async function runMergePlan(pm, head) { return startMergePlan(pm, head).done; }
+
+/**
+ * 缓存里的结论 {k, d, s} 套到这份清单上:k / d 有东西就带着它们重跑 rewriteM3u8 出那个版本(rewriteM3u8 只认当前仍是 rescue / hidden
+ *   的组,旧的 / 乱填的下标不管),再按 s 去掉那个版本里的标记(下标越界的不管)。plan0 / out0 = 第一遍(今天的规则)的计划和输出。
+ */
+function applyRefine(text, targetURL, origin, plan0, out0, v) {
+    const ints = a => (Array.isArray(a) ? a.filter(x => Number.isInteger(x) && x >= 0) : []);
+    const k = ints(v.k), d = ints(v.d);
+    let plan = plan0, out = out0;
+    if (k.length || d.length) {
+        plan = {};
+        out = rewriteM3u8(text, targetURL, origin, plan, { keep: new Set(k), drop: new Set(d) });
+    }
+    const s = ints(v.s).filter(gi => gi > 0 && gi <= (plan.of || 0));
+    if (s.length && plan.build) out = plan.build(new Set(s));
+    return { out, of: plan.of || 0, v: { k, d, s } };
+}
+
+/**
+ * 当场核(原生播放器来拉、没有缓存):① 有 plan.verify 先定组(runVerifyPlan),带着结论(连同沿正片时钟核过的接缝 cont)重跑出那个版本;
+ *   ② 那个版本有 plan.merge 就去假断点(核过的接缝直接算核上,其余照 startMergePlan)。两步共用 head(探片器)。
+ *   返回 { done: Promise<结果>, snapshot(): 结果 } —— 结果 = { out, of, v: {k, d, s}, complete, how };done 不会 reject(出错 = 照今天的规则)。
+ *   snapshot:①还没核完 → 今天的版本(不去标记);①核完了 → 那个版本 + ②已经核上的。
+ */
+function startRefine(text, targetURL, origin, plan0, out0, head) {
+    const st = { plan: plan0, out: out0, k: [], d: [], vDone: !plan0.verify, vComplete: true, vWhy: '', mjob: null };
+    const result = (mr, final) => {
+        const pm = st.plan.merge;
+        const skip = new Set([...((pm && pm.pre) || []), ...(mr ? mr.skip : [])]);
+        const out = skip.size && st.plan.build ? st.plan.build(skip) : st.out;
+        const mWhy = pm ? `merge ${pm.pre ? pm.pre.size : 0} proven + ${pm.probes} probes${mr ? ': ' + mergeSummary(pm, mr.res) : ''}` : 'no merge plan';
+        return {
+            out, of: st.plan.of || 0, v: { k: st.k, d: st.d, s: [...skip] },
+            complete: final && st.vComplete && (!mr || mr.complete),
+            how: (plan0.verify ? `verify ${plan0.verify.probes} probes: ${st.vWhy}; ` : '') + mWhy,
+        };
+    };
+    const done = (async () => {
+        if (plan0.verify) {
+            const v = await runVerifyPlan(plan0.verify, head);
+            st.k = [...v.keep].sort((a, b) => a - b);
+            st.d = [...v.drop].sort((a, b) => a - b);
+            st.vComplete = v.complete;
+            st.vWhy = v.res.map(x => x.why).join(' | ');
+            if (st.k.length || st.d.length || v.cont.size) {
+                const p = {};
+                st.out = rewriteM3u8(text, targetURL, origin, p, { keep: v.keep, drop: v.drop, cont: v.cont });
+                st.plan = p;
+            }
+            st.vDone = true;
+        }
+        const pm = st.plan.merge;
+        if (!pm) return result(null, true);
+        st.mjob = startMergePlan(pm, head);
+        return result(await st.mjob.done, true);
+    })().catch(e => ({ out: out0, of: plan0.of || 0, v: { k: [], d: [], s: [] }, complete: false, how: 'error ' + (e && e.name) }));
+    const snapshot = () => {
+        if (!st.vDone) return { out: out0, of: plan0.of || 0, v: { k: [], d: [], s: [] }, complete: false, how: 'verify pending' };
+        return result(st.mjob ? st.mjob.snapshot() : null, false);
+    };
+    return { done, snapshot };
+}
 
 /** 日志用:单位少(场景切块 / 接缝)逐个列;定长切块上百个只给计数 + 前几个核不上的原因 */
 function mergeSummary(pm, res) {
@@ -1174,6 +1363,78 @@ function inlineDropPlan(segs, mainHost) {
         console.log(`[AdFilter] inline ad-domain removals would drop ${adN}/${segs.length} segs (${adDur.toFixed(0)}s / ${total.toFixed(0)}s) → treated as content, kept`);
     }
     return kind.map(k => k === 1 || (k === 2 && !tooMany));
+}
+
+// 拿不准的组按 PTS 定(v2.7,第三步 A'):hidden 插播最长多少秒才考虑删(普查见过的 29-38s,留足余量);核对计划最多抽几片
+//   (每片一个子请求;和去假断点的 MERGE_PROBES_MAX 分开算,两段加上拉清单本身仍在免费版每次调用 50 个以内;
+//   普查 29 集 qwe 系整段接成一段走要 9-22 片)
+const HIDDEN_AD_MAX_SEC = 120;
+const VERIFY_PROBES_MAX = 24;
+const VERIFY_CHAIN_GAP_SEC = 120;   // 两段拿不准的组之间隔着的确定正片不超过这么长 → 接成一段走(省探片)
+
+/**
+ * 沿正片时钟核一段拿不准的组(run,见 rewriteM3u8 第三步 A' 的计划):从前面那段正片的末片(Q)出发,期望下一段正片的首帧 PTS =
+ *   Q 末片首帧 + Q 末片起点到组尾的时长 + 已认定是正片的组的时长。逐组看首片:
+ *   - 对得上 → 这组是正片(rescue 组改为保留;hidden 组照留),期望往后推它的时长;这条接缝也就核过了(cont)
+ *   - 对不上 → 这组不在正片时钟上(插播自带时间轴,PTS 从 ~1.4s 重启):rescue 组照删;hidden 组先记下
+ *   - 规则删掉、节奏也不像正片的组(skip)不抽,当插播跳过;两段之间隔着的一小截确定正片(anchor)不抽,照它的时长往后推
+ *   记下的 hidden 组要等到后面再有一片对上(拿不准的组或 R)才删 —— 那说明正片时钟跳过了它、两边正片互相接得上;
+ *   一直没对上(时钟架桥 / 中间有组判错 / 段在片尾)→ hidden 一个不删,已经核上的 rescue 照留(它们各自和前面的正片接上了)。
+ *   cont 只记"前一组也是抽片核过的"接缝(隔着没抽的 anchor 就不记,那几条接缝留给去假断点自己核)。
+ *   容差同 verifySceneMerge:0.3s + 0.15% 跨度,视频必须、有音频也要。有片取不到 → 到那里为止(之前的结论照用),final:false。
+ *   返回 { keep:[oi], drop:[oi], cont:[[oi, 前一组正片的 oi]], final, why }。
+ */
+async function verifyRun(run, head) {
+    const W = 8589934592;   // 2^33
+    const urls = [run.q.url, ...run.items.filter(it => it.url && it.kind !== 'skip' && it.kind !== 'anchor').map(it => it.url), ...(run.r ? [run.r.url] : [])];
+    const heads = await Promise.all(urls.map(u => Promise.resolve().then(() => head(u)).catch(() => null)));
+    const pts = new Map();
+    // head 给的可能是原始字节,也可能是探片器解析好的 {v, a}
+    urls.forEach((u, k) => { const h = heads[k]; if (!pts.get(u)) pts.set(u, h && typeof h.v === 'number' ? h : (h ? tsFirstPts(h) : null)); });
+    const out = { keep: [], drop: [], cont: [], final: true, why: '' };
+    const q = pts.get(run.q.url);
+    if (!q) return { ...out, final: false, why: 'probe failed' };
+    const d = (x, y) => { let r = (x - y) % W; if (r < 0) r += W; if (r > W / 2) r -= W; return r / 90000; };
+    const onClock = (p, want) => {
+        const tol = 0.3 + 0.0015 * Math.abs(want);
+        if (Math.abs(d(p.v, q.v) - want) > tol) return false;
+        return !(p.a >= 0 && q.a >= 0 && Math.abs(d(p.a, q.a) - want) > tol);
+    };
+    let off = run.q.tail, prev = run.q.oi, pending = [];
+    const steps = run.items.concat(run.r ? [{ ...run.r, kind: 'close', dur: 0 }] : []);
+    for (const it of steps) {
+        if (it.kind === 'skip') continue;
+        if (it.kind === 'anchor') { off += it.dur; prev = -1; continue; }
+        const p = pts.get(it.url);
+        if (!p) return { ...out, final: false, why: `probe failed at group ${it.oi}` };
+        if (onClock(p, off + it.lead)) {
+            if (it.kind === 'rescue') out.keep.push(it.oi);
+            if (prev >= 0) out.cont.push([it.oi, prev]);
+            out.drop.push(...pending);
+            pending = [];
+            prev = it.oi;
+            off += it.dur;
+        } else if (it.kind === 'hidden') {
+            pending.push(it.oi);
+        } else if (it.kind === 'close') {
+            return { ...out, why: `keep ${out.keep.length} drop ${out.drop.length}, closing group off clock by ${(d(p.v, q.v) - off - it.lead).toFixed(3)}s` };
+        }
+    }
+    return { ...out, why: `keep ${out.keep.length} drop ${out.drop.length}` };
+}
+
+/** 按 plan.verify 核所有段(每片只取一次);complete = 每段都核完了(结论可以长缓存) */
+async function runVerifyPlan(pv, head) {
+    const memo = new Map();
+    const get = url => { if (!memo.has(url)) memo.set(url, Promise.resolve().then(() => head(url))); return memo.get(url); };
+    const res = await Promise.all(pv.runs.map(run => verifyRun(run, get).catch(e => ({ keep: [], drop: [], cont: [], final: false, why: e.name || 'error' }))));
+    const keep = new Set(), drop = new Set(), cont = new Map();
+    for (const r of res) {
+        r.keep.forEach(oi => keep.add(oi));
+        r.drop.forEach(oi => drop.add(oi));
+        r.cont.forEach(([oi, p]) => cont.set(oi, p));
+    }
+    return { keep, drop, cont, res, complete: res.every(r => r.final !== false) };
 }
 
 /**

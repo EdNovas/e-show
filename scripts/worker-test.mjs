@@ -10,6 +10,7 @@
 // fixtures/worker/*.m3u8 是 2026-10 审计时抓的真实子清单(加拿大出口);"期望删除秒数"来自审计逐组核对 + 抽帧确认:
 //   ffzy/360/1080zyk/爱奇艺/ikun/暴风/电影天堂 = 同站 SSAI 棋牌插播;樱花 = 外站成人贴片;如意 = 尾部 720p 棋牌片尾;
 //   wsyzy = 同目录 12s 棋牌中插;模都黑袍 = 每 20 片切块 + 6 段 17.6s 棋牌插播;dytt(kz_dm84)= 每 5 片切块 + 19s 中插。
+//   qwe_*_yyv_* / ffzy_tail_* 是 2026-12 普查的:规则(离线)删掉的正片 / 漏掉的插播要靠 PTS 核对才分得清,见 v2.7 段。
 // 加载方式与审计脚本 sim.js 相同:把 worker 源码里的 `export default {` 换掉后用 new Function 取出内部函数。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,10 +27,11 @@ const logs = [];
 const fakeConsole = { log: (...a) => logs.push(a.join(' ')), warn: () => {}, error: () => {} };
 const src = fs.readFileSync(WORKER, 'utf8').split('\r').join('').replace('export default {', 'const __workerDefault = {');
 // --worker= 对照旧版时,旧版没有的函数取 null(只用 rewriteM3u8 出对照表)
-const OPT_FNS = ['tsFirstPts', 'verifySceneMerge', 'wantsMerge', 'runMergePlan', 'mergeCacheKey', 'handleRequest'];
+const OPT_FNS = ['tsFirstPts', 'verifySceneMerge', 'wantsMerge', 'runMergePlan', 'mergeCacheKey', 'handleRequest', 'verifyRun', 'runVerifyPlan'];
 const loadWorker = (con, fetchImpl, cachesImpl) => new Function('console', 'fetch', 'caches', src + '\nreturn { rewriteM3u8, rewriteNoFilter, ' +
     OPT_FNS.map(f => `${f}: typeof ${f} === "function" ? ${f} : null`).join(', ') +
-    ', MERGE_PROBES_MAX: typeof MERGE_PROBES_MAX === "number" ? MERGE_PROBES_MAX : 0 };')(con, fetchImpl, cachesImpl);
+    ', MERGE_PROBES_MAX: typeof MERGE_PROBES_MAX === "number" ? MERGE_PROBES_MAX : 0' +
+    ', VERIFY_PROBES_MAX: typeof VERIFY_PROBES_MAX === "number" ? VERIFY_PROBES_MAX : 0 };')(con, fetchImpl, cachesImpl);
 const W = loadWorker(fakeConsole, (...a) => fetch(...a));
 
 const BASE = new URL('https://example.com/a/b/index.m3u8');
@@ -378,9 +380,10 @@ if (!COMPARE_ONLY) {
         ok(discN(pm.build(allGis(pm))) === 0, '假断点: wsyzy 接缝也核上 → 一个标记都不剩');
     }
     // M3 SSAI(插播自带时间轴):每个接缝一个单位,只出接缝单位;别的清单(定长切块 / 单组 / 加密 / 贴片在片头)不出计划
-    const SSAI = { 'ffzy_v1.m3u8': 3, 'ikun_e3.m3u8': 3, '1080zyk_dune.m3u8': 4, 'aqyzy_boys1.m3u8': 1, 'bf13_e1.m3u8': 1, 'dynet_e1.m3u8': 2 };
+    const SSAI = { 'ffzy_v1.m3u8': 3, 'ikun_e3.m3u8': 3, '1080zyk_dune.m3u8': 4, 'aqyzy_boys1.m3u8': 1, 'bf13_e1.m3u8': 1, 'dynet_e1.m3u8': 2,
+        'ffzy_tail_e1.m3u8': 1, 'ffzy_tail_x2.m3u8': 1 };   // 非凡片尾那两份:片尾正片今天被删,只剩中间一个接缝(核过 PTS 之后见 v2.7 段)
     for (const f of fs.readdirSync(FIX)) {
-        if (/^(qwe_zuid_e[12]|wsyzy_fhl1)\.m3u8$/.test(f)) continue;
+        if (/^(qwe_zuid_e[12]|qwe_\w+_yyv_e\d+|wsyzy_fhl1)\.m3u8$/.test(f)) continue;   // 场景切块:见 M1 / v2.7 段
         const t = fx(f), { out, plan } = withPlan(t), pm = plan.merge;
         if (SSAI[f] != null) {
             ok(!!pm && pm.units.every(u => !u.scene) && pm.n === SSAI[f] && pm.n === discN(out) && unitsOk(pm),
@@ -643,7 +646,7 @@ if (!COMPARE_ONLY) {
         ok(mergeKeys().length === 0, '缓存: 当场只核了一部分 → 部分结论不写进 Cache API(不排在没取完的探片后面)', mergeKeys());
         await Promise.all(bgs6);
         const full = mergeKeys().map(k => store.get(k));
-        ok(full.length === 1 && /max-age=86400/.test(full[0].cc) && JSON.parse(full[0].body).length === 37, '缓存: 后台核完 → Cache API 里是 24h 的完整结论', full.map(x => [x.cc, JSON.parse(x.body).length]));
+        ok(full.length === 1 && /max-age=86400/.test(full[0].cc) && JSON.parse(full[0].body).s.length === 37, '缓存: 后台核完 → Cache API 里是 24h 的完整结论', full.map(x => [x.cc, JSON.parse(x.body).s.length]));
         // 篡改:把一片的缓存值换成别的地址的(哈希碰撞 / 有人故意凑的)→ 新 isolate 读到也不认,重新取这片
         const probeKeys = [...store.keys()].filter(k => k.includes('/__probe/'));
         const victim = probeKeys.find(k => JSON.parse(store.get(k).body).k.endsWith('/g13_0.ts'));
@@ -653,6 +656,249 @@ if (!COMPARE_ONLY) {
         const W7 = loadWorker(fakeConsole, stub, cachesStub);
         const r7 = await (await W7.handleRequest(req(native))).text();
         ok(probeKeys.length === 40 && calls === 1 && discN(r7) === 2, '缓存: 探片缓存值的地址对不上 → 当没命中、重新取(插播两边的标记照留)', { probes: probeKeys.length, calls, disc: discN(r7) });
+    }
+}
+
+// ============ v2.7 拿不准的组按 PTS 定:被删的正片(rescue)/ 漏掉的插播(hidden)============
+// 2026-12-01 普查(都是现抓的真实子清单,"哪组是插播"由逐片 PTS 核对 + 抽帧确认):
+//   qwe_niuniu_yyv_e1 = 牛牛 ep1:15 组 198s 正片被删;g57 是整 22×2.000s 的 44s 插播(规则怎么也认不出,PTS 从 1.48s 重启)
+//   qwe_zuid_yyv_e1 = 最大 文成传奇 ep1:g39-g52 改从 yyv14.qwe132456.cc 出,其中 7 个 <15 片的组(106s 正片)被删;
+//     g42(15 片 29.28s = 14×2 + 1.28)是棋牌插播,PTS 从 ~1.48s 重启,两边正片接得严丝合缝 —— 规则留着它
+//   qwe_yaya_yyv_e8 = 鸭鸭 ep8:同样 8 组 134s 正片被删;g78(20 片 38.12s,离 yyv 那段很远)是插播
+//   ffzy_tail_e1 / _x2 = 非凡 妈妈发疯了 ep1 / 另一部:最后一段插播(g3)后面的正片尾巴 9 片 33s / 14 片 53.27s 被删
+// 离线(没有 PTS)= 今天的规则原样;下面用"按真实形态造的 PTS"(正片一条时钟、插播各自从 1.48s 起)核对。
+if (!COMPARE_ONLY) {
+    const fx = f => fs.readFileSync(path.join(FIX, f), 'utf8').split('\r').join('');
+    const discN = t => t.split('\n').filter(l => l.trim() === '#EXT-X-DISCONTINUITY').length;
+    const withPlan = (t, decided) => { const plan = {}; logs.length = 0; const out = W.rewriteM3u8(t, BASE, PROXY, plan, decided); return { out, plan, log: logs.slice() }; };
+    // 清单 → 组(与 worker 无关的独立解析):[[{d, url}]]
+    const groupsOf = t => {
+        const out = [];
+        let g = [];
+        const L = t.split('\n');
+        for (let i = 0; i < L.length; i++) {
+            const l = L[i].trim();
+            if (l === '#EXT-X-DISCONTINUITY') { if (g.length) { out.push(g); g = []; } continue; }
+            if (!l.startsWith('#EXTINF:')) continue;
+            let j = i + 1;
+            while (j < L.length && (!L[j].trim() || L[j].trim().startsWith('#'))) j++;
+            g.push({ d: parseFloat(l.slice(8)), url: resolve(L[j].trim()) });
+            i = j;
+        }
+        if (g.length) out.push(g);
+        return out;
+    };
+    // 造 PTS:正片一条时钟(从 1.48s 起,跨过插播原样接上);插播各自从 1.48s 起。bridge = 正片时钟把这些插播的时长也算进去
+    const truth = (t, ads, { bridge = new Set() } = {}) => {
+        const m = new Map();
+        let c = 1.48;
+        groupsOf(t).forEach((g, gi) => {
+            if (ads.has(gi)) {
+                let a = 1.48;
+                for (const s of g) { m.set(s.url, a); a += s.d; }
+                if (bridge.has(gi)) c += g.reduce((x, s) => x + s.d, 0);
+                return;
+            }
+            for (const s of g) { m.set(s.url, c); c += s.d; }
+        });
+        return m;
+    };
+    // 最小 TS 头:PAT + PMT(H.264 0x100 / AAC 0x101)+ 音频 PES + 视频 PES
+    const pkt = (pid, payload) => { const b = new Uint8Array(188).fill(0xff); b[0] = 0x47; b[1] = 0x40 | ((pid >> 8) & 0x1f); b[2] = pid & 0xff; b[3] = 0x10; b.set(payload.slice(0, 184), 4); return b; };
+    const ptsB = p => { const hi = Math.floor(p / 1073741824), mid = Math.floor(p / 32768) % 32768, lo = p % 32768; return [0x21 | (hi << 1), mid >> 7, ((mid & 0x7f) << 1) | 1, lo >> 7, ((lo & 0x7f) << 1) | 1]; };
+    const pes = (sid, p) => [0, 0, 1, sid, 0, 0, 0x80, 0x80, 5, ...ptsB(p), 0, 0, 0, 1, 0x09, 0xf0];
+    const tsAt = sec => {
+        const v = Math.round(sec * 90000), a = Math.round((sec - 0.068) * 90000);
+        const parts = [pkt(0, [0, 0x00, 0xb0, 13, 0, 1, 0xc1, 0, 0, 0, 1, 0xf0, 0x00, 0, 0, 0, 0]),
+            pkt(0x1000, [0, 0x02, 0xb0, 23, 0, 1, 0xc1, 0, 0, 0xe1, 0x00, 0xf0, 0x00, 0x1b, 0xe1, 0x00, 0xf0, 0x00, 0x0f, 0xe1, 0x01, 0xf0, 0x00, 0, 0, 0, 0]),
+            pkt(0x101, pes(0xc0, a)), pkt(0x100, pes(0xe0, v))];
+        const out = new Uint8Array(188 * parts.length);
+        parts.forEach((p, k) => out.set(p, k * 188));
+        return out;
+    };
+    const headFrom = (m, fail = new Set()) => async u => (m.has(u) && !fail.has(u) ? tsAt(m.get(u)) : null);
+    const sorted = s => [...s].sort((a, b) => a - b).join();
+    const secOf = (t, gis) => groupsOf(t).reduce((x, g, gi) => x + (gis.includes(gi) ? g.reduce((y, s) => y + s.d, 0) : 0), 0);
+
+    const CASES = {
+        // ads = 真插播(造 PTS 用);rescue = 计划里的 rescue 组(全是被删的正片);hidden = 计划里的 hidden 组(yyv 上 ≥15 片的正片也在内,
+        //    核了才知道);drop = 核对后该删的
+        'qwe_zuid_yyv_e1.m3u8': { ads: [42], rescue: [40, 41, 43, 46, 47, 48, 50], hidden: [39, 42, 44, 45, 49, 51, 52], drop: [42], why: '最大 文成传奇 ep1' },
+        'qwe_yaya_yyv_e8.m3u8': { ads: [78], rescue: [48, 49, 51, 53, 54, 55, 56, 59], hidden: [47, 50, 52, 58, 60, 61, 78], drop: [78], why: '鸭鸭 ep8' },
+        // 牛牛 ep1:yyv 那段中间 g57 是整 22×2.000s 的 44s 插播(节奏和正片一模一样,只有 PTS 认得出)
+        'qwe_niuniu_yyv_e1.m3u8': { ads: [57], rescue: [53, 54, 55, 56, 58, 59, 61, 62, 63, 65, 66, 67, 69, 70, 71], hidden: [57, 60, 64, 68], drop: [57], why: '牛牛 ep1(整 2.000s 的插播)' },
+        'ffzy_tail_e1.m3u8': { ads: [1, 3], rescue: [4], hidden: [], drop: [], why: '非凡 妈妈发疯了 ep1' },
+        'ffzy_tail_x2.m3u8': { ads: [1, 3], rescue: [4], hidden: [], drop: [], why: '非凡 x2' },
+    };
+    for (const [f, c] of Object.entries(CASES)) {
+        const t = fx(f), off = run(t), { plan } = withPlan(t), pv = plan.verify;
+        const items = pv ? pv.runs.flatMap(r => r.items) : [];
+        const lost = secOf(t, c.rescue);
+        // 离线:今天的规则原样(正片被删、插播留着)
+        ok(Math.abs(off.removedSec - (lost + secOf(t, c.ads.filter(g => !c.drop.includes(g))))) < 0.01,
+            `PTS 定组: ${f} 离线照今天的规则删 ${lost.toFixed(1)}s 正片`, { got: +off.removedSec.toFixed(2) });
+        ok(!!pv && sorted(items.filter(i => i.kind === 'rescue').map(i => i.oi)) === sorted(c.rescue) &&
+            sorted(items.filter(i => i.kind === 'hidden').map(i => i.oi)) === sorted(c.hidden),
+            `PTS 定组: ${f} 计划里 rescue / hidden 正是被删的正片 / 漏掉的插播(${c.why})`, pv && pv.runs.map(r => r.items.map(i => i.kind[0] + i.oi).join(' ')));
+        if (!pv) continue;
+        const probeUrls = pv.runs.flatMap(r => [r.q.url, ...r.items.filter(i => i.url).map(i => i.url), ...(r.r ? [r.r.url] : [])]);
+        ok(pv.probes <= W.VERIFY_PROBES_MAX && new Set(probeUrls).size === pv.probes && probeUrls.every(u => /^https?:\/\//.test(u)),
+            `PTS 定组: ${f} 探片 ${pv.probes} 片(≤ ${W.VERIFY_PROBES_MAX}、地址绝对)`);
+        // 真实形态的 PTS → 正片全留、插播删掉
+        const m = truth(t, new Set(c.ads));
+        const v = await W.runVerifyPlan(pv, headFrom(m));
+        ok(v.complete && sorted(v.keep) === sorted(c.rescue) && sorted(v.drop) === sorted(c.drop),
+            `PTS 定组: ${f} 核对 → 留下 ${c.rescue.length} 组正片、删 ${c.drop.length} 个插播`, { keep: sorted(v.keep), drop: sorted(v.drop), why: v.res.map(r => r.why) });
+        const r2 = withPlan(t, { keep: v.keep, drop: v.drop });
+        const outS = segments(r2.out), outSet = new Set(outS.map(s => s.url));
+        const removed = off.inS.filter(s => !outSet.has(s.url));
+        const adUrls = new Set(groupsOf(t).flatMap((g, gi) => (c.ads.includes(gi) ? g.map(s => s.url) : [])));
+        ok(Math.abs(sum(removed) - secOf(t, c.ads)) < 0.01 && removed.every(s => adUrls.has(s.url)) && removed.length === adUrls.size,
+            `PTS 定组: ${f} 核对后只删插播 ${secOf(t, c.ads).toFixed(2)}s(正片一片不少)`, { rm: +sum(removed).toFixed(2), n: removed.length });
+        ok(outS.map(s => s.url).join() === off.inS.filter(s => !adUrls.has(s.url)).map(s => s.url).join() && /#EXT-X-ENDLIST/.test(r2.out),
+            `PTS 定组: ${f} 核对后分段顺序不变、保留 ENDLIST`);
+        ok(r2.log.some(l => l.includes('PTS-verified')) && !r2.plan.verify, `PTS 定组: ${f} 带着结论重跑 → 打日志、不再出核对计划`);
+        console.log(`  ${f}: markers ${discN(off.out)} (today) → ${discN(r2.out)} (rescued, before seam merge); removed ${off.removedSec.toFixed(1)}s → ${sum(removed).toFixed(1)}s`);
+    }
+    // —— 核不上的几种情形:都照今天的规则,或只用已经核上的那部分 ——
+    {
+        const f = 'qwe_zuid_yyv_e1.m3u8', t = fx(f), pv = withPlan(t).plan.verify, c = CASES[f];
+        // 正片时钟把插播也算进去(架桥):插播后面的正片都对不上 → 插播不删;插播前的两组正片照留
+        const vb = await W.runVerifyPlan(pv, headFrom(truth(t, new Set([42]), { bridge: new Set([42]) })));
+        ok(sorted(vb.keep) === '40,41' && vb.drop.size === 0 && vb.complete, 'PTS 定组: 正片时钟跨插播架桥 → 插播不删,只留插播前核上的正片', { keep: sorted(vb.keep), drop: sorted(vb.drop) });
+        // 一个"像正片"的组其实是插播(自带时间轴)→ 它照删,别的照留,插播照删
+        const va = await W.runVerifyPlan(pv, headFrom(truth(t, new Set([42, 46]))));
+        ok(sorted(va.keep) === sorted(c.rescue.filter(g => g !== 46)) && sorted(va.drop) === '42', 'PTS 定组: 节奏像正片的组其实自带时间轴 → 它照删', { keep: sorted(va.keep), drop: sorted(va.drop) });
+        // 有一片取不到 → 到那里为止:之前核上的照用(42 已被 43 证实),之后的照今天的规则;这次结论不算完整
+        const g46 = groupsOf(t)[46][0].url;
+        const vf = await W.runVerifyPlan(pv, headFrom(truth(t, new Set([42])), new Set([g46])));
+        ok(sorted(vf.keep) === '40,41,43' && sorted(vf.drop) === '42' && !vf.complete, 'PTS 定组: 中途有片取不到 → 只用之前核上的,complete=false', { keep: sorted(vf.keep), drop: sorted(vf.drop) });
+        // 起点(前一段正片的末片)取不到 → 什么都不改
+        const vq = await W.runVerifyPlan(pv, headFrom(truth(t, new Set([42])), new Set([pv.runs[0].q.url])));
+        ok(vq.keep.size === 0 && vq.drop.size === 0 && !vq.complete, 'PTS 定组: 起点片取不到 → 一个都不改');
+        // 插播后面再没有能对上的片(插播后的组全取不到)→ 插播不删
+        const after = new Set(groupsOf(t).slice(43).map(g => g[0].url));
+        const vn = await W.runVerifyPlan(pv, headFrom(truth(t, new Set([42])), after));
+        ok(sorted(vn.keep) === '40,41' && vn.drop.size === 0, 'PTS 定组: 插播后面没有一片对上 → 插播不删', { keep: sorted(vn.keep), drop: sorted(vn.drop) });
+        // 只有音频重启(视频对得上)→ 不算接上
+        const mA = truth(t, new Set([42]));
+        const g40 = groupsOf(t)[40][0].url;
+        const vA = await W.runVerifyPlan(pv, async u => (u === g40 ? (() => { const b = tsAt(mA.get(u)); return b; })() : headFrom(mA)(u)));
+        ok(vA.keep.has(40), 'PTS 定组: (对照)音视频都对得上 → 留');
+        const vA2 = await W.runVerifyPlan(pv, async u => {
+            if (u !== g40) return headFrom(mA)(u);
+            const b = tsAt(mA.get(u));
+            const a = Math.round(1.412 * 90000), pb = ptsB(a);   // 音频 PES(第 3 个包)的 PTS 改成 1.412s
+            b.set(pb, 188 * 2 + 4 + 9);
+            return b;
+        });
+        ok(!vA2.keep.has(40), 'PTS 定组: 只有音频重启 → 不算正片');
+        // 非凡尾巴若是插播(自带时间轴)→ 照删
+        const tf = fx('ffzy_tail_e1.m3u8'), pf = withPlan(tf).plan.verify;
+        const vt = await W.runVerifyPlan(pf, headFrom(truth(tf, new Set([1, 3, 4]))));
+        ok(vt.keep.size === 0 && vt.complete, 'PTS 定组: 非凡片尾那组若自带时间轴 → 照删');
+    }
+    // —— 带着结论重跑:只认当前仍是 rescue / hidden 的组(缓存里的旧下标 / 乱填的下标不管)——
+    {
+        const tf = fx('ffzy_tail_e1.m3u8'), off = run(tf);
+        const r = withPlan(tf, { keep: new Set([0, 1, 3, 4, 99]), drop: new Set([0, 2]) });
+        const outSet = new Set(segments(r.out).map(s => s.url));
+        const rm = off.inS.filter(s => !outSet.has(s.url));
+        ok(Math.abs(sum(rm) - 37.0) < 0.01, 'PTS 定组: keep 里的插播组 / drop 里的正片组一律不认,只留下非凡片尾', { rm: +sum(rm).toFixed(2) });
+        const tz = fx('qwe_zuid_yyv_e1.m3u8'), oz = run(tz);
+        // 首尾组、主目录里 ≥15 片整 2.000s 的组都不是 hidden
+        const gz = groupsOf(tz), mainLong = gz.map((g, gi) => gi).filter(gi => gi > 0 && gz[gi].length >= 15 && gz[gi].every(s => s.url.includes('://snv14.tscjzy.com/') && s.d === 2));
+        const rz = withPlan(tz, { keep: new Set(), drop: new Set([0, gz.length - 1, ...mainLong]) });
+        ok(mainLong.length >= 10 && segments(rz.out).length === oz.outS.length, 'PTS 定组: drop 只认 hidden(首尾组 / 主目录整 2.000s 的长组不认)', { mainLong: mainLong.length });
+    }
+    // —— 别的清单:没有拿不准的组就不出核对计划(定长切块 / 单组 / 普通插播都不抽片)——
+    {
+        const HAS = new Set(['qwe_zuid_yyv_e1.m3u8', 'qwe_yaya_yyv_e8.m3u8', 'qwe_niuniu_yyv_e1.m3u8', 'ffzy_tail_e1.m3u8', 'ffzy_tail_x2.m3u8',
+            'qwe_zuid_e1.m3u8', 'qwe_zuid_e2.m3u8',   // 2026-10 抓的最大:各有一个 15-20 片、非整片的组(hidden,核了才知道)
+            'bf13_e1.m3u8', 'wsyzy_fhl1.m3u8']);       // 暴风 adjump 3,3,…,2.04 / wsyzy 2.1,2,2,1.967…:含 ≥2 片正片时长,抽 1 片核(插播 → 照删)
+        for (const f of fs.readdirSync(FIX).filter(n => n.endsWith('.m3u8'))) {
+            const pv = withPlan(fx(f)).plan.verify;
+            ok(HAS.has(f) ? !!pv && pv.probes <= W.VERIFY_PROBES_MAX : !pv, `PTS 定组: ${f} ${HAS.has(f) ? '出' : '不出'}核对计划`, pv && pv.runs.map(r => r.items.map(i => i.kind[0] + i.oi).join(' ')));
+        }
+        // 暴风 adjump 自带时间轴 → 核了也照删
+        const tb = fx('bf13_e1.m3u8'), pb = withPlan(tb).plan.verify;
+        const vb = await W.runVerifyPlan(pb, headFrom(truth(tb, new Set([1]))));
+        ok(vb.keep.size === 0 && vb.complete, 'PTS 定组: 暴风 adjump 插播(3,3,…,2.04)自带时间轴 → 照删');
+        // 加密 / 直播 / 定长切块不出计划
+        const tz = fx('qwe_zuid_yyv_e1.m3u8');
+        ok(!withPlan(tz.replace('#EXT-X-PLAYLIST-TYPE:VOD', '#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-KEY:METHOD=AES-128,URI="k.key"')).plan.verify, 'PTS 定组: AES-128 加密不出计划');
+        ok(!withPlan(tz.replace('#EXT-X-ENDLIST', '')).plan.verify, 'PTS 定组: 直播不出计划');
+    }
+    // —— 整条链路(假上游):Chrome 先拉 → 今天的规则;iPad 拉 → 当场核(定组 + 去假断点);之后 Chrome / 新 isolate → 直接用缓存的结论 ——
+    for (const [f, src] of [['qwe_zuid_yyv_e1.m3u8', 'https://v14.zuidazym3u8.com/yyv14/202611/18/4jfKzssHNG27/video/2000k_1080/hls/index.m3u8'],
+        ['qwe_niuniu_yyv_e1.m3u8', 'https://v15.gghijk.com/yyv15/202611/20/6q6SrvLAXD23/video/2000k_1080/hls/index.m3u8'],
+        ['ffzy_tail_e1.m3u8', 'https://vod.ffzy-bofang.com/20260929/3501_d494020f/3000k/hls/mixed.m3u8']]) {
+        const c = CASES[f], text = fx(f);
+        const abs = u => new URL(u, src).href;
+        const absText = text.split('\n').map(l => (l.trim() && !l.startsWith('#') ? abs(l.trim()) : l)).join('\n');
+        const m = truth(absText, new Set(c.ads));
+        const adUrls = new Set(groupsOf(absText).flatMap((g, gi) => (c.ads.includes(gi) ? g.map(x => x.url) : [])));
+        let probes = 0, hang = false;
+        const stub = async (input, init) => {
+            const u = typeof input === 'string' ? input : input.url;
+            if (u === src) return new Response(text, { headers: { 'content-type': 'application/vnd.apple.mpegurl' } });
+            probes++;
+            if (hang) await new Promise((_, rej) => { if (init && init.signal) init.signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' }))); });
+            return m.has(u) ? new Response(tsAt(m.get(u)), { status: 206 }) : new Response('nf', { status: 404 });
+        };
+        const store = new Map();
+        const cachesStub = { default: {
+            match: async (rq) => { const v = store.get(typeof rq === 'string' ? rq : rq.url); return v ? new Response(v.body, { headers: { 'cache-control': v.cc } }) : undefined; },
+            put: async (rq, resp) => { store.set(typeof rq === 'string' ? rq : rq.url, { body: await resp.text(), cc: resp.headers.get('cache-control') || '' }); },
+        } };
+        const ipad = { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15', 'sec-fetch-dest': 'video', 'x-playback-session-id': 'T' };
+        const chrome = { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36', 'sec-fetch-dest': 'empty' };
+        const get = async (Wk, h, q = '', ctx) => { probes = 0; const t0 = Date.now(); const r = await Wk.handleRequest(new Request('https://w.example/?' + q + 'url=' + encodeURIComponent(src), { headers: h }), ctx); const body = await r.text(); const outU = new Set(segments(body).map(x => x.url)); const inS = segments(absText); const rm = inS.filter(x => !outU.has(x.url)); return { body, probes, ms: Date.now() - t0, rmSec: sum(rm), rmAdsOnly: rm.length === adUrls.size && rm.every(x => adUrls.has(x.url)), disc: discN(body) }; };
+        const Wv = loadWorker(fakeConsole, stub, cachesStub);
+        const today = run(absText.replace(/\n/g, '\n'));
+        const c0 = await get(Wv, chrome);
+        ok(c0.probes === 0 && Math.abs(c0.rmSec - today.removedSec) < 0.01, `链路 v2.7: ${f} Chrome 先拉(没缓存)→ 今天的规则、不抽片`, { probes: c0.probes, rm: c0.rmSec });
+        const i1 = await get(Wv, ipad);
+        ok(i1.rmAdsOnly && Math.abs(i1.rmSec - secOf(absText, c.ads)) < 0.01, `链路 v2.7: ${f} iPad 拉 → 只删插播 ${secOf(absText, c.ads).toFixed(2)}s,正片一片不少`, { rm: +i1.rmSec.toFixed(2), probes: i1.probes });
+        ok(i1.disc < c0.disc, `链路 v2.7: ${f} iPad 拉 → 标记 ${c0.disc} → ${i1.disc}`, { before: c0.disc, after: i1.disc, probes: i1.probes });
+        const c2 = await get(Wv, chrome);
+        ok(c2.body === i1.body && c2.probes === 0, `链路 v2.7: ${f} 核过之后 Chrome 来拉 → 直接拿救回正片的版本(不抽片)`, { probes: c2.probes });
+        const W2 = loadWorker(fakeConsole, stub, cachesStub);   // 新 isolate:只剩 Cache API
+        const c3 = await get(W2, chrome);
+        const cached = [...store.keys()].filter(k => k.includes('/__merge/')).map(k => JSON.parse(store.get(k).body));
+        ok(c3.body === i1.body && c3.probes === 0 && cached.length === 1 && sorted(cached[0].k) === sorted(c.rescue) && sorted(cached[0].d) === sorted(c.drop),
+            `链路 v2.7: ${f} 同机房另一个 isolate → Cache API 里的 {k, d, s} 照用`, cached.map(v => ({ k: v.k.length, d: v.d.length, s: v.s.length })));
+        const o = await get(W2, ipad, 'merge=0&');
+        ok(o.probes === 0 && o.body === c0.body, `链路 v2.7: ${f} ?merge=0 → 只用今天的规则(A/B 用)`);
+        console.log(`  ${f}: markers ${c0.disc} (today) → ${i1.disc} (iPad, ${i1.probes} probes, ${i1.ms}ms); removed ${c0.rmSec.toFixed(1)}s → ${i1.rmSec.toFixed(1)}s`);
+        // 当场核不完(探片全挂住):3 秒交今天的版本,后台核完 → 之后谁来都是完整结论
+        if (f !== 'qwe_zuid_yyv_e1.m3u8') continue;
+        const W3 = loadWorker(fakeConsole, stub);
+        hang = true;
+        const bgs = [];
+        const p1 = await get(W3, ipad, '', { waitUntil: pr => bgs.push(pr) });
+        hang = false;
+        ok(p1.ms >= 2900 && p1.ms < 3600 && p1.body === c0.body && bgs.length > 0, `链路 v2.7: 探片挂住 → 3 秒交今天的版本,其余交给后台`, { ms: p1.ms });
+        const p2 = await get(W3, chrome);
+        ok(p2.body === c0.body && p2.probes === 0, '链路 v2.7: 后台还在核时 → 先用内存里的部分结论(今天的版本、不等)');
+    }
+    // —— 探片预算:拿不准的组太多 → 段从后面截短(截掉的照今天的规则),不是整段放弃 ——
+    {
+        const M = 'https://snv.example/v/hls/', Y = 'https://yyv.example/yyv/v/hls/';
+        const groups = [];
+        let n = 0;
+        const grp = (host, k) => Array.from({ length: k }, () => [2, `${host}s${n++}.ts`]);
+        groups.push(grp(M, 40));
+        for (let i = 0; i < 8; i++) groups.push(grp(M, 4 + (i % 3)));   // 场景碎块(主目录、整 2.000s)→ 场景切块清单
+        groups.push(grp(M, 30));
+        for (let i = 0; i < 30; i++) groups.push(grp(Y, 3 + (i % 5)));  // 30 组 yyv 短组 → 1 + 30 + 1 片,超预算
+        groups.push(grp(M, 30), grp(M, 900));                           // 尾部长正片:被删的 yyv 短组占比压在 20% 保险丝以下
+        const t = build(groups), pv = withPlan(t).plan.verify;
+        const r0 = pv && pv.runs[0];
+        ok(!!r0 && pv.runs.length === 1 && r0.cut && !r0.r && pv.probes === W.VERIFY_PROBES_MAX && r0.items.filter(i => i.kind === 'rescue').length === W.VERIFY_PROBES_MAX - 1,
+            'PTS 定组: 超预算的段截短到预算内(没有 R)', pv && { probes: pv.probes, items: r0.items.length, cut: r0.cut });
+        const v = await W.runVerifyPlan(pv, headFrom(truth(t, new Set())));
+        ok(v.complete && v.keep.size === W.VERIFY_PROBES_MAX - 1 && Math.max(...v.keep) === 9 + W.VERIFY_PROBES_MAX - 1, 'PTS 定组: 截短的段照样核,核上的留下,截掉的照今天的规则', { keep: v.keep.size });
     }
 }
 
