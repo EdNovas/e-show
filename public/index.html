@@ -15696,6 +15696,9 @@
         // 档案档位 → 显示分组(徽章文字/颜色)
         const SRC_TIER_GROUP = { clean: 'clean', noburn: 'clean', insert: 'insert', unknown: 'unknown', ads: 'ads' };
         const SRC_UNKNOWN_PROFILE = Object.freeze({ tier: 'unknown', res: '', geo: false, note: '', codec: '', clip: false, downgraded: false });
+        // 🎞️ 自动选线按视频速度(和电视版 api.js SEG_PLENTY / SEG_NEAR 同一套):速度看「实测下载速度 ÷ 这条线路的码率」,
+        //   封顶 PLENTY 倍(再快看着也没区别,都算一样快);和最快那条差 NEAR 以内(15%)算差不多快 —— 差不多快时按 分级 → 分辨率 → 延迟 挑
+        const SEG_PICK = { PLENTY: 4, NEAR: 0.85 };
         // ⏱️ 自动选源:含广告/未评测的代理线路最早在测速开始后多久起播(给干净线路一点测出来的时间)。
         //    只影响 checkEarlyReturn 的"首个代理就绪即播";3s 的 MAX_WAIT_TIME 兜底不变,绝不因偏好干净线路而拉长
         const EARLY_SETTLE_MS = 1200;
@@ -17357,7 +17360,7 @@
                     // 🚀 自动选最快线路(默认关;登录了随账号记住,user_settings.autoFastest):起播前先测几条线路的视频速度,挑最快的再播
                     autoFastest: (function () { try { return localStorage.getItem('donggua_auto_fastest') === 'true'; } catch (e) { return false; } })(),
                     fastestPicking: false,   // 正在找最快的线路(标题旁显示)
-                    autoPicking: false,      // ⏳ 自动选中的线路起播前还在过视频测速闸(_segGate / _segFastest):播放器接着盖「正在加载」
+                    autoPicking: false,      // ⏳ 自动选中的线路起播前还在过视频测速闸(_segPick):播放器接着盖「正在加载」
                     introBtn: { show: false, label: '跳过片头', to: 0, start: 0, kind: 'op', flag: '_introSkipped' },   // 悬浮按钮状态(由 skipManager.check 驱动)
                     coverScale: (function () { try { return parseFloat(localStorage.getItem('donggua_cover_scale')) || 1; } catch (e) { return 1; } })(),  // 📐 封面+文字等比缩放(几档,跨设备)
                     coverScaleLevels: [{ v: 0.9, label: '小' }, { v: 1.0, label: '标准' }, { v: 1.15, label: '大' }, { v: 1.35, label: '特大' }],
@@ -20826,6 +20829,10 @@
                 //   例外:无广告档(clean/noburn)只要 <SRC_CLEAN_PICK_MS 就留在候选里,不受相对窗口限制——实测成龙历险记:
                 //   如意(插播已去除)873ms 被 61ms 的有水印线路挤出窗口(61+800=861),几百毫秒的起播差远不如整集看博彩水印。
                 //   cands 由调用方按可达档过滤好;这里绝不从 cands 之外选,所以分级永远推翻不了可达性。
+                //   🎞️ 视频速度为主(测过的才有,1 小时内:起播前测 / 放的时候后台测 / 播放器实际拉的分片):速度 = 实测速度 ÷ 码率,封顶 4 倍
+                //   (SEG_PICK.PLENTY,再快也算一样快)。测过的线路里比最快那条慢 15% 以上的不要;差不多快的按 分级 → 分辨率 挑,
+                //   再 测过的在前(知道它快,起播前不用等测)→ 速度快 → 延迟低。测过速度的线路延迟只看清单打不打得开(<3000ms),不受相对窗口限制。
+                //   没测过的照旧按延迟窗口进候选(不知道快不快,分级更好的照样挑它,起播前的闸 _segPick 再测)
                 _pickPreferred(cands) {
                     if (!cands || !cands.length) return null;
                     let fastest = Infinity;
@@ -20838,27 +20845,53 @@
                     let fc = Infinity;
                     cands.forEach(s => { if (isClean(s) && s.latency < fc) fc = s.latency; });
                     const limC = Math.max(fc + 800, fc * 2);
-                    const ok = cands.filter(s => s.latency < 3000 && (s.latency <= lim || (isClean(s) && s.latency <= limC)));
+                    const sp = new Map();
+                    cands.forEach(s => sp.set(s, this._segSp(s)));
+                    const ok = cands.filter(s => s.latency < 3000 && (sp.get(s) !== null || s.latency <= lim || (isClean(s) && s.latency <= limC)));
                     // 没有 <3000ms 的候选时仍守住相对窗口(最快的一定在窗口内,pool 不会空):否则分级单独说了算,
                     //   3100ms 含广告 vs 8900ms 无广告会挑那条勉强能通的慢线,慢网用户起播更慢
-                    const pool = ok.length ? ok : cands.filter(s => s.latency <= lim);
+                    let pool = ok.length ? ok : cands.filter(s => s.latency <= lim);
+                    let top = -1;
+                    pool.forEach(s => { const v = sp.get(s); if (v !== null && v > top) top = v; });
+                    if (top >= 0) pool = pool.filter(s => { const v = sp.get(s); return v === null || v >= top * SEG_PICK.NEAR; });
                     const meta = new Map();
                     // 分辨率只比到 1080P:2K/4K 码率高,弱网/手机自动起到 4K 容易卡,想看 4K 手动点
                     pool.forEach(s => { const p = this.srcProfile(s); meta.set(s, [SRC_TIER_RANK[p.tier], Math.min(2, this._srcResRankOf(this._srcResOf(s, p)))]); });
                     return pool.slice().sort((a, b) => {
-                        const ma = meta.get(a), mb = meta.get(b);
-                        return (ma[0] - mb[0]) || (mb[1] - ma[1]) || (a.latency - b.latency);
+                        const ma = meta.get(a), mb = meta.get(b), va = sp.get(a), vb = sp.get(b);
+                        return (ma[0] - mb[0]) || (mb[1] - ma[1]) || ((va === null ? 1 : 0) - (vb === null ? 1 : 0)) || ((vb || 0) - (va || 0)) || (a.latency - b.latency);
                     })[0];
+                },
+                // 🎞️ 视频速度分(选线用):实测下载速度 ÷ 这条线路的码率,封顶 SEG_PICK.PLENTY;没测过 null
+                _segSp(s) {
+                    const k = s && s._segKBps;
+                    return typeof k === 'number' ? Math.min(SEG_PICK.PLENTY, k / (s._segNeed || 250)) : null;
+                },
+                // 视频测过、够快(≥ 码率 × 3.4,和封顶的「差不多快」):别的线路速度上赢不了它,只可能赢在分级 / 分辨率
+                _segFull(s) {
+                    const v = this._segSp(s);
+                    return v !== null && v >= SEG_PICK.PLENTY * SEG_PICK.NEAR;
+                },
+                // a 的分级更好,或分级一样、分辨率更高(只比到 1080P):速度差不多时 _pickPreferred 会挑 a
+                _srcBetter(a, b) {
+                    const ta = this.srcTierRank(a), tb = this.srcTierRank(b);
+                    if (ta !== tb) return ta < tb;
+                    return Math.min(2, this._srcResRankOf(this._srcResOf(a))) > Math.min(2, this._srcResRankOf(this._srcResOf(b)));
                 },
                 // 按可达档从 0 往 maxClass 找第一个非空档,档内 _pickPreferred。maxLatency:历史回放只认 <3000ms 的旧测速
                 //   🎞️ 「视频慢」(拉分片实测跟不上码率,见 _segProbe)的先不挑:本机测通的(直连 / 代理)里有不慢的就挑它,全慢才照旧
                 _autoPick(sources, maxClass, maxLatency) {
+                    const r = this._autoPickIn(sources, maxClass, maxLatency);
+                    return r ? r.pick : null;
+                },
+                // 同 _autoPick,另给出挑的那一档的全部候选(cands)和档号(cls):起播前的视频测速(_segPlan)要看同一档里还有谁可能比它好
+                _autoPickIn(sources, maxClass, maxLatency) {
                     const lim = maxLatency || 9000;
                     const list = (sources || []).filter(s => typeof s.latency === 'number' && s.latency < lim);
                     const by = (arr, top) => {
                         for (let c = 0; c <= top; c++) {
                             const cands = arr.filter(s => this._srcReachClass(s) === c);
-                            if (cands.length) return this._pickPreferred(cands);
+                            if (cands.length) return { pick: this._pickPreferred(cands), cands, cls: c };
                         }
                         return null;
                     };
@@ -20870,6 +20903,8 @@
                 //   ②' 第 0 档一条 <600ms 都没有、代理档有【无广告/无硬广】<600ms → 立即从代理档挑(排在 ② 之后,绝不越档)
                 //   ③ 测速已过 EARLY_SETTLE_MS(1.2s):第 0 档有就从第 0 档挑,否则代理档有就从代理档挑
                 //      (含广告/未评测的代理不再"首个就绪立刻播",给干净线路 1.2s 测出来;3s 兜底定时器不变)
+                //   ⓪(最先判)🎞️ 第 0 档挑出来的那条视频测过、够快(≥码率×3.4,_segFull),还在测的线路里也没有分级 / 分辨率比它好的 → 立即起播:
+                //      速度封顶 4 倍算一样快,后测出来的赢不了它,不用等延迟(1 小时内测过的视频速度打开剧就套上了;清单慢一点也不碍事)
                 _earlyPick(sources, elapsedMs, fastMs, needFast) {
                     const FAST = fastMs || 600;
                     const c0 = [], c1 = [];
@@ -20877,6 +20912,9 @@
                     const notSlow = (sources || []).filter(s => !s._slow);
                     const base = notSlow.some(s => { const c = this._srcReachClass(s); return c === 0 || c === 1; }) ? notSlow : (sources || []);
                     base.forEach(s => { const c = this._srcReachClass(s); if (c === 0) c0.push(s); else if (c === 1) c1.push(s); });
+                    const p0 = c0.length ? this._pickPreferred(c0) : null;
+                    if (p0 && this._segFull(p0) && !(sources || []).some(s => s.latency === '...' && !this.srcProfile(s).geo && this._srcBetter(s, p0)))
+                        return { src: p0, why: '已测出视频够快的线路' };
                     const fast = s => s.latency < FAST;
                     const good = s => fast(s) && this.srcTierRank(s) <= SRC_TIER_RANK.noburn;
                     if (c0.some(good)) return { src: this._pickPreferred(c0), why: '已测出无广告快线' };
@@ -24481,7 +24519,7 @@
                     const EARLY_RETURN_COUNT = 2;  // 有几个快速线路后提前返回
                     const MAX_WAIT_TIME = 3000;  // 最长等待时间 (ms)
                     const _openT0 = Date.now();  // 🏷️ 测速起点:_earlyPick 据此决定"含广告/未评测的代理线路"是否已等够(EARLY_SETTLE_MS)
-                    // 🎞️ 自动选中的线路起播前先过视频测速(_segGate:1 小时内测过且跟得上 → 立刻播;否则拉一小段视频,跟不上换不慢的)。
+                    // 🎞️ 自动选中的线路起播前按视频速度定下最终播哪条(_segPick:1 小时内测过的直接用;要测的拉一小段视频,测完一条就重新挑一次)。
                     //   闸里在等时 gatePending:别的定时器 / 测速完成路径不再重复选;换剧 / 手动选了线路就作罢
                     let gatePending = false;
                     const autoSwitch = async (pick, maxClass, msg) => {
@@ -24489,16 +24527,16 @@
                         const alive = () => _openSeq === _navSeq && this._manualPickNav !== _openSeq;
                         let final = pick;
                         const getS = () => this.currentGroup && this.currentGroup.sources;
-                        // 🚀 开了「自动选最快」:测完几条线路的视频速度挑最快的(起播慢几秒);没开:只给选中的那条过视频测速闸
+                        // 🚀 开了「自动选最快」:同一档里没测过、可能更快的线路都测(最多 6 条);没开:只测挑出来的那条(没测过时)
                         const fastest = this.autoFastest;
                         // ⏳ 闸在等:播放器上接着盖「正在加载」(测延迟已完、还没 switchSource 时别黑着)。标志记在这次打开名下:
                         //   旧剧的闸晚收尾不清新剧的;新剧没接手(关了详情页)就自己清
                         this._pickNav = _openSeq; this.autoPicking = true; this.fastestPicking = fastest;
-                        try { final = (await (fastest ? this._segFastest(pick, getS, maxClass, alive, _openT0) : this._segGate(pick, getS, maxClass, alive))) || pick; } catch (e) { final = pick; }
+                        try { final = (await this._segPick(pick, getS, maxClass, alive, fastest, _openT0)) || pick; } catch (e) { final = pick; }
                         if (this._pickNav === _openSeq) { this.autoPicking = false; this.fastestPicking = false; }
                         gatePending = false;
                         if (!alive()) return;
-                        console.log(msg + (final !== pick ? `;「${pick.site_name}」视频跟不上,改选「${final.site_name}」` : ''));
+                        console.log(msg + (final !== pick ? `;按视频速度改选「${final.site_name}」(${this.srcSpeedText(final) || '速度没测出来'})` : ''));
                         this.switchSource(final);
                     };
 
@@ -26204,29 +26242,64 @@
                         }).catch(() => { });
                     }, 600);
                 },
-                // 🚀「自动选最快」开着时代替 _segGate:先等测延迟告一段落(全测完,或开剧满 4 秒),再给排在前面的 6 条本机测通的线路
-                //   (直连 / 代理、<3s,按显示顺序)测视频(一次 2 条,测延迟时已开测的直接用),挑实测最快的。和最快的差不到 15% 的几条里
-                //   再按 分级 → 分辨率 → 延迟 挑(差不多快时别为了快一点点去挑有水印的)。一条都没测出来 / 全慢 → 照常的挑法(也在这 8 秒里)。
-                //   整体最多约 12 秒:分片排队一条条拉,8 秒到了就按已经测出来的挑,排着的不等
-                async _segFastest(pick, getSources, maxClass, alive, t0) {
-                    const until = (t0 || Date.now()) + 4000;
-                    while (alive() && Date.now() < until && (getSources() || []).some(s => s.latency === '...')) await new Promise(r => setTimeout(r, 200));
-                    if (!alive()) return pick;
-                    const ok = s => !!s && !!s.site_key && !this._isKzSource(s) && !s._kzMismatch && typeof s.latency === 'number' && s.latency < 3000 &&
-                        (this._srcReachClass(s) === 0 || this._srcReachClass(s) === 1);
-                    const cands = (this.availableSources || []).filter(ok).slice(0, 6);
-                    if (!cands.length) return this._segGate(pick, getSources, maxClass, alive);
-                    const end = Date.now() + 8000, queue = cands.filter(s => typeof s._segKBps !== 'number');
-                    const worker = async () => { while (queue.length && alive() && Date.now() < end) await this._segRun(queue.shift(), alive, true); };
-                    await this._segWait(Promise.all([worker(), worker()]), end);
-                    if (!alive()) return pick;
-                    const meas = cands.filter(s => typeof s._segKBps === 'number' && !s._slow);
-                    if (!meas.length) return this._segGate(pick, getSources, maxClass, alive, end);
-                    const top = Math.max(...meas.map(s => s._segKBps));
-                    const near = meas.filter(s => s._segKBps >= top * 0.85);
-                    const best = this._pickPreferred(near) || near[0];
-                    console.log(`[自动选最快] 测了 ${cands.length} 条,最快 ${this.srcSpeedText(best)}:${best.site_name}`);
-                    return best;
+                // 🎞️ 起播前还要测谁的视频(_segPick 每一轮调;和电视版 api.js segPlan 同一条):先按现在知道的挑一条(best,就是 _autoPick 那条),
+                //   再看同一档里还没测视频的线路谁可能比它好 —— 要测的放进 todo(best 自己没测过就排第一):
+                //   · 平常:best 测过、不慢 → 谁都不测(不等);best 没测过 → 测它,另外没有测过不慢的线路垫底时顺带测下一条候选(它慢了好接上)
+                //   · 自动选最快(fastest):best 不够快(<码率×3.4)→ 同一档没测过的都可能更快,都测;够快了 → 只测分级 / 分辨率比它好的
+                //     (速度封顶 4 倍,够快以后比的是分级)。还在测延迟、可能比它好的线路 → pend(调用方等它们测完,最多到开剧满 4 秒)
+                //   测不了的(番剧源 / 服务器档 / 清单 ≥3 秒 / 这次测过没结论的 tried)不测,按现有的挑
+                _segPlan(srcs, maxClass, fastest, tried) {
+                    const r = this._autoPickIn(srcs, maxClass);
+                    if (!r || !r.pick) return { best: null, todo: [], pend: false };
+                    const best = r.pick;
+                    const can = s => !!s && !!s.site_key && !this._isKzSource(s) && !s._kzMismatch && typeof s._segKBps !== 'number' && !(tried && tried.has(s.site_key)) &&
+                        typeof s.latency === 'number' && s.latency < 3000 && (this._srcReachClass(s) === 0 || this._srcReachClass(s) === 1);
+                    const todo = can(best) ? [best] : [];
+                    if (!fastest) {
+                        const fb = todo.length && srcs.some(s => s !== best && typeof s._segKBps === 'number' && !s._slow && (this._srcReachClass(s) === 0 || this._srcReachClass(s) === 1));
+                        const alt = (todo.length && !fb) ? this._autoPick(srcs.filter(s => s !== best && can(s)), Math.min(maxClass, 1)) : null;
+                        if (alt) todo.push(alt);
+                        return { best, todo, pend: false };
+                    }
+                    // 速度上还可能被超过:没测过 / 测不了 / 不够快
+                    const room = !this._segFull(best);
+                    const more = r.cands.filter(s => s !== best && can(s) && (room || this._srcBetter(s, best)));
+                    more.sort((a, b) => (this._srcBetter(a, b) ? -1 : this._srcBetter(b, a) ? 1 : 0) || (a.latency - b.latency));
+                    // 还在测延迟的:测出来可能进更好的档(best 不在直连档时),或者速度 / 分级上可能比它好。
+                    //   标了「海外受限」的不等(和 _earlyPick 一样:海外用户那边它们多半只测得出服务器档,选不上)
+                    const pend = srcs.some(s => s.latency === '...' && !this.srcProfile(s).geo && (room || r.cls > 0 || this._srcBetter(s, best)));
+                    return { best, todo: todo.concat(more), pend };
+                },
+                // 🎞️ 自动选中的线路起播前按视频速度定下最终播哪条(和电视版 api.js segPick 同一套;规则见 _segPlan、_pickPreferred):
+                //   1 小时内测过的(起播前测 / 放的时候后台测 / 播放器实际拉的分片)直接用,挑出来的那条不用再等谁就马上放行 —— 多数时候不等。
+                //   要测的一起开测(分片排队一条条拉,插在测延迟时开的预测前面;测延迟时拉过的清单不再拉),每测完一条就重新挑一次。
+                //   平常最多测 4 条、等 4.5 秒;自动选最快(fastest)最多测 6 条、还在测延迟的最多等到开剧满 4 秒(t0 起),再多等 8 秒。
+                //   到点按已经测出来的挑(排着的 / 在拉的不等,开播后它们自己停)。返回最终要播的线路(拿不准就是 _autoPick 现在挑的那条)
+                async _segPick(pick, getSources, maxClass, alive, fastest, t0) {
+                    if (!pick) return pick;
+                    const now0 = Date.now(), latEnd = fastest ? (t0 || now0) + 4000 : 0;
+                    const end = fastest ? Math.max(latEnd, now0) + 8000 : now0 + 4500, MAX = fastest ? 6 : 4;
+                    const tried = new Set(), run = new Map();
+                    let best = pick;
+                    for (;;) {
+                        if (!alive()) return pick;
+                        const plan = this._segPlan(getSources() || [], maxClass, fastest, tried);
+                        if (!plan.best) return best;
+                        best = plan.best;
+                        if (Date.now() >= end) return best;
+                        plan.todo.forEach(s => {
+                            const k = s.site_key;
+                            if (run.has(k) || run.size >= MAX) return;
+                            const done = (r) => { if (!r) tried.add(k); run.set(k, null); };
+                            run.set(k, this._segRun(s, alive, true).then(done, () => done(null)));
+                        });
+                        const wait = plan.todo.map(s => run.get(s.site_key)).filter(Boolean);
+                        if (!wait.length && !(plan.pend && Date.now() < latEnd)) {
+                            if (fastest && run.size) console.log(`[自动选最快] 测了 ${run.size} 条,挑 ${best.site_name}(${this.srcSpeedText(best) || '速度没测出来'})`);
+                            return best;
+                        }
+                        await this._segWait(Promise.race(wait.concat(new Promise(r => setTimeout(r, 200)))), end);
+                    }
                 },
                 // 测一条线路的视频并记下结果(写缓存、套到同站的线路上);同一次打开里同一个站只测一份,测延迟时开的预测和起播前的闸共用。
                 //   want:起播前的闸 / 找最快在等它 → 分片排队时插到测延迟时开的预测前面(已经在排的那份也算)
@@ -26440,33 +26513,6 @@
                     if (!m) return null;
                     for (const u of urls) { const v = m.get(u); if (v && Date.now() - v.ts < 600000) return { url: u, text: v.text }; }
                     return null;
-                },
-                // 自动选中的线路起播前过一道视频测速:1 小时内测过且跟得上 → 立刻用;没测过 → 它和下一条候选各拉一小段(分片排队,
-                //   插在测延迟时开的预测前面),跟不上就换不慢的;最多两轮(4 条)、最多 4.5 秒(until:_segFastest 退回来时给的截止),
-                //   到点按已经测出来的挑。返回最终要播的线路(拿不准就原样返回 pick)
-                async _segGate(pick, getSources, maxClass, alive, until) {
-                    if (!pick) return pick;
-                    const measured = s => typeof s._segKBps === 'number';
-                    const good = s => !!s && measured(s) && !s._slow;
-                    const eligible = s => !!s && !!s.site_key && !this._isKzSource(s) && (this._srcReachClass(s) === 0 || this._srcReachClass(s) === 1);
-                    if (!eligible(pick) || good(pick)) return pick;
-                    const dl = until || Date.now() + 4500, tried = new Set();
-                    let cur = pick;
-                    for (let round = 0; round < 2 && alive() && Date.now() < dl; round++) {
-                        const srcs = getSources() || [];
-                        const batch = [];
-                        if (eligible(cur) && !measured(cur) && !tried.has(cur.site_key)) batch.push(cur);
-                        const rest = srcs.filter(s => s !== cur && eligible(s) && !s._slow && !measured(s) && !tried.has(s.site_key));
-                        const alt = this._autoPick(rest, Math.min(maxClass, 1));
-                        if (alt && batch.length < 2) batch.push(alt);
-                        if (!batch.length) break;
-                        batch.forEach(s => tried.add(s.site_key));
-                        await this._segWait(Promise.all(batch.map(s => this._segRun(s, alive, true))), dl);   // 测延迟时已经开测的(_segPrefetch)直接等它那份
-                        if (!alive()) return pick;
-                        cur = this._autoPick(srcs, maxClass) || pick;
-                        if (good(cur) || !eligible(cur)) return cur;
-                    }
-                    return cur;
                 },
                 // 🐢 卡顿换线(规则见 <dg-stall-core>):播起来以后一直卡 → 换一条本机测通、视频不慢、有这一集的线路,接着原位置放。
                 //   一个定时器管全场(play / switchSource 时确保起着:继续观看 / 收藏 / 短剧看完整版直接走 play),每 0.5 秒看当前播放;直播 / 投屏 / 离线缓存 / 正在换源或分诊时不管

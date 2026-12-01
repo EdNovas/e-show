@@ -169,26 +169,27 @@ ok(/STALL\.MAX_SW/.test(swFn) && /!s\._slow/.test(swFn) && /_sourceHasEpisode\(s
 ok(/_saveProgressOnUnload\(\)/.test(swFn) && swFn.indexOf('_saveProgressOnUnload') < swFn.indexOf('this.switchSource(next)'), '换线前先存进度(换过去从这里接着放)');
 ok(/_segSet\(cur\.site_key/.test(swFn), '换走的线路记成视频慢(1 小时)');
 ok(/太卡了,换到/.test(swFn), '提示「太卡了,换到…」');
-const probeFn = m('async _segProbe'), gateFn = m('async _segGate'), runFn = m('_segRun'), preFn = m('_segPrefetch'), cpFn = m('async _clientProbe');
+const probeFn = m('async _segProbe'), gateFn = m('async _segPick'), runFn = m('_segRun'), preFn = m('_segPrefetch'), cpFn = m('async _clientProbe');
 ok(/DgStall\.segVerdict\(bl - b1, tl - t1, need\)/.test(probeFn), '视频测速:结论明显了就提前停');
 ok(/this\._segPlGet\(/.test(probeFn) && /this\._segPlPut\(videoUrl, txt\)/.test(cpFn) && /this\._segPlPut\(proxyUrl, ptxt\)/.test(cpFn), '视频测速接着用测延迟拉到的清单(直连 / 代理两份都记)');
 ok(/this\._segRun\(s, alive, true\)/.test(gateFn) && !/this\._segProbe\(/.test(gateFn), '起播前的闸走 _segRun(和测延迟时的预测共用一份,不重复测;want = 分片排队时插到前面)');
-ok(/await this\._segWait\(Promise\.all\(batch\.map\(/.test(gateFn) && /const dl = until \|\| Date\.now\(\) \+ 4500/.test(gateFn) && /Date\.now\(\) < dl/.test(gateFn), '闸最多等 4.5 秒(或 _segFastest 给的截止):到点按已经测出来的挑,排着的不等');
+ok(/: now0 \+ 4500, MAX = fastest \? 6 : 4;/.test(gateFn) && /if \(Date\.now\(\) >= end\) return best;/.test(gateFn) && /await this\._segWait\(Promise\.race\(/.test(gateFn), '闸平常最多测 4 条、等 4.5 秒:到点按已经测出来的挑,排着的不等;每测完一条就重新挑一次');
 ok(/P\.map\.has\(k\)\) return P\.map\.get\(k\)/.test(runFn), '_segRun:同一次打开里同一个站只测一份');
 ok(/P\.n >= \(this\.autoFastest \? 6 : 3\)/.test(preFn) && /!this\._segPlaying\(\)/.test(preFn) && /source\.latency < 2000/.test(preFn), '_segPrefetch:最多 3 条(开了自动选最快 6 条)、开始放了就停、只测 <2s 的测通线路');
 ok(/if \(clientOK\) this\._segPrefetch\(source, _openSeq\)/.test(HTML), '测延迟测通一条就先测它的视频(不 await)');
 
 console.log('⑤ 自动选最快线路开关');
-const togFn = m('toggleAutoFastest'), fastFn = m('async _segFastest');
+const togFn = m('toggleAutoFastest'), fastFn = m('async _segPick'), planFn = m('_segPlan');
 ok(/autoFastest: \(function \(\) \{ try \{ return localStorage\.getItem\('donggua_auto_fastest'\) === 'true'; \}/.test(HTML), '默认关(本机没存过 = 关)');
 ok(/@click="toggleAutoFastest"/.test(HTML) && HTML.indexOf('@click="toggleAutoFastest"') > HTML.indexOf("{{ refreshingSources ? '刷新中...' : '刷新线路' }}"), '按钮在「刷新线路」旁边');
 ok(/fa-rocket/.test(HTML) && /\.fa-rocket:/.test(fs.readFileSync(path.join(ROOT, 'public/libs/css/fa-sub.css'), 'utf8')), '图标在字体子集里(fa-rocket)');
 ok(/settings: \{ autoFastest: this\.autoFastest \}/.test(togFn) && /donggua_auto_fastest/.test(togFn), '点了本机记住,登录了推到账号设置');
 ok(/typeof data\.settings\.autoFastest === 'boolean' && !this\._fastPushT/.test(HTML), '登录后从账号设置拉回来(本机刚点还没推上去的不被盖掉)');
-ok(/fastest \? this\._segFastest\(pick, getS, maxClass, alive, _openT0\) : this\._segGate\(/.test(HTML), '开着:起播前走 _segFastest;关着:照旧只过视频测速闸');
-ok(/slice\(0, 6\)/.test(fastFn) && /top \* 0\.85/.test(fastFn) && /this\._pickPreferred\(near\)/.test(fastFn) && /return this\._segGate\(/.test(fastFn), '_segFastest:比前 6 条,差不到 15% 的里按分级挑;测不出来退回照常的挑法');
-ok(/this\._segRun\(queue\.shift\(\), alive, true\)/.test(fastFn) && /await this\._segWait\(Promise\.all\(\[worker\(\), worker\(\)\]\), end\)/.test(fastFn) && /return this\._segGate\(pick, getSources, maxClass, alive, end\)/.test(fastFn),
-    '_segFastest:8 秒到了就按已经测出来的挑(排着的 / 在拉的不等);退回照常的挑法也在这 8 秒里');
+ok(/final = \(await this\._segPick\(pick, getS, maxClass, alive, fastest, _openT0\)\) \|\| pick;/.test(HTML), '起播前走 _segPick:开着自动选最快 fastest = true(多测几条),关着只测挑出来的那条');
+ok(/const room = !this\._segFull\(best\);/.test(planFn) && /can\(s\) && \(room \|\| this\._srcBetter\(s, best\)\)/.test(planFn) && /\(room \|\| r\.cls > 0 \|\| this\._srcBetter\(s, best\)\)/.test(planFn),
+    '_segPlan(自动选最快):挑出来的不够快 → 同档没测过的都测;够快了只测分级 / 分辨率更好的;还在测延迟、可能更好的才等');
+ok(/latEnd = fastest \? \(t0 \|\| now0\) \+ 4000 : 0;/.test(fastFn) && /const end = fastest \? Math\.max\(latEnd, now0\) \+ 8000/.test(fastFn) && /!\(plan\.pend && Date\.now\(\) < latEnd\)/.test(fastFn),
+    '_segPick(自动选最快):还在测延迟的最多等到开剧满 4 秒、再多等 8 秒(和以前最长一样),到点按已经测出来的挑');
 ok(/fastestPicking \? '正在找最快的线路\.\.\.'/.test(HTML), '找最快线路时标题旁显示「正在找最快的线路...」');
 {
     // ⏳ 闸在等(测延迟已完、还没 switchSource):播放器照样盖「正在加载」;标志归这次打开,旧剧的闸晚收尾不清新剧的
@@ -218,7 +219,8 @@ ok(/fastestPicking \? '正在找最快的线路\.\.\.'/.test(HTML), '找最快�
             return { open: () => open.call(vm), close: () => leave.call(vm) };`);
         const mkVm = (fastest, leaveSrc) => {
             const pend = [], vm = { autoFastest: fastest, autoPicking: false, fastestPicking: false, _manualPickNav: 0, currentGroup: { sources: [] }, switched: [] };
-            vm._segFastest = vm._segGate = (pick) => new Promise(r => pend.push(() => r(pick)));
+            vm._segPick = (pick) => new Promise(r => pend.push(() => r(pick)));
+            vm.srcSpeedText = () => '';
             vm.switchSource = (s) => { vm.switched.push(s); };
             return { vm, pend, nav: mkNavFor(leaveSrc || '_navSeq++;')(vm, { log() { } }) };
         };
@@ -419,6 +421,7 @@ console.log('⑧ 视频测速实跑(_segProbe 原文在假网络里跑,虚拟时
     // 清单:net.memo[url] = 测延迟时记下的清单(不用再拉);net.pl[url] = { ms, body } 现拉,走 ms 毫秒。
     // 分片:net.seg[url] = { total(Content-Length), chunks: [[从发请求算的毫秒, 这一块字节]] };150ms 的计时器按虚拟时间走
     const meth = (n) => m(n) + '\n                }';
+    const SEGP = new Function('return ' + /const SEG_PICK = (\{[^}]*\});/.exec(HTML)[1])();
     // extra:再从 index.html 取哪些方法(_segGate / _segFastest / _segRun …);setTimeout 也走虚拟时钟:在拉分片的那条每走一步(150ms / 一块)
     //   先让出一拍(别的 await 都跑完、到点的定时器触发了)再接着拉;没人在拉时 settle() 把时钟拨到下一个定时器
     const idle = () => new Promise(r => setImmediate(r));
@@ -455,11 +458,11 @@ console.log('⑧ 视频测速实跑(_segProbe 原文在假网络里跑,虚拟时
             };
             return { ok: true, status: 200, headers: { get: k => (k === 'content-length' && s.total ? String(s.total) : null) }, body: { getReader: () => ({ read }) } };
         };
-        const self = new Function('DgStall', 'fetchT', 'fetch', 'performance', 'Date', 'location', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'console', '_navSeq',
+        const self = new Function('DgStall', 'fetchT', 'fetch', 'performance', 'Date', 'location', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'console', '_navSeq', 'SEG_PICK',
             'return {\n' + ['async _segProbe', '_segTake', '_segNext', '_segMid', '_segTopVariant', ...(extra || [])].map(meth).join(',\n') + '\n};')(
             W, fetchT, fetchSeg, { now: () => vt }, { now: () => 1e12 + vt }, { protocol: 'https:' },
             (f) => { ticks.set(++tid, f); return tid; }, (id) => { ticks.delete(id); },
-            (f, ms) => { timers.set(++tid, { at: vt + (ms || 0), f }); return tid; }, (id) => { timers.delete(id); }, { log() { } }, 1);
+            (f, ms) => { timers.set(++tid, { at: vt + (ms || 0), f }); return tid; }, (id) => { timers.delete(id); }, { log() { } }, 1, SEGP);
         Object.assign(self, {
             _isKzUrl: () => false, _activePlaySeq: 0,
             _segPlGet: (urls) => { const u = urls.find(x => net.memo && net.memo[x]); return u ? { url: u, text: net.memo[u] } : null; }
@@ -560,11 +563,27 @@ console.log('⑧ 视频测速实跑(_segProbe 原文在假网络里跑,虚拟时
         // 复查 #8:分片排队要有边 —— 起播前的闸 / 找最快在等的站插到测延迟时开的预测前面;闸最多 4.5 秒、找最快最多 8 秒,排着的不等
         const slowSeg = { chunks: stream(1000, 100, 16384, 3000) };   // 首字节 1 秒、100K/s:占着 2.3 秒才判慢
         const fastSeg = { total: 2048000, chunks: stream(300, 5000, 65536, 3000) };
+        // 起播前按视频速度定线(_segPick + _segPlan 原文):选线换成桩 —— 同一分级里视频速度为主(和 _pickPreferred 一样:测过的里比最快慢 15% 以上的不要,
+        //   测过的在前、快的在前);标了 better 的算分级更好(排最前,_srcBetter 认它)
         const mkGate = (segs, extra) => {
             const memo = {}, sg = {}, S = {};
-            for (const k of Object.keys(segs)) { memo['https://' + k + '/i.m3u8'] = media(k, 4); sg['https://' + k + '/' + k + '1.ts'] = segs[k]; S[k] = { site_key: k, site_name: k, vod_play_url: '第1集$https://' + k + '/i.m3u8' }; }
-            const E = mkProbe({ memo, seg: sg }, ['async _segGate', '_segWait', '_segRun', '_segApply', ...(extra || [])]);
-            Object.assign(E.self, { _segSet() { }, _isKzSource: () => false, _srcReachClass: () => 0, _autoPick: (l) => l.find(s => !s._slow) || null, currentGroup: { sources: Object.values(S) } });
+            for (const k of Object.keys(segs)) { memo['https://' + k + '/i.m3u8'] = media(k, 4); sg['https://' + k + '/' + k + '1.ts'] = segs[k]; S[k] = { site_key: k, site_name: k, latency: 100, vod_play_url: '第1集$https://' + k + '/i.m3u8' }; }
+            const E = mkProbe({ memo, seg: sg }, ['async _segPick', '_segPlan', '_segSp', '_segFull', '_segWait', '_segRun', '_segApply', ...(extra || [])]);
+            const self = E.self;
+            const pickIn = (l) => {
+                const c = l.filter(s => typeof s.latency === 'number' && s.latency < 9000), nf = c.filter(s => !s._slow), cands = nf.length ? nf : c;
+                if (!cands.length) return null;
+                const sp = (x) => self._segSp(x);
+                let top = -1;
+                cands.forEach(x => { const v = sp(x); if (v !== null && v > top) top = v; });
+                const pool = cands.filter(x => { const v = sp(x); return v === null || top < 0 || v >= top * 0.85; });
+                const pick = pool.slice().sort((a, b) => ((b.better ? 1 : 0) - (a.better ? 1 : 0)) || ((sp(a) === null ? 1 : 0) - (sp(b) === null ? 1 : 0)) || ((sp(b) || 0) - (sp(a) || 0)))[0];
+                return { pick, cands, cls: 0 };
+            };
+            Object.assign(self, {
+                _segSet() { }, _isKzSource: () => false, _srcReachClass: () => 0, _srcBetter: (a, b) => !!(a.better && !b.better), dgAnon: false, srcSpeedText: () => '', srcProfile: (x) => ({ geo: !!x.geo }),
+                _autoPickIn: pickIn, _autoPick: (l) => (pickIn(l) || {}).pick || null, currentGroup: { sources: Object.values(S) }
+            });
             return { E, S };
         };
         const host = (u) => new URL(u).host;
@@ -581,7 +600,7 @@ console.log('⑧ 视频测速实跑(_segProbe 原文在假网络里跑,虚拟时
             // 闸(原文)的 pick 不在预测里:排在 3 条慢的预测后面要等 6.9 秒 → 插到前面,2.6 秒左右测完放行
             const { E, S } = mkGate({ s1: slowSeg, s2: slowSeg, s3: slowSeg, g: fastSeg });
             ['s1', 's2', 's3'].forEach(k => E.self._segRun(S[k], () => true));   // _segPrefetch 那样开的(不 want)
-            const got = await E.settle(E.self._segGate(S.g, () => [S.g], 1, () => true).then(r => ({ r, kbps: S.g._segKBps, t: E.vt() })));
+            const got = await E.settle(E.self._segPick(S.g, () => [S.g], 1, () => true).then(r => ({ r, kbps: S.g._segKBps, t: E.vt() })));
             ok(got.r === S.g && got.kbps >= 4000 && got.t < 3000, '起播前的闸:pick 插到预测前面,测完就放行(不等 3 条慢的)', got.kbps + 'K/s @' + got.t + 'ms');
             ok(E.st.segs.map(host).slice(0, 2).join() === 's1,g', '闸的 pick 第二个拉(s1 已经在拉,不打断)', E.st.segs);
         }
@@ -589,19 +608,76 @@ console.log('⑧ 视频测速实跑(_segProbe 原文在假网络里跑,虚拟时
             // pick 的分片首字节要 2.5 秒,排在一条慢的预测(2.3 秒)后面:4.5 秒到了还没测完 → 闸不等,原样放行 pick(它在后台接着测)
             const { E, S } = mkGate({ s1: slowSeg, g: { chunks: stream(2500, 800, 16384, 3000) } });
             E.self._segRun(S.s1, () => true);
-            const got = await E.settle(E.self._segGate(S.g, () => [S.g], 1, () => true).then(r => ({ r, measured: typeof S.g._segKBps === 'number' })));
-            ok(got.r === S.g && !got.measured, '起播前的闸最多等 4.5 秒:到点 pick 还没测完 → 不等,原样放行', got);
+            const got = await E.settle(E.self._segPick(S.g, () => [S.g], 1, () => true).then(r => ({ r, measured: typeof S.g._segKBps === 'number', t: E.vt() })));
+            ok(got.r === S.g && !got.measured && got.t >= 4500 && got.t < 4800, '起播前的闸最多等 4.5 秒:到点 pick 还没测完 → 不等,原样放行', got);
             ok(E.self._segPending.map.has('g') || typeof S.g._segKBps === 'number', '没测完的那条接着测(开播以后自己停)');
         }
         {
-            // 自动选最快(原文):6 条首字节都 1.5 秒,排队一条条拉要 9.4 秒 → 8 秒到了按测出来的 5 条挑,第 6 条不等
-            const segs = {}; for (const k of ['a', 'b', 'c', 'd', 'e', 'f']) segs[k] = { total: 2048000, chunks: stream(1500, 2000, 65536, 3000) };
-            const { E, S } = mkGate(segs, ['async _segFastest']);
+            // 平常:挑出来的那条 1 小时内测过、不慢(放的时候后台测的)→ 马上放行,谁都不测
+            const { E, S } = mkGate({ g: fastSeg, h: fastSeg });
+            Object.assign(S.g, { _segKBps: 600, _segNeed: 400 });
+            const got = await E.settle(E.self._segPick(S.g, () => [S.g, S.h], 1, () => true).then(r => ({ r, t: E.vt() })));
+            ok(got.r === S.g && got.t === 0 && !E.st.segs.length, '平常:挑出来的那条测过、不慢 → 马上放行(不拉分片)', got.t);
+        }
+        {
+            // 平常:挑出来的 g 没测过(分级更好),另有测过、不慢的 f 垫底 → 只测 g,测完就放行(不顺带测下一条);g 够快 → 还是 g
+            const { E, S } = mkGate({ g: fastSeg, f: fastSeg, h: fastSeg });
+            S.g.better = true;
+            Object.assign(S.f, { _segKBps: 800, _segNeed: 400 });
+            const got = await E.settle(E.self._segPick(S.g, () => [S.g, S.f, S.h], 1, () => true).then(r => ({ r, t: E.vt() })));
+            ok(got.r === S.g && got.t < 1500 && E.st.segs.map(host).join() === 'g', '平常:没测过的 pick 有测过的线路垫底 → 只测它', { t: got.t, segs: E.st.segs });
+            // 没有垫底的:pick 和下一条一起开测(pick 慢了好接上),pick 测完不慢就放行、不等下一条
+            const G = mkGate({ g: fastSeg, h: slowSeg });
+            G.S.g.better = true;
+            const got2 = await G.E.settle(G.E.self._segPick(G.S.g, () => [G.S.g, G.S.h], 1, () => true).then(r => ({ r, t: G.E.vt(), h: typeof G.S.h._segKBps === 'number' })));
+            ok(got2.r === G.S.g && !got2.h && got2.t < 1500 && G.E.st.segs[0] && host(G.E.st.segs[0]) === 'g', '平常:pick 测完就放行,顺带开测的下一条不等', got2);
+        }
+        {
+            // 平常:pick 测出来视频慢 → 换下一条(它一起开测的,测完不慢就用)
+            const { E, S } = mkGate({ g: slowSeg, h: fastSeg });
+            S.g.better = true;
+            const got = await E.settle(E.self._segPick(S.g, () => [S.g, S.h], 1, () => true).then(r => ({ r, t: E.vt() })));
+            ok(got.r === S.h && S.g._slow && got.t < 4500, '平常:pick 视频慢 → 换一起开测的下一条', { r: got.r && got.r.site_key, t: got.t });
+        }
+        {
+            // 自动选最快:6 条都只有 2 倍码率(不够快)、首字节 1.5 秒,排队一条条拉要十几秒 → 8 秒到了按测出来的挑,剩下的不等
+            const segs = {}; for (const k of ['a', 'b', 'c', 'd', 'e', 'f']) segs[k] = { total: 2048000, chunks: stream(1500, 1000, 65536, 3000) };
+            const { E, S } = mkGate(segs);
             const list = Object.values(S); list.forEach((s, i) => { s.latency = 100 + i; });
-            Object.assign(E.self, { availableSources: list, _pickPreferred: (l) => l[0], srcSpeedText: () => '' });
-            const got = await E.settle(E.self._segFastest(S.a, () => list, 1, () => true, 1).then(r => ({ r, f: typeof S.f._segKBps === 'number', n: list.filter(s => typeof s._segKBps === 'number').length, t: E.vt() })));
-            ok(got.r === S.a && !got.f && got.n === 5, '自动选最快最多测 8 秒:到点按已经测出来的挑,还在排 / 在拉的那条不等', { n: got.n, f: got.f, t: got.t });
+            const got = await E.settle(E.self._segPick(S.a, () => list, 1, () => true, true, 1).then(r => ({ r, f: typeof S.f._segKBps === 'number', n: list.filter(s => typeof s._segKBps === 'number').length, t: E.vt() })));
+            ok(got.r && typeof got.r._segKBps === 'number' && !got.f && got.n >= 3 && got.n < 6 && got.t >= 8000 && got.t < 8400, '自动选最快最多再等 8 秒:到点按已经测出来的挑,还在排 / 在拉的那条不等', { n: got.n, f: got.f, t: got.t });
             ok(E.st.max === 1, '自动选最快:分片照样一次只拉一条');
+        }
+        {
+            // 自动选最快:1 小时内测过、够快(≥码率×3.4)的那条挑出来了,别的没测过但分级不比它好 → 马上定,不拉分片、不等
+            const { E, S } = mkGate({ a: fastSeg, b: fastSeg, c: fastSeg });
+            Object.assign(S.a, { _segKBps: 2000, _segNeed: 500 });
+            const got = await E.settle(E.self._segPick(S.a, () => [S.a, S.b, S.c], 1, () => true, true, 1e12).then(r => ({ r, t: E.vt() })));
+            ok(got.r === S.a && got.t === 0 && !E.st.segs.length, '自动选最快:缓存里已有够快的线路 → 马上定(不再等测延迟 / 不拉分片)', got.t);
+        }
+        {
+            // 自动选最快:挑出来的只有 2 倍码率 → 别的都开测;b 先测出够快 → 马上定 b,c / d 不等
+            const { E, S } = mkGate({ a: fastSeg, b: fastSeg, c: slowSeg, d: slowSeg });
+            Object.assign(S.a, { _segKBps: 1000, _segNeed: 500 });
+            const got = await E.settle(E.self._segPick(S.a, () => [S.a, S.b, S.c, S.d], 1, () => true, true, 1e12).then(r => ({ r, t: E.vt(), c: typeof S.c._segKBps === 'number' })));
+            ok(got.r === S.b && !got.c && got.t < 1500, '自动选最快:测出一条够快的就定,还在排的不等', { r: got.r && got.r.site_key, t: got.t, c: got.c });
+        }
+        {
+            // 自动选最快:还在测延迟的线路分级更好 → 等它(测出来又够快 → 挑它);一直没测完 → 等到开剧满 4 秒就按现有的挑
+            const { E, S } = mkGate({ a: fastSeg });
+            Object.assign(S.a, { _segKBps: 2000, _segNeed: 500 });
+            const p = { site_key: 'p', site_name: 'p', latency: '...', better: true };
+            const got = await E.settle(E.self._segPick(S.a, () => { if (E.vt() >= 1000 && p.latency === '...') Object.assign(p, { latency: 100, _segKBps: 3000, _segNeed: 500 }); return [S.a, p]; }, 1, () => true, true, 1e12).then(r => ({ r, t: E.vt() })));
+            ok(got.r === p && got.t >= 1000 && got.t < 1500, '自动选最快:分级更好的还在测延迟 → 等它测完,够快就挑它', { r: got.r && got.r.site_key, t: got.t });
+            const G = mkGate({ a: fastSeg });
+            Object.assign(G.S.a, { _segKBps: 2000, _segNeed: 500 });
+            const q = { site_key: 'q', site_name: 'q', latency: '...', better: true };
+            const got2 = await G.E.settle(G.E.self._segPick(G.S.a, () => [G.S.a, q], 1, () => true, true, 1e12).then(r => ({ r, t: G.E.vt() })));
+            ok(got2.r === G.S.a && got2.t >= 4000 && got2.t < 4400, '自动选最快:还在测的一直测不完 → 等到开剧满 4 秒,按现有的挑', got2.t);
+            const H = mkGate({ a: fastSeg });
+            Object.assign(H.S.a, { _segKBps: 2000, _segNeed: 500 });
+            const got3 = await H.E.settle(H.E.self._segPick(H.S.a, () => [H.S.a, { site_key: 'w', site_name: 'w', latency: '...' }], 1, () => true, true, 1e12).then(r => ({ r, t: H.E.vt() })));
+            ok(got3.r === H.S.a && got3.t === 0, '自动选最快:还在测的分级不比挑出来的好(它够快)→ 不等', got3.t);
         }
     }
     {

@@ -51,7 +51,7 @@ const CORE = new Function(coreM[1] + '\nreturn { SRC_LEN, dgSrcLenNet, dgSrcLenV
 const { SRC_LEN, dgSrcLenNet, dgSrcLenVote, dgSrcLenJudge } = CORE;
 
 const METHODS = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_clipNativeSet', '_srcUnreach', '_kzWorkerOk', 'srcGroupOf', '_srcAdBad', 'srcTierRank', '_srcResRankOf', 'srcResRank', 'srcResLabel', 'srcTierLabel', 'srcTitle', 'srcSpeedText', '_resTagOf', '_srcResMemo', '_srcRealRes', '_srcResOf', '_srcSetRes', '_srcNoteRes',
-    '_srcReachClass', '_pickPreferred', '_autoPick', '_earlyPick', '_srcLogTag', '_failoverNext', '_isKzSource', '_epMatchKey',
+    '_srcReachClass', '_pickPreferred', '_segSp', '_segFull', '_srcBetter', '_autoPick', '_autoPickIn', '_earlyPick', '_srcLogTag', '_failoverNext', '_isKzSource', '_epMatchKey',
     '_srcLenId', '_srcLenPub', 'srcLongSec', 'srcLenNote', '_srcLenArm', '_srcLenUiInit', '_srcLenTick', '_srcLenStable', '_srcLenEpUrl', '_srcLenPlan', '_srcLenFetch', '_srcLenFinish', '_srcLenUiBusy', '_srcLenPin', '_srcLenPublish', '_srcLenDem', '_srcLenKeep'];
 const COMPUTED = ['playableSources', 'sourceGroups', 'availableSources', 'fastSources', 'slowSources'];
 let objSrc = '{\n';
@@ -993,7 +993,7 @@ console.log('[11] 静态守卫');
     ok(/<div v-else class="ep-grid"/.test(html), '模板:选集 .ep-grid');
     ok(/<div class="detail-overlay"/.test(html) && /\.detail-overlay \{[^}]*overflow-y: auto/.test(html.replace(/\r/g, '')), '模板:滚动容器 .detail-overlay');
     ok(/<div class="player-box"/.test(html), '模板:播放器 .player-box');
-    for (const n of ['_pickPreferred', '_autoPick', '_earlyPick']) ok(!/availableSources|sourceGroups|fastSources|slowSources/.test(memberText(n)), n + ' 不读显示顺序');
+    for (const n of ['_pickPreferred', '_autoPick', '_autoPickIn', '_segPlan', '_earlyPick']) ok(!/availableSources|sourceGroups|fastSources|slowSources/.test(memberText(n)), n + ' 不读显示顺序');
     const pillTpl = html.slice(html.indexOf('<div v-for="(source, i) in g.items" class="source-pill"'), html.indexOf('<div v-if="srcLenNote()"'));
     ok(/<span v-if="srcLongSec\(source\)" class="src-geo">可能有广告<\/span>/.test(pillTpl), '标签:每组都显示,只看 srcLongSec');
     const note = /<div v-if="srcLenNote\(\)"[^>]*>([^<]*)</.exec(html);
