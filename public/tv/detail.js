@@ -184,7 +184,7 @@
             var p = TV.el('<div class="lp"><div class="lp-box"><div class="lp-t">选择线路 <span class="dim">共 ' + work.lines.length + ' 条</span></div><div class="lp-l sy"></div></div></div>');
             var list = TV.$('.lp-l', p);
             function row(l, i) {
-                var sp = l.latency >= 9000 ? '<span class="lp-bad">连不上</span>' : l.test ? '<span class="lp-ms">' + (l.test === 'server' ? '可能放不了' : l.latency + 'ms') + '</span>' : '<span class="lp-ms dim">测速中</span>';
+                var sp = l.latency >= 9000 ? '<span class="lp-bad">连不上</span>' : l.slow ? '<span class="lp-bad">视频慢</span>' : l.test ? '<span class="lp-ms">' + (l.test === 'server' ? '可能放不了' : l.latency + 'ms') + '</span>' : '<span class="lp-ms dim">测速中</span>';
                 return '<div class="lp-i f' + (i === lineIdx ? ' on' : '') + '" data-l="' + i + '"><div class="lp-n">' + TV.esc(l.name) +
                     (l.tag ? '<span class="tg ' + (l.tagCls || '') + '">' + TV.esc(l.tag) + '</span>' : '') + (l.res ? '<span class="tg">' + TV.esc(l.res) + '</span>' : '') +
                     (TV.api.hdLocked && TV.api.hdLocked(l) ? '<span class="tg vip">会员</span>' : '') +
@@ -277,6 +277,7 @@
             if (!TV.focused() || !el.contains(TV.focused())) TV.focusFirst(btnsEl);
             // 测速(和网页版共用测速缓存);没用过的片子测完换到最好的线路
             var picked = fromHistory;
+            //   清单测完再拉几条线路的一小段视频(清单在国内、视频在国外的线路晚高峰会卡);开播 / 离开详情页就停
             tester = TV.api.testLines(work, function () {
                 if (dead) return;
                 if (!picked && !lineChosenByUser) {
@@ -284,7 +285,7 @@
                     if (b >= 0 && b !== lineIdx && work.lines[b].latency < 9000) { switchLine(b); }
                 }
                 paintBtns();
-            });
+            }, { video: true, alive: function () { var c = TV.current(); return !dead && !!c && c.name === 'detail'; } });
             setTimeout(function () { picked = true; }, 3500);   // 3.5 秒后不再自动换线路,免得用户正要按 OK 时按钮变了
             if (params.autoplay) { params.autoplay = false; playResume(); }
         }
