@@ -1009,7 +1009,7 @@ await (async () => {
                 lastWatch: () => null, isFav: () => false, orderLines() { }, getResume: () => 0,
                 matchEp: (line, name, fb) => { const i = (line.eps || []).findIndex(e => e.name === name); return i >= 0 ? i : fb; },
                 loadEps: (line) => line._p || Promise.resolve(line.eps || []),
-                autoFastest: () => true, bestLine: () => o.best, fastestLine: () => o.fastest,
+                autoFastest: () => o.autoFastest !== false, bestLine: () => o.best, fastestLine: () => o.fastest,
                 // 测速缓存都在(1 小时内开过同站的片):testLines 当场回一次 onUpdate(null, false);onFastest / 测完由测试按顺序喂
                 testLines(w, onUpdate, opts) { D.onUpdate = onUpdate; D.topts = opts; if (o.warm) onUpdate(null, false); return { cancel() { } }; }
             }
@@ -1032,7 +1032,7 @@ await (async () => {
             }
             D.clock = end;
         };
-        Object.assign(D, { TV, body, el: scr.el, fire, work, $: sel => TV.$(sel, scr.el), lineBtn: () => TV.$('[data-act="lines"]', scr.el).textContent });
+        Object.assign(D, { TV, body, el: scr.el, scr, fire, work, $: sel => TV.$(sel, scr.el), lineBtn: () => TV.$('[data-act="lines"]', scr.el).textContent });
         return D;
     };
     {
@@ -1076,15 +1076,24 @@ await (async () => {
         d2.res[1]();
         await sleep(0); await sleep(0);
         ok(!!d2.TV.focused() && d2.TV.focused().getAttribute('data-act') === 'play', '读集数时焦点已经挪到播放键:不抢回选集(按钮行重画后还在播放键)', d2.TV.focused() && d2.TV.focused().attrs);
-        // 焦点在区间标签上:回到亮着的那个区间标签
+        // 焦点在区间标签上:回到原来那块(31-60),不跳回「当前集」那块(没看过 = 1-30)
         const d3 = openDetail({ best: 0, fastest: 1, lines });
         await sleep(0);   // 首屏集数读完画格子
         d3.TV.focus(d3.$('.dt-ranges .chip[data-r="1"]'));
         d3.topts.onFastest();
         d3.res[1]();
         await sleep(0); await sleep(0);
-        const f3 = d3.TV.focused();
-        ok(!!f3 && f3.getAttribute('data-r') != null && f3.classList.contains('on'), '焦点在区间标签上:回到亮着的区间标签', f3 && f3.attrs);
+        const f3 = d3.TV.focused(), g3 = d3.$('.dt-grid .ep');
+        ok(!!f3 && f3.getAttribute('data-r') === '1' && f3.classList.contains('on') && !!g3 && g3.getAttribute('data-ep') === '30', '焦点在区间标签 31-60 上:换线后还在 31-60(亮着),格子也是 31-60', [f3 && f3.attrs, g3 && g3.attrs]);
+        // 新线路集数少:原来那块没了 → 落在最后一块(91-100 → 新线路 70 集的 61-70)
+        const d4 = openDetail({ best: 0, fastest: 1, lines: [{ name: 'A', eps: mkEps(100) }, { name: 'C', eps: mkEps(70), defer: true }] });
+        await sleep(0);
+        d4.TV.focus(d4.$('.dt-ranges .chip[data-r="3"]'));
+        d4.topts.onFastest();
+        d4.res[1]();
+        await sleep(0); await sleep(0);
+        const f4 = d4.TV.focused(), g4 = d4.$('.dt-grid .ep');
+        ok(!!f4 && f4.getAttribute('data-r') === '2' && f4.textContent === '61-70' && !!g4 && g4.getAttribute('data-ep') === '60', '新线路集数少、原来那块没了:落在最后一块 61-70', [f4 && f4.attrs, g4 && g4.attrs]);
     }
     {
         // 等测完的时候自己挑了线路、直接播了:测完(或 15 秒到了)不能再开一个播放器
@@ -1100,6 +1109,29 @@ await (async () => {
         await d.advance(16000);
         await sleep(0);
         same(d.goes, [{ name: 'player', line: 1, ep: 0 }], '之后测完 / 等满 15 秒:不再开第二个播放器');
+    }
+    {
+        // 自动选最快关着(默认)、没看过、起播线路还没定(最好的不是第一条):等的 3.5 秒里用户自己按了播放 → 只开一个播放器;
+        //   按完很快返回到这页,3.5 秒到了也不再自动开
+        const lines = [{ name: 'A', eps: mkEps(3) }, { name: 'B', eps: mkEps(3) }];
+        const d = openDetail({ autoFastest: false, best: 1, fastest: -1, params: { autoplay: true }, lines });
+        await sleep(0);
+        ok(!d.goes.length && !d.toasts.includes('正在找最快的线路…'), '自动选最快关着:先等起播线路定下来(最多 3.5 秒)');
+        d.fire(d.$('[data-act="play"]'), 'tvok');
+        await sleep(0);
+        same(d.goes, [{ name: 'player', line: 0, ep: 0 }], '等的时候按了播放:马上播');
+        await d.advance(1000);
+        d.stack.pop(); d.scr.onShow(true);   // 返回到详情页
+        await d.advance(3000);
+        same(d.goes, [{ name: 'player', line: 0, ep: 0 }], '3.5 秒到了:不再自动开第二个播放器(返回到这页也不开)');
+        // 没按:3.5 秒到了照常自动开播一次
+        const d2 = openDetail({ autoFastest: false, best: 1, fastest: -1, params: { autoplay: true }, lines });
+        await sleep(0);
+        await d2.advance(3400);
+        ok(!d2.goes.length, '没按:3.5 秒内还在等');
+        await d2.advance(1000);
+        await d2.advance(5000);
+        same(d2.goes, [{ name: 'player', line: 0, ep: 0 }], '没按:3.5 秒到了自动开播,只开一次');
     }
 })();
 
