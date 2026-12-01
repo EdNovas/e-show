@@ -533,12 +533,14 @@
     //   x = { paused, seeking, ready(readyState), hidden, offline, ahead, toEnd(到片尾还有几秒), loading, idleMs }
     var SEGBG = { AHEAD: 20, KEEP: 8, IDLE: 400, SHARE: 0.25, WARM: 8000, CAP: 768 * 1024, NAV_BYTES: 20 * 1024 * 1024, PAGE_BYTES: 40 * 1024 * 1024, TRIES: 3 };
     function segBgAhead(x, min) { return x.ahead >= min || (x.toEnd >= 0 && x.ahead >= 2 && x.ahead >= x.toEnd - 1); }
+    //   暂停时也能拉(缓冲够、播放器闲着 —— 这时网最空);afp(网页版的跳片头分析在下分片)电视版没有,恒为假;
+    //   多码率线路(abr)上播放器一开始拉分片就停:两边分带宽会让 hls.js 估低带宽、把画质降一档
     function segBgGate(x) {
-        return !!x && !x.paused && !x.seeking && x.ready >= 3 && !x.hidden && !x.offline &&
-            segBgAhead(x, SEGBG.AHEAD) && !x.loading && x.idleMs >= SEGBG.IDLE;
+        return !!x && !x.seeking && (x.paused || x.ready >= 3) && !x.hidden && !x.offline &&
+            segBgAhead(x, SEGBG.AHEAD) && !x.loading && x.idleMs >= SEGBG.IDLE && !x.afp;
     }
     function segBgKeep(x) {
-        return !!x && !x.seeking && !x.hidden && !x.offline && (x.paused || x.ready >= 3) && segBgAhead(x, SEGBG.KEEP);
+        return !!x && !x.seeking && !x.hidden && !x.offline && (x.paused || x.ready >= 3) && segBgAhead(x, SEGBG.KEEP) && !(x.abr && x.loading);
     }
     // 测出来的算不算数:拉的这段时间里播放器也在拉分片(share = 它在拉的时间占比),两边分本机带宽,量出来偏低 ——
     //   占比 ≤ 25% 照算;超过了只认「够快」(偏低了还够快就是够快),「慢」的这回不算(稍后再测),不把好线路记成慢
@@ -552,7 +554,8 @@
         var lt = (h && h._tvLoadT) || 0, dt = (h && h._tvDoneT) || 0, loading = !!h && lt > dt && t - lt < 15000, d = v.duration;
         return {
             paused: v.paused, seeking: v.seeking, ready: v.readyState, hidden: docHidden(), offline: off, ahead: bufAhead(v),
-            toEnd: (isFinite(d) && d > 0) ? d - v.currentTime : -1, loading: loading, idleMs: h ? (loading ? 0 : t - Math.max(lt, dt)) : Infinity
+            toEnd: (isFinite(d) && d > 0) ? d - v.currentTime : -1, loading: loading, idleMs: h ? (loading ? 0 : t - Math.max(lt, dt)) : Infinity,
+            abr: !!h && h.autoLevelEnabled === true && h.maxAutoLevel > h.minAutoLevel
         };
     }
     // 播放器(hls.js)到现在一共拉了多少毫秒的分片(正在拉的那片算到此刻);原生播放 0

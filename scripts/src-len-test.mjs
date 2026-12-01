@@ -51,7 +51,7 @@ const CORE = new Function(coreM[1] + '\nreturn { SRC_LEN, dgSrcLenNet, dgSrcLenV
 const { SRC_LEN, dgSrcLenNet, dgSrcLenVote, dgSrcLenJudge } = CORE;
 
 const METHODS = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_clipNativeSet', '_srcUnreach', '_kzWorkerOk', 'srcGroupOf', '_srcAdBad', 'srcTierRank', '_srcResRankOf', 'srcResRank', 'srcResLabel', 'srcTierLabel', 'srcTitle', 'srcSpeedText', '_resTagOf', '_srcResMemo', '_srcRealRes', '_srcResOf', '_srcSetRes', '_srcNoteRes',
-    '_srcReachClass', '_pickPreferred', '_segSp', '_segFull', '_srcBetter', '_autoPick', '_autoPickIn', '_earlyPick', '_srcLogTag', '_failoverNext', '_isKzSource', '_epMatchKey',
+    '_srcReachClass', '_pickPreferred', '_segSp', '_segRaw', '_segFull', '_srcBetter', '_autoPick', '_autoPickIn', '_earlyPick', '_srcLogTag', '_failoverNext', '_isKzSource', '_epMatchKey',
     '_srcLenId', '_srcLenPub', 'srcLongSec', 'srcLenNote', '_srcLenArm', '_srcLenUiInit', '_srcLenTick', '_srcLenStable', '_srcLenEpUrl', '_srcLenPlan', '_srcLenFetch', '_srcLenFinish', '_srcLenUiBusy', '_srcLenPin', '_srcLenPublish', '_srcLenDem', '_srcLenKeep'];
 const COMPUTED = ['playableSources', 'sourceGroups', 'availableSources', 'fastSources', 'slowSources'];
 let objSrc = '{\n';

@@ -272,6 +272,11 @@ img { border: 0; }
 .lp-ms b.spd-g, .chip small.spd-g { color: #86efac; opacity: 1; }
 .lp-ms b.spd-y, .chip small.spd-y { color: #fcd34d; opacity: 1; }
 .lp-ms b.spd-r, .chip small.spd-r { color: #f87171; opacity: 1; }
+/* 焦点块是白底:浅绿 / 浅黄 / 浅红看不清,换深色 */
+.chip.fo small.spd-g { color: #15803d; }
+.chip.fo small.spd-y { color: #a16207; }
+.chip.fo small.spd-r { color: #b91c1c; }
+.chip.fo small.spd-na { color: #6b7280; }
 /* 视频测不通(后台测速没拉下来):灰,不是红 —— 不算慢 */
 .lp-ms b.spd-na, .chip small.spd-na { color: #9a9aa3; opacity: 1; }
 .lp-bad { font-size: 1.25rem; color: #f87171; margin-left: 1rem; white-space: nowrap; }

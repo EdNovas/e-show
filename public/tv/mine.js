@@ -39,14 +39,14 @@
             if (isGuest()) {
                 // 开放访问没登录:第一个按钮就是登录;去广告 / 跳片头是登录福利;没有可见的观看记录,不给「清空」
                 h += '<div class="chip f mn-login" data-a="login">登录<small>买 VPN，送影视站 · 翻墙、回国节点都有</small></div>';
-                h += '<div class="chip f" data-a="perk">去广告、跳过片头:登录后开启</div>';
+                h += '<div class="chip f" data-a="perk">去广告、跳过片头、自动选最快线路:登录后开启</div>';
             } else {
                 h += '<div class="chip f" data-a="skip">自动跳过片头:' + onOff(skip) + '</div>';
                 h += '<div class="chip f" data-a="ad">去广告:' + onOff(ad) + '</div>';
+                // 自动选最快线路(会员功能;和网页版「刷新线路」旁的开关是同一个设置,登录了随账号走)
+                h += '<div class="chip f" data-a="fast">自动选最快线路:' + onOff(TV.api.autoFastest && TV.api.autoFastest()) + '</div>';
                 h += '<div class="chip f" data-a="clear">清空观看记录</div>';
             }
-            // 自动选最快线路(和网页版「刷新线路」旁的开关是同一个设置,登录了随账号走)
-            h += '<div class="chip f" data-a="fast">自动选最快线路:' + onOff(TV.api.autoFastest && TV.api.autoFastest()) + '</div>';
             if (canRunWeb()) h += '<div class="chip f" data-a="web">关闭 TV 模式(换网页版)</div>';
             if (TV.api.cfg && TV.api.cfg.app_download) h += '<div class="chip f" data-a="app">下载 App(手机 / 盒子)</div>';
             h += '<div class="chip f" data-a="reload">刷新</div>';

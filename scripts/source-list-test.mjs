@@ -44,7 +44,7 @@ if (cStart < 0 || cEnd < 0) throw new Error('SRC_* consts not found');
 const consts = html.slice(cStart, cEnd + 'const EARLY_SETTLE_MS = 1200;'.length);
 
 const methods = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_clipNativeSet', '_srcUnreach', '_kzWorkerOk', 'srcGroupOf', '_srcAdBad', 'srcTierRank', '_srcResRankOf', 'srcResRank', 'srcResLabel', 'srcTierLabel', 'srcTitle', 'srcSpeedText', '_resTagOf', '_srcResLieLow', '_srcResMemo', '_srcRealRes', '_srcResOf', '_srcSetRes', '_srcNoteRes',
-    '_srcReachClass', '_pickPreferred', '_segSp', '_segFull', '_srcBetter', '_autoPick', '_autoPickIn', '_segPlan', '_earlyPick', '_srcLogTag', '_failoverNext', '_isKzSource', '_srcLenId', '_srcLenPub', '_srcLenDem', 'srcLongSec', 'srcLenNote'];
+    '_srcReachClass', '_pickPreferred', '_segSp', '_segRaw', '_segFull', '_srcBetter', '_autoPick', '_autoPickIn', '_segPlan', '_earlyPick', '_srcLogTag', '_failoverNext', '_isKzSource', '_srcLenId', '_srcLenPub', '_srcLenDem', 'srcLongSec', 'srcLenNote', '_fastOn', '_epFasterLine', '_prefSiteGet', '_prefSiteSet'];
 const computed = ['playableSources', 'sourceGroups', 'availableSources', 'fastSources', 'slowSources'];
 let objSrc = '{\n';
 methods.forEach(n => { const m = extractMember(n); objSrc += '  ' + n + '(' + m.params + ') ' + m.body + ',\n'; });
@@ -355,8 +355,8 @@ console.log('[8] openDetail 守卫静态检查');
 {
     const od = extractMember('openDetail').body;
     const sets = od.split('\n').map((l, i, arr) => ({ l, i, arr })).filter(x => /hasAutoSelected = true/.test(x.l));
-    eq(sets.length, 3, 'hasAutoSelected = true 只出现 3 处(提前起播 / 3s 定时器 / 6.5s 晚定时器)');
-    ok(sets.every(x => /if \(!r\) return;|if \(pick\) \{/.test(x.arr.slice(Math.max(0, x.i - 2), x.i).join('\n'))), '每处都紧跟在"真选中了源"之后(3s 死锁修复保留)');
+    eq(sets.length, 4, 'hasAutoSelected = true 只出现 4 处(上次手动选的线路 / 提前起播 / 3s 定时器 / 6.5s 晚定时器)');
+    ok(sets.every(x => /if \(!r\) return;|if \(pick\) \{|if \(ps && \(pc === 0 \|\| pc === 1\)/.test(x.arr.slice(Math.max(0, x.i - 2), x.i).join('\n'))), '每处都紧跟在"真选中了源"之后(3s 死锁修复保留)');
     ok(/const MAX_WAIT_TIME = 3000;/.test(od), 'MAX_WAIT_TIME 仍是 3000');
     ok(/if \(_openSeq !== _navSeq\) return;  \/\/ 🧭 已切换到别的剧，停止自动选源/.test(od), 'checkEarlyReturn 导航令牌守卫在');
     ok(/if \(_openSeq !== _navSeq\) return;  \/\/ 🧭 已切换到别的剧，放弃超时自动选源/.test(od), '3s 定时器导航令牌守卫在');
@@ -679,7 +679,7 @@ console.log('[11] 补齐线路 _srcFill(别的词顺带搜出来的卡 / 没搜�
     const it = (k, vid, o) => Object.assign({ site_key: k, site_name: k.toUpperCase(), vod_id: vid, vod_name: '大秦赋', vod_year: '2020', type_name: '国产剧', vod_play_url: eps(k, 78) }, o || {});
     const mkApp = (srcs) => {
         const g = { name: '大秦赋', sources: srcs.map(x => Object.assign({}, x, { latency: 300, _testType: 'proxy' })) };
-        const app = Object.assign(Object.create(env.o), { currentGroup: g, tested: [], live: 0, maxLive: 0, hold: false, _isKzSource: x => /^kz_/.test(x.site_key) });
+        const app = Object.assign(Object.create(env.o), { currentGroup: g, tested: [], live: 0, maxLive: 0, hold: false, _isKzSource: x => /^kz_/.test(x.site_key), _fillAutoPlay() { } });
         app._srcTestOne = function (src) { this.tested.push(src.site_key); this.live++; this.maxLive = Math.max(this.maxLive, this.live); const done = () => { this.live--; src.latency = 200; }; if (this.hold) return new Promise(r => { (this.waits = this.waits || []).push(() => { done(); r(); }); }); done(); return Promise.resolve(); };
         return app;
     };
@@ -737,8 +737,8 @@ console.log('[11] 补齐线路 _srcFill(别的词顺带搜出来的卡 / 没搜�
         const od = extractMember('openDetail').body, ph = extractMember('playFromHistory').body;
         ok(/const fillWanted = !!\(group && group\.name && !group\._isLive && !group\._offlineCtx &&\s*\(String\(group\.name\)\.trim\(\) !== String\(this\.keyword \|\| ''\)\.trim\(\) \|\| this\._evtSource\)\)/.test(od) &&
             od.indexOf('const fillWanted') < od.indexOf('this._cancelDeepLink(true)'), 'openDetail:卡片名和搜索词不一样、或搜索还没到齐 → 要补齐(在作废深链之前判)');
-        ok(/if \(fillWanted\) this\._srcFill\('card'\);/.test(od) && od.indexOf("this._srcFill('card')") > od.indexOf("this.currentGroup.sources.forEach(s => { s.latency = '...'; });"), 'openDetail:换成新线路对象、套完缓存以后才开始补齐');
-        ok(/跳过重测'\);\s*\/\/[^\n]*\n\s*this\._srcFill\('history'\);/.test(ph), '继续观看:快照 24 小时内不重测时,按片名补齐缺的线路');
+        ok(/if \(fillWanted\) this\._srcFill\('card', \(\) => \{ if \(!poolDone && !gatePending\) checkEarlyReturn\(\); \}\);/.test(od) && /await runWithConcurrency\(misses, 6, testWorker\);\s*poolDone = true;/.test(od) && od.indexOf("this._srcFill('card'") > od.indexOf("this.currentGroup.sources.forEach(s => { s.latency = '...'; });"), 'openDetail:换成新线路对象、套完缓存以后才开始补齐;补齐的线路测完一条复查一次提前起播(主测速池测完以后不再触发)');
+        ok(/this\.refreshSources\(true\);[\s\S]{0,600}?this\._srcFill\('history'\);/.test(ph), '继续观看:按片名补齐缺的线路(重测过期时也补:重测失败 / 认不出作品时靠它)');
     }
 }
 
@@ -758,6 +758,43 @@ console.log('[12] 视频速度为主的选线');
     eq(pk([V('m', 'direct', 2500, 'ads', 2000, 400), V('f', 'direct', 60, 'ads')]), 'm', '测过速度的不受延迟相对窗口限制(2500ms 清单、视频够快 → 照样能挑)');
     eq(pk([V('m', 'direct', 3100, 'ads', 2000, 400), V('f', 'direct', 60, 'ads')]), 'f', '测过速度的清单 ≥3 秒:不进候选(清单打不开起播就慢)');
     eq(pk([V('m1', 'direct', 100, 'ads', 1200, 400), V('m2', 'direct', 600, 'ads', 1350, 400)]), 'm2', '差不多快(15% 内)、分级一样:速度快的在前,再看延迟');
+    // 审查后改的:封顶 2.5 倍(和探测提前下「快」结论同一把尺)、测过不够快的排在没测过的后面、自动选最快直连代理一起比、视频测不通先不挑
+    eq(pk([V('cl', 'direct', 300, 'clean', 1250, 400), V('wm', 'direct', 100, 'ads', 1250, 180, '720p')]), 'cl', '正常网速:无广告 1080P 3.1 倍 vs 有水印 720P 6.9 倍 → 都够快,挑无广告 1080P');
+    eq(pk([V('a', 'direct', 300, 'clean', 1250, 400), V('b', 'direct', 300, 'clean', 5000, 400)]), 'b', '都够快、分级分辨率一样:按真实速度(不封顶)挑快的');
+    eq(pk([V('g', 'direct', 900, 'ads', 560, 400), V('h', 'direct', 80, 'ads')]), 'h', '测过只有 1.4 倍(不够快)的排在没测过的后面(起播前的闸会去测没测过的)');
+    { const r = vm._autoPickIn([V('d', 'direct', 100, 'ads', 560, 400), V('p', 'proxy', 200, 'ads', 1600, 400)], 1, undefined, true); eq(r && r.pick.site_key, 'p', '自动选最快:直连 1.4 倍 vs 代理 4 倍 → 当一档比,挑代理'); }
+    { const r = vm._autoPickIn([V('d', 'direct', 100, 'ads', 560, 400), V('p', 'proxy', 200, 'ads', 1600, 400)], 1); eq(r && r.pick.site_key, 'd', '平常:可达档优先,照旧直连'); }
+    eq(vm._autoPick([V('n', 'direct', 80, 'clean', 2000, 400, null, { _segNa: true }), V('o', 'direct', 300, 'ads')], 1).site_key, 'o', '后台两回没拉下视频的(视频测不通)先不挑');
+    eq(vm._autoPick([V('n', 'direct', 80, 'clean', null, null, null, { _segNa: true })], 1).site_key, 'n', '全是视频测不通:照旧挑(不至于一条都不选)');
+    {
+        // 换集换到更快的线路(_epFasterLine):只在开着自动选最快的会员、这部剧没手动选过线路时;现在这条 <2 倍、另一条够快、分级不差、有这一集
+        const mkF = (srcs, cur, o, extra) => { const m = mk(Object.assign({ sources: srcs }, o || {})); Object.assign(m.vm, { autoFastest: true, dgAnon: false, trial: { on: false }, _manualPickNav: 0, currentSource: cur, _activeOffCached: false }, extra || {}); return m.vm; };
+        const ef = (vmF) => { const r = vmF._epFasterLine('第2集'); return r ? r.site_key : null; };
+        const cur = V('c', 'direct', 100, 'clean', 480, 300), fast = V('f', 'direct', 300, 'clean', 1500, 300);
+        eq(ef(mkF([cur, fast], cur)), 'f', '换集:现在这条 1.6 倍、另一条 5 倍 → 下一集换过去');
+        eq(ef(mkF([cur, fast], cur, null, { autoFastest: false })), null, '没开自动选最快:不换');
+        eq(ef(mkF([cur, fast], cur, null, { dgAnon: true })), null, '没登录(自动选最快是会员功能):不换');
+        eq(ef(mkF([cur, fast], cur, null, { _manualPickNav: 1 })), null, '这部剧手动选过线路:不换');
+        const ok2 = V('c2', 'direct', 100, 'clean', 720, 300);
+        eq(ef(mkF([ok2, fast], ok2)), null, '现在这条 2.4 倍(够用):不换');
+        const curU = V('cu', 'direct', 100, 'clean');
+        eq(ef(mkF([curU, fast], curU)), null, '现在这条没测过速度:不换(不知道它慢)');
+        const fastAds = V('fa', 'direct', 300, 'ads', 1500, 300);
+        eq(ef(mkF([cur, fastAds], cur)), null, '更快的那条分级更差(有水印):不换');
+        eq(ef(mkF([cur, fast], cur, { noEp: { f: true } })), null, '更快的那条没有这一集:不换');
+    }
+    {
+        // 上次手动选的线路(_prefSiteGet / _prefSiteSet):记 30 天,网页电视共用 donggua_pref_site
+        const ls = {};
+        const { vm: vp } = mk({ ls });
+        vp._prefSiteSet('wsyzy');
+        eq(vp._prefSiteGet(), 'wsyzy', '手点线路记下站名');
+        ls.donggua_pref_site = JSON.stringify({ k: 'wsyzy', ts: Date.now() - 31 * 86400e3 });
+        eq(vp._prefSiteGet(), '', '过了 30 天不算');
+        const od = extractMember('openDetail').body, pm = extractMember('pickSourceManual').body;
+        ok(pm.includes('this._prefSiteSet(source && source.site_key)'), '手动选线路(pickSourceManual)记下站名');
+        ok(od.includes("const prefK = this._fastOn() ? '' : this._prefSiteGet();") && od.includes("if (ps && ps.latency === '...' && Date.now() - _openT0 < 2500) return;"), '打开剧:没开自动选最快时先用上次手选的站(还在测就等它最多 2.5 秒)');
+    }
     eq(pk([V('a', 'direct', 100, 'ads'), V('b', 'direct', 300, 'ads')]), 'a', '都没测过:和以前一样按延迟');
     const ap = (arr, mc) => { const p = vm._autoPick(arr, mc || 2); return p && p.site_key; };
     eq(ap([V('s1', 'direct', 80, 'clean', 200, 250), V('s2', 'direct', 300, 'ads', 400, 250), V('p', 'proxy', 50, 'clean', 5000, 250)]), 's2', '视频慢的先不挑;仍不越档(代理档再快也不越过直连档)');
@@ -775,14 +812,14 @@ console.log('[12] 视频速度为主的选线');
     eq(plan(L, false).join('|'), 'cl|cl|false', '平常:挑出来的没测过 → 测它(有测过不慢的 wm 垫底,不顺带测下一条)');
     eq(plan([V('cl', 'direct', 300, 'clean'), V('in', 'direct', 120, 'insert')], false).join('|'), 'cl|cl,in|false', '平常:没有测过的垫底 → 顺带测下一条候选');
     eq(plan([V('cl', 'direct', 300, 'clean', 800, 400), V('in', 'direct', 120, 'insert')], false).join('|'), 'cl||false', '平常:挑出来的测过、不慢(2 倍)→ 谁都不测');
-    eq(plan([V('cl', 'direct', 300, 'clean', 800, 400), V('c2', 'direct', 120, 'clean'), V('in', 'direct', 120, 'insert')], true).join('|'), 'cl|c2,in|false', '自动选最快:挑出来的只有 2 倍 → 同档没测过的都测(分级好的在前)');
+    eq(plan([V('cl', 'direct', 300, 'clean', 800, 400), V('c2', 'direct', 120, 'clean'), V('in', 'direct', 120, 'insert')], true).join('|'), 'c2|c2,in|false', '自动选最快:测过的只有 2 倍(不够快)→ 排到同档没测过的后面,没测过的先测(分级好的在前)');
     eq(plan([V('wm', 'direct', 300, 'ads', 2000, 400), V('cl', 'direct', 120, 'clean'), V('w2', 'direct', 100, 'ads')], true).join('|'), 'cl|cl,w2|false', '自动选最快:没测过的无广告排第一(它就是挑出来的);它还没测过,同档没测过的也排上(它测完够快就不等别的)');
     eq(plan([V('cl', 'direct', 300, 'clean', 2000, 400), V('c2', 'direct', 120, 'clean'), V('wm', 'direct', 100, 'ads')], true).join('|'), 'cl||false', '自动选最快:无广告够快 → 谁都不测、不等');
     eq(plan([V('cl', 'direct', 300, 'clean', 2000, 400), S('x', undefined, '...', 'ads')], true).join('|'), 'cl||false', '自动选最快:还在测的分级不比它好 → 不等');
     eq(plan([V('wm', 'direct', 300, 'ads', 2000, 400), S('x', undefined, '...', 'clean')], true).join('|'), 'wm||true', '自动选最快:还在测的是无广告的 → 等它(pend)');
     eq(plan([V('wm', 'direct', 300, 'ads', 2000, 400), Object.assign(S('x', undefined, '...', 'clean'), { site_profile: { tier: 'clean', res: '', geo: 1, note: '', codec: '' } })], true).join('|'), 'wm||false',
         '自动选最快:还在测的无广告线路标了海外受限 → 不等(和 ⓪ 一样;实测电影天堂让起播多等了 3.5 秒)');
-    eq(plan([V('p', 'proxy', 300, 'clean', 2000, 400), S('x', undefined, '...', 'ads')], true).join('|'), 'p||true', '自动选最快:挑出来的是代理档 → 还在测的可能测出直连,等');
+    eq(plan([V('p', 'proxy', 300, 'clean', 2000, 400), S('x', undefined, '...', 'ads')], true).join('|'), 'p||false', '自动选最快:直连 / 代理当一档比速度 → 代理线路够快、还在测的分级不比它好 → 不等');
     eq(plan([V('k', 'kz', 900, 'clean', null, null, '1080p', { site_key: 'kz_moonci' }), V('a', 'direct', 3500, 'ads'), V('srv', 'server', 100, 'clean')], true, 3).join('|'), 'kz_moonci||false', '番剧源 / 清单 ≥3 秒 / 服务器档:测不了,不测');
 }
 
