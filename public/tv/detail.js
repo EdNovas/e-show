@@ -35,6 +35,7 @@
 
         var work = null, lineIdx = 0, epIdx = 0, eps = [], tester = null, dead = false, lineChosenByUser = false;
         var fastDone = true, fastWait = null, fastT = 0;   // 自动选最快:测完没有 / 测完前按了播放记下的动作 / 最多等 15 秒
+        var autoGo = true;   // 打开时的自动开播还算数:真开播过一次(自动 / 用户按的)就不再自动开
         var rangeSize = 30, rangeIdx = 0, digitBuf = '', digitT = 0, epsSeq = 0;
 
         // ---------- 头部 ----------
@@ -213,7 +214,8 @@
             var my = ++epsSeq;   // 和 paintEps 共用序号:前一次没读完的集数晚到了也不会盖掉这条线路的
             // 焦点在选集里(集数 / 区间):格子要重画,先记下在哪,读完放回去(不然焦点跟着旧格子没了:OK 没反应、方向键跳回播放键)
             var f0 = TV.focused(), inEps = !!(f0 && epsEl.contains(f0)), fe = inEps ? f0.getAttribute('data-ep') : null;
-            var fName = fe != null && eps[+fe] ? eps[+fe].name : '', onChip = inEps && f0.getAttribute('data-r') != null;
+            var fName = fe != null && eps[+fe] ? eps[+fe].name : '', fr = inEps ? f0.getAttribute('data-r') : null;
+            var fR = fr != null ? +fr * rangeSize : -1;   // 在区间标签上:记那块的第一集(按旧的每块集数),重画后回到盖住它的那块,不跳回「当前集」那块
             lineIdx = i;
             var line = curLine();
             paintBtns();
@@ -221,7 +223,7 @@
             function drawn() {
                 drawEps();
                 paintBtns();
-                if (inEps) refocusEps(line, fName, onChip);
+                if (inEps) refocusEps(line, fName, fR);
                 if (then) then();
             }
             TV.api.loadEps(line).then(function (list) {
@@ -231,10 +233,16 @@
                 drawn();
             }, function () { if (dead || my !== epsSeq) return; eps = []; drawn(); });
         }
-        // 换线前焦点在选集里:放回同名的那集(新线路没有 → 选中的那集;只有一集 → 播放键);读集数时用户已经挪开了就不抢
-        function refocusEps(line, name, onChip) {
+        // 换线前焦点在选集里:放回同名的那集(新线路没有 → 选中的那集;只有一集 → 播放键);
+        //   在区间标签上(fR = 那块的第一集)→ 回到新线路上盖住那一集的区间标签,格子跟着切过去;读集数时用户已经挪开了就不抢
+        function refocusEps(line, name, fR) {
             if (TV.focused()) return;
-            var x = onChip ? TV.$('.dt-ranges .chip.on', epsEl) : null;
+            var x = null;
+            if (fR >= 0 && eps.length > rangeSize) {
+                var r = Math.floor(Math.min(fR, eps.length - 1) / rangeSize);
+                if (r !== rangeIdx) { rangeIdx = r; drawRange(); }
+                x = TV.$('.dt-ranges .chip[data-r="' + r + '"]', epsEl);
+            }
             if (!x) {
                 var k = name ? TV.api.matchEp(line, name, -1) : -1;
                 if (k < 0) k = epIdx;
@@ -282,6 +290,7 @@
             epIdx = Math.max(0, Math.min(eps.length - 1, i));
             var at = TV.api.getResume(work, eps[epIdx].name, eps.length === 1);   // 单集与否按这条线路算(同 saveProgress)
             fastWait = null;   // 已经开播:测完前记下的那次(等的时候自己挑了线路、直接播了)别等测完再开一个播放器
+            autoGo = false;    // 同理:等起播线路的 waitPick 还在轮询,别到 3.5 秒再开一个(返回到这页也不再自动开)
             // autoLine:线路不是用户自己挑的(继续观看接着上次那条 / 测速自动选的)→ 播放器发现本机早测出它连不上就直接换,不先等超时
             TV.go('player', { work: work, line: lineIdx, ep: epIdx, at: at, autoLine: !lineChosenByUser });
         }
@@ -334,7 +343,7 @@
                 if (fromHistory || fastest) playResume();
                 else (function waitPick() {
                     // 起播线路定下来再开播:选中的是本机测通(直连 / 代理)的快线(<600ms)就走;否则等到 3.5 秒自动挑线结束
-                    if (dead) return;
+                    if (dead || !autoGo) return;   // 等的时候用户自己按了播放:已经开播了
                     var l = work.lines[lineIdx];
                     if (picked || (l && (l.test === 'direct' || l.test === 'proxy') && l.latency < 600 && TV.api.bestLine(work) === lineIdx)) { playResume(); return; }
                     setTimeout(waitPick, 200);
