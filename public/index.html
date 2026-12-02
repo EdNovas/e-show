@@ -9192,6 +9192,10 @@
                                     } catch (e) { }
                                     callbacks.onSuccess({ url: context.url, data: rec.data }, stats, context, null);
                                 } else {
+                                    // 🧹 经去广告 worker 拉清单(manifest / level)带个 Accept 标记:worker 由此认出是播放器在拉,没核过的清单就在后台核
+                                    //   假断点 / 被删的正片,下一个来拉的拿干净的;页面自己的测速 / 嗅探 fetch 不带。CORS 安全头,不触发预检;地址不变
+                                    //   (见 cloudflare-cors-proxy.js 的 playerFetch,电视版 tv/play.js 同一个标记)
+                                    try { if ((context.type === 'manifest' || context.type === 'level') && /[?&]url=https?%3A/i.test(context.url || '')) context.headers = Object.assign({}, context.headers, { Accept: 'application/vnd.apple.mpegurl, */*;q=0.8' }); } catch (e) { }
                                     super.load(context, config, callbacks);
                                 }
                             });
