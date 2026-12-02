@@ -6,6 +6,7 @@
 //     单调、落在组内冻结、多组累计、不重复扣已剪的段(含 95 集真实如意清单)、手动偏移方向和范围、异常回退、
 //     换会话清零(复用实例 / 新建实例 / 后来才有弹幕模块 / 直播)、起播前列表到达不爆弹幕、同集换线到偏移更大的线路不爆弹幕、存储上限、片名是 constructor / __proto__
 //  ③ 接线:play() 两处令牌递增后 begin、新建播放器时 install、列表到达看弹幕时间、设置面板和手机菜单行
+//  ⑭⑮ hls.js 时钟(<dg-hls-clock-core>):hls.js 每过一个 DISCONTINUITY 把后面的片接在上一片实际结束处(时间轴拉长),弹幕 / 进度换回清单时间
 // 改弹幕时间、插播判定状态、DPlayer 版本后必跑。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -40,10 +41,10 @@ const grab = (name) => {
     if (!m) { console.log('✗ index.html 里找不到 <' + name + '> 段'); process.exit(1); }
     return m[1];
 };
-const RESYNC = grab('dg-dm-resync-core'), CORE = grab('dg-dm-time-core');
-const X = vm.runInNewContext(RESYNC + '\n' + CORE + `
-;({ dmPointerOff, dmResync, dmStripAds, dmAdRuns, dmAdSig, dmOffClamp, dmOffGet, dmOffPut, dmOffText, dmAlignAfterLoad, dmTimeCreate, DM_OFF_STORE, DM_OFF_CAP, DM_OFF_MAX });`);
-const { dmResync, dmStripAds, dmAdRuns, dmOffClamp, dmOffGet, dmOffPut, dmOffText, dmAlignAfterLoad, dmTimeCreate, DM_OFF_STORE, DM_OFF_CAP, DM_OFF_MAX } = X;
+const RESYNC = grab('dg-dm-resync-core'), CLOCK = grab('dg-hls-clock-core'), CORE = grab('dg-dm-time-core');
+const X = vm.runInNewContext(RESYNC + '\n' + CLOCK + '\n' + CORE + `
+;({ dmPointerOff, dmResync, dmStripAds, dmAdRuns, dmAdSig, dmOffClamp, dmOffGet, dmOffPut, dmOffText, dmAlignAfterLoad, dmTimeCreate, DM_OFF_STORE, DM_OFF_CAP, DM_OFF_MAX, dgHlsClockWatch, dgHlsToList, dgHlsToPlay, dgHlsListTotal });`);
+const { dmResync, dmStripAds, dmAdRuns, dmOffClamp, dmOffGet, dmOffPut, dmOffText, dmAlignAfterLoad, dmTimeCreate, DM_OFF_STORE, DM_OFF_CAP, DM_OFF_MAX, dgHlsClockWatch, dgHlsToList, dgHlsToPlay, dgHlsListTotal } = X;
 
 // 弹幕模块:seek / frame 照 DPlayer 的语义写;options.time 默认读 video.currentTime
 const makeVideo = () => {
@@ -453,7 +454,7 @@ console.log('⑦ 异常回退');
     e7.cur = p7; e7.t.begin(1, '', false); touched = 0;
     for (let i = 0; i < 2000; i++) { p7.video.currentTime = i; p7.danmaku.options.time(); }
     ok(touched === 0, '每帧路径不读判定状态、不碰存储', touched);
-    const mapSrc = /map\(t\) \{([\s\S]*?)\n\s*\},/.exec(CORE)[1], stripSrc = /const dmStripAds = \(t, runs\) => \{([\s\S]*?)\n\s*\};/.exec(CORE)[1];
+    const mapSrc = /map\(t, hls\) \{([\s\S]*?)\n\s*\},/.exec(CORE)[1], stripSrc = /const dmStripAds = \(t, runs\) => \{([\s\S]*?)\n\s*\};/.exec(CORE)[1];
     ok(!/JSON|localStorage|Object\.|vue|\[\]|\{\s*\}|new /i.test(mapSrc + stripSrc), '每帧路径没有 JSON / 存储 / Vue / 分配', mapSrc + stripSrc);
 }
 
@@ -816,7 +817,7 @@ console.log('⑫ 环境接线(真跑 dmTimeCreate 那段)');
     const store = makeStore();
     const win = { localStorage: store, AdClipCore: C, adClipSkip: null };
     const ctx = { window: win, dp: p, document: { getElementById: id => (id === 'dplayer' ? box : null) } };
-    const dmTime = vm.runInNewContext(RESYNC + '\n' + CORE + '\n' + m[0] + '\n;dmTime;', ctx);
+    const dmTime = vm.runInNewContext(RESYNC + '\n' + CLOCK + '\n' + CORE + '\n' + m[0] + '\n;dmTime;', ctx);
     dmTime.begin(3, '剧|线|1', false);
     ok(p.danmaku._dgTime === true, 'begin 挂上当前 dp');
     ok(!block.set.has('dg-dmoff-off') && !row.set.has('dg-dmoff-off'), '有弹幕模块:显示');
@@ -895,6 +896,59 @@ console.log('⑬ 接线');
     ok(/#dplayer \.dg-mob-row\.dg-dmoff-off \{|#dplayer \.dg-mob-row\.dg-dmoff-off[\s\S]{0,40}display: none !important/.test(HTML), '菜单行能被隐藏(压过手机的 display:flex !important)');
     ok(/\.dm-settings-panel \{[\s\S]{0,900}overflow-y: auto/.test(HTML), '面板内部滚动还在');
     ok(/dmTime\.render\(\);/.test(HTML), '面板挂好后写一次当前值');
+}
+
+console.log('⑭ hls.js 时钟:拉长的播放时间换回清单时间');
+{
+    // 假 hls:LEVEL_LOADED 时片起点 = EXTINF 累计;之后模拟 hls.js 每过一个断点把后面的片都往后推 0.07 秒
+    const mkDet = (n, live) => { const fr = []; let t = 0; for (let i = 0; i < n; i++) { fr.push({ sn: i, start: t, duration: 2 }); t += 2; } return { fragments: fr, live: !!live, totalduration: t }; };
+    const mkHls = (det) => { const seen = []; return { seen, levels: [{ details: det }], currentLevel: 0, loadLevel: 0, trigger(ev, data) { seen.push(ev); return 'r:' + ev; } }; };
+    const det = mkDet(100), hls = mkHls(det);
+    ok(dgHlsClockWatch(hls, 'LL') === true && dgHlsClockWatch(hls, 'LL') === false, '每个实例只包一次');
+    ok(hls.trigger('LL', { details: det }) === 'r:LL' && hls.seen.join() === 'LL', '包过的 trigger 照样转给 hls.js(返回值不变)');
+    ok(hls.trigger('X', {}) === 'r:X', '别的事件原样转');
+    ok(dgHlsToList(hls, 37.5) === 37.5 && dgHlsToPlay(hls, 37.5) === 37.5 && dgHlsListTotal(hls) === 200, '还没被拉长:换算不变,总长 = 清单总长');
+    for (let i = 0; i < 100; i++) det.fragments[i].start += Math.floor(i / 5) * 0.07;   // 每 5 片一个断点
+    const t = det.fragments[60].start + 1.25;   // 第 60 片里 1.25 秒
+    ok(near(dgHlsToList(hls, t), 121.25), '拉长后:换回清单时间', dgHlsToList(hls, t));
+    ok(near(dgHlsToPlay(hls, 121.25), t), '清单时间 → 播放时间(seek 用)', dgHlsToPlay(hls, 121.25));
+    for (const x of [0, 0.5, 9.99, 10, 57.3, 150, 199.9]) ok(near(dgHlsToList(hls, dgHlsToPlay(hls, x)), x, 1e-9), '来回换算一致 ' + x);
+    ok(dgHlsListTotal(hls) === 200, '总长不跟着拉长');
+    ok(near(dgHlsToList(hls, det.fragments[99].start + 2.5), 200.5), '最后一片之后照线性外推');
+    // 不知道就原样
+    ok(dgHlsToList(null, 50) === 50 && dgHlsToPlay(undefined, 50) === 50 && dgHlsListTotal(null) === 0, '没有 hls(原生 HLS):原样');
+    ok(Number.isNaN(dgHlsToList(hls, NaN)) && dgHlsToList(hls, Infinity) === Infinity, '非有限值原样');
+    const h2 = mkHls(mkDet(10)); dgHlsClockWatch(h2, 'LL');
+    ok(dgHlsToList(h2, 7) === 7, '没收到 LEVEL_LOADED:原样');
+    const d3 = mkDet(10, true), h3 = mkHls(d3); dgHlsClockWatch(h3, 'LL'); h3.trigger('LL', { details: d3 }); d3.fragments[5].start += 3;
+    ok(dgHlsToList(h3, d3.fragments[5].start) === d3.fragments[5].start, '直播不记');
+    const d4 = mkDet(10), h4 = mkHls(d4); dgHlsClockWatch(h4, 'LL'); h4.trigger('LL', { details: d4 }); d4.fragments.push({ start: 20, duration: 2 }); d4.fragments[3].start += 1;
+    ok(dgHlsToList(h4, d4.fragments[3].start) === d4.fragments[3].start, '片数变了(清单换过):原样');
+    const d5 = mkDet(10), h5 = mkHls(d5); dgHlsClockWatch(h5, 'LL'); h5.trigger('LL', { details: d5 }); h5.currentLevel = -1; d5.fragments[4].start += 1;
+    ok(near(dgHlsToList(h5, d5.fragments[4].start + 0.5), 8.5), '还没开播(currentLevel=-1):用 loadLevel');
+    // 弹幕时间:插播照扣、偏移照加、再换回清单时间;没传 hls 不换
+    const e = makeEnv(), p = makePlayer(); e.cur = p;
+    p.plugins = { hls };
+    e.t.begin(1, '剧|线|1', false);
+    p.video.currentTime = t;
+    ok(near(p.danmaku.options.time(), 121.25), 'options.time = 清单时间', p.danmaku.options.time());
+    e.t.setManual(5);
+    ok(near(p.danmaku.options.time(), 126.25), '偏移照加', p.danmaku.options.time());
+    e.t.resetManual(); e.t.runs = [20, 30];
+    ok(near(p.danmaku.options.time(), 111.25), '插播段照扣(在播放时间轴上)', p.danmaku.options.time());
+    ok(near(e.t.map(t), t - 10), 'map 不带 hls:不换(旧调用方不受影响)');
+    p.plugins = {};
+    ok(near(p.danmaku.options.time(), t - 10), '换成原生 HLS(没有 plugins.hls):不换');
+}
+
+console.log('⑮ 接线:hls.js 时钟');
+{
+    ok(/player\.plugins\.hls = hls;[^\n]*\n\s*try \{ dgHlsClockWatch\(hls, Hls\.Events\.LEVEL_LOADED\); \} catch \(e\) \{ \}[\s\S]{0,1600}hls\.loadSource\(video\.src\)/.test(HTML), '新建 hls 后、loadSource 前包好 trigger');
+    ok(/s\.map\(player\.video\.currentTime, player\.plugins && player\.plugins\.hls\)/.test(HTML), '弹幕 options.time 把在播的 hls 传进 map');
+    ok(/strip: \(t\) => \{[^\n]*dmStripAds\(t, dmTime\.runs\) \+ \(h \? dgHlsToList\(h, t\) - t : 0\)/.test(HTML), '自动校正的 strip 与 map 同口径');
+    ok(/_cutToBase\(t\) \{ t = dgHlsToList\(this\._hlsNow\(\), t\);/.test(HTML), '_cutToBase 先换回清单时间(进度 / 续看 / 片头片尾 / 分享)');
+    ok(/_cutToPlay\(t\) \{[^\n]*return dgHlsToPlay\(this\._hlsNow\(\), x\); \}/.test(HTML), '_cutToPlay 最后换成播放时间(seek)');
+    ok(/_cutBaseDur\(d\) \{\s*if \(isFinite\(d\) && d > 0\) \{ const L = dgHlsListTotal\(this\._hlsNow\(\)\);/.test(HTML), '_cutBaseDur 用清单总长');
 }
 
 console.log(fail ? `\nFAILED: ${pass} passed, ${fail} failed` : `\nALL PASSED: ${pass} passed, 0 failed`);
