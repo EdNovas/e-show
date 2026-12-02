@@ -91,11 +91,11 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
         // 设置常见的浏览器 User-Agent
         headers.set('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36');
 
-        // 复制客户端的关键请求头
+        // 复制客户端的关键请求头(播放器拉清单的 Accept 标记不往上游带,见 playerFetch:上游看到的和以前一样是 */*)
         const copyHeaders = ['range', 'accept', 'accept-language'];
         copyHeaders.forEach(h => {
             const val = request.headers.get(h);
-            if (val) headers.set(h, val);
+            if (val && !(h === 'accept' && playerFetch(request))) headers.set(h, val);
         });
 
         // 设置 Accept 头（如果客户端没有提供）
@@ -191,43 +191,52 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
             // 抽片核 PTS 的两件事(核不了 / 超时 / 核不上 → 照今天的规则原样):
             //   ① 拿不准的组(v2.7,plan.verify):规则删掉的组里救回正片、规则留着的组里删掉藏着的插播 —— 带着结论重跑一遍出那个版本;
             //   ② 假断点(v2.5 / 2.6,plan.merge):在①定下的那个版本上,PTS 真连续的标记去掉(①沿正片时钟核过的接缝不再抽片)。
-            //   结论按上游清单结构指纹缓存 {k, d, s}:有缓存谁来都直接用(Chrome 也一样拿到救回的正片、不用等);没缓存时只有原生播放器
-            //   自己来拉时当场核(wantsMerge),页面的 fetch(测速 / 嗅探)和 hls.js 不该为它多等。?merge=0 = 只用今天的规则(不核、不用缓存)
+            //   结论按上游清单结构指纹缓存 {k, d, s}:有缓存谁来都直接用(Chrome 也一样拿到救回的正片、不用等)。没缓存时:
+            //   原生播放器自己来拉(wantsMerge)→ 当场核,最多等 3 秒;hls.js 播放器来拉(playerFetch,v2.8)→ 照今天的规则马上交、一点不多等,
+            //   同一份核对放到后台,核完存结论 —— 下一个来拉的(谁都行)拿干净的;页面自己的 fetch(测速 / 嗅探 / 补测)什么都不做。
+            //   同一份清单本 isolate 里同时只核一遍(startMergeRun / liveMergeRun)。?merge=0 = 只用今天的规则(不核、不用缓存)
             if ((plan.merge || plan.verify) && mergeParam(request) !== '0') {
                 const key = await mergeCacheKey(currentOrigin, targetURL, m3u8Content);
                 const hit = await mergeCacheGet(key);
+                const bg = (ctx && typeof ctx.waitUntil === 'function') ? (pr => ctx.waitUntil(pr)) : null;
                 let res = null, how = '';
                 if (hit) {
                     res = applyRefine(m3u8Content, targetURL, currentOrigin, plan, rewrittenContent, hit);
                     how = 'cached';
                 } else if (wantsMerge(request)) {
                     // 最多当场等 MERGE_PROBE_MS:到点先交已经核上的(定组没核完就先交今天的版本);没核完的放到后台(ctx.waitUntil)
-                    //   接着核,核完存成完整结论 —— 头一个人只等这几秒,之后谁来都直接用。①②共用一个探片器,同一片只取一次
-                    const bg = (ctx && typeof ctx.waitUntil === 'function') ? (pr => ctx.waitUntil(pr)) : null;
-                    const ac = new AbortController();
-                    const killer = setTimeout(() => ac.abort(), bg ? MERGE_BG_MS : MERGE_PROBE_MS);
-                    const job = startRefine(m3u8Content, targetURL, currentOrigin, plan, rewrittenContent, makeProber(currentOrigin, ac.signal, bg));
-                    let settled = false;
-                    const finish = job.done.then(async r => {
-                        settled = true;
-                        clearTimeout(killer);
-                        await mergeCachePut(key, r.v, r.complete ? MERGE_CACHE_SEC : MERGE_RETRY_SEC);
-                        return r;
-                    });
-                    if (bg) bg(finish.catch(() => { }));   // 马上登记:观众在等的这 3 秒里断开,后台也要接着核完
-                    let waitT;
-                    const r = await Promise.race([finish.catch(() => null), new Promise(rs => { waitT = setTimeout(() => rs(null), MERGE_PROBE_MS); })]);
-                    clearTimeout(waitT);
-                    if (r) {
-                        res = r;
-                        how = r.how;
+                    //   接着核,核完存成完整结论 —— 头一个人只等这几秒,之后谁来都直接用。①②共用一个探片器,同一片只取一次。
+                    //   本 isolate 里已经有一遍在核(hls.js 起的后台 / 另一个原生请求)→ 不再起,等那一遍(轮询它的结果),
+                    //   结论 {k, d, s} 套到自己这份清单上(分片地址的签名每次拉都不同,不能直接用别人那份输出)
+                    const cur = liveMergeRun(key);
+                    const run = cur || startMergeRun(key, m3u8Content, targetURL, currentOrigin, plan, rewrittenContent, bg);
+                    let r;
+                    if (cur) {
+                        r = await pollMergeRun(cur, MERGE_PROBE_MS);
                     } else {
-                        res = job.snapshot();
-                        how = `${MERGE_PROBE_MS}ms partial: ${res.how}` + (bg ? ', rest in background' : '');
+                        let waitT;
+                        r = await Promise.race([run.finish.catch(() => null), new Promise(rs => { waitT = setTimeout(() => rs(null), MERGE_PROBE_MS); })]);
+                        clearTimeout(waitT);
+                    }
+                    const mine = v => (cur ? applyRefine(m3u8Content, targetURL, currentOrigin, plan, rewrittenContent, v) : null);
+                    if (r) {
+                        res = mine(r.v) || r;
+                        how = (cur ? 'joined run: ' : '') + r.how;
+                    } else {
+                        const snap = run.job.snapshot();
+                        res = mine(snap.v) || snap;
+                        how = `${MERGE_PROBE_MS}ms partial${cur ? ' (joined run)' : ''}: ${snap.how}` + (bg || cur ? ', rest in background' : '');
                         // 部分结论只记在本 isolate 内存(不排在没取完的探片后面写 Cache API,3 秒上限才守得住);
                         //   完整结论已经开始写了就不再写,免得 60 秒的部分结论盖掉 24 小时的完整结论
-                        if (!settled) mergeCachePut(key, res.v, MERGE_PARTIAL_SEC, true);
+                        if (!run.settled) mergeCachePut(key, snap.v, MERGE_PARTIAL_SEC, true);
                     }
+                } else if (bg && playerFetch(request)) {
+                    // v2.8:hls.js(网页 / 电视版播放器)来拉:响应照今天的规则马上交,核对整个放到后台(ctx.waitUntil,MERGE_BG_MS 内)。
+                    //   本 isolate 里已经有一遍在核 → 不再起;同时在核的清单太多(MERGE_RUNS_MAX)→ 这次不起(下一个来拉的再起)
+                    const cur = liveMergeRun(key);
+                    const busy = !cur && liveMergeRuns() >= MERGE_RUNS_MAX;
+                    if (!cur && !busy) startMergeRun(key, m3u8Content, targetURL, currentOrigin, plan, rewrittenContent, bg, `${targetURL.host}${targetURL.pathname}`);
+                    console.log(`[AdFilter] PTS: player fetch, nothing cached → ${cur ? 'already verifying' : busy ? `skipped (${MERGE_RUNS_MAX} runs busy)` : 'verifying in background'}; serving today's list`);
                 }
                 if (res) {
                     rewrittenContent = res.out;
@@ -286,11 +295,19 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
  *     rewriteM3u8 只出计划(plan.merge),handleProxyRequest 按"连成一串"的边界每串抽首尾 2 片核对 PTS 真连续,核上的串才去掉标记,
  *     核不了就原样 —— 见第三步 C 与 verifySceneMerge。nofilter / 直播 / 主清单 / 保险丝放行 都不碰。
  *   - v2.6 删掉插播的接缝也核(前一组末片 vs 后一组首片,正片 PTS 接得上才去标记);只在原生播放器自己来拉清单时当场核
- *     (wantsMerge 看请求头,页面 fetch / hls.js 不等);结论按清单结构指纹缓存 24h(没核完的存 10 分钟),有缓存谁来都直接用。
+ *     (wantsMerge 看请求头,页面 fetch / hls.js 不等;v2.8 起 hls.js 来拉的在后台核);结论按清单结构指纹缓存 24h(没核完的存 10 分钟),
+ *     有缓存谁来都直接用。
  *   - v2.7 拿不准的组按 PTS 定(第三步 A'):规则删掉的组若节奏像正片(rescue)、场景切块里规则留着的 ≤120s 非整片组(hidden),
  *     出核对计划 plan.verify;verifyRun 沿正片时钟核,decided = { keep, drop }(原清单组下标)带回来重跑一遍出另一份清单,
  *     decided.cont(核对时顺带核过的接缝)让那一版的去假断点少抽几片。decided 只对当前仍是 rescue / hidden 的组生效
  *     (缓存里的旧下标对不上就不管)。结论和去掉的标记一起按清单指纹缓存 {k, d, s},见 applyRefine / startRefine。
+ *   - v2.8 hls.js 播放器来拉、还没有结论的清单也核:以前只有原生播放器会触发核对,电脑 Chrome / 电视盒子(hls.js)没人用 iPad
+ *     看过的集永远拿今天的版本(场景切块 450-480 个假标记、hls.js 在上面拉长时间轴;v2.7 救回的正片 / 删掉的插播也拿不到)。
+ *     现在 hls.js 来拉时响应照今天的规则马上交(一点不多等),同一份核对(startMergeRun,和原生播放器同一套 startRefine / 探片器 /
+ *     缓存)放到 ctx.waitUntil 后台,核完存结论,下一个来拉的谁都拿干净的。怎么认出 hls.js 见 playerFetch(播放器拉清单时打的
+ *     Accept 标记;测速 / 嗅探这些页面 fetch 不带,不会每条线路都核一遍)。同一份清单本 isolate 里同时只核一遍(原生播放器来拉时
+ *     有一遍在跑就等那一遍),hls.js 起的后台核对同时最多 MERGE_RUNS_MAX 遍。nofilter / ?merge=0 / 直播 / 加密 / fMP4 / 保险丝放行
+ *     这些不出计划的照旧不碰。缓存是 caches.default(同机房)+ isolate 内存:"下一个人拿干净的"只在同一机房成立。
  */
 function rewriteM3u8(content, baseUrl, proxyOrigin, plan, decided) {
     const baseOrigin = baseUrl.origin;
@@ -519,7 +536,7 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan, decided) {
     //       非凡:最后一段插播之后的正片尾巴只有 9-14 片(33-53s),同样被删。这类组的分段节奏和正片一样(含正片主导时长)。
     //    ② 漏掉的插播(hidden):同一后端真插播是 15-22 片、29-44s 的棋牌片(15×2 + 0.08 / 1.28 尾片,也有整 22×2.000 的,
     //       都在 yyv host),≥15 片所以规则留着它。它自带时间轴(PTS 从 ~1.48s 重启),两边正片跨过它接得严丝合缝。
-    //    核对办法见 verifyRun(沿正片时钟走一遍);核不了(超时 / 非原生播放器又没有缓存的结论)→ 照今天的规则。
+    //    核对办法见 verifyRun(沿正片时钟走一遍);核不了(超时 / 还没有核完的结论:hls.js 头一次来拉、页面 fetch)→ 照今天的规则。
     //    rescue 只要"分段节奏像正片"(含 ≥2 片正片主导时长;1 片的组那一片就得是)—— 非凡插播 4.867,3.333,5.6… 只含 1 片;
     //    hidden 只在场景切块的清单里找:≤120s、又不是"主目录里的整 2.000s 碎块"的组(yyv 上那几组长的正片也算,核了才知道),首尾组不算。
     const sceneMode = !chunkMode && exempted >= 5;
@@ -693,7 +710,8 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan, decided) {
     //    那一片时长 才去标记;时钟架桥(差一个插播长)/ 重启的照留。
     //    定长切块(如意/西瓜/dytt)worker 不碰:每 5-6 片一个标记,只核首尾会把"切成同样块、PTS 重启、正片时钟架桥"的藏身插播
     //    两边也一起去掉;逐组核对要上百个子请求。iOS 上如意 / dytt 由页面的播放前剪插播(adCut,本来就逐组读首片)顺手去掉。
-    //    核对只在苹果原生播放器来拉时做(见 wantsMerge):hls.js 按每个 cc 重新对齐,多等几百毫秒对它毫无用处。
+    //    当场核(等着交)只给苹果原生播放器做(见 wantsMerge):hls.js 按每个 cc 重新对齐,多等几百毫秒对它毫无用处;
+    //    v2.8 起 hls.js 来拉时不等、在后台核(见 playerFetch)—— 假标记上 hls.js 会把时间轴每分钟拉长 ~0.22s,v2.7 救回的正片也要有结论才拿得到。
     const mergeUnits = (build) => {
         if (!plan || keptGroups.length < 2) return;
         plan.build = build;                  // 缓存命中时按存下的边界下标直接出(不管这次计划里有没有那几个单位)
@@ -877,6 +895,7 @@ const MERGE_GROUP_PROBES_MAX = 240;   // 定长切块逐组核:每组 1 片(一�
 const MERGE_PROBE_MS = 3000;
 const MERGE_BG_MS = 25000;            // 后台(ctx.waitUntil)接着核的总时限(响应之后最多还能跑 30 秒)
 const MERGE_PARTIAL_SEC = 60;         // 当场没核完、后台还在核时,先存的"部分结论"多久过期(后台核完会覆盖)
+const MERGE_RUNS_MAX = 16;            // 一个 isolate 里 hls.js 起的后台核对最多同时几遍(每遍攥着一份清单 + 计划;多了这次先不起,原生播放器不受限)
 const PROBE_CACHE_VER = 'p2';
 const MERGE_CACHE_SEC = 24 * 3600;
 const MERGE_RETRY_SEC = 600;    // 没核完(有片取不到 / 超时)的结论存多久:这段时间里照这次的结论用,不再每个请求都等
@@ -899,7 +918,8 @@ function segListOf(segLines, baseOrigin, basePath) {
 
 /**
  * 当场核对只给"原生播放器自己来拉清单"做:苹果原生 HLS(iPhone / iPad / Mac Safari 的 <video>、AVPlayer、AirPlay)在假断点上
- *   顿声音,值得多等几百毫秒;页面自己的 fetch()(测速 / 嗅探分辨率 / 预拉下一集 / adCut 拉清单)和 hls.js 的 XHR 不该等。
+ *   顿声音,值得多等几百毫秒;页面自己的 fetch()(测速 / 嗅探分辨率 / 预拉下一集 / adCut 拉清单)和 hls.js 的 XHR 不该等
+ *   (hls.js 来拉的在后台核,见 playerFetch)。
  *   区分靠请求头(2026-12-01 iPad 模拟器实测):原生播放器带 X-Playback-Session-Id、Sec-Fetch-Dest: video;页面 fetch 是
  *   Sec-Fetch-Dest: empty(UA 分不出来:iPad 的 Safari 默认发 Mac 桌面 UA,页面和播放器同一个 UA)。老系统 / AirPlay 接收端
  *   是 AppleCoreMedia/… UA。?merge=1 / ?merge=0 强制开 / 关(测试用;0 连缓存的结论也不用)。
@@ -917,6 +937,52 @@ function wantsMerge(request) {
         if (/^(video|audio)$/i.test(h.get('sec-fetch-dest') || '')) return true;
         return /AppleCoreMedia/i.test(h.get('user-agent') || '');
     } catch (e) { return false; }
+}
+// hls.js 播放器自己拉清单(v2.8):响应不等,核对放后台(核完存结论,下一个来拉的拿干净的)。请求头上分不出 hls.js 的 XHR 和页面
+//   自己的 fetch(都是 Sec-Fetch-Dest: empty、Accept: */*,同一个 UA、同一个地址),所以由播放器自己打标记:网页(index.html 的
+//   OfflineLoader,只对 manifest / level 清单)和电视版(tv/play.js 的 xhrSetup,只对经 worker 的 ?url= 地址)拉清单时带
+//   Accept: application/vnd.apple.mpegurl, */*;q=0.8 —— CORS 安全头,不触发预检;测速 / 嗅探 / 补测 / 分诊 / 离线下载这些
+//   页面 fetch 不带,不会每条线路都起一遍核对。没打标记的请求和以前一模一样;标记本身不往上游带(上游看到的仍是 */*)。
+function playerFetch(request) {
+    try { return /mpegurl/i.test(request.headers.get('accept') || ''); } catch (e) { return false; }
+}
+
+// 同一份清单(同一个缓存键)在本 isolate 里同时只核一遍(v2.8):起这一遍的请求 await 自己的 Promise;后来的(原生播放器)
+//   轮询 run.result / run.job.snapshot() —— 只读纯数据,不 await 别的请求起的 Promise(Workers 里跨请求等别人的 I/O 结果会被
+//   运行时拦 / 告警)。一遍跑过 MERGE_BG_MS + 5s 还没完(起它的请求后台已被掐掉、Promise 永远不落地)→ 当没在跑。
+const mergeRuns = new Map();   // key → { job, finish, result, settled, t0 }
+function liveMergeRun(key) {
+    const run = mergeRuns.get(key);
+    if (run && Date.now() - run.t0 < MERGE_BG_MS + 5000) return run;
+    if (run) mergeRuns.delete(key);
+    return null;
+}
+function liveMergeRuns() {
+    for (const key of [...mergeRuns.keys()]) liveMergeRun(key);
+    return mergeRuns.size;
+}
+// note:后台起的(hls.js)没有响应可以打日志,核完自己打一行(wrangler tail 看得到)
+function startMergeRun(key, text, targetURL, origin, plan, out0, bg, note) {
+    const ac = new AbortController();
+    const killer = setTimeout(() => ac.abort(), bg ? MERGE_BG_MS : MERGE_PROBE_MS);
+    const job = startRefine(text, targetURL, origin, plan, out0, makeProber(origin, ac.signal, bg));
+    const run = { job, result: null, settled: false, t0: Date.now() };
+    run.finish = job.done.then(async r => {
+        run.settled = true;
+        run.result = r;
+        clearTimeout(killer);
+        if (note) console.log(`[AdFilter] PTS background ${note}: kept ${r.v.k.length} deleted group(s), dropped ${r.v.d.length} insert(s), merged ${r.v.s.length}/${r.of} DISCONTINUITY, ${r.complete ? 'complete' : 'incomplete'} in ${Date.now() - run.t0}ms (${r.how})`);
+        await mergeCachePut(key, r.v, r.complete ? MERGE_CACHE_SEC : MERGE_RETRY_SEC);
+        return r;
+    }).finally(() => { if (mergeRuns.get(key) === run) mergeRuns.delete(key); });
+    mergeRuns.set(key, run);
+    if (bg) bg(run.finish.catch(() => { }));   // 马上登记:观众在等的这 3 秒里断开 / hls.js 请求根本不等,后台也要接着核完
+    return run;
+}
+async function pollMergeRun(run, ms) {
+    const end = Date.now() + ms;
+    while (!run.result && Date.now() < end) await new Promise(rs => setTimeout(rs, Math.max(1, Math.min(50, end - Date.now()))));
+    return run.result;
 }
 
 /** 32 位 FNV-1a(缓存键用:同一份上游清单 → 同一个键) */
@@ -1007,7 +1073,7 @@ function applyRefine(text, targetURL, origin, plan0, out0, v) {
 }
 
 /**
- * 当场核(原生播放器来拉、没有缓存):① 有 plan.verify 先定组(runVerifyPlan),带着结论(连同沿正片时钟核过的接缝 cont)重跑出那个版本;
+ * 核一遍(没有缓存时:原生播放器来拉当场核 / hls.js 来拉在后台核,都经 startMergeRun):① 有 plan.verify 先定组(runVerifyPlan),带着结论(连同沿正片时钟核过的接缝 cont)重跑出那个版本;
  *   ② 那个版本有 plan.merge 就去假断点(核过的接缝直接算核上,其余照 startMergePlan)。两步共用 head(探片器)。
  *   返回 { done: Promise<结果>, snapshot(): 结果 } —— 结果 = { out, of, v: {k, d, s}, complete, how };done 不会 reject(出错 = 照今天的规则)。
  *   snapshot:①还没核完 → 今天的版本(不去标记);①核完了 → 那个版本 + ②已经核上的。
