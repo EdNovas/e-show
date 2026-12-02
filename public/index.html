@@ -14368,6 +14368,81 @@ try {
         // 清单总长(video.duration 在播到结尾时会被撑到拉长后的长度);不知道 → 0
         const dgHlsListTotal = (hls) => { const c = hls ? dgHlsCur(hls) : null; return c && c.total > 0 ? c.total : 0; };
         // </dg-hls-clock-core>
+
+        // ⏱️ 进度条上的时间也用清单时间(<dg-hls-clock-core>):DPlayer 自己显示 video.currentTime —— hls.js 拉长的时钟,看到电影后段会多十几到三十秒。
+        //   新建播放器后挂一次(和 dmTime.install 一起);换线 / 换集换的是 hls 实例,每次现读 player.plugins.hls。原生 HLS / 还没收到清单 → 不动 DPlayer 的显示。
+        //   · DPlayer 画完之后再画一遍:已播进度条 + 当前时间 = 清单时间 ÷ 清单总长;总时长 = 清单总长(hls.js 播到后面会把 duration 拉长);缓冲条同样换算
+        //   · 拖进度条:拖动中显示的时间、松手 seek 的目标都按清单时间(DPlayer 算的是 比例 × video.duration,换成 比例 × 清单总长 再换回播放时间)
+        //   · 悬停提示的时间同样按清单总长。dp.seek 别的调用方传的仍是播放时间(_cutToPlay 换好的),不动
+        // <dg-dp-clock-ui>
+        const dgClockFmt = (sec) => {   // DPlayer utils.secondToTime 同格式
+            sec = sec || 0;
+            if (sec === 0 || sec === Infinity || String(sec) === 'NaN') return '00:00';
+            const h = Math.floor(sec / 3600), m = Math.floor((sec - 3600 * h) / 60), x = Math.floor(sec - 3600 * h - 60 * m);
+            return (h > 0 ? [h, m, x] : [m, x]).map(n => (n < 10 ? '0' + n : '' + n)).join(':');
+        };
+        const dgDpClockUi = (player, doc, mobile) => {
+            const tpl = player && player.template, v = player && player.video;
+            if (!tpl || !v || player._dgClockUi || typeof player.seek !== 'function' || typeof player.on !== 'function') return false;
+            player._dgClockUi = true;
+            const hls = () => (player.plugins && player.plugins.hls) || null;
+            const total = () => dgHlsListTotal(hls());   // 0 = 不知道 → 不改 DPlayer 的显示
+            const put = (el, t) => { if (el && el.innerHTML !== t) el.innerHTML = t; };
+            const frac = (x) => Math.min(1, Math.max(0, x));
+            const paint = () => {
+                const L = total();
+                if (!(L > 0)) return;
+                const x = dgHlsToList(hls(), v.currentTime);
+                if (!Number.isFinite(x)) return;
+                try { player.bar.set('played', frac(x / L), 'width'); } catch (e) { }
+                put(tpl.ptime, dgClockFmt(x));
+                put(tpl.dtime, dgClockFmt(L));
+            };
+            const paintDur = () => { const L = total(); if (L > 0) put(tpl.dtime, dgClockFmt(L)); };
+            const paintLoaded = () => {
+                const L = total();
+                if (!(L > 0)) return;
+                try { const b = v.buffered, e = b && b.length ? dgHlsToList(hls(), b.end(b.length - 1)) : 0; if (Number.isFinite(e)) player.bar.set('loaded', frac(e / L), 'width'); } catch (e) { }
+            };
+            // DPlayer 内部的同名监听先注册 → 先跑,这里在它后面覆盖
+            player.on('timeupdate', paint);
+            player.on('durationchange', paintDur);
+            player.on('progress', paintLoaded);
+            let drag = false;
+            const seek0 = player.seek;
+            player.seek = function (t) {
+                if (drag) {   // 拖进度条松手:t = 比例 × video.duration → 比例 × 清单总长 → 播放时间
+                    drag = false;
+                    const L = total(), d = v.duration;
+                    if (L > 0 && d > 0 && Number.isFinite(t)) t = dgHlsToPlay(hls(), (t / d) * L);
+                }
+                const r = seek0.call(this, t);
+                paint();
+                return r;
+            };
+            const wrap = tpl.playedBarWrap;
+            if (wrap && doc) {
+                const START = mobile ? 'touchstart' : 'mousedown', MOVE = mobile ? 'touchmove' : 'mousemove', END = mobile ? 'touchend' : 'mouseup';
+                const xOf = (ev) => (ev && ev.clientX != null) ? ev.clientX : (ev && ev.changedTouches && ev.changedTouches[0] ? ev.changedTouches[0].clientX : NaN);
+                const move = () => { const L = total(); if (L > 0) { try { put(tpl.ptime, dgClockFmt(player.bar.get('played') * L)); } catch (e) { } } };
+                const end = () => { doc.removeEventListener(MOVE, move); doc.removeEventListener(END, end); setTimeout(() => { drag = false; }, 0); };
+                // DPlayer 在自己的 START 监听里才挂 document 的 MOVE / END → 这里后挂,跑在它后面(松手时它先 seek,drag 还是 true)
+                wrap.addEventListener(START, () => { drag = true; doc.addEventListener(MOVE, move); doc.addEventListener(END, end); });
+                // 悬停提示(只在电脑上:DPlayer 也只在 wrap 的 MOVE 上画)
+                wrap.addEventListener(MOVE, (ev) => {
+                    const L = total(), tip = tpl.playedBarTime;
+                    if (!(L > 0) || !tip) return;
+                    const n = xOf(ev) - wrap.getBoundingClientRect().left, w = wrap.offsetWidth;
+                    if (!(n >= 0 && n <= w) || !(w > 0)) return;
+                    const o = L * (n / w);
+                    tip.style.left = (n - (o >= 3600 ? 25 : 20)) + 'px';
+                    tip.innerText = dgClockFmt(o);
+                });
+            }
+            paint();
+            return true;
+        };
+        // </dg-dp-clock-ui>
         // 🗨️ 弹幕时间轴:弹幕是按平台时间发的,线路的时间轴和平台不一样时整体错位(如意缺平台开头 100~135 秒,逐集不同;录屏那集弹幕比画面晚整整 120 秒)。
         //    DPlayer 的 frame / seek / send 和 dmResync 都读 danmaku.options.time(),这里把它换成:
         //        弹幕时间 = currentTime − 时间轴上已判定的插播累计 + 偏移(负数按 0)
@@ -23123,7 +23198,7 @@ try {
                     const baseT = Math.floor(this._cutToBase(playT)) || 0;
                     const multi = !!(this.episodeList && this.episodeList.length > 1);
                     const cur = multi ? this.episodeList.find(e => e.url === this.currentUrl) : null;
-                    const ep = DgFrameShare.epLabel(cur && cur.name, multi), time = DgFrameShare.timeLabel(playT), tl = DgFrameShare.tail(ep, time);
+                    const ep = DgFrameShare.epLabel(cur && cur.name, multi), time = DgFrameShare.timeLabel(this._playToList(playT)), tl = DgFrameShare.tail(ep, time);   // 卡片时间 = 进度条上显示的(清单时间)
                     // 📊 先登记码再拼链接(链接里带的就是它),拼完换新码 —— 与分享面板各按钮同一套
                     this._shareTrack('frame', baseT);
                     const link = DgFrameShare.link(this._shareLinkParts(baseT));
@@ -28027,6 +28102,7 @@ try {
                 // ⏱️ 三个换算都先过 hls.js 时钟(<dg-hls-clock-core>):播放时间 ↔ 在播清单的时间,再 ↔ 剪插播前的原时间轴。
                 //    hls.js 连着播会把时间轴拉长(纯净一部电影 30 秒),不换回来,进度 / 续看 / 片头片尾 / 分享时间都会差这么多
                 _hlsNow() { return (typeof dp !== 'undefined' && dp && dp.plugins && dp.plugins.hls) || null; },
+                _playToList(t) { return dgHlsToList(this._hlsNow(), t); },   // 播放时间 → 进度条上显示的清单时间(<dg-dp-clock-ui> 同口径;不换算剪段)
                 _cutToBase(t) { t = dgHlsToList(this._hlsNow(), t); const c = this._cutValid(); return (c && isFinite(t)) ? AdClipCore.fromCutTime(t, c.cuts) : t; },
                 _cutToPlay(t) { const c = this._cutValid(); const x = (c && isFinite(t)) ? AdClipCore.toCutTime(t, c.cuts) : t; return dgHlsToPlay(this._hlsNow(), x); },
                 // 时长换回原时间轴:直接加上剪掉的总时长(fromCutTime(总长) 会因浮点误差漏掉片尾那段);时长未知(NaN/0)原样返回。
@@ -29715,6 +29791,7 @@ try {
                         dmPixelStart(dp);   // 🗨️ iOS / iPadOS 新弹幕先在右边闪一下
                         dmResync(dp, document);   // 🗨️ 绕过 dp.seek 的跳转、切后台回来:弹幕读指针对齐到当前时间
                         dmTime.install(dp);   // 🗨️ 弹幕时间映射(新实例的 options.time 是原始的,要重新挂)
+                        try { dgDpClockUi(dp, document, /mobile/i.test(navigator.userAgent)); } catch (e) { }   // ⏱️ 进度条显示清单时间(移动端判断与 DPlayer 同一条)
 
                         // ========== 🔧 设置菜单修复 ==========
                         setTimeout(() => {

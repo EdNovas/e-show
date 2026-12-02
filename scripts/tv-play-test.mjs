@@ -987,6 +987,8 @@ T('清单时钟:接线(新建 hls 后 loadSource 前包好;换线 / 出错 / 存
     eq((PLAY.match(/safeSeek\(v, toPlay\(S\.hls, reg\.to\)\)/g) || []).length, 2, '自动跳 / 手动跳都换回播放时间');
     const PLAYER = fs.readFileSync(path.join(ROOT, 'public/tv/player.js'), 'utf8');
     ok(/t = session\.listTime\(t\); d = session\.listDur\(d\);[^\n]*\n\s*try \{ TV\.api\.saveProgress\(work, lineIdx, epIdx, ended \? d : t, d\);/.test(PLAYER), '播放器存进度前换成清单时间 / 清单总长');
+    ok(PLAYER.includes('c = lt(c);') && PLAYER.includes('d = session.listDur(d)') && PLAYER.includes('lt(v.buffered.end('), '进度条当前时间 / 总长 / 缓冲按清单时间显示');
+    ok(PLAYER.includes("TV.fmtTime(lt(seekTarget)) + ' / ' + TV.fmtTime(dl)"), '快进快退提示的目标 / 总长按清单时间');
 });
 
 for (const [name, fn] of tests) {

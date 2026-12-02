@@ -6,6 +6,7 @@
 //     单调、落在组内冻结、多组累计、不重复扣已剪的段(含 95 集真实如意清单)、手动偏移方向和范围、异常回退、
 //     换会话清零(复用实例 / 新建实例 / 后来才有弹幕模块 / 直播)、起播前列表到达不爆弹幕、同集换线到偏移更大的线路不爆弹幕、存储上限、片名是 constructor / __proto__
 //  ③ 接线:play() 两处令牌递增后 begin、新建播放器时 install、列表到达看弹幕时间、设置面板和手机菜单行
+//  ⑯ 进度条显示清单时间(<dg-dp-clock-ui>):timeupdate / durationchange / 缓冲 / dp.seek 后重画,拖进度条松手目标换算,悬停提示,原生 HLS 不动
 //  ⑭⑮ hls.js 时钟(<dg-hls-clock-core>):hls.js 每过一个 DISCONTINUITY 把后面的片接在上一片实际结束处(时间轴拉长),弹幕 / 进度换回清单时间
 // 改弹幕时间、插播判定状态、DPlayer 版本后必跑。
 import fs from 'node:fs';
@@ -949,6 +950,76 @@ console.log('⑮ 接线:hls.js 时钟');
     ok(/_cutToBase\(t\) \{ t = dgHlsToList\(this\._hlsNow\(\), t\);/.test(HTML), '_cutToBase 先换回清单时间(进度 / 续看 / 片头片尾 / 分享)');
     ok(/_cutToPlay\(t\) \{[^\n]*return dgHlsToPlay\(this\._hlsNow\(\), x\); \}/.test(HTML), '_cutToPlay 最后换成播放时间(seek)');
     ok(/_cutBaseDur\(d\) \{\s*if \(isFinite\(d\) && d > 0\) \{ const L = dgHlsListTotal\(this\._hlsNow\(\)\);/.test(HTML), '_cutBaseDur 用清单总长');
+}
+
+const eq = (a, b, msg) => ok(JSON.stringify(a) === JSON.stringify(b), msg, { got: a, want: b });
+
+console.log('⑯ 进度条显示清单时间(<dg-dp-clock-ui>)');
+{
+    const UI = grab('dg-dp-clock-ui');
+    const U = vm.runInNewContext(CLOCK + '\n' + UI + '\n;({ dgClockFmt, dgDpClockUi, dgHlsClockWatch });', { setTimeout: (f) => f() });
+    const dpFmt = (s) => { s = s || 0; if (s === 0 || s === Infinity || s.toString() === 'NaN') return '00:00'; const a = (n) => (n < 10 ? '0' + n : '' + n); const h = Math.floor(s / 3600), m = Math.floor((s - h * 3600) / 60), x = Math.floor(s - h * 3600 - m * 60); return (h > 0 ? [h, m, x] : [m, x]).map(a).join(':'); };
+    for (const s of [0, 0.4, 59.9, 61, 3599.5, 3600, 3723.9, 8505.28, NaN, Infinity]) ok(U.dgClockFmt(s) === dpFmt(s), 'dgClockFmt 与 DPlayer secondToTime 一致 ' + s);
+    // 假 DPlayer:内部监听先注册,和真的一样;seek 按播放时间画
+    const mkEl = () => { const l = {}; return { innerHTML: '', innerText: '', style: {}, l, addEventListener(ev, f) { (l[ev] = l[ev] || []).push(f); }, removeEventListener(ev, f) { const a = l[ev] || []; const i = a.indexOf(f); if (i >= 0) a.splice(i, 1); }, fire(ev, e) { (l[ev] || []).slice().forEach(f => f(e || {})); }, getBoundingClientRect: () => ({ left: 100 }), offsetWidth: 1000, clientWidth: 1000 }; };
+    const mkPlayer = (hls) => {
+        const ev = {}, bar = { v: {}, set(k, x) { this.v[k] = x; }, get(k) { return this.v[k]; } };
+        const p = {
+            video: { currentTime: 0, duration: 200, buffered: { length: 1, end: () => 150 } }, bar, plugins: { hls },
+            template: { ptime: mkEl(), dtime: mkEl(), playedBarTime: mkEl(), playedBarWrap: mkEl() },
+            on(e, f) { (ev[e] = ev[e] || []).push(f); }, fire(e) { (ev[e] || []).slice().forEach(f => f()); },
+            seek(t) { t = Math.max(0, Math.min(t, this.video.duration)); this.video.currentTime = t; this.bar.set('played', t / this.video.duration, 'width'); this.template.ptime.innerHTML = dpFmt(t); this.seeks = (this.seeks || []).concat(t); },
+        };
+        p.on('timeupdate', () => { p.bar.set('played', p.video.currentTime / p.video.duration); p.template.ptime.innerHTML = dpFmt(p.video.currentTime); });
+        p.on('durationchange', () => { p.template.dtime.innerHTML = dpFmt(p.video.duration); });
+        p.on('progress', () => { p.bar.set('loaded', 150 / p.video.duration); });
+        return p;
+    };
+    // 清单 100 片 × 2 秒,每 5 片一个断点、每个往后推 0.5 秒(放大了好看)
+    const det = { live: false, fragments: Array.from({ length: 100 }, (_, i) => ({ sn: i, start: i * 2, duration: 2 })) };
+    const hls = { levels: [{ details: det }], currentLevel: 0, loadLevel: 0, trigger() { } };
+    U.dgHlsClockWatch(hls, 'LL'); hls.trigger('LL', { details: det });
+    det.fragments.forEach((f, i) => { f.start += Math.floor(i / 5) * 0.5; });
+    const doc = mkEl();
+    const p = mkPlayer(hls);
+    ok(U.dgDpClockUi(p, doc, false) === true && U.dgDpClockUi(p, doc, false) === false, '每个播放器只挂一次');
+    p.video.currentTime = det.fragments[60].start + 1;   // 清单 121 秒,播放时间 127
+    p.fire('timeupdate');
+    eq([p.template.ptime.innerHTML, p.template.dtime.innerHTML], ['02:01', '03:20'], 'timeupdate:当前时间 / 总时长 = 清单时间 / 清单总长');
+    ok(near(p.bar.v.played, 121 / 200), '已播进度条按清单时间', p.bar.v.played);
+    p.video.duration = 209.5; p.fire('durationchange');
+    eq(p.template.dtime.innerHTML, '03:20', 'durationchange(hls.js 拉长了 duration):总时长仍是清单总长');
+    p.fire('progress');
+    const k = det.fragments.reduce((a, f, i) => (f.start <= 150 ? i : a), 0);
+    ok(near(p.bar.v.loaded, (k * 2 + 150 - det.fragments[k].start) / 200), '缓冲条按清单时间', p.bar.v.loaded);
+    // 程序里的 dp.seek(播放时间):不换算目标,只把显示换成清单时间
+    p.seek(det.fragments[30].start);
+    eq([p.seeks[0], p.template.ptime.innerHTML], [det.fragments[30].start, '01:00'], 'dp.seek(播放时间):目标不动,显示清单 01:00');
+    // 拖进度条:按下 → DPlayer 松手时 seek(比例 × video.duration) → 换成 比例 × 清单总长 对应的播放时间
+    p.template.playedBarWrap.fire('mousedown');
+    p.bar.set('played', 0.5); doc.fire('mousemove');
+    eq(p.template.ptime.innerHTML, '01:40', '拖动中显示 比例 × 清单总长');
+    p.seek(0.5 * p.video.duration);
+    ok(near(p.seeks[1], det.fragments[50].start), '松手:跳到清单 100 秒对应的播放时间(不是 比例 × 拉长的 duration)', [p.seeks[1], det.fragments[50].start]);
+    eq(p.template.ptime.innerHTML, '01:40', '松手后显示清单 01:40');
+    doc.fire('mouseup');
+    p.seek(det.fragments[10].start);
+    eq(p.seeks[2], det.fragments[10].start, '松手之后的 dp.seek 照常(不再换算)');
+    // 悬停提示
+    p.template.playedBarWrap.fire('mousemove', { clientX: 100 + 250 });
+    eq(p.template.playedBarTime.innerText, '00:50', '悬停提示 = 比例 × 清单总长');
+    // 原生 HLS(没有 plugins.hls):全部交给 DPlayer
+    const q = mkPlayer(null); U.dgDpClockUi(q, doc, false);
+    q.video.currentTime = 127; q.fire('timeupdate');
+    eq(q.template.ptime.innerHTML, '02:07', '原生 HLS:DPlayer 原样显示');
+    q.template.playedBarWrap.fire('mousedown'); q.seek(100);
+    eq(q.seeks[0], 100, '原生 HLS:拖进度条目标不换算');
+    // 手机:按 touch 事件
+    const m = mkPlayer(hls); U.dgDpClockUi(m, doc, true);
+    m.template.playedBarWrap.fire('touchstart'); m.seek(0.5 * m.video.duration);
+    ok(near(m.seeks[0], det.fragments[50].start), '手机拖进度条同样换算');
+    ok(/dmTime\.install\(dp\);[^\n]*\n\s*try \{ dgDpClockUi\(dp, document, \/mobile\/i\.test\(navigator\.userAgent\)\); \} catch \(e\) \{ \}/.test(HTML), '接线:新建播放器时和 dmTime.install 一起挂');
+    ok(/DgFrameShare\.timeLabel\(this\._playToList\(playT\)\)/.test(HTML), '截帧分享卡片时间 = 进度条上显示的清单时间');
 }
 
 console.log(fail ? `\nFAILED: ${pass} passed, ${fail} failed` : `\nALL PASSED: ${pass} passed, 0 failed`);
