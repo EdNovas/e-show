@@ -27,7 +27,7 @@ const logs = [];
 const fakeConsole = { log: (...a) => logs.push(a.join(' ')), warn: () => {}, error: () => {} };
 const src = fs.readFileSync(WORKER, 'utf8').split('\r').join('').replace('export default {', 'const __workerDefault = {');
 // --worker= 对照旧版时,旧版没有的函数取 null(只用 rewriteM3u8 出对照表)
-const OPT_FNS = ['tsFirstPts', 'verifySceneMerge', 'wantsMerge', 'runMergePlan', 'mergeCacheKey', 'handleRequest', 'verifyRun', 'runVerifyPlan'];
+const OPT_FNS = ['tsFirstPts', 'verifySceneMerge', 'wantsMerge', 'playerFetch', 'runMergePlan', 'mergeCacheKey', 'handleRequest', 'verifyRun', 'runVerifyPlan'];
 const loadWorker = (con, fetchImpl, cachesImpl) => new Function('console', 'fetch', 'caches', src + '\nreturn { rewriteM3u8, rewriteNoFilter, ' +
     OPT_FNS.map(f => `${f}: typeof ${f} === "function" ? ${f} : null`).join(', ') +
     ', MERGE_PROBES_MAX: typeof MERGE_PROBES_MAX === "number" ? MERGE_PROBES_MAX : 0' +
@@ -899,6 +899,153 @@ if (!COMPARE_ONLY) {
             'PTS 定组: 超预算的段截短到预算内(没有 R)', pv && { probes: pv.probes, items: r0.items.length, cut: r0.cut });
         const v = await W.runVerifyPlan(pv, headFrom(truth(t, new Set())));
         ok(v.complete && v.keep.size === W.VERIFY_PROBES_MAX - 1 && Math.max(...v.keep) === 9 + W.VERIFY_PROBES_MAX - 1, 'PTS 定组: 截短的段照样核,核上的留下,截掉的照今天的规则', { keep: v.keep.size });
+    }
+
+    // ============ v2.8 hls.js 播放器来拉(Accept 标记)→ 响应不等、后台核,下一个来拉的拿干净的 ============
+    // 网页 OfflineLoader / 电视版 xhrSetup 拉清单时带 Accept: application/vnd.apple.mpegurl, */*;q=0.8;页面自己的 fetch(测速 / 嗅探)不带
+    {
+        const PLAY_ACCEPT = 'application/vnd.apple.mpegurl, */*;q=0.8';
+        const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36';
+        const play = { 'user-agent': CHROME, 'sec-fetch-dest': 'empty', 'sec-fetch-mode': 'cors', accept: PLAY_ACCEPT };
+        const speed = { 'user-agent': CHROME, 'sec-fetch-dest': 'empty', 'sec-fetch-mode': 'cors', 'cache-control': 'max-age=0' };   // 测速:fetch(url, { cache: 'no-cache' })
+        const ipad = { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15', 'sec-fetch-dest': 'video', 'x-playback-session-id': 'T' };
+        {
+            const rq = h => new Request('https://w.example/?url=x', { headers: h });
+            ok(W.playerFetch(rq(play)) && W.playerFetch(rq({ accept: 'application/x-mpegURL' })), 'v2.8 请求头: 播放器拉清单的 Accept 标记 → hls.js 播放');
+            ok(!W.playerFetch(rq(speed)) && !W.playerFetch(rq({ accept: '*/*' })) && !W.playerFetch(rq({})) && !W.playerFetch(rq(ipad)), 'v2.8 请求头: 页面 fetch(*/* / 没有 Accept)、原生播放器 → 不算');
+        }
+        const f = 'qwe_zuid_yyv_e1.m3u8', src = 'https://v14.zuidazym3u8.com/yyv14/202611/18/4jfKzssHNG27/video/2000k_1080/hls/index.m3u8';
+        const c = CASES[f], text = fx(f);
+        const absText = text.split('\n').map(l => (l.trim() && !l.startsWith('#') ? new URL(l.trim(), src).href : l)).join('\n');
+        const m = truth(absText, new Set(c.ads));
+        let probes = 0, delay = 0, gate = null;
+        const listAccept = [], lists = new Map([[src, text]]);   // 地址 → 上游清单
+        const stub = async (input, init) => {
+            const u = typeof input === 'string' ? input : input.url;
+            if (lists.has(u)) {
+                listAccept.push(typeof input === 'string' ? '' : (input.headers.get('accept') || ''));
+                return new Response(lists.get(u), { headers: { 'content-type': 'application/vnd.apple.mpegurl' } });
+            }
+            probes++;
+            if (gate && gate.hold) await gate.hold;
+            if (delay) await new Promise(r => setTimeout(r, delay));
+            if (init && init.signal && init.signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+            if (gate && gate.pts.has(u)) return new Response(tsAt(gate.pts.get(u)), { status: 206 });
+            return m.has(u) ? new Response(tsAt(m.get(u)), { status: 206 }) : new Response('nf', { status: 404 });
+        };
+        const mkCaches = () => {
+            const store = new Map();
+            return { store, default: {
+                match: async (rq) => { const v = store.get(typeof rq === 'string' ? rq : rq.url); return v ? new Response(v.body, { headers: { 'cache-control': v.cc } }) : undefined; },
+                put: async (rq, resp) => { store.set(typeof rq === 'string' ? rq : rq.url, { body: await resp.text(), cc: resp.headers.get('cache-control') || '' }); },
+            } };
+        };
+        const mk = () => { const lg = []; const cs = mkCaches(); const Wk = loadWorker({ log: (...a) => lg.push(a.join(' ')), warn: () => {}, error: () => {} }, stub, cs); return { Wk, lg, store: cs.store, bgs: [] }; };
+        const ctxOf = k => ({ waitUntil: pr => k.bgs.push(pr) });
+        const get = async (k, h, q = '', useCtx = true, url = src) => {
+            const t0 = Date.now();
+            const r = await k.Wk.handleRequest(new Request('https://w.example/?' + q + 'url=' + encodeURIComponent(url), { headers: h }), useCtx ? ctxOf(k) : undefined);
+            return { body: await r.text(), ms: Date.now() - t0 };
+        };
+        const settleBg = async k => { while (k.bgs.length) await Promise.all(k.bgs.splice(0)); };
+        const started = k => k.lg.filter(l => l.includes('verifying in background')).length;
+        // 参照:今天的版本(没缓存的页面 fetch)和核过的版本(原生播放器当场核完),以及核一遍要取几片
+        const R = mk();
+        const today = (await get(R, speed, '', false)).body;
+        probes = 0;
+        const clean = (await get(R, ipad, '', false)).body;
+        const N = probes;
+        ok(N > 0 && clean !== today && discN(clean) < discN(today), 'v2.8 参照: 原生播放器当场核 → 干净的版本', { N, today: discN(today), clean: discN(clean) });
+
+        // ① hls.js 来拉、没缓存:马上交今天的版本(探片每片 400ms 也不等),核对登记到 ctx.waitUntil;上游拉清单的 Accept 仍是 */*
+        const A = mk();
+        delay = 400; probes = 0; listAccept.length = 0;
+        const s0 = await get(A, speed);
+        ok(s0.body === today && A.bgs.length === 0 && probes === 0 && started(A) === 0, 'v2.8 测速 / 嗅探这类页面 fetch(带 ctx)→ 照旧:不核、不登记后台', { bgs: A.bgs.length, probes });
+        const p1 = await get(A, play);
+        ok(p1.body === today && p1.ms < 300, 'v2.8 hls.js 来拉、没缓存 → 马上交今天的版本(不等探片)', { ms: p1.ms, same: p1.body === today });
+        ok(A.bgs.length >= 1 && started(A) === 1, 'v2.8 hls.js 来拉 → 同一份核对登记到 ctx.waitUntil 后台', { bgs: A.bgs.length, logs: A.lg.filter(l => l.includes('PTS')) });
+        ok(listAccept.length === 2 && listAccept.every(a => a === '*/*'), 'v2.8 播放器的 Accept 标记不往上游带(上游拉清单看到的仍是 */*)', listAccept);
+        await settleBg(A);
+        ok(probes === N && A.lg.some(l => l.includes('PTS background') && /, complete in \d+ms/.test(l)), 'v2.8 后台那一遍取的片数和原生播放器当场核一样,核完打一行日志', { probes, N });
+        console.log(`  v2.8 ${f}: hls.js request answered in ${p1.ms}ms (probes 400ms each), markers ${discN(today)}; background run ${N} probes → next request markers ${discN(clean)}`);
+        probes = 0;
+        const s1 = await get(A, speed);
+        ok(s1.body === clean && probes === 0 && A.bgs.length === 0, 'v2.8 后台核完 → 下一个来拉的(页面 fetch / Chrome)直接拿干净的版本', { disc: discN(s1.body), probes });
+        const p2 = await get(A, play), i2 = await get(A, ipad);
+        ok(p2.body === clean && i2.body === clean && probes === 0 && started(A) === 1, 'v2.8 之后 hls.js / 原生播放器来拉 → 命中缓存,不再起核对', { probes, started: started(A) });
+        const cached = [...A.store.keys()].filter(k => k.includes('/__merge/')).map(k => A.store.get(k));
+        ok(cached.length === 1 && /max-age=86400/.test(cached[0].cc) && sorted(JSON.parse(cached[0].body).k) === sorted(c.rescue) && sorted(JSON.parse(cached[0].body).d) === sorted(c.drop),
+            'v2.8 后台核完 → Cache API(同机房)里是 24h 的完整结论 {k, d, s}', cached.map(x => x.cc));
+        const B2 = mk();   // 同机房另一个 isolate:只剩 Cache API
+        B2.store.clear(); for (const [k, v] of A.store) B2.store.set(k, v);
+        probes = 0;
+        const n1 = await get(B2, speed);
+        ok(n1.body === clean && probes === 0, 'v2.8 同机房另一个 isolate → Cache API 里的结论照用');
+
+        // ② 不出计划 / 不该核的:?nofilter=1、?merge=0 → hls.js 来拉也不起后台
+        const C = mk();
+        probes = 0;
+        const nf = await get(C, play, 'nofilter=1&'), m0 = await get(C, play, 'merge=0&');
+        ok(C.bgs.length === 0 && probes === 0 && started(C) === 0 && m0.body === today && nf.body !== today, 'v2.8 ?nofilter=1 / ?merge=0 → hls.js 来拉也不核、不登记后台', { bgs: C.bgs.length, probes });
+        const C2 = mk();
+        const p3 = await get(C2, play, '', false);
+        ok(p3.body === today && C2.bgs.length === 0 && probes === 0 && started(C2) === 0, 'v2.8 没有 ctx.waitUntil(放不了后台)→ 照旧不核');
+
+        // ③ 同一份清单同时来两个 hls.js 请求 → 只起一遍;原生播放器这时来拉 → 挂到那一遍上等,不重复取片
+        const D = mk();
+        probes = 0;
+        const [d1, d2] = await Promise.all([get(D, play), get(D, play)]);
+        ok(d1.body === today && d2.body === today && started(D) === 1 && D.lg.some(l => l.includes('already verifying')), 'v2.8 两个 hls.js 请求同时来 → 后台只起一遍', D.lg.filter(l => l.includes('PTS')));
+        const di = await get(D, ipad);
+        ok(di.body === clean && di.ms < 3000 && D.lg.some(l => l.includes('joined run')), 'v2.8 hls.js 起的那一遍还在核时原生播放器来拉 → 等那一遍(不另起),拿干净的版本', { ms: di.ms, disc: discN(di.body) });
+        await settleBg(D);
+        ok(probes === N, 'v2.8 两个 hls.js + 一个原生播放器,整份只取了一遍片', { probes, N });
+        delay = 0;
+
+        // ④ 同时在核的清单太多(一个 isolate 里 hls.js 起的 ≥16 遍)→ 这次先不起(下一个来拉的再起)
+        {
+            const AD = [4.866667, 3.333333, 5.6];
+            const pts = new Map();
+            let t = 0;
+            const content = (tag, n) => { const out = []; for (let k = 0; k < n; k++) { const u = `https://cdn.example/v/${tag}${k}.ts`; pts.set(u, 1.467 + t); out.push([4, u]); t += 4; } return out; };
+            const ad = tag => AD.map((d, k) => { const u = `https://cdn.example/ad/${tag}${k}.ts`; pts.set(u, 1.467 + k * 4); return [d, u]; });
+            let release;
+            gate = { pts, hold: new Promise(r => { release = r; }) };
+            const seamText = build([content('a', 60), ad('x'), content('b', 60)]);
+            for (let i = 0; i < 17; i++) lists.set(`https://cdn.example/b${i}/index.m3u8`, seamText);
+            const E = mk();
+            for (let i = 0; i < 17; i++) await get(E, play, '', true, `https://cdn.example/b${i}/index.m3u8`);
+            ok(started(E) === 16 && E.lg.some(l => l.includes('skipped (16 runs busy)')), 'v2.8 一个 isolate 里同时在核 16 份 → 第 17 份先不起', { started: started(E) });
+            release();
+            await settleBg(E);
+            const again = await get(E, play, '', true, 'https://cdn.example/b16/index.m3u8');
+            await settleBg(E);
+            const after = await get(E, speed, '', true, 'https://cdn.example/b16/index.m3u8');
+            ok(started(E) === 17 && discN(again.body) === 1 && discN(after.body) === 0, 'v2.8 前面的核完 → 第 17 份下一次来拉照常起、核完下一个拿干净的', { started: started(E), again: discN(again.body), after: discN(after.body) });
+            gate = null;
+        }
+
+        // ⑤ 原生播放器那边不核的,hls.js 来拉也不核:直播(没有 ENDLIST)/ AES-128 加密 / fMP4 / 保险丝整份放行
+        {
+            const variants = {
+                live: absText.replace('#EXT-X-ENDLIST', ''),
+                aes: absText.replace('#EXT-X-PLAYLIST-TYPE:VOD', '#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-KEY:METHOD=AES-128,URI="k.key"'),
+                fmp4: absText.replace('#EXT-X-PLAYLIST-TYPE:VOD', '#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-MAP:URI="init.mp4"'),
+                fuse: build([Array.from({ length: 30 }, (_, k) => [4, `https://cdn.example/f/a${k}.ts`]), Array.from({ length: 14 }, (_, k) => [8, `https://cdn.example/f/x${k}.ts`]), Array.from({ length: 30 }, (_, k) => [4, `https://cdn.example/f/b${k}.ts`])]),
+            };
+            const F = mk();
+            probes = 0;
+            const res = {};
+            for (const [name, t] of Object.entries(variants)) {
+                const u = `https://cdn.example/x-${name}/index.m3u8`;
+                lists.set(u, t);
+                const p = await get(F, play, '', true, u), s = await get(F, speed, '', false, u);
+                res[name] = p.body === s.body;
+            }
+            ok(Object.values(res).every(Boolean) && F.bgs.length === 0 && probes === 0 && started(F) === 0 && F.lg.some(l => l.includes('SKIP')),
+                'v2.8 直播 / 加密 / fMP4 / 保险丝放行 → hls.js 来拉也不核、不登记后台', { res, bgs: F.bgs.length, probes });
+        }
     }
 }
 

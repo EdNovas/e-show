@@ -394,9 +394,16 @@
     function hlsConfig() {
         // backBufferLength 90 / maxMaxBufferLength 120:防 12MB 音频缓冲撞顶后的小洞卡死(播放页同值);重试调低,一条线路打不开几秒内就知道
         var c = { backBufferLength: 90, maxMaxBufferLength: 120, fragLoadingMaxRetry: 2, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 2 };
-        var px = curProxy();
+        var px = curProxy(), httpVia = !!(px && pageHttps());
         // https 页上 hls.js 要拉的 http 分片(worker 清单里分片是源站原地址):APK 拦混合内容,改走 worker。xhrSetup 里先 open 了 hls.js 就不再 open
-        if (px && pageHttps()) c.xhrSetup = function (xhr, url) { if (/^http:\/\//i.test(url)) xhr.open('GET', wrapUrl(px, url, true), true); };
+        // 经 worker 的 ?url= 地址(清单 / 密钥;分片不经 worker)带个 Accept 标记:worker 由此认出是播放器在拉,没核过的清单就在后台核假断点 /
+        //   被删的正片,下一个来拉的拿干净的;xget 的测速 / 分诊不带。CORS 安全头,不触发预检;地址不变(网页 OfflineLoader 同一个标记)
+        c.xhrSetup = function (xhr, url) {
+            if (httpVia && /^http:\/\//i.test(url)) { xhr.open('GET', wrapUrl(px, url, true), true); return; }
+            if (/[?&]url=https?%3A/i.test(String(url || ''))) {
+                try { xhr.open('GET', url, true); xhr.setRequestHeader('Accept', 'application/vnd.apple.mpegurl, */*;q=0.8'); } catch (e) { }
+            }
+        };
         return c;
     }
 

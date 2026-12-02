@@ -427,6 +427,22 @@ T('https 页的 http 分片在 xhrSetup 里改走 worker', async () => {
     eq([x1.u, x2.u], [W1 + '/?nofilter=1&url=' + enc('http://cdn-h.example/seg1.ts'), undefined], 'http 分片改走 worker,https 不动');
     eq(e.lastHls().url, W1 + '/?url=' + enc('http://cdn-h.example/1.m3u8'), 'http 清单经 worker(去广告)');
 });
+T('经 worker 拉清单带 Accept 标记(worker 后台核假断点),地址不变;直连分片 / 页面 xget 不带', async () => {
+    for (const proto of ['https:', 'http:']) {
+        const e = makeEnv({ proto }); const w = mkWork();
+        e.P.open(e.video, e.opts({ work: w, lineIdx: 0, ep: 0 }));
+        await settle();
+        const cfg = e.lastHls().config;
+        const mk = () => ({ readyState: 0, hdr: {}, open(m, u) { this.u = u; this.readyState = 1; }, setRequestHeader(k, v) { this.hdr[k] = v; } });
+        const xl = mk(), xs = mk(), xn = mk();
+        const listUrl = W1 + '/?url=' + enc(RAW_A1), nfUrl = W1 + '/?nofilter=1&url=' + enc(RAW_A1);
+        cfg.xhrSetup(xl, listUrl);
+        cfg.xhrSetup(xn, nfUrl);
+        cfg.xhrSetup(xs, 'https://cdn-s.example/seg1.ts');
+        eq([xl.u, xl.hdr.Accept, xn.u, !!xn.hdr.Accept], [listUrl, 'application/vnd.apple.mpegurl, */*;q=0.8', nfUrl, true], proto + ' 经 worker 的清单:原地址 open + Accept 标记');
+        eq([xs.u, xs.hdr.Accept], [undefined, undefined], proto + ' 直连分片不动(hls.js 自己 open)');
+    }
+});
 T('线路代理', async () => {
     const e = makeEnv(); const w = mkWork();
     Object.assign(w.lines[0], { useProxy: true, proxyUrl: 'https://lp.example' });
