@@ -12794,6 +12794,68 @@
             return true;
         };
         // </dg-dm-resync-core>
+        // ⏱️ hls.js 的播放时间会比清单时间越跑越快(2026-12-01 实测):hls.js 1.1.5 碰到 DISCONTINUITY,把新的一段接在上一片【实际】结束处
+        //    (updateFromToPTS:cc 不同 → start = 上一片 start + duration,duration = 音视频最晚结束 − 最早开始)。纯净 / 最大 / 闪电 / 鸭鸭
+        //    (场景切块,每分钟 3~4 个假断点)、西瓜 / 如意(每 5~7 片一个)每个断点后音频都比画面早 47~78ms,于是 currentTime 一路变快:
+        //    纯净每分钟约 0.22 秒、西瓜约 0.14 秒,连着看完一部电影差 20~30 秒(《捕风追影》纯净 8505 秒的片,结束时 currentTime 8536)。
+        //    弹幕、进度、片头片尾标记、分享时间都按清单时间(EXTINF 累计,= 平台时间轴),所以要换回来:
+        //        清单时间 = 这一片在清单里的起点 + (currentTime − hls.js 现在给这一片定的起点)
+        //    片在清单里的起点在 LEVEL_LOADED 时记(包一层 hls.trigger,先于 hls.js 内部控制器收到,那时还没被 PTS 改过)。
+        //    换算跟着 hls.js 当前的片起点走:seek、换码率、换线(新实例)都不用另外清零。原生 HLS(没有 hls.js)、直播、没记到的清单原样返回。
+        // <dg-hls-clock-core>
+        const dgHlsOrig = new WeakMap();   // level details → { o: Float64Array(各片在清单里的起点,下标同 details.fragments), total: 清单总长 }
+        const dgHlsClockWatch = (hls, evLoaded) => {
+            if (!hls || hls._dgClock || typeof hls.trigger !== 'function' || !evLoaded) return false;
+            hls._dgClock = true;
+            const trig = hls.trigger;
+            hls.trigger = function (ev, data) {
+                if (ev === evLoaded) {
+                    try {
+                        const det = data && data.details, fr = det && det.fragments;
+                        if (fr && fr.length && !det.live) {
+                            const o = new Float64Array(fr.length);
+                            for (let i = 0; i < fr.length; i++) o[i] = fr[i].start;
+                            dgHlsOrig.set(det, { o, total: o[fr.length - 1] + (fr[fr.length - 1].duration || 0) });
+                        }
+                    } catch (e) { }
+                }
+                return trig.apply(this, arguments);
+            };
+            return true;
+        };
+        // 在播的那份清单(当前码率)和它的原始起点;片数对不上(清单换过)就当没有
+        const dgHlsCur = (hls) => {
+            try {
+                const lv = hls && hls.levels && hls.levels[hls.currentLevel >= 0 ? hls.currentLevel : hls.loadLevel];
+                const det = lv && lv.details, rec = det && dgHlsOrig.get(det);
+                return (rec && det.fragments && det.fragments.length === rec.o.length) ? { fr: det.fragments, o: rec.o, total: rec.total } : null;
+            } catch (e) { return null; }
+        };
+        // 播放时间 → 清单时间(每帧都会调:只做二分查找,不分配)
+        const dgHlsToList = (hls, t) => {
+            if (!hls || !Number.isFinite(t)) return t;
+            const c = dgHlsCur(hls);
+            if (!c) return t;
+            const fr = c.fr;
+            let lo = 0, hi = fr.length - 1;
+            while (lo < hi) { const m = (lo + hi + 1) >> 1; if (fr[m].start <= t) lo = m; else hi = m - 1; }
+            const x = c.o[lo] + (t - fr[lo].start);
+            return Number.isFinite(x) ? x : t;
+        };
+        // 清单时间 → 播放时间(seek 用)
+        const dgHlsToPlay = (hls, x) => {
+            if (!hls || !Number.isFinite(x)) return x;
+            const c = dgHlsCur(hls);
+            if (!c) return x;
+            const o = c.o;
+            let lo = 0, hi = o.length - 1;
+            while (lo < hi) { const m = (lo + hi + 1) >> 1; if (o[m] <= x) lo = m; else hi = m - 1; }
+            const t = c.fr[lo].start + (x - o[lo]);
+            return Number.isFinite(t) ? t : x;
+        };
+        // 清单总长(video.duration 在播到结尾时会被撑到拉长后的长度);不知道 → 0
+        const dgHlsListTotal = (hls) => { const c = hls ? dgHlsCur(hls) : null; return c && c.total > 0 ? c.total : 0; };
+        // </dg-hls-clock-core>
         // 🗨️ 弹幕时间轴:弹幕是按平台时间发的,线路的时间轴和平台不一样时整体错位(如意缺平台开头 100~135 秒,逐集不同;录屏那集弹幕比画面晚整整 120 秒)。
         //    DPlayer 的 frame / seek / send 和 dmResync 都读 danmaku.options.time(),这里把它换成:
         //        弹幕时间 = currentTime − 时间轴上已判定的插播累计 + 偏移(负数按 0)
@@ -12896,9 +12958,10 @@
         const dmTimeCreate = (env) => {
             const s = {
                 active: false, tok: null, key: '', runs: DM_NO_RUNS, h: 0, manual: null, offset: 0, st: null, sig: '', align: false, onManual: null,
-                map(t) {
+                // hls = 在播的 hls.js 实例(可选):播放时间被 hls.js 拉长的部分换回清单时间(<dg-hls-clock-core>);插播段在播放时间轴上,照常先扣
+                map(t, hls) {
                     if (!s.active || !Number.isFinite(t)) return t;
-                    const x = dmStripAds(t, s.runs) + s.offset;
+                    const x = dmStripAds(t, s.runs) + (hls ? dgHlsToList(hls, t) - t : 0) + s.offset;
                     return Number.isFinite(x) ? Math.max(0, x) : t;
                 },
                 // 新的一次播放(play() 递增 _playToken 时调):上一集的插播段、h、手动值全部作废,换成这一集的
@@ -12923,7 +12986,7 @@
                     dm._dgTime = true;
                     const raw = dm.options.time;
                     dm.options.time = () => {
-                        try { return s.map(player.video.currentTime); } catch (e) { return raw(); }
+                        try { return s.map(player.video.currentTime, player.plugins && player.plugins.hls); } catch (e) { return raw(); }
                     };
                     const video = player.video;
                     if (video && typeof video.addEventListener === 'function') {
@@ -13411,7 +13474,8 @@
             curUrl: () => window.vueApp.currentUrl,
             toBase: (t) => window.vueApp._cutToBase(t),
             baseTotal: (d) => window.vueApp._cutBaseDur(d),
-            strip: (t) => dmStripAds(t, dmTime.runs),
+            // 与 dmTime.map 同一口径(不含偏移):扣插播 + hls.js 拉长的部分换回清单时间
+            strip: (t) => { const h = (typeof dp !== 'undefined' && dp && dp.plugins) ? dp.plugins.hls : null; return dmStripAds(t, dmTime.runs) + (h ? dgHlsToList(h, t) - t : 0); },
             refs: () => {
                 const q = window.vueApp, g = q.currentGroup, cs = q.currentSource, cur = (q.episodeList || []).find(e => e.url === q.currentUrl);
                 // 档案 clip 的线路(如意、非凡、电影天堂)插播 Worker 删不掉,Worker 清单的总长不代表干净的片子,不投票
@@ -14145,6 +14209,7 @@
                 try { cutSess = window.adCut ? window.adCut.session() : null; } catch (e) { }
                 const hls = new Hls(cutSess ? Object.assign({}, baseCfg, { _dgCut: cutSess }) : baseCfg);
                 player.plugins.hls = hls;
+                try { dgHlsClockWatch(hls, Hls.Events.LEVEL_LOADED); } catch (e) { }   // ⏱️ 记下各片在清单里的起点(必须在 loadSource 前)
                 try { if (cutSess) window.adCut.hook(hls, cutSess); } catch (e) { }
                 try { if (window.adClipSkip) window.adClipSkip.attach(hls, video); } catch (e) { }   // 🛡️ 去插播:必须在 loadSource 前挂(要收 MANIFEST_PARSED)
                 try { hls.on(Hls.Events.MANIFEST_PARSED, (ev, d) => { try { if (window.vueApp && window.vueApp._srcNoteLevels) window.vueApp._srcNoteLevels(hls.url, d && d.levels); } catch (e) { } }); } catch (e) { }   // 📐 真实分辨率
@@ -26052,10 +26117,17 @@
                     if (c.owner === 'native') return dp.video.src === c.src ? c : null;
                     return (dp.plugins && dp.plugins.hls === c.owner) ? c : null;
                 },
-                _cutToBase(t) { const c = this._cutValid(); return (c && isFinite(t)) ? AdClipCore.fromCutTime(t, c.cuts) : t; },
-                _cutToPlay(t) { const c = this._cutValid(); return (c && isFinite(t)) ? AdClipCore.toCutTime(t, c.cuts) : t; },
-                // 时长换回原时间轴:直接加上剪掉的总时长(fromCutTime(总长) 会因浮点误差漏掉片尾那段);时长未知(NaN/0)原样返回
-                _cutBaseDur(d) { const c = this._cutValid(); return (c && isFinite(d) && d > 0) ? d + c.cuts.reduce((a, x) => a + x.dur, 0) : d; },
+                // ⏱️ 三个换算都先过 hls.js 时钟(<dg-hls-clock-core>):播放时间 ↔ 在播清单的时间,再 ↔ 剪插播前的原时间轴。
+                //    hls.js 连着播会把时间轴拉长(纯净一部电影 30 秒),不换回来,进度 / 续看 / 片头片尾 / 分享时间都会差这么多
+                _hlsNow() { return (typeof dp !== 'undefined' && dp && dp.plugins && dp.plugins.hls) || null; },
+                _cutToBase(t) { t = dgHlsToList(this._hlsNow(), t); const c = this._cutValid(); return (c && isFinite(t)) ? AdClipCore.fromCutTime(t, c.cuts) : t; },
+                _cutToPlay(t) { const c = this._cutValid(); const x = (c && isFinite(t)) ? AdClipCore.toCutTime(t, c.cuts) : t; return dgHlsToPlay(this._hlsNow(), x); },
+                // 时长换回原时间轴:直接加上剪掉的总时长(fromCutTime(总长) 会因浮点误差漏掉片尾那段);时长未知(NaN/0)原样返回。
+                //   hls.js 通道用清单总长:video.duration 播到结尾会被撑成拉长后的长度
+                _cutBaseDur(d) {
+                    if (isFinite(d) && d > 0) { const L = dgHlsListTotal(this._hlsNow()); if (L > 0) d = L; }
+                    const c = this._cutValid(); return (c && isFinite(d) && d > 0) ? d + c.cuts.reduce((a, x) => a + x.dur, 0) : d;
+                },
                 _introChannel() {
                     try {
                         if (this._activeOffCached) return this.corsProxyUrl ? 'f' : 'r';   // 离线包是经代理(去广告)下载的
