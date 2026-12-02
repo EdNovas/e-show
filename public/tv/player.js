@@ -47,15 +47,19 @@
         function hideOsd() { clearTimeout(osdT); el.classList.remove('osd'); }
         function msg(t, ms) { msgEl.textContent = t; msgEl.classList.add('show'); clearTimeout(msgT); msgT = setTimeout(function () { msgEl.classList.remove('show'); }, ms || 2600); }
         function big(icon) { bigEl.textContent = icon; bigEl.classList.add('show'); setTimeout(function () { bigEl.classList.remove('show'); }, 600); }
+        // 进度条上显示清单时间(hls.js 连着播会把时间轴拉长,看到电影后段多十几到三十秒;见 play.js clockWatch)。拖动 / 快进快退的 seekTarget 仍是播放时间,只换算显示
+        function lt(t) { try { return session && session.listTime ? session.listTime(t) : t; } catch (e) { return t; } }
         function tick() {
             var d = v.duration, c = seekTarget >= 0 ? seekTarget : v.currentTime;
             var ok = isFinite(d) && d > 0;
+            if (ok && session && session.listDur) { try { d = session.listDur(d); } catch (e) { } }
+            c = lt(c);
             durEl.textContent = ok ? TV.fmtTime(d) : '--:--';
             curEl.textContent = TV.fmtTime(c);
             var p = ok ? Math.max(0, Math.min(1, c / d)) : 0;
             posEl.style.width = (p * 100) + '%';
             dotEl.style.left = (p * 100) + '%';
-            try { if (ok && v.buffered.length) bufEl.style.width = Math.min(100, v.buffered.end(v.buffered.length - 1) / d * 100) + '%'; } catch (e) { }
+            try { if (ok && v.buffered.length) bufEl.style.width = Math.min(100, lt(v.buffered.end(v.buffered.length - 1)) / d * 100) + '%'; } catch (e) { }
         }
         function clock() { var d = new Date(); clockEl.textContent = TV.pad2(d.getHours()) + ':' + TV.pad2(d.getMinutes()); }
 
@@ -144,7 +148,8 @@
             var step = held < 1500 ? 10 : held < 4000 ? 30 : held < 8000 ? 60 : (d > 5400 ? 180 : 90);
             seekTarget = Math.max(0, Math.min(d - 3, seekTarget + dir * step));
             var delta = seekTarget - v.currentTime;
-            jumpEl.innerHTML = '<b>' + (delta >= 0 ? '+' : '−') + TV.fmtTime(Math.abs(delta)) + '</b>  ' + TV.fmtTime(seekTarget) + ' / ' + TV.fmtTime(d);
+            var dl = d; if (session && session.listDur) { try { dl = session.listDur(d); } catch (e) { } }   // 目标 / 总长按清单时间显示(同 tick)
+            jumpEl.innerHTML = '<b>' + (delta >= 0 ? '+' : '−') + TV.fmtTime(Math.abs(delta)) + '</b>  ' + TV.fmtTime(lt(seekTarget)) + ' / ' + TV.fmtTime(dl);
             jumpEl.classList.add('show');
             el.classList.add('seeking');
             showOsd(6000);

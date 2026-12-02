@@ -496,6 +496,7 @@ function makeApp(o) {
         _slOnPop: () => false,   // 🎞️「短剧」分类页的 popstate 钩子(这里没开分类页)
         syncShareUrl: () => { S.synced++; },
         _cutToBase: (t) => t + 30,   // 片头前剪掉了 30 秒插播:进度条 12:34 = 原时间轴 13:04
+        _playToList: (t) => t,   // 进度条上显示的清单时间(这里 hls.js 没拉长时间轴)
     };
     // 弹窗框 + 里面的按钮(假 DOM):focus() 改 document.activeElement;contains 认自己和这些按钮
     const btn = (name) => ({ name, offsetParent: {}, focus(opt) { g.document.activeElement = this; S.focused.push([name, opt]); } });
