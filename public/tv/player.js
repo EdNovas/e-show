@@ -366,7 +366,10 @@
         function save(ended) {
             var d = v.duration;
             if (!d || !isFinite(d) || !started) return;
-            try { TV.api.saveProgress(work, lineIdx, epIdx, ended ? d : v.currentTime, d); } catch (e) { TV.log('save', e); }
+            var t = v.currentTime;
+            // 按清单时间存(hls.js 连着播会把时间轴拉长,网页同一口径;见 play.js clockWatch)
+            if (session && session.listTime) { try { t = session.listTime(t); d = session.listDur(d); } catch (e) { } }
+            try { TV.api.saveProgress(work, lineIdx, epIdx, ended ? d : t, d); } catch (e) { TV.log('save', e); }
         }
 
         start(params.at || 0);

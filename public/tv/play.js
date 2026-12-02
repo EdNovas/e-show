@@ -133,6 +133,64 @@
     function shouldSeek(t, dur) { return t > 1 && (!isFinite(dur) || t < dur - 3); }
     function okTime(t) { return typeof t === 'number' && isFinite(t) && t >= 0; }
 
+    // ---------- 清单时钟(index.html <dg-hls-clock-core> 的 ES5 版) ----------
+    // hls.js 1.1.5 每过一个 DISCONTINUITY 把后面的片接在上一片实际结束处(断点后音频比画面早 47~78ms),连着播 currentTime 比清单时间越跑越快:
+    // 纯净这类场景切块清单一集 ~477 个断点,每分钟快 ~0.22 秒,整部电影 ~31 秒。进度 / 续看 / 换线接着放 / 片头片尾标记都按清单时间(网页同一口径):
+    // 新建 hls 后、loadSource 前包一层 trigger,LEVEL_LOADED 时记下各片在清单里的起点(之后 hls.js 改的是同一批 frag.start),读写时间时按片换算。
+    // 原生播放(没有 hls)/ 直播 / 片数变了 / 还没收到清单 → 原样
+    function clockWatch(hls, ev) {
+        if (!hls || hls._tvClock || typeof hls.trigger !== 'function' || !ev) return false;
+        hls._tvClock = true;
+        var trig = hls.trigger;
+        hls.trigger = function (e, d) {
+            if (e === ev) {
+                try {
+                    var det = d && d.details, fr = det && det.fragments;
+                    if (fr && fr.length && !det.live) {
+                        var o = new Array(fr.length);
+                        for (var i = 0; i < fr.length; i++) o[i] = fr[i].start;
+                        det._tvO = o; det._tvTotal = o[fr.length - 1] + (fr[fr.length - 1].duration || 0);
+                    }
+                } catch (x) { }
+            }
+            return trig.apply(this, arguments);
+        };
+        return true;
+    }
+    function clockCur(hls) {
+        try {
+            var lv = hls && hls.levels && hls.levels[hls.currentLevel >= 0 ? hls.currentLevel : hls.loadLevel];
+            var det = lv && lv.details, o = det && det._tvO;
+            return (o && det.fragments && det.fragments.length === o.length) ? { fr: det.fragments, o: o, total: det._tvTotal } : null;
+        } catch (e) { return null; }
+    }
+    function finNum(t) { return typeof t === 'number' && isFinite(t); }
+    // 播放时间 → 清单时间
+    function toList(hls, t) {
+        if (!hls || !finNum(t)) return t;
+        var c = clockCur(hls);
+        if (!c) return t;
+        var fr = c.fr, lo = 0, hi = fr.length - 1;
+        while (lo < hi) { var m = (lo + hi + 1) >> 1; if (fr[m].start <= t) lo = m; else hi = m - 1; }
+        var x = c.o[lo] + (t - fr[lo].start);
+        return finNum(x) ? x : t;
+    }
+    // 清单时间 → 播放时间(seek 用)
+    function toPlay(hls, x) {
+        if (!hls || !finNum(x)) return x;
+        var c = clockCur(hls);
+        if (!c) return x;
+        var o = c.o, lo = 0, hi = o.length - 1;
+        while (lo < hi) { var m = (lo + hi + 1) >> 1; if (o[m] <= x) lo = m; else hi = m - 1; }
+        var t = c.fr[lo].start + (x - o[lo]);
+        return finNum(t) ? t : x;
+    }
+    // 时长换回清单总长(video.duration 播到后面会被 hls.js 跟着拉长);不知道 → 原样
+    function listDur(hls, d) {
+        var c = hls ? clockCur(hls) : null;
+        return (c && c.total > 0 && finNum(d) && d > 0) ? c.total : d;
+    }
+
     // 缓冲小洞(index.html <dg-hole-core> 的 ES5 版):音频 SourceBuffer 撞满后往回 seek 会留 0.1~0.2s 的洞,hls.js 1.1.5 停在洞前永远不动
     var HOLE = { POLL: 250, STILL: 350, TAIL: 0.3, NEAR: 1, PAD: 0.01 };
     function holeTarget(t, b) {
@@ -809,12 +867,13 @@
         var dur = v.duration;
         // 换源瞬间会有一拍 currentTime=0、duration=NaN:此刻绝不跳
         if (!(t > 1 && isFinite(dur) && dur > 0 && !v.seeking)) return;
-        var reg = skipRegion(ic.cur, t, dur, ic.flags);
+        // 标记在清单时间轴上(服务器共享 / 离线分析都按原清单算):播放头和时长换回清单时间再比,seek 时换回播放时间
+        var reg = skipRegion(ic.cur, toList(S.hls, t), listDur(S.hls, dur), ic.flags);
         if (!reg) return;
         if (reg.kind !== 'outro' && reg.ok && skipOn()) {
             if (!reg.inside) return;   // 自动跳严格等到区间起点(提前跳会切掉区间前的正片)
             ic.flags[reg.kind] = true;
-            safeSeek(v, reg.to);
+            safeSeek(v, toPlay(S.hls, reg.to));
             call(S.opts.onSkip, { text: reg.kind === 'bump' ? '已跳过开头' : '已跳过片头', done: true, kind: reg.kind, to: reg.to });
             return;
         }
@@ -829,11 +888,11 @@
         if (!c || !S.ic || !S.ic.cur) return '';
         var t = v.currentTime, dur = v.duration;
         if (!okTime(t) || !isFinite(dur) || !(dur > 0)) return '';
-        var reg = skipRegion(S.ic.cur, t, dur, S.ic.flags);
+        var reg = skipRegion(S.ic.cur, toList(S.hls, t), listDur(S.hls, dur), S.ic.flags);   // 清单时间(同 introCheck)
         if (!reg) return '';
         if (reg.kind === 'outro') return 'outro';   // 片尾由播放器自己接下一集
         S.ic.flags[reg.kind] = true;
-        safeSeek(v, reg.to);
+        safeSeek(v, toPlay(S.hls, reg.to));
         call(S.opts.onSkip, { text: reg.kind === 'bump' ? '已跳过开头' : '已跳过片头', done: true, kind: reg.kind, to: reg.to });
         return reg.kind;
     }
@@ -970,12 +1029,12 @@
                 var c = S.cur, t = c.seekTo;
                 c.manifestOk = true;
                 c.seekTo = 0;
-                if (shouldSeek(t, video.duration)) safeSeek(video, t);
+                if (shouldSeek(t, video.duration)) safeSeek(video, toPlay(S.hls, t));   // t = 清单时间(续看 / 换线 / 重来)
             },
             timeupdate: function () {
                 if (!mine()) return;
                 var c = S.cur, t = video.currentTime;
-                if (t > 1) S.pos = t;
+                if (t > 1) S.pos = toList(S.hls, t);   // 清单时间(换线 / 重来接着放)
                 // 播稳 30s 之后,"重来过一次"的额度还回去(隔很久的第二次网络抖动也能原地重来)
                 if (c.started && (c.fragRetried || c.retried) && t - c.startT > 30) { c.fragRetried = false; c.retried = false; }
                 if (c.clip && clipCheck(S, c.clip, t)) return;
@@ -1022,7 +1081,10 @@
             channel: function () { return S.cur ? channelOf(S.cur.url) : 'r'; },
             route: function () { return S.cur ? S.cur.route : ''; },
             // 现在的位置(失败框"重试"用:播不起来时 video.currentTime 是 0,要回到续播点)
-            time: function () { var c = S.cur; if (c && c.started && video.currentTime > 1) return video.currentTime; return S.pos || (c && c.resumeAt) || S.at || 0; },
+            time: function () { var c = S.cur; if (c && c.started && video.currentTime > 1) return toList(S.hls, video.currentTime); return S.pos || (c && c.resumeAt) || S.at || 0; },
+            // 进度 / 历史按清单时间存(hls.js 连着播会把时间轴拉长,见 clockWatch):播放器存进度前换算。不传 = 现在的位置 / 时长
+            listTime: function (t) { return toList(S.hls, t == null ? video.currentTime : t); },
+            listDur: function (d) { return listDur(S.hls, d == null ? video.duration : d); },
             skipIntroNow: function () { return skipNow(S); },
             // 后台视频测速问的(api.segBackground):这一刻能不能开始拉(warmOnly:只看放稳没有,不管播放器在不在拉分片)/ 拉着能不能接着拉
             bgGate: function (warmOnly) {
@@ -1116,6 +1178,7 @@
         } else {
             var Hl = window.Hls, hls = new Hl(hlsConfig());
             S.hls = hls;
+            try { clockWatch(hls, Hl.Events.LEVEL_LOADED); } catch (e) { }   // ⏱️ 记下各片在清单里的起点(必须在 loadSource 前)
             if (!kzType || kzType === 'hls') { try { if (clipEnabled()) c.clip = clipAttach(hls, v, tok); } catch (e) { } }   // 要赶在 loadSource 之前(它要 MANIFEST_PARSED)
             hls.on(Hl.Events.MANIFEST_PARSED, function () { if (S.cur && S.cur.tok === tok) S.cur.manifestOk = true; });
             if (guest()) { try { hdCap(hls, Hl); } catch (e) { } }   // 开放访问没登录:多码率封到 ≤1080P(要收 MANIFEST_PARSED,在 loadSource 前)
@@ -1173,7 +1236,7 @@
     function onErr(S, tok, why) {
         var c = S.cur, v = S.video;
         if (!c || tok !== S.tok || S.triage === tok || S.dead || S.halted) return;
-        var at = v.currentTime > 1 ? v.currentTime : c.resumeAt;
+        var at = v.currentTime > 1 ? toList(S.hls, v.currentTime) : c.resumeAt;   // 清单时间
         var started = c.started || S.epStarted;
         log('出错(' + why + ') ' + (c.line.key || '') + ' 走 ' + c.route + (started ? ' · 已播过' : ''));
         // Kazumi:hls 清单签名过期 / 上游轮换,或 mp4 直链播到一半过期 → 服务器强制重解析一次(起播阶段的 mp4 错直接换线)
@@ -1297,6 +1360,10 @@
         return out;
     }
     P._pure.stallCands = stallCands;
+    P._pure.clockWatch = clockWatch;
+    P._pure.toList = toList;
+    P._pure.toPlay = toPlay;
+    P._pure.listDur = listDur;
     // 一直卡:这条线路记成「视频慢」(1 小时),换一条能换的;没有能换的就接着放
     function stallSwitch(S, why) {
         var c = S.cur, v = S.video;
@@ -1305,7 +1372,7 @@
         if (S.stallSw >= STALL.MAX_SW) return;
         if (!stallCands(S).length) { log('卡顿(' + why + '),但没有别的能换的线路'); return; }
         S.stallSw++;
-        var at = v.currentTime > 1 ? v.currentTime : (S.pos || c.resumeAt || 0);
+        var at = v.currentTime > 1 ? toList(S.hls, v.currentTime) : (S.pos || c.resumeAt || 0);   // 清单时间
         var m = fragMid(c.frags), need = m ? m.need : 250;
         if (!c.kz) { try { var a = api(); if (has(a, 'noteSpeed')) a.noteSpeed(c.line, { kbps: Math.min(m ? m.kbps : 0, need), need: need }); } catch (e) { } }
         log('卡顿(' + why + ') ' + (c.line.key || '') + ' → 换线');

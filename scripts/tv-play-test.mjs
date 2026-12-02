@@ -7,7 +7,7 @@
 //  ② 纯函数自己的表:地址解析(对照 Node URL)、路由、分诊结论、换线顺序、直播源
 //  ③ 整条链在沙箱里真跑(假 Hls / 假 <video> / 假 XHR / 假时钟):worker 路由、封 worker 记账直连、http 走 worker、线路代理、
 //     0 分片 → 无过滤通道、worker 故障 → 备用 worker、源站封 worker → 直连 / 换线、没播起来换线 / 没这一集的跳过 / 全挂、
-//     播起来后断了原地重来一次再报失败(不换线)、续播 seek、页面隐藏不判、Kazumi mp4/hls、片头自动跳 / 片尾只提示、
+//     播起来后断了原地重来一次再报失败(不换线)、续播 seek、清单时钟(hls.js 拉长的时间换回清单时间)、页面隐藏不判、Kazumi mp4/hls、片头自动跳 / 片尾只提示、
 //     去插播 seek、小洞跳过、观看时长上报、销毁后不再动作、成对错误只换一次线;直播按顺序试源、卡住换源、全挂报错、手动换源
 // 改 play.js 的路由 / 分诊 / 换线 / 片头逻辑后必跑。
 import fs from 'node:fs';
@@ -906,6 +906,87 @@ T('没有 MSE:原生 <video> 播 worker 地址', async () => {
     e.P.open(e.video, e.opts({ work: w, lineIdx: 0, ep: 0 }));
     await settle();
     eq([e.hls.length, e.video.src], [0, W1 + '/?url=' + enc(RAW_A1)], 'video.src = worker 地址');
+});
+
+// 清单时钟:hls.js 每过一个 DISCONTINUITY 把后面的片接在上一片实际结束处 → 播放时间比清单时间越跑越快;进度 / 重来 / 换线 / 片头标记都按清单时间
+const mkDet = (n, perCc) => { const fr = []; for (let i = 0; i < n; i++) fr.push({ sn: i, cc: Math.floor(i / (perCc || 5)), start: i * 2, duration: 2 }); return { live: false, fragments: fr }; };
+const stretch = (det, step) => { for (const f of det.fragments) f.start += f.cc * step; };
+const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol;
+T('清单时钟:纯函数(包 trigger / 来回换算 / 总长 / 回退)', async () => {
+    const P = makeEnv().P._pure;
+    const det = mkDet(100), seen = [];
+    const h = { levels: [{ details: det }], currentLevel: 0, loadLevel: 0, trigger(ev) { seen.push(ev); return 'r:' + ev; } };
+    ok(P.clockWatch(h, EV.LEVEL_LOADED) === true && P.clockWatch(h, EV.LEVEL_LOADED) === false, '每个实例只包一次');
+    ok(h.trigger(EV.LEVEL_LOADED, { details: det }) === 'r:' + EV.LEVEL_LOADED && h.trigger('x', {}) === 'r:x' && seen.length === 2, '照样转给 hls.js、返回值不变');
+    ok(P.toList(h, 37.5) === 37.5 && P.toPlay(h, 37.5) === 37.5 && P.listDur(h, 200) === 200, '没拉长:不变');
+    stretch(det, 0.07);
+    const t = det.fragments[60].start + 1.25;
+    ok(near(P.toList(h, t), 121.25), '拉长后换回清单时间', P.toList(h, t));
+    ok(near(P.toPlay(h, 121.25), t), '清单时间 → 播放时间', P.toPlay(h, 121.25));
+    for (const x of [0, 0.5, 9.99, 10, 57.3, 150, 199.9]) ok(near(P.toList(h, P.toPlay(h, x)), x, 1e-9), '来回一致 ' + x);
+    ok(P.listDur(h, 201.33) === 200, '时长 → 清单总长');
+    ok(P.listDur(h, NaN) !== P.listDur(h, NaN) && P.listDur(h, 0) === 0, '时长未知原样');
+    ok(P.toList(null, 50) === 50 && P.toPlay(null, 50) === 50 && P.listDur(null, 99) === 99, '没有 hls(原生):原样');
+    const h2 = { levels: [{ details: mkDet(10) }], currentLevel: 0, trigger() { } }; P.clockWatch(h2, EV.LEVEL_LOADED);
+    ok(P.toList(h2, 7) === 7, '没收到清单:原样');
+    const d3 = mkDet(10); d3.live = true; const h3 = { levels: [{ details: d3 }], currentLevel: 0, trigger() { } }; P.clockWatch(h3, EV.LEVEL_LOADED); h3.trigger(EV.LEVEL_LOADED, { details: d3 }); stretch(d3, 1);
+    ok(P.toList(h3, d3.fragments[7].start) === d3.fragments[7].start, '直播不换算');
+    const d4 = mkDet(10), h4 = { levels: [{ details: d4 }], currentLevel: -1, loadLevel: 0, trigger() { } }; P.clockWatch(h4, EV.LEVEL_LOADED); h4.trigger(EV.LEVEL_LOADED, { details: d4 }); stretch(d4, 0.5);
+    ok(near(P.toList(h4, d4.fragments[6].start + 0.5), 12.5), 'currentLevel=-1(暂停 / seek 中):用 loadLevel');
+    d4.fragments.push({ sn: 10, cc: 9, start: 30, duration: 2 });
+    ok(P.toList(h4, 13) === 13, '片数变了:原样');
+});
+T('清单时钟:片头标记按清单时间到点才跳、跳到清单时间对应的位置;进度 / 重来都是清单时间', async () => {
+    const e = makeEnv({ http: u => u.startsWith('/api/intro/marks') ? { marks: { '1|f': { os: 600, oe: 690, mv: 2 } } } : null });
+    const w = mkWork();
+    const s = e.P.open(e.video, e.opts({ work: w, lineIdx: 0, ep: 0 }));
+    await settle();
+    const h = e.lastHls(), det = mkDet(1300);
+    h.trigger(EV.MANIFEST_PARSED, { levels: [{}] });
+    h.levels = [{ details: det }];
+    h.trigger(EV.LEVEL_LOADED, { details: det });
+    e.play(30, 2600);
+    e.video.fire('timeupdate'); await settle();
+    stretch(det, 0.07);   // 连着播:每 5 片一个断点,每个往后推 0.07 秒
+    const p600 = det.fragments[300].start, p690 = det.fragments[345].start;
+    e.video.currentTime = 600.5; e.video.fire('timeupdate');
+    eq(e.video.currentTime, 600.5, '播放时间过了 600、清单时间还没到 600:不跳');
+    e.video.currentTime = p600 + 0.5; e.video.fire('timeupdate');
+    ok(near(e.video.currentTime, p690), '清单 600 到了 → 跳到清单 690 对应的播放时间', [e.video.currentTime, p690]);
+    eq(e.skips[0] && e.skips[0].to, 690, 'onSkip 给的是清单时间');
+    const pT = det.fragments[1000].start + 1;   // 清单 2001
+    e.video.currentTime = pT; e.video.duration = 2600 + 259 * 0.07; e.video.fire('timeupdate');
+    ok(near(s.time(), 2001) && near(s.listTime(), 2001) && near(s.listTime(pT), 2001), '会话 time() / listTime() = 清单时间', [s.time(), s.listTime()]);
+    ok(s.listDur() === 2600 && s.listDur(e.video.duration) === 2600, 'listDur() = 清单总长(不跟着拉长)', s.listDur());
+    h.trigger(EV.ERROR, { fatal: true, type: 'networkError', details: 'fragLoadError' });
+    await settle();
+    eq(e.hls.length, 2, '断了原地重来');
+    e.video.duration = 2600; e.video.readyState = 1; e.video.fire('loadedmetadata');
+    ok(near(e.video.currentTime, 2001), '新实例从清单 2001 接着放(不是拉长后的 ' + pT.toFixed(2) + ')', e.video.currentTime);
+});
+T('清单时钟:续播 seek 换成播放时间;原生播放 / 没有清单原样', async () => {
+    const e = makeEnv(); const w = mkWork();
+    const s = e.P.open(e.video, e.opts({ work: w, lineIdx: 0, ep: 0, at: 1000 }));
+    await settle();
+    const h = e.lastHls(), det = mkDet(1300);
+    h.levels = [{ details: det }];
+    h.trigger(EV.LEVEL_LOADED, { details: det });
+    stretch(det, 0.07);
+    e.video.duration = 2600; e.video.readyState = 1; e.video.fire('loadedmetadata');
+    ok(near(e.video.currentTime, det.fragments[500].start), '续播点按清单 1000 换成播放时间', e.video.currentTime);
+    void s;
+    const e2 = makeEnv({ mse: false }); const w2 = mkWork();
+    const s2 = e2.P.open(e2.video, e2.opts({ work: w2, lineIdx: 0, ep: 0 }));
+    await settle();
+    e2.play(321.5, 2600);
+    eq([s2.listTime(), s2.listDur(), s2.time()], [321.5, 2600, 321.5], '原生播放:原样');
+});
+T('清单时钟:接线(新建 hls 后 loadSource 前包好;换线 / 出错 / 存进度都用清单时间)', async () => {
+    ok(/S\.hls = hls;\r?\n\s*try \{ clockWatch\(hls, Hl\.Events\.LEVEL_LOADED\); \} catch \(e\) \{ \}[\s\S]{0,6000}hls\.loadSource\(url\);/.test(PLAY), '点播:包 trigger 在 loadSource 前');
+    eq((PLAY.match(/v\.currentTime > 1 \? toList\(S\.hls, v\.currentTime\)/g) || []).length, 2, '出错重来 / 卡顿换线的接着放位置是清单时间');
+    eq((PLAY.match(/safeSeek\(v, toPlay\(S\.hls, reg\.to\)\)/g) || []).length, 2, '自动跳 / 手动跳都换回播放时间');
+    const PLAYER = fs.readFileSync(path.join(ROOT, 'public/tv/player.js'), 'utf8');
+    ok(/t = session\.listTime\(t\); d = session\.listDur\(d\);[^\n]*\n\s*try \{ TV\.api\.saveProgress\(work, lineIdx, epIdx, ended \? d : t, d\);/.test(PLAYER), '播放器存进度前换成清单时间 / 清单总长');
 });
 
 for (const [name, fn] of tests) {
