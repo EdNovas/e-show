@@ -44,9 +44,13 @@
             if (poster && posterImg.getAttribute('data-p') !== poster) {
                 posterImg.setAttribute('data-p', poster);
                 posterImg.className = '';
-                posterImg.onload = function () { posterImg.className = 'ld'; };
-                posterImg.src = poster;
-                bgEl.style.backgroundImage = 'url("' + poster.replace(/"/g, '%22') + '")';
+                // 🖼️ 资源站封面拉不到 → 经 CORS 代理再拉(TV.imgVia / imgRetry,见 core.js);背景跟着换成拉得到的那个地址
+                var pu = TV.imgVia ? TV.imgVia(poster) : poster, bg = function (u) { bgEl.style.backgroundImage = 'url("' + String(u).replace(/"/g, '%22') + '")'; };
+                posterImg.__dgv = pu !== poster ? 1 : 0;
+                posterImg.onload = function () { posterImg.className = 'ld'; if (posterImg.__dgv) bg(posterImg.src); };
+                posterImg.onerror = function () { if (posterImg.getAttribute('data-p') === poster && TV.imgRetry) TV.imgRetry(posterImg, poster); };
+                posterImg.src = pu;
+                bg(pu);
             }
             posterPh.textContent = (t || '').slice(0, 8);
             if (meta != null) metaEl.textContent = meta;

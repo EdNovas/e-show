@@ -579,13 +579,54 @@
             TV.each(ents, function (en) { if (en.isIntersecting || en.intersectionRatio > 0) { loadImg(en.target); io.unobserve(en.target); } });
         }, { rootMargin: '300px 600px' });
     }
+    // ---------- 🖼️ 资源站封面 / 台标拉不到 → 经 CORS 代理再拉(和网页版 DgImgVia 同一套规则,共用本机记录 donggua_img_via)----------
+    //   国内宽带上不少资源站图床连不上或只回 404,代理(<代理>/?url=)国内实测拉得到。拉到了记下图床(2 天),之后这个图床的图一开始就走代理;
+    //   代理也拉不到才换 data-fb / 标 noimg。TMDB 图(本站 /api/tmdb-image)不走这里
+    var IMGV_KEY = 'donggua_img_via', IMGV_TTL = 2 * 24 * 3600 * 1000, imgvBad = null;
+    function imgvProxy() { try { var l = TV.api && TV.api.proxies ? TV.api.proxies() : []; return (l && l[0]) || ''; } catch (e) { return ''; } }
+    function imgvHosts() {
+        if (imgvBad) return imgvBad;
+        imgvBad = {};
+        try {
+            var o = JSON.parse(localStorage.getItem(IMGV_KEY) || 'null'), now = Date.now(), h;
+            if (o && typeof o === 'object') for (h in o) if (Object.prototype.hasOwnProperty.call(o, h) && typeof o[h] === 'number' && now - o[h] < IMGV_TTL) imgvBad[h] = o[h];
+        } catch (e) { }
+        return imgvBad;
+    }
+    function imgvHost(u) { var m = /^https?:\/\/([^\/?#]+)/i.exec(u || ''); return m ? m[1].toLowerCase() : ''; }
+    function imgvOk(u, px) {
+        var h = imgvHost(u);
+        return !!(h && px && String(u).indexOf(px + '/') !== 0 && h !== String(location.host).toLowerCase() &&
+            !/(^|\.)(tmdb\.org|themoviedb\.org)$/.test(h.replace(/:\d+$/, '')) && !/[?&]url=/.test(u));
+    }
+    TV.imgVia = function (u) {
+        var px = imgvProxy();
+        return (imgvOk(u, px) && imgvHosts()[imgvHost(u)]) ? px + '/?url=' + encodeURIComponent(u) : u;
+    };
+    // 原地址拉不到时换代理地址:换了回 true(调用方先别放占位);代理拉到了才记图床
+    TV.imgRetry = function (img, orig) {
+        var px = imgvProxy();
+        if (!img || img.__dgv || !imgvOk(orig, px)) return false;
+        var h = imgvHost(orig), prev = img.onload;
+        img.__dgv = 1;
+        img.onload = function () {
+            var b = imgvHosts();
+            if (!b[h]) { b[h] = Date.now(); try { localStorage.setItem(IMGV_KEY, JSON.stringify(b)); } catch (e) { } }
+            img.onload = prev;
+            if (prev) prev.call(img);
+        };
+        img.src = px + '/?url=' + encodeURIComponent(orig);
+        return true;
+    };
     function loadImg(img) {
         var s = img.getAttribute('data-src');
         if (!s) return;
         img.removeAttribute('data-src');
-        img.onerror = function () { img.onerror = null; img.classList.add('noimg'); var fb = img.getAttribute('data-fb'); if (fb) img.src = fb; };
+        img.onerror = function () { if (TV.imgRetry(img, s)) return; img.onerror = null; img.classList.add('noimg'); var fb = img.getAttribute('data-fb'); if (fb) img.src = fb; };
         img.onload = function () { img.classList.add('ld'); };
-        img.src = s;
+        var u = TV.imgVia(s);
+        img.__dgv = u !== s ? 1 : 0;   // 一开始就走了代理:拉不到别再套一次
+        img.src = u;
     }
     TV.lazy = function (root) {
         TV.each((root || document).querySelectorAll('img[data-src]'), function (img) {

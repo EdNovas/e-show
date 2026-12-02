@@ -8469,7 +8469,7 @@
                     <h3 class="mag-sec-h"><span>继续观看</span><small>上次看到这儿</small></h3>
                     <div class="mag-shelf">
                         <div v-for="(item, i) in watchHistory.slice(0, 8)" :key="'mh-' + item.name + i" class="mag-shelf-i mag-art" @click="playFromHistory(item)">
-                            <div class="mag-shelf-ph"><img :src="item.poster" alt="" loading="lazy" decoding="async"><span class="mag-prog"><i :style="{ width: (item.progress || 0) + '%' }"></i></span></div>
+                            <div class="mag-shelf-ph"><img :src="imgVia(item.poster)" alt="" loading="lazy" decoding="async" @error="posterRescue($event, item.name)"><span class="mag-prog"><i :style="{ width: (item.progress || 0) + '%' }"></i></span></div>
                             <div class="mag-shelf-t">{{ item.name }}</div>
                             <div class="mag-shelf-m">{{ item.episode ? item.episode + ' · ' : '' }}{{ formatWatchTime(item.watchedAt) }}</div>
                         </div>
@@ -8480,7 +8480,7 @@
                     <h3 class="mag-sec-h"><span>我的收藏</span><small v-if="favUpdateCount > 0">{{ favUpdateCount }} 部有更新</small></h3>
                     <div class="mag-shelf">
                         <div v-for="item in favSorted.slice(0, 8)" :key="'mf-' + item.fav_id" class="mag-shelf-i mag-art" @click="openFavorite(item)">
-                            <div class="mag-shelf-ph"><img :src="(item.data && item.data.poster) || getPosterUrl('')" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span v-if="favHasUpdate(item)" class="mag-new">{{ favBadgeText(item) }}</span></div>
+                            <div class="mag-shelf-ph"><img :src="imgVia(item.data && item.data.poster) || getPosterUrl('')" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" @error="posterRescue($event, item.data && item.data.name)"><span v-if="favHasUpdate(item)" class="mag-new">{{ favBadgeText(item) }}</span></div>
                             <div class="mag-shelf-t">{{ item.data && item.data.name }}</div>
                             <div class="mag-shelf-m">{{ favSubText(item) }}</div>
                         </div>
@@ -8624,9 +8624,9 @@
                                 <i class="fas fa-times"></i>
                             </div>
                             <div class="poster-wrap" @click="playFromHistory(item)">
-                                <img :src="item.poster" :alt="item.name" decoding="async"
+                                <img :src="imgVia(item.poster)" :alt="item.name" decoding="async"
                                     @load="$event.target.classList.add('loaded'); $event.target.parentElement && $event.target.parentElement.classList.add('img-loaded')"
-                                    @error="$event.target.src='data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27150%27 height=%27225%27%3E%3Crect fill=%27%23333%27 width=%27150%27 height=%27225%27/%3E%3C/svg%3E'; $event.target.classList.add('loaded'); $event.target.parentElement && $event.target.parentElement.classList.add('img-loaded')"
+                                    @error="posterRescue($event, item.name)"
                                     loading="lazy">
                                 <!-- 进度条 -->
                                 <div
@@ -8681,10 +8681,10 @@
                                 <i class="fas fa-times"></i>
                             </div>
                             <div class="poster-wrap" @click="openFavorite(item)">
-                                <img :src="(item.data && item.data.poster) || getPosterUrl('')" :alt="item.data && item.data.name" decoding="async" loading="lazy"
+                                <img :src="imgVia(item.data && item.data.poster) || getPosterUrl('')" :alt="item.data && item.data.name" decoding="async" loading="lazy"
                                     referrerpolicy="no-referrer"
                                     @load="$event.target.classList.add('loaded'); $event.target.parentElement && $event.target.parentElement.classList.add('img-loaded')"
-                                    @error="$event.target.src='data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27150%27 height=%27225%27%3E%3Crect fill=%27%23333%27 width=%27150%27 height=%27225%27/%3E%3C/svg%3E'; $event.target.classList.add('loaded'); $event.target.parentElement && $event.target.parentElement.classList.add('img-loaded')">
+                                    @error="posterRescue($event, item.data && item.data.name)">
                                 <div v-if="favHasUpdate(item)" class="fav-upd-badge">{{ favBadgeText(item) }}</div>
                                 <div class="play-icon-overlay">
                                     <i class="fas fa-play"></i>
@@ -8854,7 +8854,7 @@
                             :title="it.title + (it.remarks ? ' · ' + it.remarks : '')">
                             <div class="poster-wrap">
                                 <img :src="calPic(it)" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt=""
-                                    @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')" @error="calPicErr">
+                                    @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')" @error="posterRescue($event, it.title)">
                                 <span class="cal-new" v-if="calBadge(it)">{{ calBadge(it) }}</span>
                                 <span class="cal-ep" v-if="it.remarks">{{ it.remarks }}</span>
                             </div>
@@ -8880,7 +8880,7 @@
                         :title="it.title + (it.remarks ? ' · ' + it.remarks : '')">
                         <div class="poster-wrap">
                             <img :src="calPic(it)" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt=""
-                                @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')" @error="calPicErr">
+                                @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')" @error="posterRescue($event, it.title)">
                             <span class="cal-new" v-if="calBadge(it)">{{ calBadge(it) }}</span>
                             <span class="cal-ep" v-if="it.remarks">{{ it.remarks }}</span>
                         </div>
@@ -8953,7 +8953,7 @@
                                 aria-label="删除最近观看" title="删除"><i class="fas fa-times"></i></button>
                             <div class="live-logo">
                                 <i class="fas fa-tv live-logo-fallback"></i>
-                                <img alt="" v-if="ch.logo" :src="ch.logo" loading="lazy" decoding="async"
+                                <img alt="" v-if="ch.logo" :src="imgVia(ch.logo)" loading="lazy" decoding="async"
                                     @error="$event.target.style.display = 'none'">
                             </div>
                             <div class="live-name">{{ ch.name }}</div>
@@ -8970,7 +8970,7 @@
                             :class="{ 'live-dead': ch.ok === false }" @click="openLiveChannel(ch)">
                             <div class="live-logo">
                                 <i class="fas fa-tv live-logo-fallback"></i>
-                                <img alt="" v-if="ch.logo" :src="ch.logo" loading="lazy" decoding="async"
+                                <img alt="" v-if="ch.logo" :src="imgVia(ch.logo)" loading="lazy" decoding="async"
                                     @error="$event.target.style.display = 'none'">
                             </div>
                             <div class="live-name">{{ ch.name }}</div>
@@ -9370,7 +9370,7 @@
                     <div class="browse-card" v-for="it in plCur.items" :key="'pi-' + it.k" :data-pk="it.k" :tabindex="isTVMode ? 0 : null"
                         @click="openPlItem(it)" @keydown.enter.prevent="openPlItem(it)">
                         <div class="poster-wrap">
-                            <img :src="it.p || getPosterUrl('')" loading="lazy" decoding="async" alt="" referrerpolicy="no-referrer"
+                            <img :src="imgVia(it.p) || getPosterUrl('')" loading="lazy" decoding="async" alt="" referrerpolicy="no-referrer"
                                 @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')"
                                 @error="$event.target.src = getPosterUrl(''); $event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
                             <button v-if="plCurMine" type="button" class="pl-item-del" tabindex="-1" @click.stop="plRemoveItem(plCur.id, it.k)"
@@ -9402,7 +9402,7 @@
                     <button type="button" class="info-modal-close" @click="closePlSheet" aria-label="关闭"><i class="fas fa-times" aria-hidden="true"></i></button>
                 </div>
                 <div v-if="plSheet.item" class="pl-sheet-item">
-                    <img v-if="plSheet.item.p" :src="plSheet.item.p" alt="" referrerpolicy="no-referrer" @error="$event.target.style.display = 'none'">
+                    <img v-if="plSheet.item.p" :src="imgVia(plSheet.item.p)" alt="" referrerpolicy="no-referrer" @error="$event.target.style.display = 'none'">
                     <span>{{ plSheet.item.t }}<small v-if="plSheet.item.y"> · {{ plSheet.item.y }}</small></span>
                 </div>
                 <div v-if="plSheet.item && plLists.length" class="pl-sheet-list">
@@ -10267,7 +10267,7 @@
                                     :class="{ active: liveChannelId === ch.id, 'live-dead': ch.ok === false }" @click="openLiveChannel(ch)">
                                     <div class="live-logo">
                                         <i class="fas fa-tv live-logo-fallback"></i>
-                                        <img alt="" v-if="ch.logo" :src="ch.logo" loading="lazy" decoding="async"
+                                        <img alt="" v-if="ch.logo" :src="imgVia(ch.logo)" loading="lazy" decoding="async"
                                             @error="$event.target.style.display = 'none'">
                                     </div>
                                     <div class="live-name">{{ ch.name }}</div>
@@ -12116,7 +12116,7 @@
                     this.reload();
                 },
                 clearQ() { this.qIn = ''; this.doSearch(); },
-                pic(it) { return it.pic ? String(it.pic).replace(/^http:\/\//i, 'https://') : this.$root.getPosterUrl(''); },
+                pic(it) { return it.pic ? DgImgVia.via(String(it.pic).replace(/^http:\/\//i, 'https://')) : this.$root.getPosterUrl(''); },
                 picErr(e) { const img = e.target; if (!img || img.dataset.fb) return; img.dataset.fb = '1'; img.src = this.$root.getPosterUrl(''); },
                 open(i) {
                     if (!this.items[i]) return;
@@ -12151,6 +12151,165 @@
         let TMDB_BACKDROP_URL = "/api/tmdb-image/original";
         // 反代切换前的默认地址(测归属地的结果变了要能换回来,见 setupTmdbProxy)
         const TMDB_DEFAULT_URLS = { base: TMDB_BASE_URL, img: TMDB_IMG_URL, backdrop: TMDB_BACKDROP_URL };
+        // 🖼️ 资源站封面的兜底(DgImgVia)。继续观看 / 收藏 / 追剧日历 / 搜索卡片 / 片单 / 台标 用的是资源站自己的图床(vod_pic),
+        //   国内宽带上不少图床连不上(TCP 超时 / 被重置)或只回 404 —— 2026-12-01 Globalping 实测:非凡 pic.feifeixiang.com 在电信 / 联通上
+        //   新图回 404,老地址 img.ffzy888.com / vod.xiguazyimg.com / img.feifeiimg.vip / vip.dytt-img.com 连不上;腾讯云、阿里云、海外都正常。
+        //   TMDB 图(海外走本站 /api/tmdb-image,国内走 TMDB 反代)不受影响。
+        //   做法:整页一个 error 捕获钩子 —— 别家的图拉不到,先经 CORS 代理 worker(<代理>/?url=,国内电信 / 联通实测 200)再拉一次;
+        //   拉到了记下这个图床(本机 2 天,和电视版共用),之后这个图床的图一开始就走代理(模板里的 imgVia);代理也拉不到才交给元素
+        //   自己的 @error(占位图 / posterRescue 按片名找 TMDB 海报)。TMDB 反代的图(…/t/p/<尺寸>/<文件>)拉不到 → 改走本站 /api/tmdb-image。
+        //   钩子在 document 的捕获阶段拦下 error,元素自己的 @error 不会先把图换成占位图。没配 CORS 代理的部署只做 TMDB 那一步。
+        //   scripts/img-via-test.mjs 按 <dg-img-via-core> 这对标记把整段抽出来在 node 里跑
+        // <dg-img-via-core>
+        const DgImgVia = (() => {
+            const KEY = 'donggua_img_via', TTL = 2 * 24 * 3600 * 1000, MAX = 300;
+            const TMDB_SIZES = ['w185', 'w300', 'w342', 'w500', 'w780', 'w1280', 'original'];
+            let proxy = '', bad = null;
+            const norm = (u) => String(u || '').trim().replace(/\/+$/, '');
+            // /api/config 回来之前先用上次存的配置里的代理(继续观看那一排比配置先画出来)
+            try {
+                const c = JSON.parse(localStorage.getItem('donggua_config_cache') || 'null'), cf = c && c.config;
+                const l = cf ? ((Array.isArray(cf.cors_proxy_urls) && cf.cors_proxy_urls.length) ? cf.cors_proxy_urls : (cf.cors_proxy_url ? [cf.cors_proxy_url] : [])) : [];
+                if (l.length && /^https?:\/\//i.test(norm(l[0]))) proxy = norm(l[0]);
+            } catch (e) { }
+            function hosts() {
+                if (bad) return bad;
+                bad = Object.create(null);
+                try {
+                    const o = JSON.parse(localStorage.getItem(KEY) || 'null'), now = Date.now();
+                    if (o && typeof o === 'object') for (const h of Object.keys(o)) if (typeof o[h] === 'number' && now - o[h] < TTL) bad[h] = o[h];
+                } catch (e) { }
+                return bad;
+            }
+            function save() {
+                const b = hosts(), ks = Object.keys(b);
+                if (ks.length > MAX) ks.sort((x, y) => b[x] - b[y]).slice(0, ks.length - MAX).forEach(k => { delete b[k]; });
+                try { localStorage.setItem(KEY, JSON.stringify(b)); } catch (e) { }
+            }
+            function parse(u) {
+                if (typeof u !== 'string' || !/^https?:\/\//i.test(u)) return null;
+                try { return new URL(u); } catch (e) { return null; }
+            }
+            // 经代理的地址 → 原地址;不是就 null
+            function unwrap(u) {
+                const pre = proxy + '/?url=';
+                if (!proxy || typeof u !== 'string' || u.indexOf(pre) !== 0) return null;
+                try { return decodeURIComponent(u.slice(pre.length)); } catch (e) { return null; }
+            }
+            // 能经代理的:别家的 http(s) 图,不是本站、不是 TMDB、没套过别的代理(?url=)
+            function proxiable(x) {
+                return !!(x && proxy && x.origin !== location.origin && !/(^|\.)(tmdb\.org|themoviedb\.org)$/i.test(x.hostname) && !x.searchParams.has('url'));
+            }
+            const wrap = (u) => proxy + '/?url=' + encodeURIComponent(u);
+            // 模板里用(imgVia):这个图床在本机拉不到过 → 一开始就给代理地址
+            function via(u) {
+                const x = parse(u);
+                return (proxiable(x) && hosts()[x.host]) ? wrap(u) : u;
+            }
+            // 拉不到之后换哪个地址;null = 没得换,交给元素自己的 @error
+            function next(src) {
+                const raw = unwrap(src);
+                if (raw) {
+                    // 一开始就走代理(记过拉不到的图床)也拉不到:图床可能已经好了 → 直连再试一次
+                    const x = parse(raw);
+                    return (x && hosts()[x.host]) ? { url: raw, kind: 'direct', host: x.host } : null;
+                }
+                const x = parse(src);
+                if (!x) return null;
+                const m = x.origin !== location.origin && x.pathname.match(/^\/t\/p\/(w\d+|original)\/([A-Za-z0-9]+\.(?:jpe?g|png|webp))$/i);
+                if (m) {
+                    // TMDB 反代 / image.tmdb.org 拉不到 → 本站 /api/tmdb-image(服务器尺寸白名单之外的小图用 w185)
+                    return { url: '/api/tmdb-image/' + (TMDB_SIZES.indexOf(m[1]) >= 0 ? m[1] : 'w185') + '/' + m[2], kind: 'tmdb' };
+                }
+                return proxiable(x) ? { url: wrap(src), kind: 'proxy', host: x.host } : null;
+            }
+            function onError(e) {
+                const img = e.target;
+                if (!img || img.tagName !== 'IMG') return;
+                const src = img.getAttribute('src') || '';
+                if (img.__dgVia && img.__dgVia.url === src) return;   // 换过的地址也拉不到:交给元素自己的 @error
+                const n = next(src);
+                if (!n) return;
+                img.__dgVia = n;
+                e.stopImmediatePropagation();
+                img.src = n.url;
+            }
+            function onLoad(e) {
+                const img = e.target, st = img && img.__dgVia;
+                if (!st || !st.host || img.tagName !== 'IMG' || img.getAttribute('src') !== st.url) return;
+                const b = hosts();
+                if (st.kind === 'proxy' && !b[st.host]) { b[st.host] = Date.now(); save(); }
+                else if (st.kind === 'direct' && b[st.host]) { delete b[st.host]; save(); }
+            }
+            try {
+                document.addEventListener('error', onError, true);
+                document.addEventListener('load', onLoad, true);
+            } catch (e) { }
+            return {
+                via, next,
+                setProxy(u) { u = norm(u); proxy = /^https?:\/\//i.test(u) ? u : ''; },
+                badHosts: () => Object.keys(hosts())
+            };
+        })();
+        // </dg-img-via-core>
+        // 灰色占位(继续观看 / 收藏 / 追剧日历的封面彻底拉不到时)
+        const POSTER_PH = 'data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27150%27 height=%27225%27%3E%3Crect fill=%27%23333%27 width=%27150%27 height=%27225%27/%3E%3C/svg%3E';
+        // <dg-poster-tm-core>
+        // 按片名找 TMDB 海报(posterRescue 用):只认片名 / 原名和要找的完全一样的(直播频道、同名不同片不乱配),
+        //   结果(有 / 没有)本机记 7 天;同时最多 3 个请求。回 poster_path 或 ''
+        const tmdbPosterByName = (() => {
+            const KEY = 'donggua_poster_tm', TTL = 7 * 24 * 3600 * 1000, MAX = 300;
+            const pending = new Map(), queue = [];
+            let memo = null, active = 0;
+            const flat = (t) => String(t || '').toLowerCase().replace(/[\s·・:：,，.。!！?？'"“”‘’\-—_()（）【】\[\]]/g, '');
+            function store() {
+                if (memo) return memo;
+                memo = Object.create(null);
+                try { const o = JSON.parse(localStorage.getItem(KEY) || 'null'); if (o && typeof o === 'object') Object.assign(memo, o); } catch (e) { }
+                return memo;
+            }
+            function keep(name, path) {
+                const m = store();
+                m[name] = [path, Date.now()];
+                const ks = Object.keys(m);
+                if (ks.length > MAX) ks.sort((a, b) => (m[a][1] || 0) - (m[b][1] || 0)).slice(0, ks.length - MAX).forEach(k => { delete m[k]; });
+                try { localStorage.setItem(KEY, JSON.stringify(m)); } catch (e) { }
+            }
+            function look(name) {
+                const q = name.replace(/第[0-9一二三四五六七八九十]+[季部]/g, '').replace(/Season\s*\d+/ig, '').replace(/(HD|BD|1080P|720P|4K|TC|TS)$/i, '').trim();
+                if (!q) return Promise.resolve('');
+                return fetchT('/api/tmdb-proxy?path=' + encodeURIComponent('/search/multi') + '&query=' + encodeURIComponent(q), {}, 10000)
+                    .then(r => r.ok ? r.json() : null)
+                    .then(d => {
+                        if (!d || !Array.isArray(d.results)) return null;   // 没答上:不记,下回再找
+                        const want = flat(q);
+                        const hit = d.results.find(r => r && r.poster_path && (r.media_type === 'tv' || r.media_type === 'movie') &&
+                            [r.name, r.title, r.original_name, r.original_title].some(t => t && flat(t) === want));
+                        const path = hit ? hit.poster_path : '';
+                        keep(name, path);
+                        return path;
+                    }).catch(() => null);
+            }
+            function pump() {
+                while (active < 3 && queue.length) {
+                    const job = queue.shift();
+                    active++;
+                    look(job.name).then(v => { pending.delete(job.name); job.resolve(v || ''); }).finally(() => { active--; pump(); });
+                }
+            }
+            return function (name) {
+                name = String(name || '').trim();
+                if (!name) return Promise.resolve('');
+                const hit = store()[name];
+                if (Array.isArray(hit) && Date.now() - (hit[1] || 0) < TTL) return Promise.resolve(hit[0] || '');
+                if (pending.has(name)) return pending.get(name);
+                const pr = new Promise(resolve => { queue.push({ name, resolve }); });
+                pending.set(name, pr);
+                pump();
+                return pr;
+            };
+        })();
+        // </dg-poster-tm-core>
         // 🖼️ 首页轮播大图按屏幕挑尺寸(原来一律 original:手机也要下 1~2MB,而它正是首屏最大内容 LCP 那张图):
         //   轮播高 70vh(手机 55vh)、background-size:cover → 铺开的宽 = max(屏宽, 轮播高 × 16/9),再乘像素比(最多按 2 算)。
         //   手机最多 w1280;平板 / 电脑 ≤1600 物理像素用 w1280,更大(2K 屏、高分屏笔记本)才用 original
@@ -18376,6 +18535,7 @@
                             ? config.cors_proxy_urls.map(u => String(u || '').trim().replace(/\/+$/, '')).filter(u => /^https?:\/\//i.test(u))
                             : (config.cors_proxy_url ? [String(config.cors_proxy_url).trim().replace(/\/+$/, '')] : []);
                         this.corsProxyUrls = _proxyList;
+                        DgImgVia.setProxy(_proxyList[0] || '');   // 🖼️ 资源站封面拉不到时经它再拉(见 DgImgVia)
                         if (_proxyList.length) {
                             this.corsProxyUrl = _proxyList[0];
                             console.log('[Config] CORS 代理已配置:', _proxyList[0] + (_proxyList.length > 1 ? ' (+' + (_proxyList.length - 1) + ' 备用)' : ''));
@@ -22689,15 +22849,24 @@
                         if (m.key === key) m.loading = false;
                     }
                 },
-                // 资源站的封面多是 http:https 页面里浏览器会自动升级,升级不了 → 占位图
-                calPic(it) { return it.pic ? String(it.pic).replace(/^http:\/\//i, 'https://') : this.getPosterUrl(''); },
-                calPicErr(e) {
-                    const img = e.target;
-                    if (!img || img.dataset.fb) return;
-                    img.dataset.fb = '1';
-                    img.src = this.getPosterUrl('');
+                // 资源站的封面多是 http:https 页面里浏览器会自动升级;拉不到先经代理再拉(DgImgVia),还不行 → posterRescue
+                calPic(it) { return it.pic ? DgImgVia.via(String(it.pic).replace(/^http:\/\//i, 'https://')) : this.getPosterUrl(''); },
+                // 🖼️ 模板里第三方图片(资源站封面 / 台标)的地址:这个图床在本机拉不到过 → 直接走 CORS 代理(见 DgImgVia)
+                imgVia(u) { return DgImgVia.via(u); },
+                // 🖼️ 继续观看 / 收藏 / 追剧日历的封面彻底拉不到(代理也试过了):先放灰色占位,再按片名找 TMDB 海报换上
+                //   (只认片名完全一样的;结果本机记 7 天,见 tmdbPosterByName)
+                posterRescue(e, name) {
+                    const img = e && e.target;
+                    if (!img) return;
+                    const key = String(name || '').trim();
+                    if (img.getAttribute('src') !== POSTER_PH) img.src = POSTER_PH;
                     img.classList.add('loaded');
                     if (img.parentElement) img.parentElement.classList.add('img-loaded');
+                    if (!key || !TMDB_API_KEY || img.__dgTm === key) return;
+                    img.__dgTm = key;
+                    tmdbPosterByName(key).then(p => {
+                        if (p && img.isConnected && img.__dgTm === key && img.getAttribute('src') === POSTER_PH) img.src = TMDB_IMG_URL + p;
+                    });
                 },
                 // 左上角标:资源站头一回更新 = 新上;TMDB 排期里的第 1 集 = 首播 / 新季
                 calBadge(it) { return it.isNew ? '新上' : (it.plan && it.tag) || ''; },
@@ -23305,7 +23474,7 @@
                     this._plSet(DgPl.removeList(this.plLists, id));
                     return true;
                 },
-                plCovers(l) { return DgPl.covers(l); },
+                plCovers(l) { return DgPl.covers(l).map(u => DgImgVia.via(u)); },
                 plItemSub(it) {
                     const ty = { movie: '电影', tv: '剧集', anime: '动漫', variety: '综艺', doc: '纪录片', short: '短剧' }[it && it.ty] || '';
                     return [it && it.y, ty].filter(Boolean).join(' · ');
@@ -24360,7 +24529,7 @@
 
                 finalPoster(item, isHot = false) {
                     const key = isHot ? item.vod_name : this.posterKey(item);
-                    return this.imageMap[key] || (isHot ? item.vod_pic : item.pic);
+                    return this.imageMap[key] || DgImgVia.via(isHot ? item.vod_pic : item.pic);
                 },
                 // 🧩 同名多部作品拆成多张卡时,海报/回退各自按"片名|作品签名"记,不互相覆盖;没拆的卡仍按片名(与旧行为一致)
                 posterKey(g) { return (g && g.name || '') + (g && g._workLabel && g._workSig ? '|' + g._workSig : ''); },
