@@ -48,11 +48,14 @@
 //      Font Awesome 换成只含用到图标的子集(fa-sub.css + fa-solid-sub.woff2,预缓存)。
 // v49: ad-clip-core v8(原生 HLS 剪后清单去掉假断点:probeTs 读音频 PTS + mergeCcs;计划缓存随版本作废)。
 // v50: 同地区视频测速 /api/seg-speed(拉 / 交)一律直达不缓存(每 10 分钟拉一次最新的,缓存会回放旧数字)。
-const CACHE_VERSION = 'v50';   // v50: /api/seg-speed 直达
+// v51: 跨域图片(策略1b:资源站封面 / 台标)8 秒还没回响应头就回 504 —— 国内连不上的图床 TCP 超时要等 20 秒以上,
+//      早点报错,页面的 error 钩子(DgImgVia / 电视版 TV.imgRetry)就早点换 CORS 代理再拉。
+const CACHE_VERSION = 'v51';   // v51: 跨域图片 8 秒没回响应头 → 504(页面换 CORS 代理再拉)
 const STATIC_CACHE = 'donggua-static-' + CACHE_VERSION;
 const IMAGE_CACHE = 'donggua-images-' + CACHE_VERSION;
 const LIVE_IMG_CACHE = 'donggua-live-img-' + CACHE_VERSION;   // 📺 直播台标(跨域，多域名)
 const MAX_LIVE_IMG = 600;
+const IMG_HEAD_MS = 8000;   // v51:跨域图片等响应头最多 8 秒(见 handleLiveImage)
 
 // 静态资源（应用核心文件）
 const STATIC_URLS = [
@@ -433,8 +436,11 @@ async function handleLiveImage(request) {
     const cache = await caches.open(LIVE_IMG_CACHE);
     const cached = await cache.match(request);
     if (cached) return cached;
+    // v51:8 秒还没回响应头就放弃(只管到响应头:拿到头就清掉计时,图片正文照常慢慢下)
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), IMG_HEAD_MS) : 0;
     try {
-        const response = await fetch(request);
+        const response = await fetch(request, ctl ? { signal: ctl.signal } : undefined);
         if (response && (response.status === 200 || response.type === 'opaque')) {
             try { cache.put(request, response.clone()); } catch (e) { }
             trimCache(cache, MAX_LIVE_IMG);
@@ -442,6 +448,8 @@ async function handleLiveImage(request) {
         return response;
     } catch (e) {
         return new Response('', { status: 504 });
+    } finally {
+        clearTimeout(timer);
     }
 }
 
