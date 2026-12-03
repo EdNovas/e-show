@@ -4,10 +4,26 @@ on:
   push:
     # Publish semver tags as releases.
     tags: [ 'v*.*.*' ]
+    # main 一更新就重建 latest(以前只有打 tag / 手动才构建,latest 曾落后 main 53 个提交)
+    branches: [ "main" ]
+    # 不进网站运行的改动不用重建(打 tag 时不看这个列表,照常构建)
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'android/**'
+      - 'scripts/**'
+      - 'promo/**'
+      - 'cloudflare-*.js'
+      - '.github/workflows/android-build.yml'
   pull_request:
     branches: [ "main" ]
   # 手动重建 latest:Node 基础镜像出安全补丁时不必等发版
   workflow_dispatch:
+
+# 连着推几次 main:只留最新一次的构建,旧的取消,免得旧镜像晚完成把 latest 盖回去(每个 tag 各跑各的)
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   GHCR_REGISTRY: ghcr.io
