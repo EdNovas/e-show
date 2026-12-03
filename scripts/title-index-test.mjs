@@ -155,5 +155,21 @@ console.log('8. 爬完的站不占名额(每轮 1 个站时,排在后面的站�
 }
 
 fs.rmSync(dir, { recursive: true, force: true });
+console.log('9. 不理会搜索词、搜什么都回最新一批的站(最大资源)→ 当成关了搜索,走索引');
+{
+    const D = { handle: (url) => { const p = new URL(url).searchParams, l = ['四年之后', '婚约过期', '执宰天下', '太古神尊', '不夜港', '盛唐无邪'].map((n, k) => ({ vod_id: k + 1, vod_name: n, type_name: '短剧' }));
+        return JSON.stringify({ code: 1, page: Number(p.get('pg') || 1), pagecount: 1, total: 126626, list: l }); } };
+    HOSTS['d.test'] = D; HOSTS['e.test'] = makeSite(['爱情公寓', '爱的迫降', '爱很美味', '相爱相亲', '恋爱先生', '爱乐之城'], { search: true });
+    const keep = SITES; SITES = [{ key: 'sd', name: '站D', api: 'https://d.test/api.php/provide/vod' }, { key: 'se', name: '站E', api: 'https://e.test/api.php/provide/vod' }];
+    const f9 = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "tidx9-")), 'ti9.db'); const t9 = createTitleIndex({ dbFile: f9, sites: () => SITES, httpGet, now, opts: OPTS });
+    await t9.tick(); await t9.tick();
+    ok(t9.useFor(SITES[0]), '站D 走索引'); eq(await t9.lookup('sd', '太古神尊', 20), ['4'], '站D 本地查得到');
+    ok(!t9.useFor(SITES[1]), '站E 搜索正常,不走索引');
+    // 以前按老判法记成 ok 的站:不用等 24 小时,下一轮就重新探
+    t9._db().prepare("UPDATE ti_state SET mode='ok', probe_note='search ok' WHERE site='sd'").run();
+    await t9.tick(); ok(t9.useFor(SITES[0]), '老判法的 ok 马上重新探');
+    t9.stop(); SITES = keep;
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

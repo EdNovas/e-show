@@ -48,6 +48,8 @@ try { kazumi = require('./lib/kazumi'); } catch (e) { console.warn('[Kazumi] 模
 // 🏷️ 资源站档案(clean/noburn/insert/unknown/ads 档位 + 分辨率 + 海外受限;前端显示 无广告/有插播/未评测/有水印):共享模块 lib/site-profiles(api/index.js 同一份)。
 //    只用于前端徽章与"同一可达档内"的选源偏好;加载失败/查询抛错只是不带徽章,绝不影响搜索与播放。
 let siteProfiles = null;
+let relevance = null;   // 🔎 搜索结果相关度(见 lib/search-relevance):资源站顺带返回的不相干片子不发给前端
+try { relevance = require('./lib/search-relevance'); } catch (e) { console.warn('[Relevance] 模块加载失败,搜索结果不过滤:', e.message); }
 try { siteProfiles = require('./lib/site-profiles'); } catch (e) { console.warn('[SiteProfiles] 模块加载失败,线路徽章已禁用:', e.message); }
 function profOf(site) {
     if (!siteProfiles) return undefined;   // undefined → JSON 里直接没有 site_profile 字段,前端回退 /api/sites 的 profiles 表
@@ -1704,6 +1706,14 @@ function sitesSafe() {
     try { return allSites(); } catch (e) { console.error('[Sites] 站点表读取失败:', e.message); return null; }
 }
 
+// 🔎 一个站搜一个词;带逗号的片名,有的站把逗号当「或者」→ 回来一整批都不相干的话,换成最长的一段再搜一次
+async function siteSearchSmart(site, kw, K, onMiss) {
+    const r = await siteSearchCached(site, kw, onMiss);
+    const frag = relevance && r.list.length >= 10 ? relevance.fragment(kw) : '';
+    if (!frag || relevance.levels(r.list, K).some((l) => l >= 2)) return r;
+    try { const r2 = await siteSearchCached(site, frag); return { ...r, list: r.list.concat(r2.list) }; } catch (e) { return r; }
+}
+
 // 🔎 搜索关键词归一化。回源词 searchKwUpstream 只做肯定无害的:去首尾空白、内部连续空白并成一个、最多 40 个字
 //    (资源站是 LIKE '%wd%' 子串匹配,截短只会多搜到、不会漏);全角→半角、大小写【不改】—— 全角「：」改成半角就搜不到片名里带全角冒号的片。
 //    缓存键 searchKwKey 在回源词上再做 NFKC(全角→半角等)+ ASCII 字母转小写:同一个词换个写法共用一条缓存
@@ -1720,6 +1730,7 @@ function searchKwKey(kw) {
 }
 // 搜索缓存里存完整字段(流式要的那一套);GET JSON 原样带出,POST 只挑简要字段
 function searchItemOf(item) {
+    const x = relevance ? relevance.extra(item) : null;   // 别名 / 演员 / 导演 / 拼音:只在服务器上判断相关度用,发出去前去掉(relevance.strip)
     return {
         vod_id: item.vod_id,
         vod_name: item.vod_name,
@@ -1729,7 +1740,8 @@ function searchItemOf(item) {
         type_name: item.type_name,
         vod_content: item.vod_content,
         vod_play_from: item.vod_play_from,
-        vod_play_url: item.vod_play_url
+        vod_play_url: item.vod_play_url,
+        ...(x && Object.keys(x).length ? { _x: x } : {})
     };
 }
 const SEARCH_OK_TTL = 3 * 3600, SEARCH_EMPTY_TTL = 30 * 60;      // 秒:有结果的存 3 小时,空结果 30 分钟
@@ -5177,6 +5189,7 @@ app.get('/api/search', async (req, res) => {
         const targetSites = siteKey ? sites.filter(s => s.key === siteKey) : sites;
 
         const allResults = [];
+        const relK = relevance ? relevance.keywords(keyword, smartSearch ? generateSearchKeywords(keyword, originalTitle) : originalTitle) : [];
         const searchPromises = targetSites.map(async (site) => {
             const site_profile = profOf(site);   // 🏷️ 发出时才附加:不进搜索缓存,改 db.json 覆盖/档案表立即生效
             if (kazumi && kazumi.isKzSite(site)) {   // 🎌 规则站:模块自带关键词策略与缓存
@@ -5188,7 +5201,7 @@ app.get('/api/search', async (req, res) => {
             }
             try {
                 // 与流式共用一份缓存(完整字段,含刷新线路要的 vod_year / type_name / vod_play_url)和同一次回源;关了搜索的站走本地片名索引
-                const { list } = await siteSearchCached(site, keyword);
+                const { list } = await siteSearchSmart(site, keyword, relK);
                 list.forEach(item => {
                     allResults.push({ ...item, site_key: site.key, site_name: site.name, site_profile });   // 缓存里的 list 保持不带档案
                 });
@@ -5197,7 +5210,9 @@ app.get('/api/search', async (req, res) => {
             }
         });
         await Promise.all(searchPromises);
-        return res.json({ list: allResults });
+        if (!relevance) return res.json({ list: allResults });
+        // 指定了一个站 = 按 vod_id 找这一部(refreshEpisodes),原样给;搜全部站的才去掉不相干的
+        return res.json({ list: siteKey ? allResults.map(relevance.strip) : relevance.filter(allResults, relK) });
     }
 
     // SSE 流式模式
@@ -5235,6 +5250,11 @@ app.get('/api/search', async (req, res) => {
         console.log(`[Smart Search] 生成关键词变体: ${searchKeywords.join(' | ')}`);
     }
 
+    // 不相干的结果拦下来(见 lib/search-relevance):对得上的马上发,像的 / 只有简介提到的等没有更好的才发
+    const relK = relevance ? relevance.keywords(keyword, originalTitle, searchKeywords) : [];
+    const sseSend = (items) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(items)}\n\n`); };
+    const gate = relevance ? relevance.createGate({ K: relK, send: sseSend }) : { push: (k, items) => sseSend(items), end() { } };
+
     // 用于跟踪已发送的结果，避免重复
     const sentVodIds = new Map(); // key: site_key_vod_id, value: true
 
@@ -5253,7 +5273,7 @@ app.get('/api/search', async (req, res) => {
                 sentVodIds.set(globalKey, true);
                 return true;
             });
-            if (items.length > 0) res.write(`data: ${JSON.stringify(items)}\n\n`);
+            if (items.length > 0) gate.push(site.key, items);
             return items;
         }
         // 对每个站点，尝试所有关键词变体
@@ -5263,7 +5283,7 @@ app.get('/api/search', async (req, res) => {
             const first = kw === searchKeywords[0];   // 只在第一个关键词时打印日志，避免日志刷屏
             try {
                 // 先读缓存,没有才回源(带代理回退;关了搜索的站走本地片名索引;同站同词并发合并;有结果 3 小时、空 30 分钟)
-                const { list, usedProxy } = await siteSearchCached(site, kw, first ? () => {
+                const { list, usedProxy } = await (first && relevance ? (s, k, m) => siteSearchSmart(s, k, relK, m) : siteSearchCached)(site, kw, first ? () => {
                     console.log(`[SSE Search] ${site.name} -> ${searchKeywords.length > 1 ? searchKeywords.join(' | ') : kw}`);
                 } : null);
 
@@ -5306,15 +5326,14 @@ app.get('/api/search', async (req, res) => {
             return false;
         });
 
-        if (newItems.length > 0) {
-            res.write(`data: ${JSON.stringify(newItems)}\n\n`);
-        }
+        if (newItems.length > 0) gate.push(site.key, newItems);
 
         return newItems;
     });
 
     // 等待所有搜索完成
     await Promise.all(searchPromises);
+    gate.end();
 
     // 发送完成事件
     res.write('event: done\ndata: {}\n\n');
