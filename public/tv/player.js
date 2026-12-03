@@ -1,7 +1,8 @@
 /* E视界 电视版 · 播放器(画面 + 按键;地址怎么来、去广告、出错换线在 TV.play,见 play.js)
  * 遥控器:
  *   OK 暂停 / 继续 · ←→ 快退 / 快进:连按或按住会累加,越久越快(10 秒 → 30 秒 → 60 秒),屏幕上先显示目标时间,松手 0.6 秒后才真跳
- *   ↓ 控制栏【上一集】【下一集】【选集】【线路】【倍速】【片头】,焦点在哪个就在下面显示它的内容 · 菜单键 直接到选集
+ *   ↓ 控制栏【上一集】【下一集】【选集】【线路】【倍速】【片头】,焦点在哪个就在下面显示它的内容;
+ *     在【选集】【线路】上按 OK、或在它们的内容里再按 ↓ = 铺满屏幕全部展开(ui.js epPanel / linePanel) · 菜单键 直接展开选集
  *   ↑ 看片名 / 进度 / 时间 · 频道键 / 上下一曲键 = 上 / 下一集
  *   返回:先取消快进预览 / 收起控制栏,再按退出播放(回到详情页)
  * params: { work, line(线路下标), ep(集下标), at(从第几秒开始) }
@@ -147,10 +148,12 @@
         function failBox(why) {
             var items = [];
             TV.each(work.lines, function (l, i) { if (i !== lineIdx) items.push({ label: '换线路:' + l.name, sub: [l.tag, l.res, hdLocked(l) ? '会员' : ''].filter(Boolean).join(' · '), line: i }); });
+            if (items.length > 6) { items.length = 6; items.unshift({ label: '展开全部 ' + work.lines.length + ' 条线路', all: true }); }
             items.unshift({ label: '重试这条线路', retry: true });
             items.push({ label: '退出播放', quit: true });
             TV.menu('播放失败' + (why ? ':' + why : ''), items, function (it) {
                 if (it.quit) TV.back();
+                else if (it.all) openLines(function () { if (!destroyed && halted) failBox(why); });
                 else if (it.retry) start((session && session.time && session.time()) || v.currentTime || params.at || 0);
                 else switchLine(it.line);
             }, { wide: true });
@@ -296,6 +299,30 @@
             onLine: function (l) { if (lineSpeedUpd) lineSpeedUpd(work.lines.indexOf(l)); }
         }) : null;
 
+        // ---------- 全部展开(铺满屏幕) ----------
+        function openEps() {
+            var list = eps(), l0 = line();
+            if (list.length < 2) return false;
+            TV.ui.epPanel({
+                eps: list, cur: epIdx, title: work.title,
+                onPick: function (i) {
+                    if (destroyed) return;
+                    var j = line() === l0 ? i : TV.api.matchEp(line(), list[i].name, -1);   // 展开着的时候自动换了线路:按集名认
+                    if (j < 0) { msg('「' + line().name + '」没有' + list[i].name); return; }
+                    if (j !== epIdx) gotoEp(j);
+                },
+                onClose: function () { if (!destroyed) showOsd(2500); }
+            });
+            return true;
+        }
+        function openLines(onCancel) {
+            TV.ui.linePanel({
+                lines: work.lines, cur: lineIdx,
+                onPick: function (i) { if (destroyed) return; if (i !== lineIdx) switchLine(i); else if (onCancel) onCancel(); },
+                onClose: function (picked) { if (destroyed) return; showOsd(2500); if (!picked && onCancel) TV.whenSettled(onCancel); }
+            });
+        }
+
         // ---------- 控制栏(底部):上面一排按钮,下面是焦点所在按钮的内容 ----------
         function openPanel(focusWhat) {
             if (panel) return;
@@ -308,8 +335,9 @@
             if (TV.noBackKey) acts.push(['quit', '退出播放']);   // 旧版 App 返回键用不了(见 core.js TV.noBackKey)
             var h ='<div class="pnl"><div class="pnl-tabs" data-fg="ptabs">';
             TV.each(acts, function (a) { h += '<div class="pnl-tab f" data-t="' + a[0] + '">' + a[1] + '</div>'; });
-            h += '</div><div class="pnl-body sx" data-fg="pbody"></div></div>';
-            var p = TV.el(h), body = TV.$('.pnl-body', p), shown = '';
+            h += '<span class="pnl-tip"></span></div><div class="pnl-body sx" data-fg="pbody"></div></div>';
+            var p = TV.el(h), body = TV.$('.pnl-body', p), tip = TV.$('.pnl-tip', p), shown = '';
+            function expand(t) { panel.close(); if (t === 'lines') openLines(); else openEps(); }
             function fill(t) {
                 if (t === 'prev' || t === 'next') t = hasEps ? 'eps' : 'speed';
                 if (t === shown) return;
@@ -329,6 +357,7 @@
                 }
                 else if (t === 'quit') b += '<div class="chip">按 OK 退出播放</div>';
                 body.innerHTML = b;
+                tip.textContent = t === 'eps' ? '再按 ↓ 展开全部 ' + eps().length + ' 集' : t === 'lines' ? '再按 ↓ 展开全部 ' + work.lines.length + ' 条线路' : '';
                 body.scrollLeft = 0;
                 var on0 = TV.$('.chip.on', body);
                 if (on0) TV.reveal(on0);
@@ -350,11 +379,14 @@
             if (focusWhat === 'eps' && hasEps) { var c = TV.$('.chip.on', body) || TV.$('.chip', body); TV.focus(c || first); }
             else TV.focus(first);
             TV.on(p, 'tvfocus', function (e) { var t = e.target.getAttribute('data-t'); if (t) fill(t); });
+            // 选集 / 线路那一条里再按 ↓(下面没有东西了)= 全部展开
+            TV.on(p, 'tvedge', function (e) { if (e.detail && e.detail.dir === 'down' && body.contains(e.target) && (shown === 'eps' || shown === 'lines')) expand(shown); });
             TV.on(p, 'tvok', function (e) {
                 var x = e.target, t = x.getAttribute('data-t');
                 if (t === 'prev') { panel.close(); prevEp(); return; }
                 if (t === 'next') { panel.close(); nextEp(); return; }
                 if (t === 'quit') { quitting = true; panel.close(); TV.back(); return; }   // 关控制栏 + 退出播放:两次后退排队(TV.back);quitting 让 onBack 别只收起控制栏
+                if (t === 'eps' || t === 'lines') { expand(t); return; }
                 if (t === 'speed' && isGuest()) { askRateLogin(); return; }
                 if (t) { var f = TV.$('.chip.on', body) || TV.$('.chip', body); if (f) TV.focus(f); return; }
                 if (x.hasAttribute('data-ep')) { var ei = +x.getAttribute('data-ep'); panel.close(); if (ei !== epIdx) gotoEp(ei); return; }
@@ -410,7 +442,7 @@
                     return true;
                 }
                 if (n === 'down') { if (seekTarget >= 0) commitSeek(); openPanel(); return true; }
-                if (n === 'menu') { openPanel('eps'); return true; }
+                if (n === 'menu') { if (!openEps()) openPanel(); return true; }
                 if (n === 'up') { showOsd(5000); return true; }
                 if (n === 'next' || n === 'chdown') { nextEp(); return true; }
                 if (n === 'prev' || n === 'chup') { prevEp(); return true; }

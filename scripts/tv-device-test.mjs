@@ -241,10 +241,10 @@ async function main() {
         const on = await waitFor(`var p=TV.$('.lyr.lp'),f=TV.focused();if(!p||!f||!p.contains(f))return null;var o=TV.$('.lp-i.on',p);return {on:o?+o.getAttribute('data-l'):-1,rows:TV.$$('.lp-i',p).length}`, 4000, '线路面板');
         const pick = await waitFor(`var p=TV.$('.lyr.lp');if(!p)return null;var w=TV.current().params.work,o=TV.$('.lp-i.on',p),on=o?+o.getAttribute('data-l'):-1,T=-1,sc=1e9;for(var i=0;i<w.lines.length;i++){var l=w.lines[i];if(i===on||l.kz||l.test==='kz'||!l.test||l.srvOnly||!(l.latency<9000)||TV.api.hdLocked(l))continue;var s=(l.test==='direct'?0:5000)+l.latency;if(s<sc){sc=s;T=i;}}return T>=0&&{T:T,name:w.lines[T].name,ms:w.lines[T].latency}`, 45000, '一条测过速、能用的别的线路').catch(() => null);
         if (!pick) { await key('back'); return '别的线路都没测出来能用,跳过'; }
-        for (let i = 0; i < 3; i++) {   // 面板每 1.5 秒重画一次,走完再核对
-            const cur = +(await js(`var f=TV.focused();return f&&f.getAttribute('data-l')`));
-            if (cur === pick.T) break;
-            await key(pick.T > cur ? 'down' : 'up', Math.abs(pick.T - cur));
+        for (let i = 0; i < 40; i++) {   // 面板 4 条一行:按格子在屏幕上的位置一步步走(每 1.5 秒重画一次,每步现看)
+            const dir = await js(`var f=TV.focused(),t=TV.$('.lyr.lp .lp-i[data-l="${pick.T}"]');if(!f||!t||f===t)return '';var a=f.getBoundingClientRect(),b=t.getBoundingClientRect();return b.top>a.bottom-4?'down':b.bottom<a.top+4?'up':b.left>a.left?'right':'left'`);
+            if (!dir) break;
+            await key(dir);
         }
         const at = await js(`var f=TV.focused();return f&&f.getAttribute('data-l')`);
         if (+at !== pick.T) throw new Error('方向键没走到第 ' + (pick.T + 1) + ' 条(停在 ' + at + ')');
@@ -311,7 +311,7 @@ async function main() {
         });
     }
 
-    // ---- 播放器里换线路:↓ → 「线路」标签 → OK 进到当前线路 → 走到别的线路 → OK;要同一集、接着刚才的位置、倍速不丢 ----
+    // ---- 播放器里换线路:↓ → 「线路」标签 → ↓ 进到当前线路 → 走到别的线路 → OK;要同一集、接着刚才的位置、倍速不丢 ----
     if (N_LINES >= 2) await step('控制栏:换线路(同一集、接着播)', async () => {
         await waitFor(`return !TV.$('.lyr.pnl')&&!TV.$('.lyr.mnu')`, 5000, '前一个弹层收掉');
         await key('down');
@@ -321,7 +321,7 @@ async function main() {
         if (off.b !== off.a) await key(off.b > off.a ? 'right' : 'left', Math.abs(off.b - off.a));
         const pick = await js(`var st=TV.play.status(),w=TV.current().params.work,nm=w.lines[st.line].eps[st.ep].name,K=-1,sc=1e9;for(var i=0;i<w.lines.length;i++){var l=w.lines[i];if(i===st.line||l.kz||l.test==='kz'||!l.test||l.srvOnly||!(l.latency<9000)||TV.api.hdLocked(l)||TV.api.hasEp(l,nm)===false)continue;var s=(l.test==='direct'?0:5000)+l.latency;if(s<sc){sc=s;K=i;}}return {K:K,cur:st.line,name:K>=0?w.lines[K].name:''}`);
         if (!pick || pick.K < 0) { await key('back'); return '没有别的能用、也有这一集的线路,跳过'; }
-        await key('ok');   // 标签上 OK = 进到当前线路那个按钮
+        await key('down');   // 标签上 ↓ = 进到当前线路那个按钮(OK 是铺满屏幕展开)
         let cur = +(await js(`var f=TV.focused();return f&&f.getAttribute('data-line')`));
         if (cur !== pick.K) await key(pick.K > cur ? 'right' : 'left', Math.abs(pick.K - cur));
         cur = +(await js(`var f=TV.focused();return f&&f.getAttribute('data-line')`));
