@@ -932,7 +932,7 @@ await (async () => {
             ok(lines[1].segNa === true && lines[1].segKBps == null && !lines[1].slow && !JSON.parse(e.store.donggua_seg_speed || '{}').b, '电视:清单打不开 → 标「视频测不通」,不写缓存、不标慢');
             e.P.applySeg(lines[1], null);
             ok(lines[1].segNa === false, '电视:重新套测速结果时清掉「测不通」');
-            const PLY = fs.readFileSync(path.join(ROOT, 'public/tv/player.js'), 'utf8'), DET = fs.readFileSync(path.join(ROOT, 'public/tv/detail.js'), 'utf8'), CSS = fs.readFileSync(path.join(ROOT, 'public/tv/tv.css'), 'utf8');
+            const PLY = fs.readFileSync(path.join(ROOT, 'public/tv/player.js'), 'utf8'), DET = fs.readFileSync(path.join(ROOT, 'public/tv/ui.js'), 'utf8'), CSS = fs.readFileSync(path.join(ROOT, 'public/tv/tv.css'), 'utf8');
             ok(/l\.segNa \? '<small class="spd-na">视频测不通<\/small>'/.test(PLY) && /l\.segNa \? ' · <b class="spd-na">视频测不通<\/b>'/.test(DET) && /\.chip small\.spd-na \{ color: #9a9aa3;/.test(CSS), '电视:播放器线路页和详情页都显示灰字「视频测不通」');
         }
     }
@@ -1184,7 +1184,7 @@ await (async () => {
         querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
         closest(sel) { for (let x = this; x; x = x.parentNode) if (x.tagName !== '#text' && matches(x, sel)) return x; return null; }
     }
-    const DET_JS = fs.readFileSync(path.join(ROOT, 'public/tv/detail.js'), 'utf8');
+    const DET_JS = fs.readFileSync(path.join(ROOT, 'public/tv/detail.js'), 'utf8'), UI_JS = fs.readFileSync(path.join(ROOT, 'public/tv/ui.js'), 'utf8');
     const mkEps = (n, pre) => (pre || []).concat(Array.from({ length: n }, (_, i) => '第' + (i + 1) + '集')).map(name => ({ name, url: 'u' }));
     // lines:[{ name, eps, defer }];defer = 这条线路的集数要现拉(收藏 / 历史快照没带 vod_play_url),测试里 D.res(i) 才回来
     const openDetail = (o) => {
@@ -1209,8 +1209,8 @@ await (async () => {
             current: () => D.stack[D.stack.length - 1],
             go(name, params) { D.goes.push({ name, line: params.line, ep: params.ep }); D.stack.push({ name }); },
             toast(m) { D.toasts.push(m); },
-            layer(el, opt) { body.appendChild(el); return { close() { body.removeChild(el); if (opt && opt.onClose) opt.onClose(); } }; },
-            ui: { loading: t => '<div class="ld">' + TV.esc(t || '') + '</div>' },
+            whenSettled(f) { f(); },
+            layer(el, opt) { body.appendChild(el); if (opt && opt.onOpen) opt.onOpen(); return { close() { body.removeChild(el); if (opt && opt.onClose) opt.onClose(); } }; },
             api: {
                 lastWatch: () => null, isFav: () => false, orderLines() { }, getResume: () => 0,
                 matchEp: (line, name, fb) => { const i = (line.eps || []).findIndex(e => e.name === name); return i >= 0 ? i : fb; },
@@ -1221,7 +1221,7 @@ await (async () => {
             }
         };
         const later = (f, ms, every) => { const id = ++D.seq; D.timers.set(id, { f, at: D.clock + (+ms || 0), every }); return id; };
-        vm.runInNewContext(DET_JS, { window: { TV }, setTimeout: (f, ms) => later(f, ms, 0), setInterval: (f, ms) => later(f, ms, ms), clearTimeout: id => D.timers.delete(id), clearInterval: id => D.timers.delete(id) }, { filename: 'detail.js' });
+        vm.runInNewContext(UI_JS + '\n' + DET_JS, { window: { TV }, setTimeout: (f, ms) => later(f, ms, 0), setInterval: (f, ms) => later(f, ms, ms), clearTimeout: id => D.timers.delete(id), clearInterval: id => D.timers.delete(id) }, { filename: 'detail.js' });
         const scr = D.factory(Object.assign({ work }, o.params || {}), {});
         body.appendChild(scr.el);
         if (!TV.focused()) TV.focusFirst(scr.el);
