@@ -567,7 +567,7 @@ console.log('[10] splitSameNameWorks');
 
     // 调用方确实用上了(卡片 key 带 _work、历史补齐按 _work 对、刷新线路也拆)
     ok(html.indexOf(":key=\"group.name + '|' + (group._work || '')\"") > 0, '卡片 key 含 _work(同名两张卡不撞 key)');
-    ok(html.indexOf("const fresh = this.groupedList.find(g => g.name === name && (cs ? hasCur(g) : (!groupData._workSig || (g._workSig || '') === groupData._workSig)));") > 0, '历史补齐线路:有正在播放的线路就只认"含它的那张卡"(签名会随后续结果变)');
+    ok(html.indexOf("const fresh = this.groupedList.find(g => (g.name === name || (cs && DgTitle.same(g.name, name))) && (cs ? hasCur(g) : (!groupData._workSig || (g._workSig || '') === groupData._workSig)));") > 0, '历史补齐线路:有正在播放的线路就只认"含它的那张卡"(签名会随后续结果变)');
     ok(/const w = works\.find\(hasCur\) \|\| works\.find\(hadCur\) \|\|/.test(html), '刷新线路:当前线路被同片源去重掉了也认得出是哪一部(hadCur)');
     ok(/tryOpenDeepLink\(false, true\)/.test(html) && /!isFinal && !grace\) return;/.test(html), '深链 12s 兜底不被 &w= 挡住');
     ok(/const w = works\.find\(hasCur\) \|\|/.test(html), '刷新线路先按"含正在播放那条线路"认作品(名次会变,不按 _work)');
@@ -673,8 +673,9 @@ console.log('[11] 补齐线路 _srcFill(别的词顺带搜出来的卡 / 没搜�
         send(items) { if (this.onmessage) this.onmessage({ data: JSON.stringify(items) }); }
         done() { (this.ls.done || []).forEach(f => f({})); }
     }
-    const env = new Function('splitSameNameWorks', 'EventSource', 'console', 'setTimeout',
-        'let _navSeq = 1; const o = { _srcFill(' + fill.params + ') ' + fill.body + ' }; return { o, setNav(v) { _navSeq = v; } };')(split, FakeES, { log() { } }, () => 0);
+    const DgTitle = new Function(/\/\/ <dg-title-core>\n([\s\S]*?)\/\/ <\/dg-title-core>/.exec(html.replace(/\r/g, ''))[1] + '\nreturn DgTitle;')();
+    const env = new Function('DgTitle', 'splitSameNameWorks', 'EventSource', 'console', 'setTimeout',
+        'let _navSeq = 1; const o = { _srcFill(' + fill.params + ') ' + fill.body + ' }; return { o, setNav(v) { _navSeq = v; } };')(DgTitle, split, FakeES, { log() { } }, () => 0);
     const eps = (k, n) => Array.from({ length: n }, (_, i) => '第' + (i + 1) + '集$https://' + k + '.example/' + (i + 1) + '.m3u8').join('#');
     const it = (k, vid, o) => Object.assign({ site_key: k, site_name: k.toUpperCase(), vod_id: vid, vod_name: '大秦赋', vod_year: '2020', type_name: '国产剧', vod_play_url: eps(k, 78) }, o || {});
     const mkApp = (srcs) => {
