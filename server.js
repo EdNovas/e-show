@@ -3775,6 +3775,39 @@ app.get('/api/tmdb-proxy', async (req, res) => {
     }
 });
 
+// 🎯 播放页「相关推荐」(见 lib/related):豆瓣「喜欢这部的人也喜欢」→ 片库里有的才给 → 配 TMDB 海报;豆瓣没有 / 拉不到就用 TMDB 推荐。
+//    GET /api/related?name=&year=&kind=(movie|tv|anime|variety)&src=站:编号,站:编号(正在看的线路,拿豆瓣编号用,可空) → { from, items, pending? };
+//    pending = 豆瓣还在排队(限速,见 lib/related),先给 TMDB 的,前端过一会儿再问一次。RELATED_DISABLE=1 关
+let related = null;
+if (!envFlag('RELATED_DISABLE')) {
+    try {
+        related = require('./lib/related').createRelated({
+            httpGet: (url, o) => axios.get(url, { headers: o.headers, timeout: o.timeout, maxRedirects: 0, maxContentLength: 2 * 1024 * 1024 }),
+            tmdbGet: process.env.TMDB_API_KEY ? tmdbGetServer : null,
+            cacheGet: (k) => cacheManager.get('detail', k),
+            cacheSet: (k, v, ttl) => cacheManager.set('detail', k, v, ttl),
+            titleNames: titleIndex ? (b) => titleIndex.names(b, 30) : null,
+            detailOf: async (siteKey, id) => {
+                const site = (sitesSafe() || []).find((s) => s.key === siteKey);
+                if (!site || !detailIdOk(id) || (kazumi && kazumi.isKzSite(site))) return null;
+                return cacheManager.get('detail', `${site.key}_detail_${id}`) || siteDetailFetch(site, id);
+            },
+            log: (...a) => console.log('[Related]', ...a)
+        });
+    } catch (e) { console.warn('[Related] 模块加载失败,播放页没有相关推荐:', e.message); }
+}
+const relatedLimiter = rateLimit({ windowMs: 60 * 1000, max: 40, legacyHeaders: false, keyGenerator: ipKey, handler: rateLimitedNoStore({ from: '', items: [] }) });
+app.get('/api/related', relatedLimiter, async (req, res) => {
+    const name = typeof req.query.name === 'string' ? req.query.name : '';
+    let out = { from: '', items: [] };
+    const srcs = String(req.query.src || '').slice(0, 300).split(',').map((s) => s.split(':')).filter((a) => a.length === 2 && a[0] && a[1]).slice(0, 3);
+    if (related && name.trim()) {
+        try { out = await related.find({ name, year: String(req.query.year || ''), kind: String(req.query.kind || ''), srcs }); } catch (e) { console.warn('[Related]', e.message); }
+    }
+    res.set('Cache-Control', out.from === 'douban' ? 'public, max-age=21600' : 'no-store');
+    res.json(out);
+});
+
 // 注：M3U8 广告过滤已移至 Cloudflare Worker (cloudflare-cors-proxy.js)
 // 客户端通过 CORS_PROXY_URL 路由 M3U8 请求到 CF Worker 进行广告过滤
 

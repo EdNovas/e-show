@@ -28,9 +28,10 @@
             '    </div>' +
             '  </div>' +
             '  <div class="dt-eps"></div>' +
+            '  <div class="dt-rel"></div>' +
             '</div></div>');
         var titleEl = TV.$('.dt-title', el), metaEl = TV.$('.dt-meta', el), descEl = TV.$('.dt-desc', el);
-        var btnsEl = TV.$('.dt-btns', el), stateEl = TV.$('.dt-state', el), epsEl = TV.$('.dt-eps', el);
+        var btnsEl = TV.$('.dt-btns', el), stateEl = TV.$('.dt-state', el), epsEl = TV.$('.dt-eps', el), relEl = TV.$('.dt-rel', el);
         var posterImg = TV.$('.dt-poster img', el), posterPh = TV.$('.dt-poster .ph', el), bgEl = TV.$('.dt-bg', el);
 
         var work = null, lineIdx = 0, epIdx = 0, eps = [], tester = null, dead = false, lineChosenByUser = false;
@@ -320,6 +321,7 @@
             stateEl.innerHTML = '';
             paintBtns();
             paintEps();
+            loadRelated();
             if (!TV.focused() || !el.contains(TV.focused())) TV.focusFirst(btnsEl);
             // 测速(和网页版共用测速缓存);没用过的片子测完换到最好的线路
             var picked = fromHistory;
@@ -349,6 +351,15 @@
                     setTimeout(waitPick, 200);
                 })();
             }
+        }
+        // ---------- 相关推荐(服务器 /api/related):选集下面一排,点了打开那一部;返回键回到这一部 ----------
+        function loadRelated() {
+            if (!TV.api.related) return;
+            TV.api.related(work).then(function (list) {
+                if (dead || !list.length) return;
+                relEl.innerHTML = '';
+                relEl.appendChild(TV.ui.row('相关推荐', list, function (it) { TV.openItem(it); }, { id: 'rel' }));
+            }, function () { });
         }
         // 访客记录(站长后台「访客」):没登录的人点开了哪部片(找不到片源的也算点开过;同名只记第一次,见 lib/visitor-log/client.js)
         function visitOpen(t) { if (window.dgVisit && t) { try { window.dgVisit.open(t); } catch (e) { } } }
@@ -423,7 +434,7 @@
             },
             onBack: function () {
                 var f = TV.focused();
-                if (f && epsEl.contains(f)) { var b = TV.$('[data-act="play"]', btnsEl); if (b) { TV.focus(b); var w = TV.$('.dt-wrap', el); if (w) w.scrollTop = 0; return true; } }
+                if (f && (epsEl.contains(f) || relEl.contains(f))) { var b = TV.$('[data-act="play"]', btnsEl); if (b) { TV.focus(b); var w = TV.$('.dt-wrap', el); if (w) w.scrollTop = 0; return true; } }
                 return false;
             },
             onShow: function (back) {

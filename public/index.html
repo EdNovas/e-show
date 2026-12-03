@@ -11141,6 +11141,10 @@ try {
                         </template>
                     </div>
 
+                    <!-- 🎯 相关推荐(服务器 /api/related):类似的片,点了直接开播。预览框架 / 分享试看 / 离线缓存 / 深链还没落地时不显示 -->
+                    <dg-related v-if="currentGroup && currentGroup.name && showDetail && !deepLinkLoading && !previewLocked && !trial.on && !currentGroup._offlineCtx"
+                        :title="currentGroup.name"></dg-related>
+
                     <!-- 💬 评论 + 用户弹幕(服务器有 sqlite 才有;未登录预览框架里不显示) -->
                     <dg-comments v-if="commentsEnabled && !previewLocked && currentGroup && currentGroup.name"
                         :title="currentGroup.name" :work="ucWorkSig()" :token="syncToken" :ep-name="ucCurEpName()"
@@ -11287,6 +11291,32 @@ try {
         html[data-style="mono"] .ucm-av { filter: grayscale(1); }
         html[data-style="neon"] .ucm-tabs button.on::after { box-shadow: 0 0 8px rgba(var(--accent-rgb), .8); }
         html[data-style="film"] .ucm-dm-t { font-family: var(--font-type); }
+        /* 🎯 相关推荐:电脑 / 平板自动排成几列,手机横着滑 */
+        .rel-sec { margin-top: 30px; }
+        .rel-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(124px * var(--ui-scale, 1)), 1fr)); gap: 18px 14px; }
+        .rel-card { min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+        .rel-ph { position: relative; display: block; aspect-ratio: 2 / 3; overflow: hidden; border-radius: calc(8px * var(--radius-k)); background: var(--surface-2); }
+        .rel-ph img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+        .rel-no { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 10px; text-align: center; font-size: 14px; color: var(--text-7); }
+        .rel-score { position: absolute; right: 6px; top: 6px; padding: 1px 6px; border-radius: calc(5px * var(--radius-k)); background: rgba(0, 0, 0, .72); color: #ffd36b; font-size: 12px; font-weight: 700; }
+        .rel-name { display: block; margin-top: 7px; font-size: 13.5px; line-height: 1.35; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .rel-sub { display: block; margin-top: 2px; font-size: 12px; color: var(--text-8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .rel-card:focus-visible .rel-ph, body.tv-mode .rel-card:focus .rel-ph { box-shadow: 0 0 0 3px var(--accent); }
+        @media (hover: hover) {
+            .rel-card:hover .rel-ph { box-shadow: 0 0 0 2px var(--accent); }
+            .rel-card:hover .rel-name { color: var(--accent-text); }
+        }
+        @media (max-width: 760px) {
+            .rel-list { display: flex; overflow-x: auto; gap: 10px; margin: 0 -14px; padding: 2px 14px 6px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+            .rel-list::-webkit-scrollbar { display: none; }
+            .rel-card { flex: 0 0 calc(108px * var(--ui-scale, 1)); }
+        }
+        html[data-style="mono"] .rel-ph { border: 1px solid var(--text-1); }
+        html[data-style="neon"] .rel-sec { padding-top: 18px; border-top: 1px dashed rgba(var(--neon-cyan-rgb), 0.22); }
+        html[data-style="film"] .rel-ph { border: 4px solid var(--print); border-bottom-width: 12px; }
+        html[data-style="magazine"] .rel-sec { margin-top: 40px; }
+        html[data-style="magazine"] .controls-area > .rel-sec > .panel-title::before { content: counter(magsec, decimal-leading-zero) " — 延伸阅读 · MORE LIKE THIS"; }
+        html[data-style="magazine"] .rel-name { font-family: var(--mag-serif); font-weight: 700; }
     </style>
     <script type="text/x-template" id="tpl-dg-comments">
         <section class="ucm" aria-label="评论">
@@ -11372,6 +11402,22 @@ try {
                 <button v-if="dm.page < dm.pages" type="button" class="ucm-more" :disabled="dm.loading" @click="loadDm(dm.page + 1)">{{ dm.loading ? '加载中…' : '更多弹幕' }}</button>
             </template>
         </section>
+    </script>
+    <script type="text/x-template" id="tpl-dg-related">
+        <div class="rel-sec" v-if="items.length">
+            <div class="panel-title">相关推荐</div>
+            <div class="rel-list">
+                <button type="button" class="rel-card" v-for="it in items" :key="it.name + it.year" tabindex="98" :title="it.name" @click="open(it)">
+                    <span class="rel-ph">
+                        <img v-if="it.poster" :src="pic(it)" alt="" loading="lazy" decoding="async">
+                        <span v-else class="rel-no">{{ it.name }}</span>
+                        <span v-if="it.score" class="rel-score" title="豆瓣评分">{{ it.score.toFixed(1) }}</span>
+                    </span>
+                    <span class="rel-name">{{ it.name }}</span>
+                    <span class="rel-sub">{{ sub(it) }}</span>
+                </button>
+            </div>
+        </div>
     </script>
     <!-- Vue(同步脚本,不加 defer):不放页头,免得挡住加载页的首次绘制。要在下面几段组件 / 主脚本之前跑,
          又要比页头里那些 defer 库先跑(defer 的等整页解析完才执行),所以放在这里 -->
@@ -11526,6 +11572,53 @@ try {
                     for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
                     return 'hsl(' + h + ', 45%, 38%)';
                 }
+            }
+        };
+        // 🎯 播放页「相关推荐」:打开一部片 1.2 秒后问一次 /api/related(等线路先到,带上年份和类型好分清同名的);短剧不问(豆瓣上基本没有)
+        //   豆瓣那边要排队的(pending)先显示 TMDB 的,45 秒后再问一次,这一块不在屏幕上就换成豆瓣的(正看着就不动)
+        window.DgRelated = {
+            template: '#tpl-dg-related',
+            props: { title: String },
+            data() { return { items: [] }; },
+            beforeCreate() { this.seq = 0; },   // 要在 title 的 immediate watch 之前
+            watch: { title: { immediate: true, handler() { this.start(); } } },
+            beforeUnmount() { this.seq++; clearTimeout(this._t); },
+            methods: {
+                start() {
+                    clearTimeout(this._t);
+                    this.items = [];
+                    const my = ++this.seq;
+                    this._t = setTimeout(() => this.load(my, false), 1200);
+                },
+                // 正在看的线路(最多 3 条):服务器从资源站详情里拿豆瓣编号,不用按片名去猜
+                srcs() {
+                    const r = this.$root, out = [], seen = {};
+                    [r.currentSource].concat((r.currentGroup && r.currentGroup.sources) || []).forEach(s => {
+                        const k = s && s.site_key, id = s && s.vod_id;
+                        if (out.length >= 3 || !k || !id || !/^[\w-]+$/.test(k) || !/^[\w-]+$/.test(String(id)) || seen[k] || seen['#' + id] || r._isKzSource(s)) return;
+                        seen[k] = seen['#' + id] = 1;
+                        out.push(k + ':' + id);
+                    });
+                    return out.join(',');
+                },
+                async load(my, again) {
+                    try {
+                        const h = this.$root._danmakuHints(), kind = (/\|k:([a-z]+)/.exec(h) || [])[1] || '', year = (/\|y:(\d{4})/.exec(h) || [])[1] || '';
+                        if (kind === 'short') return;
+                        const r = await fetch('/api/related?name=' + encodeURIComponent(this.title) + '&year=' + year + '&kind=' + (kind === 'amovie' ? 'movie' : kind) + '&src=' + encodeURIComponent(this.srcs()));
+                        const d = r.ok ? await r.json() : null;
+                        if (my !== this.seq || !d || !Array.isArray(d.items)) return;
+                        if (d.pending && !again) this._t = setTimeout(() => this.load(my, true), 45000);
+                        if (again) {
+                            const b = this.items.length && this.$el && this.$el.getBoundingClientRect ? this.$el.getBoundingClientRect() : null;
+                            if (d.from !== 'douban' || (b && b.top < window.innerHeight && b.bottom > 0)) return;
+                        }
+                        this.items = d.items.filter(x => x && x.name).slice(0, 18).map(x => Object.freeze(x));
+                    } catch (e) { }
+                },
+                pic(it) { return this.$root.rowPosterUrl(it.poster); },
+                sub(it) { return [it.year || '', it.sub || ''].filter(Boolean).join(' · '); },
+                open(it) { this.$root.openRelated(it); }
             }
         };
     </script>
@@ -25459,6 +25552,18 @@ try {
                     if (h) { this.playFromHistory(h); return; }
                     this._openWorkByName(name, { w: d.workSig || '', pic: d.poster || '' });
                 },
+                // 🎯 点了播放页的「相关推荐」:先照「关播放页」收掉现在这部(进度存好、播放器停下),再打开那一部(看过的接着上次看)
+                openRelated(it) {
+                    const name = (it && (it.q || it.name)) || '';
+                    if (!name) return;
+                    this._relJump = true;   // 这一下关播放页不是回首页:别在这时候为新版本刷新页面
+                    try { this.closeDetail(); } finally { this._relJump = false; }
+                    if (this.showDetail) return;   // 截帧分享弹窗开着:closeDetail 只关了弹窗
+                    try { const o = document.querySelector('.detail-overlay'); if (o) o.scrollTop = 0; } catch (e) { }
+                    const h = (this.watchHistory || []).find(x => x && x.name === name);
+                    if (h) { this.playFromHistory(h); return; }
+                    this._openWorkByName(name, { pic: it.poster ? this.getPosterUrl(it.poster) : '' });
+                },
                 // 起播/换集:这部是收藏且亮着红点 → seen 清红点
                 _favOnPlay() {
                     try {
@@ -27300,7 +27405,7 @@ try {
                 //   先去掉地址栏里的深链(goHome 不清它),否则刷新又把刚关掉的剧打开
                 _swReloadIfPending() {
                     try {
-                        if (!window._dgSwReloadPending || this.showDetail || document.visibilityState !== 'visible') return false;
+                        if (!window._dgSwReloadPending || this._relJump || this.showDetail || document.visibilityState !== 'visible') return false;
                         window._dgSwReloadPending = false;
                         try { if (/[?&](play|live)=/.test(location.search)) history.replaceState(history.state, '', location.pathname); } catch (e) { }
                         console.log('[SW] 新版本已就绪,已回到首页 → 刷新');
@@ -33834,7 +33939,7 @@ try {
                     }
                 }
             }
-        }).component('dg-comments', window.DgComments).component('dg-shorts', window.DgShorts).component('dg-shorts-lib', window.DgShortsLib).component('dg-hero-dots', DgHeroDots).mount('#app');   // 💬 评论区组件(定义在 #app 后面那段 <script>);🎠 轮播指示条组件在 createApp 前面
+        }).component('dg-comments', window.DgComments).component('dg-related', window.DgRelated).component('dg-shorts', window.DgShorts).component('dg-shorts-lib', window.DgShortsLib).component('dg-hero-dots', DgHeroDots).mount('#app');   // 💬 评论区组件(定义在 #app 后面那段 <script>);🎠 轮播指示条组件在 createApp 前面
     </script>
 
     <!-- Register Service Worker with Auto-Update -->

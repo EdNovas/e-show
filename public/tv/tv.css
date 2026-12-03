@@ -244,6 +244,9 @@ img { border: 0; }
 .dt-state .loading { padding: 1rem 0; text-align: left; }
 .dt-warn { font-size: 1.6rem; color: #fdba74; }
 .dt-eps { padding: 2.8rem 5rem 0; }
+.dt-rel { padding-top: 2.8rem; }
+.dt-rel .row-t { margin-left: 5rem; margin-right: 5rem; }
+.dt-rel .row-s { padding-left: 5rem; padding-right: 5rem; }
 .dt-eps-t { font-size: 1.9rem; font-weight: 700; margin-bottom: 1.2rem; }
 .dt-eps-t .dim { font-size: 1.3rem; font-weight: 400; margin-left: 1rem; }
 .dt-eps .chips { padding: 0 0 .6rem; }
