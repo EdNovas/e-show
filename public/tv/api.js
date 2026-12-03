@@ -703,13 +703,59 @@
         return catRows(cat).map(function (r) { return { k: r.k, label: r.label, opts: r.opts.map(function (x) { return { v: x.v, t: x.t }; }) }; });
     };
 
+    // ---------- 豆瓣评分(和网页版同一个接口,服务器从资源站攒的,不问豆瓣) ----------
+    var dbsMem = {}, dbsWait = [], dbsTimer = null, dbsOff = false;
+    function dbsKey(c) { return c.title + '|' + c.year + '|' + (c.media === 'movie' ? 'movie' : 'tv'); }
+    function dbsBadge(s) { return s > 0 ? '豆 ' + Number(s).toFixed(1) : ''; }
+    // 一批卡片(kind: 'tmdb')→ 有分的改 badge 并回调 cb(第几张, 文字, 卡片);攒 0.4 秒一起问
+    api.scoreCards = function (items, cb) {
+        TV.each(items, function (c, i) {
+            if (!c || c.kind !== 'tmdb' || !c.title) return;
+            var k = dbsKey(c);
+            var m = dbsMem[k];
+            if (m && m.s > 0) {   // 问过了;这张卡可能是问到之前建的
+                if (c.badge !== dbsBadge(m.s)) { c.badge = dbsBadge(m.s); try { cb(i, c.badge, c); } catch (e) { } }
+                return;
+            }
+            if (dbsOff || (m && m.t > now())) return;
+            dbsWait.push({ k: k, c: c, i: i, cb: cb });
+        });
+        if (dbsWait.length && !dbsTimer) dbsTimer = setTimeout(dbsFlush, 400);
+    };
+    function dbsFlush() {
+        dbsTimer = null;
+        var q = dbsWait.splice(0, 120);
+        if (dbsWait.length) dbsTimer = setTimeout(dbsFlush, 300);
+        var body = q.map(function (x) { return [x.c.title, x.c.year || '', x.c.media === 'movie' ? 'movie' : 'tv']; });
+        TV.http('/api/scores', { method: 'POST', body: { items: body }, noAuth: true, timeout: 12000 }).then(function (d) {
+            var s = (d && d.s) || [];
+            TV.each(q, function (x, i) {
+                if (!(s[i] > 0)) { dbsMem[x.k] = { s: 0, t: now() + 10 * 60 * 1000 }; return; }   // 0 可能是还在排队查,10 分钟后再问
+                dbsMem[x.k] = { s: s[i] };
+                x.c.badge = dbsBadge(s[i]);
+                try { x.cb(x.i, x.c.badge, x.c); } catch (e) { }
+            });
+        }, function (e) { if (e && e.status === 404) dbsOff = true; });
+    }
+    // 搜索卡的分:dbs = 准的那几家取中位数;dbx = 旧一点的,至少两家差不多、没有谁差 1 分以上才算(与网页版 DgScores.of 同)
+    function dbsOf(sources) {
+        var a = [], b = [];
+        function med(l) { l.sort(function (x, y) { return x - y; }); return l[Math.floor(l.length / 2)]; }
+        TV.each(sources || [], function (s) { if (s && s.dbs > 0) a.push(s.dbs); else if (s && s.dbx > 0) b.push(s.dbx); });
+        if (a.length) return med(a);
+        var m = b.length > 1 ? med(b) : 0;
+        return m && b[b.length - 1] - b[0] <= 1.0001 && b.filter(function (x) { return Math.abs(x - m) <= 0.3001; }).length > 1 ? m : 0;
+    }
+    P.dbsOf = dbsOf;
+
     // TMDB 条目 → 卡片
     function tmdbCard(it, media) {
         var m = (it.media_type === 'movie' || it.media_type === 'tv') ? it.media_type : media;
         var d = str(it.release_date || it.first_air_date);
+        var title = str(it.title || it.name).trim(), mem = dbsMem[dbsKey({ title: title, year: d.slice(0, 4), media: m || 'tv' })];
         return {
-            title: str(it.title || it.name).trim(), poster: api.img(it.poster_path), year: d.slice(0, 4),
-            badge: it.vote_average > 0 ? (Math.round(it.vote_average * 10) / 10).toFixed(1) : '', note: '',
+            title: title, poster: api.img(it.poster_path), year: d.slice(0, 4),
+            badge: mem && mem.s > 0 ? dbsBadge(mem.s) : it.vote_average > 0 ? (Math.round(it.vote_average * 10) / 10).toFixed(1) : '', note: '',
             kind: 'tmdb', tmdbId: it.id, media: m || 'tv', original: str(it.original_title || it.original_name),
             key: 'tmdb:' + (m || 'tv') + ':' + it.id
         };
@@ -867,7 +913,7 @@
         });
         return TV.http('/api/related?name=' + enc(w.title) + '&year=' + enc(String(w.year || '')) + '&kind=' + kind + '&src=' + enc(src.join(',')), { noAuth: true, timeout: 20000 }).then(function (d) {
             return ((d && d.items) || []).filter(function (x) { return x && x.name; }).map(function (x) {
-                return { title: String(x.q || x.name), poster: x.poster ? api.img(x.poster) : '', year: x.type === 'movie' ? String(x.year || '') : '', badge: x.score ? Number(x.score).toFixed(1) : '',
+                return { title: String(x.q || x.name), poster: x.poster ? api.img(x.poster) : '', year: x.type === 'movie' ? String(x.year || '') : '', badge: dbsBadge(x.score),
                     sub: [x.year || '', x.sub || ''].filter(Boolean).join(' · '), kind: 'title', key: 'rel:' + x.name };
             });
         });
@@ -1636,7 +1682,7 @@
         var w = {
             title: str(g.name), poster: isDefaultPic(g.pic) ? '' : str(g.pic), year: ym ? ym[0] : '',
             type: first('type_name'), area: first('vod_area'), desc: stripHtml(first('vod_content')).slice(0, 400), remarks: first('vod_remarks'),
-            sig: g._workSig || '', label: g._workLabel || '',
+            sig: g._workSig || '', label: g._workLabel || '', score: /解说|预告|花絮/.test(str(g.name)) ? 0 : dbsOf(srcs),
             lines: srcs.map(buildLine), key: str(g.name) + '|' + (g._workSig || ''), group: g
         };
         return w;
@@ -1645,7 +1691,7 @@
     api.workCard = function (w) {
         return {
             title: w.title, poster: api.img(w.poster), year: w.year, note: w.remarks ? w.remarks.slice(0, 10) : '',
-            badge: w.lines.length + ' 线', sub: w.label || [w.year, w.type].filter(Boolean).join(' · '),
+            badge: w.lines.length + ' 线', sub: (w.score ? '豆瓣 ' + w.score.toFixed(1) + ' · ' : '') + (w.label || [w.year, w.type].filter(Boolean).join(' · ')),
             kind: 'work', work: w, key: 'work:' + w.key
         };
     };

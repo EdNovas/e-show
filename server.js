@@ -1714,6 +1714,8 @@ async function siteSearchSmart(site, kw, K, onMiss) {
     try { const r2 = await siteSearchCached(site, frag); return { ...r, list: r.list.concat(r2.list) }; } catch (e) { return r; }
 }
 
+let scoresLib = null;
+if (!envFlag('SCORES_DISABLE')) { try { scoresLib = require('./lib/scores'); } catch (e) { console.warn('[Scores] 模块加载失败,没有豆瓣评分:', e.message); } }
 // 🔎 搜索关键词归一化。回源词 searchKwUpstream 只做肯定无害的:去首尾空白、内部连续空白并成一个、最多 40 个字
 //    (资源站是 LIKE '%wd%' 子串匹配,截短只会多搜到、不会漏);全角→半角、大小写【不改】—— 全角「：」改成半角就搜不到片名里带全角冒号的片。
 //    缓存键 searchKwKey 在回源词上再做 NFKC(全角→半角等)+ ASCII 字母转小写:同一个词换个写法共用一条缓存
@@ -1754,7 +1756,8 @@ function siteSearchUpstream(site, q, ck) {
     let p = searchInflight.get(fk);
     if (p) return { p, mine: false };
     p = siteSearchFetch(site, q).then(({ data, usedProxy }) => {
-        const list = data.list ? data.list.map(searchItemOf) : [];
+        const sc = scoresLib && data.list ? scoresLib.itemScores(data.list, site.api) : null;   // 资源站自带的豆瓣分(见 lib/scores)
+        const list = data.list ? data.list.map((it, i) => Object.assign(searchItemOf(it), sc ? sc[i] : null)) : [];
         if (list.length) cacheManager.set('search', ck, { list, q: [q], at: Date.now() }, SEARCH_OK_TTL);
         else {
             // 空结果:缓存里记下「哪些写法搜过是空的」(q 列表);别的写法刚刚搜到了结果 → 留着它的,不拿空的盖掉
@@ -3796,6 +3799,32 @@ if (!envFlag('RELATED_DISABLE')) {
         });
     } catch (e) { console.warn('[Related] 模块加载失败,播放页没有相关推荐:', e.message); }
 }
+// ⭐ 海报上的豆瓣评分(见 lib/scores):只用资源站自带的分,不问豆瓣。没查过的后台慢慢查(1.2 秒一部),查到给大家共用。
+//    POST /api/scores { items: [[片名, 年份, 'movie'|'tv'], …最多 150] } → { s: [分 | 0, …] }。SCORES_DISABLE=1 关(搜索结果里的也没有)
+let scores = null;
+if (scoresLib) {
+    const SCORE_KEY = 'dbs:1:all';
+    scores = scoresLib.createScores({
+        sites: () => (sitesSafe() || []).filter((s) => s && s.api && !(kazumi && kazumi.isKzSite(s)) && !(titleIndex && titleIndex.useFor(s))),
+        fetchList: async (s, name) => {
+            const { data } = await fetchWithProxyFallback(`${s.api}?ac=detail&wd=${encodeURIComponent(name)}`, { timeout: 8000, maxContentLength: 8 * 1024 * 1024, bg: true }, s.key);
+            if (!data || !Array.isArray(data.list)) throw new Error('不是数据');   // 拦截页 / 「暂不支持搜索」:当没问到
+            return data.list;
+        },
+        load: () => cacheManager.get('detail', SCORE_KEY),
+        save: (d) => cacheManager.set('detail', SCORE_KEY, d, 60 * 86400),
+        log: (...a) => console.log('[Scores]', ...a)
+    });
+}
+const scoresLimiter = rateLimit({ windowMs: 60 * 1000, max: 60, legacyHeaders: false, keyGenerator: ipKey, handler: rateLimitedNoStore({ s: [] }) });
+app.post('/api/scores', scoresLimiter, (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const raw = req.body && Array.isArray(req.body.items) ? req.body.items.slice(0, 150) : [];
+    const list = raw.map((a) => (Array.isArray(a) ? { name: String(a[0] || ''), year: String(a[1] || ''), type: String(a[2] || '') } : { name: '' }));
+    let s = [];
+    if (scores) { try { s = scores.get(list, ipKey(req)); } catch (e) { console.warn('[Scores]', e.message); } }
+    res.json({ s });
+});
 const relatedLimiter = rateLimit({ windowMs: 60 * 1000, max: 40, legacyHeaders: false, keyGenerator: ipKey, handler: rateLimitedNoStore({ from: '', items: [] }) });
 app.get('/api/related', relatedLimiter, async (req, res) => {
     const name = typeof req.query.name === 'string' ? req.query.name : '';
@@ -3804,6 +3833,7 @@ app.get('/api/related', relatedLimiter, async (req, res) => {
     if (related && name.trim()) {
         try { out = await related.find({ name, year: String(req.query.year || ''), kind: String(req.query.kind || ''), srcs }); } catch (e) { console.warn('[Related]', e.message); }
     }
+    if (scores && out.from === 'douban') for (const it of out.items) scores.learn(it, it.score);   // 顺带拿到的真豆瓣分
     res.set('Cache-Control', out.from === 'douban' ? 'public, max-age=21600' : 'no-store');
     res.json(out);
 });

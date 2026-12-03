@@ -154,6 +154,11 @@
                 var card = TV.api.workCard(w), at = resultWall._byKey[card.key];
                 if (at == null) { resultWall._byKey[card.key] = resultWall._items.length + fresh.length; fresh.push(card); return; }
                 var it = resultWall._items[at];
+                if (it && it.sub !== card.sub) {   // 后到的线路带了豆瓣分
+                    it.sub = card.sub;
+                    var sb = TV.$('.card[data-i="' + at + '"] .sub', resultWall);
+                    if (sb) sb.textContent = card.sub;
+                }
                 if (it && it.badge !== card.badge) {
                     it.badge = card.badge; it.work = card.work;
                     var b = TV.$('.card[data-i="' + at + '"] .badge', resultWall);
