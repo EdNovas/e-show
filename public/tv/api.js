@@ -830,6 +830,29 @@
             return l.map(function (x) { return { title: String(x.title), poster: api.img(x.poster_path), year: String(x.year || ''), kind: 'title', key: 'pop:' + x.title }; });
         });
     }
+    // 详情页「相关推荐」:网页版同一个接口。短剧不问(豆瓣上基本没有)
+    api.related = function (w) {
+        var t = String((w && w.type) || ''), kind = '';
+        if (/短剧|爽剧|爽文|现代都市|穿越|女频|男频|逆袭|甜宠|总裁|神医|战神/.test(t)) return Promise.resolve([]);
+        if (/综艺|真人秀|脱口秀/.test(t)) kind = 'variety';
+        else if (/动画片|动画电影|动漫电影|剧场版/.test(t)) kind = 'movie';
+        else if (/动漫|番剧|动画/.test(t)) kind = 'anime';
+        else if (/片$|电影/.test(t) && !/纪录|记录/.test(t)) kind = 'movie';
+        else if (/剧/.test(t)) kind = 'tv';
+        var src = [], seen = {};   // 正在看的线路(最多 3 条):服务器从资源站详情里拿豆瓣编号
+        TV.each((w && w.lines) || [], function (l) {
+            var id = String(l.vodId == null ? '' : l.vodId);
+            if (src.length >= 3 || l.kz || !/^[\w-]+$/.test(l.key || '') || !/^[\w-]+$/.test(id) || seen[l.key] || seen['#' + id]) return;
+            seen[l.key] = seen['#' + id] = 1;
+            src.push(l.key + ':' + id);
+        });
+        return TV.http('/api/related?name=' + enc(w.title) + '&year=' + enc(String(w.year || '')) + '&kind=' + kind + '&src=' + enc(src.join(',')), { noAuth: true, timeout: 20000 }).then(function (d) {
+            return ((d && d.items) || []).filter(function (x) { return x && x.name; }).map(function (x) {
+                return { title: String(x.q || x.name), poster: x.poster ? api.img(x.poster) : '', year: x.type === 'movie' ? String(x.year || '') : '', badge: x.score ? Number(x.score).toFixed(1) : '',
+                    sub: [x.year || '', x.sub || ''].filter(Boolean).join(' · '), kind: 'title', key: 'rel:' + x.name };
+            });
+        });
+    };
     // 搜索页的热门词:大家都在看的片名,没有就 TMDB 本周热门(30 分钟缓存)
     var hotMem = null;
     api.hotWords = function () {

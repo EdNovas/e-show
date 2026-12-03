@@ -2943,6 +2943,44 @@ app.get('/api/tmdb-proxy', async (req, res) => {
     }
 });
 
+// 🎯 播放页「相关推荐」(见 lib/related):豆瓣「喜欢这部的人也喜欢」→ 片库里有的才给 → 配 TMDB 海报;豆瓣没有 / 拉不到就用 TMDB 推荐。
+//    GET /api/related?name=&year=&kind=(movie|tv|anime|variety)&src=站:编号,站:编号(正在看的线路,拿豆瓣编号用,可空) → { from, items, pending? };
+//    pending = 豆瓣还在排队(限速,见 lib/related),先给 TMDB 的,前端过一会儿再问一次。RELATED_DISABLE=1 关
+let related = null;
+if (!envFlag('RELATED_DISABLE')) {
+    try {
+        related = require('./lib/related').createRelated({
+            httpGet: (url, o) => axios.get(url, { headers: o.headers, timeout: o.timeout, maxRedirects: 0, maxContentLength: 2 * 1024 * 1024 }),
+            tmdbGet: process.env.TMDB_API_KEY ? tmdbGetServer : null,
+            cacheGet: (k) => cacheManager.get('detail', k),
+            cacheSet: (k, v, ttl) => cacheManager.set('detail', k, v, ttl),
+            titleNames: titleIndex ? (b) => titleIndex.names(b, 30) : null,
+            detailOf: async (siteKey, id) => {
+                const site = allSites().find((s) => s.key === siteKey);
+                if (!site || (kazumi && kazumi.isKzSite(site))) return null;
+                const ck = `${site.key}_detail_${id}`, hit = cacheManager.get('detail', ck);
+                if (hit) return hit;
+                const { data } = await fetchWithProxyFallback(`${site.api}?ac=detail&ids=${encodeURIComponent(id)}`, { timeout: 8000 }, site.key);
+                const d = (data && data.list && data.list[0]) || null;
+                if (d) cacheManager.set('detail', ck, d, 3600);
+                return d;
+            },
+            log: (...a) => console.log('[Related]', ...a)
+        });
+    } catch (e) { console.warn('[Related] 模块加载失败,播放页没有相关推荐:', e.message); }
+}
+const relatedLimiter = rateLimit({ windowMs: 60 * 1000, max: 40, legacyHeaders: false, keyGenerator: (req) => ipKey(req), handler: (req, res) => res.status(429).set('Cache-Control', 'no-store').json({ from: '', items: [] }) });
+app.get('/api/related', relatedLimiter, async (req, res) => {
+    const name = typeof req.query.name === 'string' ? req.query.name : '';
+    let out = { from: '', items: [] };
+    const srcs = String(req.query.src || '').slice(0, 300).split(',').map((s) => s.split(':')).filter((a) => a.length === 2 && a[0] && /^[\w-]{1,40}$/.test(a[1])).slice(0, 3);
+    if (related && name.trim()) {
+        try { out = await related.find({ name, year: String(req.query.year || ''), kind: String(req.query.kind || ''), srcs }); } catch (e) { console.warn('[Related]', e.message); }
+    }
+    res.set('Cache-Control', out.from === 'douban' ? 'public, max-age=21600' : 'no-store');
+    res.json(out);
+});
+
 // 远程站点配置(REMOTE_DB_URL):缓存 5 分钟内直接用,否则拉一次;拉到 → 写缓存并返回,拉不到 → null(调用方自己决定回退)。
 //   /api/sites 与收藏后台检查(lib/favorites 的 loadSites)共用:以前只有 /api/sites 会拉,重启后没人打开首页时
 //   getDB() 一直读本地模板,收藏检查把所有到期行当"站点已删除"推迟一天
