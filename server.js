@@ -48,6 +48,8 @@ try { kazumi = require('./lib/kazumi'); } catch (e) { console.warn('[Kazumi] 模
 // 🏷️ 资源站档案(clean/noburn/insert/unknown/ads 档位 + 分辨率 + 海外受限;前端显示 无广告/有插播/未评测/有水印):共享模块 lib/site-profiles(api/index.js 同一份)。
 //    只用于前端徽章与"同一可达档内"的选源偏好;加载失败/查询抛错只是不带徽章,绝不影响搜索与播放。
 let siteProfiles = null;
+let relevance = null;   // 🔎 搜索结果相关度(见 lib/search-relevance):资源站顺带返回的不相干片子不发给前端
+try { relevance = require('./lib/search-relevance'); } catch (e) { console.warn('[Relevance] 模块加载失败,搜索结果不过滤:', e.message); }
 try { siteProfiles = require('./lib/site-profiles'); } catch (e) { console.warn('[SiteProfiles] 模块加载失败,线路徽章已禁用:', e.message); }
 function profOf(site) {
     if (!siteProfiles) return undefined;   // undefined → JSON 里直接没有 site_profile 字段,前端回退 /api/sites 的 profiles 表
@@ -1452,6 +1454,8 @@ app.get('/api/shorts/cats', (req, res) => {
 });
 
 // 搜索一个站:正常站照旧 ?ac=detail&wd=;走索引的站 → 本地查 vod_id → ?ac=detail&ids=(一次最多 20 个)。返回形状同 fetchWithProxyFallback
+// 别名 / 演员 / 导演 / 拼音:跟着条目进搜索缓存,只在服务器上判断相关度用,发出去前去掉(relevance.strip)
+function relX(item) { const x = relevance ? relevance.extra(item) : {}; return Object.keys(x).length ? { _x: x } : {}; }
 async function siteSearchFetch(site, kw) {
     if (titleIndex && titleIndex.useFor(site)) {
         let ids = [];
@@ -4301,6 +4305,7 @@ app.get('/api/search', async (req, res) => {
         const targetSites = siteKey ? sites.filter(s => s.key === siteKey) : sites;
 
         const allResults = [];
+        const relK = relevance ? relevance.keywords(keyword, smartSearch ? generateSearchKeywords(keyword, originalTitle) : originalTitle) : [];
         const searchPromises = targetSites.map(async (site) => {
             const site_profile = profOf(site);   // 🏷️ 发出时才附加:不进 1 小时搜索缓存,改 db.json 覆盖/档案表立即生效
             if (kazumi && kazumi.isKzSite(site)) {   // 🎌 规则站:模块自带关键词策略与缓存
@@ -4328,7 +4333,8 @@ app.get('/api/search', async (req, res) => {
                     type_name: item.type_name, // 刷新线路后弹幕匹配提示(分类)要用
                     vod_play_url: item.vod_play_url,
                     site_key: site.key,
-                    site_name: site.name
+                    site_name: site.name,
+                    ...relX(item)
                 })) : [];
                 cacheManager.set('search', cacheKey, { list }, 3600);
                 allResults.push(...list.map(item => ({ ...item, site_profile })));   // 缓存里的 list 保持不带档案
@@ -4337,7 +4343,9 @@ app.get('/api/search', async (req, res) => {
             }
         });
         await Promise.all(searchPromises);
-        return res.json({ list: allResults });
+        if (!relevance) return res.json({ list: allResults });
+        // 指定了一个站 = 按 vod_id 找这一部(refreshEpisodes),原样给;搜全部站的才去掉不相干的
+        return res.json({ list: siteKey ? allResults.map(relevance.strip) : relevance.filter(allResults, relK) });
     }
 
     // SSE 流式模式
@@ -4372,6 +4380,11 @@ app.get('/api/search', async (req, res) => {
         console.log(`[Smart Search] 生成关键词变体: ${searchKeywords.join(' | ')}`);
     }
 
+    // 不相干的结果拦下来(见 lib/search-relevance):对得上的马上发,像的 / 只有简介提到的等没有更好的才发
+    const relK = relevance ? relevance.keywords(keyword, originalTitle, searchKeywords) : [];
+    const sseSend = (items) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(items)}\n\n`); };
+    const gate = relevance ? relevance.createGate({ K: relK, send: sseSend }) : { push: (k, items) => sseSend(items), end() { } };
+
     // 用于跟踪已发送的结果，避免重复
     const sentVodIds = new Map(); // key: site_key_vod_id, value: true
 
@@ -4390,13 +4403,14 @@ app.get('/api/search', async (req, res) => {
                 sentVodIds.set(globalKey, true);
                 return true;
             });
-            if (items.length > 0) res.write(`data: ${JSON.stringify(items)}\n\n`);
+            if (items.length > 0) gate.push(site.key, items);
             return items;
         }
         // 对每个站点，尝试所有关键词变体
         const allResults = [];
+        const kws = searchKeywords.slice();
 
-        for (const kw of searchKeywords) {
+        for (const kw of kws) {
             const cacheKey = `${site.key}_${kw}`;
             const cached = cacheManager.get('search', cacheKey);
 
@@ -4426,7 +4440,8 @@ app.get('/api/search', async (req, res) => {
                         type_name: item.type_name,
                         vod_content: item.vod_content,
                         vod_play_from: item.vod_play_from,
-                        vod_play_url: item.vod_play_url
+                        vod_play_url: item.vod_play_url,
+                        ...relX(item)
                     })) : [];
 
                     // 缓存结果 (1小时)
@@ -4439,6 +4454,11 @@ app.get('/api/search', async (req, res) => {
                         console.error(`[SSE Search Error] ${site.name}:`, error.message);
                     }
                 }
+            }
+            // 带逗号的片名,有的站把逗号当「或者」:回来一整批都不相干 → 换成最长的一段再搜一次
+            if (relevance && kw === searchKeywords[0] && allResults.length >= 10) {
+                const frag = relevance.fragment(kw);
+                if (frag && !kws.includes(frag) && !relevance.levels(allResults, relK).some((l) => l >= 2)) kws.push(frag);
             }
         }
 
@@ -4468,15 +4488,14 @@ app.get('/api/search', async (req, res) => {
             return false;
         });
 
-        if (newItems.length > 0) {
-            res.write(`data: ${JSON.stringify(newItems)}\n\n`);
-        }
+        if (newItems.length > 0) gate.push(site.key, newItems);
 
         return newItems;
     });
 
     // 等待所有搜索完成
     await Promise.all(searchPromises);
+    gate.end();
 
     // 发送完成事件
     res.write('event: done\ndata: {}\n\n');
@@ -4500,7 +4519,7 @@ app.post('/api/search', async (req, res) => {
     const cached = cacheManager.get('search', cacheKey);
     if (cached) {
         console.log(`[Cache] Hit search: ${cacheKey}`);
-        return res.json(cached);
+        return res.json(relevance && cached.list ? { list: cached.list.map(relevance.strip) } : cached);
     }
 
     try {

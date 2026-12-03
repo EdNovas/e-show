@@ -32,6 +32,8 @@ try { require('../lib/hls-cut').registerStub(app); } catch (e) { console.warn('[
 // 🏷️ 资源站档案(徽章/选源偏好):与 server.js 共用 lib/site-profiles(静态 require,Vercel 才会把 profiles.json 打包)。
 //    加载失败/查询抛错只是不带徽章,绝不影响搜索与播放。
 let siteProfiles = null;
+let relevance = null;   // 🔎 搜索结果相关度(与 server.js 共用)
+try { relevance = require('../lib/search-relevance'); } catch (e) { console.warn('[Relevance] 模块加载失败,搜索结果不过滤:', e.message); }
 try { siteProfiles = require('../lib/site-profiles'); } catch (e) { console.warn('[SiteProfiles] 模块加载失败,线路徽章已禁用:', e.message); }
 const profOf = (site) => {
     if (!siteProfiles) return undefined;   // undefined → JSON 里没有 site_profile 字段,前端回退 /api/sites 的 profiles 表
@@ -1672,6 +1674,8 @@ app.get('/api/search', async (req, res) => {
     }
     sites = withKzSites(sites);   // 🎌 内置规则站
     const originalTitle = req.query.original || '';
+    const relK = relevance ? relevance.keywords(keyword, originalTitle) : [];
+    const relX = (item) => { const x = relevance ? relevance.extra(item) : {}; return Object.keys(x).length ? { _x: x } : {}; };
 
     if (sites.length === 0) {
         // 即使没有站点也要返回 SSE 格式，否则 EventSource 会报错
@@ -1717,7 +1721,8 @@ app.get('/api/search', async (req, res) => {
                             vod_play_url: item.vod_play_url,
                             site_key: site.key,
                             site_name: site.name,
-                            site_profile
+                            site_profile,
+                            ...relX(item)
                         });
                     });
                 }
@@ -1726,7 +1731,8 @@ app.get('/api/search', async (req, res) => {
             }
         });
         await Promise.all(searchPromises);
-        return res.json({ list: allResults });
+        if (!relevance) return res.json({ list: allResults });
+        return res.json({ list: siteKey ? allResults.map(relevance.strip) : relevance.filter(allResults, relK) });   // 与 server.js 同
     }
 
     // SSE 流式响应
@@ -1734,6 +1740,8 @@ app.get('/api/search', async (req, res) => {
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no');
+    const sseSend = (items) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(items)}\n\n`); };
+    const gate = relevance ? relevance.createGate({ K: relK, send: sseSend }) : { push: (k, items) => sseSend(items), end() { } };
 
     const searchPromises = sites.map(async (site) => {
         const site_profile = profOf(site);   // 🏷️ 发出时附加(与 server.js 同)
@@ -1741,7 +1749,7 @@ app.get('/api/search', async (req, res) => {
             try {
                 const r = await kazumi.search(site.key, keyword, originalTitle);
                 const list = ((r && r.list) || []).map(item => ({ ...item, site_key: site.key, site_name: site.name, site_profile }));
-                if (list.length > 0) res.write(`data: ${JSON.stringify(list)}\n\n`);
+                if (list.length > 0) gate.push(site.key, list);
                 return list;
             } catch (err) { console.error(`[Search Error] ${site.name}:`, err.message); return []; }
         }
@@ -1764,12 +1772,11 @@ app.get('/api/search', async (req, res) => {
                 vod_play_url: item.vod_play_url,
                 site_key: site.key,
                 site_name: site.name,
-                site_profile
+                site_profile,
+                ...relX(item)
             })) : [];
 
-            if (list.length > 0) {
-                res.write(`data: ${JSON.stringify(list)}\n\n`);
-            }
+            if (list.length > 0) gate.push(site.key, list);
             return list;
         } catch (err) {
             console.error(`[Search Error] ${site.name}:`, err.message);
@@ -1778,6 +1785,7 @@ app.get('/api/search', async (req, res) => {
     });
 
     await Promise.all(searchPromises);
+    gate.end();
     res.write('event: done\ndata: {}\n\n');
     res.end();
 });
