@@ -1675,6 +1675,8 @@ app.get('/api/search', async (req, res) => {
     sites = withKzSites(sites);   // 🎌 内置规则站
     const originalTitle = req.query.original || '';
     const relK = relevance ? relevance.keywords(keyword, originalTitle) : [];
+    let scoresLib = null;   // 资源站自带的豆瓣分(与 server.js 同,见 lib/scores)
+    if (!/^(1|true|yes|on)$/i.test(String(process.env.SCORES_DISABLE || ''))) { try { scoresLib = require('../lib/scores'); } catch (e) { /* 没有评分 */ } }
     const relX = (item) => { const x = relevance ? relevance.extra(item) : {}; return Object.keys(x).length ? { _x: x } : {}; };
 
     if (sites.length === 0) {
@@ -1711,8 +1713,10 @@ app.get('/api/search', async (req, res) => {
                 });
                 const data = response.data;
                 if (data.list) {
-                    data.list.forEach(item => {
+                    const sc = scoresLib ? scoresLib.itemScores(data.list, site.api) : null;
+                    data.list.forEach((item, i) => {
                         allResults.push({
+                            ...(sc ? sc[i] : null),
                             vod_id: item.vod_id,
                             vod_name: item.vod_name,
                             vod_pic: item.vod_pic,
@@ -1760,7 +1764,9 @@ app.get('/api/search', async (req, res) => {
             });
 
             const data = response.data;
-            const list = data.list ? data.list.map(item => ({
+            const sc = scoresLib && data.list ? scoresLib.itemScores(data.list, site.api) : null;
+            const list = data.list ? data.list.map((item, i) => ({
+                ...(sc ? sc[i] : null),
                 vod_id: item.vod_id,
                 vod_name: item.vod_name,
                 vod_pic: item.vod_pic,

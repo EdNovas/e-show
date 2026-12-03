@@ -1466,6 +1466,8 @@ async function siteSearchFetch(site, kw) {
     return fetchWithProxyFallback(`${site.api}?ac=detail&wd=${encodeURIComponent(kw)}`, { timeout: 8000 }, site.key);
 }
 
+let scoresLib = null;
+if (!envFlag('SCORES_DISABLE')) { try { scoresLib = require('./lib/scores'); } catch (e) { console.warn('[Scores] 模块加载失败,没有豆瓣评分:', e.message); } }
 // 对分享预览 API 应用更严格的限流
 app.use('/api/preview', previewLimiter);
 
@@ -2969,6 +2971,32 @@ if (!envFlag('RELATED_DISABLE')) {
         });
     } catch (e) { console.warn('[Related] 模块加载失败,播放页没有相关推荐:', e.message); }
 }
+// ⭐ 海报上的豆瓣评分(见 lib/scores):只用资源站自带的分,不问豆瓣。没查过的后台慢慢查(1.2 秒一部),查到给大家共用。
+//    POST /api/scores { items: [[片名, 年份, 'movie'|'tv'], …最多 150] } → { s: [分 | 0, …] }。SCORES_DISABLE=1 关(搜索结果里的也没有)
+let scores = null;
+if (scoresLib) {
+    const SCORE_KEY = 'dbs:1:all';
+    scores = scoresLib.createScores({
+        sites: () => allSites().filter((s) => s && s.api && !(kazumi && kazumi.isKzSite(s)) && !(titleIndex && titleIndex.useFor(s))),
+        fetchList: async (s, name) => {
+            const { data } = await fetchWithProxyFallback(`${s.api}?ac=detail&wd=${encodeURIComponent(name)}`, { timeout: 8000, maxContentLength: 8 * 1024 * 1024, bg: true }, s.key);
+            if (!data || !Array.isArray(data.list)) throw new Error('不是数据');   // 拦截页 / 「暂不支持搜索」:当没问到
+            return data.list;
+        },
+        load: () => cacheManager.get('detail', SCORE_KEY),
+        save: (d) => cacheManager.set('detail', SCORE_KEY, d, 60 * 86400),
+        log: (...a) => console.log('[Scores]', ...a)
+    });
+}
+const scoresLimiter = rateLimit({ windowMs: 60 * 1000, max: 60, legacyHeaders: false, keyGenerator: (req) => ipKey(req), handler: (req, res) => res.status(429).set('Cache-Control', 'no-store').json({ s: [] }) });
+app.post('/api/scores', scoresLimiter, (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const raw = req.body && Array.isArray(req.body.items) ? req.body.items.slice(0, 150) : [];
+    const list = raw.map((a) => (Array.isArray(a) ? { name: String(a[0] || ''), year: String(a[1] || ''), type: String(a[2] || '') } : { name: '' }));
+    let s = [];
+    if (scores) { try { s = scores.get(list, ipKey(req)); } catch (e) { console.warn('[Scores]', e.message); } }
+    res.json({ s });
+});
 const relatedLimiter = rateLimit({ windowMs: 60 * 1000, max: 40, legacyHeaders: false, keyGenerator: (req) => ipKey(req), handler: (req, res) => res.status(429).set('Cache-Control', 'no-store').json({ from: '', items: [] }) });
 app.get('/api/related', relatedLimiter, async (req, res) => {
     const name = typeof req.query.name === 'string' ? req.query.name : '';
@@ -2977,6 +3005,7 @@ app.get('/api/related', relatedLimiter, async (req, res) => {
     if (related && name.trim()) {
         try { out = await related.find({ name, year: String(req.query.year || ''), kind: String(req.query.kind || ''), srcs }); } catch (e) { console.warn('[Related]', e.message); }
     }
+    if (scores && out.from === 'douban') for (const it of out.items) scores.learn(it, it.score);   // 顺带拿到的真豆瓣分
     res.set('Cache-Control', out.from === 'douban' ? 'public, max-age=21600' : 'no-store');
     res.json(out);
 });
@@ -4363,7 +4392,9 @@ app.get('/api/search', async (req, res) => {
             }
             try {
                 const { data } = await siteSearchFetch(site, keyword);   // 关了搜索的站走本地片名索引
-                const list = data.list ? data.list.map(item => ({
+                const sc = scoresLib && data.list ? scoresLib.itemScores(data.list, site.api) : null;   // 资源站自带的豆瓣分(见 lib/scores)
+                const list = data.list ? data.list.map((item, i) => ({
+                    ...(sc ? sc[i] : null),
                     vod_id: item.vod_id,
                     vod_name: item.vod_name,
                     vod_pic: item.vod_pic,
@@ -4469,7 +4500,9 @@ app.get('/api/search', async (req, res) => {
                         console.log(`[SSE Search] ${site.name} 通过代理获取结果`);
                     }
 
-                    const list = data.list ? data.list.map(item => ({
+                    const sc = scoresLib && data.list ? scoresLib.itemScores(data.list, site.api) : null;
+                    const list = data.list ? data.list.map((item, i) => ({
+                        ...(sc ? sc[i] : null),
                         vod_id: item.vod_id,
                         vod_name: item.vod_name,
                         vod_pic: item.vod_pic,

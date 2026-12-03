@@ -26,6 +26,18 @@
         return h + '</div>';
     };
 
+    // TMDB 卡片画好以后把 TMDB 分换成豆瓣分(问到才换)
+    function scoreLater(el, items) {
+        if (!TV.api || !TV.api.scoreCards) return;
+        TV.api.scoreCards(items, function (i, text, it) {
+            if (items[i] !== it) return;   // 海报墙已经换了一批
+            var c = TV.$('.card[data-i="' + i + '"]', el), pic = c && TV.$('.pic', c), b = pic && TV.$('.badge', pic);
+            if (!pic) return;
+            if (!b) { b = TV.el('<span class="badge"></span>'); pic.appendChild(b); }
+            b.textContent = text;
+        });
+    }
+
     // 一个横排:标题 + 可横向滚动的卡片。返回 DOM;onPick(item, index) 在 OK 时调用
     ui.row = function (title, items, onPick, opt) {
         opt = opt || {};
@@ -43,6 +55,7 @@
             if (it && onPick) onPick(it, +c.getAttribute('data-i'), c);
         });
         TV.lazy(el);
+        scoreLater(el, items);
         return el;
     };
 
@@ -59,6 +72,7 @@
             tmp.innerHTML = h;
             while (tmp.firstChild) el.appendChild(tmp.firstChild);
             TV.lazy(el);
+            scoreLater(el, items);
         };
         el.clear = function () { items.length = 0; el.innerHTML = ''; };
         TV.on(el, 'tvok', function (e) {

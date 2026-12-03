@@ -3634,6 +3634,17 @@
             border: 1px solid rgba(var(--success-rgb), 0.3);
         }
 
+        /* ⭐ 豆瓣分:「豆」小字 + 分数;搜索卡右上角已经是「N 源」,分数放左下角 */
+        .rb-db { font-size: .86em; font-weight: 700; opacity: .85; }
+        html[data-style="magazine"] .info-rating .rb-src { margin-right: 2px; font-size: 14px; vertical-align: 1.2em; }
+        .score-badge {
+            position: absolute; left: 6px; bottom: 6px; z-index: 2; pointer-events: none;
+            background: rgba(0, 0, 0, 0.78); color: #ffd36b; font-weight: bold; font-size: 12px;
+            padding: 2px 6px; border-radius: calc(4px * var(--radius-k));
+        }
+        html[data-style="mono"] .score-badge { background: #000; color: #fff; left: 0; bottom: 0; border-radius: 0; }
+        html[data-style="magazine"] #search-result-anchor .result-grid > .result-card > .poster-wrap > .score-badge { display: none; }
+
         .poster-fallback {
             width: 100%;
             height: 100%;
@@ -8488,7 +8499,7 @@
                 </section>
                 <!-- 为你推荐 / 短评:评分大数字 + 一句话 -->
                 <section v-else-if="b.k === 'recommend' || (b.k === 'reviews' && magReviews.length)" :id="'mag-' + b.id" class="mag-sec mag-reviews">
-                    <h3 class="mag-sec-h"><span>{{ b.k === 'recommend' ? '为你推荐' : '短评' }}</span><small>{{ b.k === 'recommend' ? '根据你的观看记录' : '一句话看片 · TMDB 评分' }}</small></h3>
+                    <h3 class="mag-sec-h"><span>{{ b.k === 'recommend' ? '为你推荐' : '短评' }}</span><small>{{ b.k === 'recommend' ? '根据你的观看记录' : '一句话看片' }}</small></h3>
                     <div class="mag-rev-grid">
                         <article v-for="it in (b.k === 'recommend' ? recommendList.slice(0, 6) : magReviews)" :key="'mr-' + b.k + (it.media_type || '') + it.id" class="mag-rev mag-art" @click="magOpen(it)">
                             <div class="mag-rev-score">{{ magVote(it) }}</div>
@@ -8757,8 +8768,7 @@
                                 <button type="button" class="pl-add" :tabindex="isTVMode ? -1 : null" @click.stop="plAddTmdb(item)" title="加到片单" aria-label="加到片单"><i class="fas fa-plus" aria-hidden="true"></i></button>
                                 <img alt="" :src="rowPosterUrl(item.poster_path)" loading="lazy" decoding="async"
                                     @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
-                                <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{
-                                    item.vote_average ? item.vote_average.toFixed(1) : 'N/A' }}</div>
+                                <dg-rate :item="item"></dg-rate>
                             </div>
                             <div class="movie-name">{{ item.title || item.name }}</div>
                             <div class="movie-date">{{ (item.release_date || item.first_air_date || '').split('-')[0]
@@ -8786,8 +8796,7 @@
                                 <button type="button" class="pl-add" :tabindex="isTVMode ? -1 : null" @click.stop="plAddTmdb(item)" title="加到片单" aria-label="加到片单"><i class="fas fa-plus" aria-hidden="true"></i></button>
                                 <img alt="" :src="rowPosterUrl(item.poster_path)" loading="lazy" decoding="async"
                                     @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
-                                <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{
-                                    item.vote_average ? item.vote_average.toFixed(1) : 'N/A' }}</div>
+                                <dg-rate :item="item"></dg-rate>
                             </div>
                             <div class="movie-name">{{ item.title || item.name }}</div>
                             <div class="movie-date">{{ (item.release_date || item.first_air_date || '').split('-')[0] }}</div>
@@ -9073,9 +9082,7 @@
                                     <button type="button" class="pl-add" :tabindex="isTVMode ? -1 : null" @click.stop="plAddTmdb(item)" title="加到片单" aria-label="加到片单"><i class="fas fa-plus" aria-hidden="true"></i></button>
                                     <img alt="" :src="rowPosterUrl(item.poster_path)" loading="lazy" decoding="async"
                                         @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
-                                    <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{
-                                        item.vote_average
-                                        ? item.vote_average.toFixed(1) : 'N/A' }}</div>
+                                    <dg-rate :item="item"></dg-rate>
                                 </div>
                                 <div class="movie-name">{{ item.title || item.name }}</div>
                                 <div class="movie-date">{{ (item.release_date || item.first_air_date ||
@@ -9095,8 +9102,7 @@
                                 <button type="button" class="pl-add" :tabindex="isTVMode ? -1 : null" @click.stop="plAddTmdb(item)" title="加到片单" aria-label="加到片单"><i class="fas fa-plus" aria-hidden="true"></i></button>
                                 <img alt="" :src="rowPosterUrl(item.poster_path)" loading="lazy" decoding="async"
                                     @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
-                                <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{ item.vote_average
-                                    ? item.vote_average.toFixed(1) : 'N/A' }}</div>
+                                <dg-rate :item="item"></dg-rate>
                             </div>
                             <div class="movie-name">{{ item.title || item.name }}</div>
                             <div class="movie-date">{{ (item.release_date || item.first_air_date || '').split('-')[0] }}
@@ -9284,8 +9290,7 @@
                         <button type="button" class="pl-add" tabindex="-1" @click.stop="plAddTmdb(item, browse.type)" title="加到片单" aria-label="加到片单"><i class="fas fa-plus" aria-hidden="true"></i></button>
                         <img :src="getPosterUrl(item.poster_path)" loading="lazy" decoding="async" alt=""
                             @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
-                        <div class="rating-badge" v-if="item.vote_average"><i class="fas fa-star text-warning"></i> {{
-                            item.vote_average.toFixed(1) }}</div>
+                        <dg-rate :item="item"></dg-rate>
                     </div>
                     <div class="movie-name">{{ item.title || item.name }}</div>
                     <div class="movie-date">{{ (item.release_date || item.first_air_date || '').split('-')[0] }}</div>
@@ -9465,12 +9470,13 @@
                         <div class="rating-badge" style="background:var(--accent); color:var(--on-accent); border:none;">
                             {{ group.sources.length }} 源
                         </div>
+                        <div v-if="groupScore(group)" class="score-badge" title="豆瓣评分"><b class="rb-db">豆</b> {{ groupScore(group).toFixed(1) }}</div>
                     </div>
                     <div class="movie-name">{{ group.name }}</div>
                     <!-- 🧩 同名多部作品拆开时标出年份/集数,一眼分得清是哪一部 -->
                     <div v-if="group._workLabel" class="movie-work-label">{{ group._workLabel }}</div>
                     <!-- 📰 杂志风拼贴墙:封面上片名前的小字栏(「N 源」+ 年份;同名拆开时用上面那个标注),只在杂志风渲染 -->
-                    <div v-if="isMagazine" class="mgs-k"><b>{{ group.sources.length }} 源</b>{{ group._workLabel || (group.sources.map(s => s.vod_year).join(' ').match(/(19|20)\d\d/) || [''])[0] }}</div>
+                    <div v-if="isMagazine" class="mgs-k"><b>{{ group.sources.length }} 源</b><b v-if="groupScore(group)">豆 {{ groupScore(group).toFixed(1) }}</b>{{ group._workLabel || (group.sources.map(s => s.vod_year).join(' ').match(/(19|20)\d\d/) || [''])[0] }}</div>
                 </div>
             </div>
 
@@ -9840,7 +9846,8 @@
                     <div class="info-modal-details">
                         <h2>{{ infoModalData.title || infoModalData.name }}</h2>
                         <div class="info-modal-meta">
-                            <span class="info-rating"><i class="fas fa-star text-warning"></i> {{
+                            <span class="info-rating" v-if="dbScore(infoModalData)"><small class="rb-src">豆瓣</small> {{ dbScore(infoModalData).toFixed(1) }}</span>
+                            <span class="info-rating" v-else><i class="fas fa-star text-warning"></i> {{
                                 infoModalData.vote_average ? infoModalData.vote_average.toFixed(1) : 'N/A' }}</span>
                             <span>{{ (infoModalData.release_date || infoModalData.first_air_date || '').split('-')[0]
                                 }}</span>
@@ -10484,7 +10491,7 @@
                     <span class="rel-ph">
                         <img v-if="it.poster" :src="pic(it)" alt="" loading="lazy" decoding="async">
                         <span v-else class="rel-no">{{ it.name }}</span>
-                        <span v-if="it.score" class="rel-score" title="豆瓣评分">{{ it.score.toFixed(1) }}</span>
+                        <span v-if="it.score" class="rel-score" title="豆瓣评分"><b class="rb-db">豆</b> {{ it.score.toFixed(1) }}</span>
                     </span>
                     <span class="rel-name">{{ it.name }}</span>
                     <span class="rel-sub">{{ sub(it) }}</span>
@@ -10692,6 +10699,72 @@
                 pic(it) { return this.$root.rowPosterUrl(it.poster); },
                 sub(it) { return [it.year || '', it.sub || ''].filter(Boolean).join(' · '); },
                 open(it) { this.$root.openRelated(it); }
+            }
+        };
+        // ⭐ 海报上的评分:有豆瓣分用豆瓣分(服务器从资源站攒的,POST /api/scores),没有用 TMDB 的
+        //   get(TMDB 条目) / want(TMDB 条目,攒 0.6 秒一起问) / of(搜索卡的线路 → 分)。问到的存本机 1 天
+        window.DgScores = (() => {
+            const KEY = 'donggua_dbs', DAY = 864e5, asked = new Map();   // asked:片 → 什么时候可以再问
+            let ref = null, list = [], timer = null, off = false;
+            const st = () => {
+                if (ref) return ref;
+                let m = {};
+                try { m = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { }
+                const t = Date.now(), ok = {};
+                Object.keys(m).forEach(k => { if (Array.isArray(m[k]) && m[k][0] > 0 && t - m[k][1] < DAY) ok[k] = m[k]; });
+                return (ref = Vue.shallowRef(ok));
+            };
+            const info = it => {
+                const name = String((it && (it.title || it.name)) || '').trim();
+                return name ? [name, String(it.release_date || it.first_air_date || '').slice(0, 4), it.media_type === 'movie' || (it.media_type !== 'tv' && it.title) ? 'movie' : 'tv'] : null;
+            };
+            async function flush() {
+                timer = null;
+                const now = list.splice(0, 120);
+                if (list.length) timer = setTimeout(flush, 300);
+                try {
+                    const r = await fetch('/api/scores', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: now }) });
+                    if (r.status === 404) { off = true; return; }
+                    if (!r.ok) throw 0;
+                    const s = (await r.json()).s || [], add = {}, t = Date.now();
+                    now.forEach((a, i) => { if (s[i] > 0) add[a.join('|')] = [s[i], t]; else asked.set(a.join('|'), t + 5 * 60e3); });   // 0 可能是还在排队查,5 分钟后再问
+                    if (!Object.keys(add).length) return;
+                    ref.value = Object.assign({}, st().value, add);
+                    const ks = Object.keys(ref.value).slice(-1500), out = {};
+                    ks.forEach(k => { out[k] = ref.value[k]; });
+                    localStorage.setItem(KEY, JSON.stringify(out));
+                } catch (e) { now.forEach(a => { if (asked.get(a.join('|')) === Infinity) asked.set(a.join('|'), Date.now() + 60e3); }); }
+            }
+            const med = a => a.sort((x, y) => x - y)[Math.floor(a.length / 2)];
+            return {
+                get(it) { const a = info(it), e = a && st().value[a.join('|')]; return e ? e[0] : 0; },
+                want(it) {
+                    const a = off ? null : info(it), k = a && a.join('|');
+                    if (!k || asked.get(k) > Date.now()) return;
+                    asked.set(k, Infinity);
+                    const e = st().value[k];
+                    if (e && Date.now() - e[1] < DAY / 2) return;
+                    list.push(a);
+                    if (!timer) timer = setTimeout(flush, 600);
+                },
+                // dbs = 准的那几家,取中位数;dbx = 旧一点的,至少两家差不多、没有谁差 1 分以上才算(与 lib/scores 的 agree 同)
+                of(sources) {
+                    const a = [], b = [];
+                    sources.forEach(s => { if (s && s.dbs > 0) a.push(s.dbs); else if (s && s.dbx > 0) b.push(s.dbx); });
+                    if (a.length) return med(a);
+                    const m = b.length > 1 ? med(b) : 0;   // med 排过序
+                    return m && b[b.length - 1] - b[0] <= 1.0001 && b.filter(x => Math.abs(x - m) <= 0.3001).length > 1 ? m : 0;
+                }
+            };
+        })();
+        window.DgRate = {
+            props: { item: Object },
+            created() { window.DgScores.want(this.item); },
+            watch: { item() { window.DgScores.want(this.item); } },
+            render() {
+                const s = window.DgScores.get(this.item), t = Number(this.item && this.item.vote_average) || 0;
+                if (!s && !t) return null;
+                return Vue.h('div', { class: 'rating-badge', title: s ? '豆瓣评分' : 'TMDB 评分' }, s ? [Vue.h('b', { class: 'rb-db' }, '豆'), ' ' + s.toFixed(1)] : [Vue.h('i', { class: 'fas fa-star text-warning' }), ' ' + t.toFixed(1)]);
             }
         };
     </script>
@@ -19930,7 +20003,10 @@
                 },
                 magTitle(it) { return (it && (it.title || it.name)) || ''; },
                 magYear(it) { return String((it && (it.release_date || it.first_air_date)) || '').slice(0, 4); },
-                magVote(it) { return it && it.vote_average ? Number(it.vote_average).toFixed(1) : '—'; },
+                // ⭐ 豆瓣分(见 DgScores):TMDB 条目 / 搜索卡;没有 = 0
+                dbScore(it) { window.DgScores.want(it); return window.DgScores.get(it); },
+                groupScore(g) { return g && g.sources && !/解说|预告|花絮/.test(g.name) ? window.DgScores.of(g.sources) : 0; },
+                magVote(it) { const s = this.dbScore(it); return s ? s.toFixed(1) : it && it.vote_average ? Number(it.vote_average).toFixed(1) : '—'; },
                 // 简介第一句(太长截断),用作导语 / 引语 / 短评
                 magSentence(text, max) {
                     const t = String(text || '').replace(/\s+/g, ' ').trim();
@@ -19942,7 +20018,8 @@
                 },
                 magMeta(it, extra) {
                     const p = [this.magYear(it)];
-                    if (it && it.vote_average) p.push('★ ' + Number(it.vote_average).toFixed(1));
+                    const s = this.dbScore(it);
+                    if (s) p.push('豆瓣 ' + s.toFixed(1)); else if (it && it.vote_average) p.push('★ ' + Number(it.vote_average).toFixed(1));
                     if (extra) p.push(extra);
                     return p.filter(Boolean).join(' · ');
                 },
@@ -32038,7 +32115,7 @@
                     }
                 }
             }
-        }).component('dg-comments', window.DgComments).component('dg-related', window.DgRelated).component('dg-shorts', window.DgShorts).component('dg-shorts-lib', window.DgShortsLib).component('dg-hero-dots', DgHeroDots).mount('#app');   // 💬 评论区组件(定义在 #app 后面那段 <script>);🎠 轮播指示条组件在 createApp 前面
+        }).component('dg-comments', window.DgComments).component('dg-related', window.DgRelated).component('dg-rate', window.DgRate).component('dg-shorts', window.DgShorts).component('dg-shorts-lib', window.DgShortsLib).component('dg-hero-dots', DgHeroDots).mount('#app');   // 💬 评论区组件(定义在 #app 后面那段 <script>);🎠 轮播指示条组件在 createApp 前面
     </script>
 
     <!-- Register Service Worker with Auto-Update -->
