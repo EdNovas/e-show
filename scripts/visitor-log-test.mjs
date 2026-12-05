@@ -303,6 +303,19 @@ else {
         ok(G.row(id('g', 4)).loginAt === null, '没给 loginOf:谁都不认');
     }
 
+    // 落地页的名字 = 这个网址下最常见的标题(以前 MAX 按字排序,「/」整行显示成少数几次的「E视界 电视版」)
+    {
+        const H = mk(), B0 = H.clock.t;
+        const one = (n, at, lt) => { H.clock.t = at; H.V.record(F('10.9.0.' + n), snap({ sid: id('w', n), vid: id('vw' + n), t0: at, land: '/', lt, src: 'spa' })); };
+        one(1, B0 - 4 * HOUR, 'E视界 - 电影电视剧在线观看');
+        one(2, B0 - 3 * HOUR, 'E视界 - 电影电视剧在线观看');
+        one(3, B0 - 2 * HOUR, 'E视界 - 电影电视剧在线观看');
+        one(4, B0 - HOUR, 'E视界 电视版');
+        H.clock.t = B0;
+        const L = H.V.list({}).summary.landings;
+        ok(L.length === 1 && same(L[0], ['/', 'E视界 - 电影电视剧在线观看', 4]), '落地页:同一网址取最常见的标题、次数算全部', L);
+    }
+
     // 列表筛选 / 汇总 / 详情 / 汇总缓存 / 清空
     {
         const H = mk();
