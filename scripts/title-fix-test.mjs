@@ -19,6 +19,7 @@ const TITLES = [
     ['辛普森一家 第三十七季', 3], ['喜人奇妙夜3', 6], ['喜人奇妙夜', 10], ['再婚皇后', 5], ['我们这一家', 4], ['妖神记 第一季', 6],
     ['青蛙王子历险记', 3], ['圆满之日', 2], ['逼我退赛开始', 2], ['皇家律师 第三季', 3], ['最高利益', 4], ['大明第一纨绔', 3],
     ['一次花开的时间', 2], ['女犯罪史【影视解说】', 9], ['星辰变 第四季', 8],
+    ['花轿喜事', 10], ['花椒之味', 11], ['我的师姐是大佬', 3], ['外婆的新世界', 2], ['杀人鲸2', 3], ['湖南卫视跨年晚会', 4],
 ];
 const F = core.createFixer(TITLES.map(([name, n]) => ({ name, n })));
 const to = (kw, variants) => { const r = F.suggest(kw, variants); return r ? r.to : null; };
@@ -43,6 +44,9 @@ const CASES = [
     ['我们这一家国语', '我们这一家', '后面带的杂词'],
     ['妖神记第1季', '妖神记 第一季', '数字写法'],
     ['星辰变第嗣季', '星辰变 第四季', '数字的同音字'],
+    ['花椒西施', '花轿喜事', '整个词读音一样(三个同音字)'],
+    ['华娇喜事', '花轿喜事', '整个词读音一样(两个同音字)'],
+    ['福南卫视跨年晚会', '湖南卫视跨年晚会', '模糊音 f/h'],
 ];
 for (const [kw, want, why, variants] of CASES) {
     const got = to(kw, variants);
@@ -63,6 +67,9 @@ const NEG = [
     ['女犯罪史', '解说视频不算那部片'],
     ['SILO', '全大写的英文不当拼音'],
     ['ab', '太短'],
+    ['我的世界', '整词同音的短词要对上整个片名(≠ 我的师姐是大佬)'],
+    ['地心世界', '整词同音从片名中间开始的第一个字要一样(≠ 外婆的新世界)'],
+    ['鲨人警儿', '整词同音里数字只认一模一样(≠ 杀人鲸2)'],
 ];
 for (const [kw, why] of NEG) { const r = F.suggest(kw); ok(r === null, `${kw} 不纠(${why})`, r); }
 {
@@ -70,6 +77,8 @@ for (const [kw, why] of NEG) { const r = F.suggest(kw); ok(r === null, `${kw} �
     ok(r && r.how === 'fuzzy' && r.title === '冬城猎凶' && r.cost > 0, '返回 how / title / cost', r);
     const s = F.suggest('綜藝玩很大');
     ok(s && s.how === 'same' && s.cost === 0, '繁简不同 = same', s);
+    const h = F.suggest('花椒西施');
+    ok(h && h.how === 'sound' && h.cost === 0.9, '整词同音 = sound', h);
     const p = F.suggest('xihongshi');
     ok(p && p.how === 'pinyin', '拼音 = pinyin', p);
 }
