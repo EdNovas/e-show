@@ -1175,11 +1175,12 @@ try {
 //    每天自动探测哪些站关了搜索;db.json 里给站点写 "search": false / true 可强制走 / 不走索引。站长后台「片库」页看进度、手动操作。
 //    TITLE_INDEX_DISABLE=1 关闭;TITLE_INDEX_DB 改库文件位置(Docker 想保留就挂载它)。
 const TITLE_INDEX_ENABLED = !envFlag('TITLE_INDEX_DISABLE');
+const TITLE_INDEX_DB_FILE = process.env.TITLE_INDEX_DB ? path.resolve(process.env.TITLE_INDEX_DB) : path.join(__dirname, 'title-index.db');
 let titleIndex = null;
 if (!process.env.VERCEL) {
     try {
         titleIndex = require('./lib/title-index').createTitleIndex({
-            dbFile: process.env.TITLE_INDEX_DB ? path.resolve(process.env.TITLE_INDEX_DB) : path.join(__dirname, 'title-index.db'),
+            dbFile: TITLE_INDEX_DB_FILE,
             sites: () => allSites().filter(s => s && s.active !== false && !(kazumi && kazumi.isKzSite(s))),
             prepare: async () => !(REMOTE_DB_URL && !remoteDbCache && !(await loadRemoteDb())),
             // 只直连、不走 CORS 代理:全量要翻几万页,不能烧 Worker 额度;拿原文,模块自己判断是不是「暂不支持搜索」
@@ -1189,6 +1190,21 @@ if (!process.env.VERCEL) {
         });
         titleIndex.start();   // 启动 90s 后第一轮,之后每分钟
     } catch (e) { console.warn('[TitleIndex] 模块加载失败,关了搜索的站继续搜不到:', e.message); titleIndex = null; }
+}
+// 🔤 搜索纠错(见 lib/title-fix):打错字(同音字 / 繁体 / 数字写法 / 多字少字 / 拼音 / 后面带杂词)时,拿片库(上面的 title-index.db)
+//    找最像的那部,插在原词后面一起搜,并告诉前端(SSE event: fix → 「已按「X」搜索 · 只搜原词」)。
+//    只在用户自己发起的搜索(?fix=1)里做;在后台线程里算,等不到 0.4 秒就照常搜。TITLE_FIX_DISABLE=1 关闭
+const TITLE_FIX_ENABLED = !envFlag('TITLE_FIX_DISABLE');
+let titleFix = null;
+if (!process.env.VERCEL && titleIndex) {
+    try {
+        titleFix = require('./lib/title-fix').createTitleFix({
+            dbFile: TITLE_INDEX_DB_FILE,
+            enabled: () => TITLE_FIX_ENABLED && TITLE_INDEX_ENABLED,
+            log: (...a) => console.log('[TitleFix]', ...a)
+        });
+        titleFix.start();   // 启动 30 秒后建表,之后每 6 小时重读片库
+    } catch (e) { console.warn('[TitleFix] 模块加载失败,搜索不纠错:', e.message); titleFix = null; }
 }
 // 📅 全站追剧周表(见 lib/update-calendar):每 30 分钟拉几个大资源站「最近 N 小时更新」(?ac=detail&h=),按资源站的更新日期归天、
 //    按片名去重,分 电视剧/动漫/综艺/电影/纪录片/短剧 存进 cache.db;首页「追剧日历」读 /api/calendar。
@@ -2826,7 +2842,7 @@ const adminAuthed = (req) => {
 app.get('/api/admin/title-index', (req, res) => {
     if (!adminAuthed(req)) return res.status(403).json({ error: 'Forbidden' });
     if (!titleIndex) return res.json({ available: false, enabled: false, sites: [] });
-    try { res.json(Object.assign({ available: true }, titleIndex.status())); }
+    try { res.json(Object.assign({ available: true }, titleIndex.status(), { titleFix: titleFix ? titleFix.status() : null })); }
     catch (e) { res.status(500).json({ error: e.message }); }
 });
 app.get('/api/admin/title-index/sample', (req, res) => {
@@ -4445,6 +4461,17 @@ app.get('/api/search', async (req, res) => {
         }
     }
 
+    // 🔤 打错字:原词和它的变体在片库里一部都对不上 → 最像的那部插在原词后面一起搜(原词照搜:片库外的站可能有)
+    let fix = null;
+    if (titleFix && smartSearch && req.query.fix === '1') {
+        try { fix = await titleFix.suggest(keyword, searchKeywords.slice(1)); } catch (e) { fix = null; }
+        if (fix && fix.to) {
+            const add = [fix.to, ...generateSearchKeywords(fix.to)].filter((v) => v && !searchKeywords.includes(v));
+            searchKeywords.splice(1, 0, ...new Set(add));
+            console.log(`[Search Fix] ${keyword} → ${fix.to} (${fix.how})`);
+        } else fix = null;
+    }
+
     if (searchKeywords.length > 1) {
         console.log(`[Smart Search] 生成关键词变体: ${searchKeywords.join(' | ')}`);
     }
@@ -4453,6 +4480,7 @@ app.get('/api/search', async (req, res) => {
     const relK = relevance ? relevance.keywords(keyword, originalTitle, searchKeywords) : [];
     const sseSend = (items) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(items)}\n\n`); };
     const gate = relevance ? relevance.createGate({ K: relK, send: sseSend }) : { push: (k, items) => sseSend(items), end() { } };
+    if (fix) res.write(`event: fix\ndata: ${JSON.stringify({ from: keyword, to: fix.to, title: fix.title, how: fix.how })}\n\n`);
 
     // 用于跟踪已发送的结果，避免重复
     const sentVodIds = new Map(); // key: site_key_vod_id, value: true

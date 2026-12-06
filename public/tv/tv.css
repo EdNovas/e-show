@@ -168,6 +168,8 @@ img { border: 0; }
 .sl-none { font-size: 1.4rem; color: #74747e; padding: 1rem 1.2rem; }
 .sres-t { font-size: 1.7rem; font-weight: 700; padding: 0 3rem 1.2rem; }
 .sres-t .dim { font-size: 1.3rem; font-weight: 400; margin-left: 1rem; }
+.sres-fix { padding: 0 3rem 1.2rem; margin-top: -.6rem; font-size: 1.4rem; color: #a8a8b0; }
+.sres-fix .sres-nofix { display: inline-block; vertical-align: middle; margin-left: 1.2rem; font-size: 1.4rem; padding: .4rem 1.2rem; border: 1px solid rgba(255, 255, 255, .25); }
 .srch-r .wall { padding: 1rem 3rem 3rem; }
 .wall.w4 .card { width: 23.2%; margin: 0 2.4% 2.4rem 0; }
 .wall.w4 .card:nth-child(6n) { margin-right: 2.4%; }
