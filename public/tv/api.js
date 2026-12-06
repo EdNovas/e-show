@@ -1722,6 +1722,7 @@
     }
     var curSearch = null;
     // 搜线路:SSE 流式(先到的站先回调 onPartial,最多 600ms 一次),done 时 resolve;EventSource 没有 / 一开始就断 → 普通 GET。25s 兜底
+    //   opt.fix:用户自己搜的词 → 服务器片库里对不上时按最像的那部一起搜(打错字),opt.onFix({ from, to }) 告诉页面
     api.searchWorks = function (word, onPartial, opt) {
         opt = opt || {};
         word = str(word).trim();
@@ -1767,11 +1768,15 @@
                 }, function (e) { finish(e); });
             }
             hardT = setTimeout(function () { finish(); }, opt.timeout || 25000);
-            var url = '/api/search?wd=' + enc(word) + '&stream=true' + (opt.original && opt.original !== word ? '&original=' + enc(opt.original) : '');
+            var url = '/api/search?wd=' + enc(word) + '&stream=true' + (opt.original && opt.original !== word ? '&original=' + enc(opt.original) : '') + (opt.fix ? '&fix=1' : '');
             if (!window.EventSource) { plain(); return; }
             try { es = new EventSource(url); } catch (e) { es = null; plain(); return; }
             es.onmessage = function (e) { try { add(JSON.parse(e.data)); } catch (x) { } };
             es.addEventListener('done', function () { finish(); });
+            es.addEventListener('fix', function (e) {
+                if (done || !opt.onFix) return;
+                try { var f = JSON.parse(e.data); if (f && f.to) opt.onFix({ from: str(f.from || word), to: str(f.to) }); } catch (x) { }
+            });
             es.onerror = function () {
                 if (done) return;
                 try { es.close(); } catch (x) { }

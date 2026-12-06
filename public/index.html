@@ -2943,6 +2943,13 @@ try {
         .aif-unv { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--text-8); font-size: 12px; }
         .aif-unv button { border: 1px dashed rgba(var(--fg-rgb), 0.2); background: transparent; color: var(--text-4); border-radius: calc(999px * var(--radius-k)); padding: 4px 12px; font-size: 12px; cursor: pointer; }
         .aif-foot { margin-top: 14px; color: var(--text-11); font-size: 11px; text-align: center; }
+        /* 🔤 搜索纠错提示(见 doSearch 的 fix 事件) */
+        .dg-sfix { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: -28px 0 22px; color: var(--text-6); font-size: 14px; }
+        html[data-style="magazine"] .dg-sfix { margin: -4px 0 16px; }   /* 杂志风上面那行只留 16px 下边距 */
+        .dg-sfix > i { color: var(--accent); }
+        .dg-sfix b { color: var(--text-1); }
+        .dg-sfix-btn { border: 1px solid rgba(var(--fg-rgb), 0.22); background: transparent; color: var(--text-4); border-radius: calc(999px * var(--radius-k)); padding: 3px 12px; font-size: 13px; cursor: pointer; }
+        .dg-sfix-btn:hover, .dg-sfix-btn:focus-visible { border-color: var(--accent); color: var(--text-1); }
         /* 搜不到时的「让 AI 找找」:Bootstrap 5.1 的 btn-light 是写死的近白底,亮底主题下看不出来 → 换成反色(暗色下仍是白底黑字) */
         .aif-empty-btn.btn-light, .aif-empty-btn.btn-light:hover, .aif-empty-btn.btn-light:focus, .aif-empty-btn.btn-light:active { background-color: var(--inv-bg); border-color: var(--inv-bg); color: var(--inv-fg); }
         .aif-empty-btn.btn-light:hover { opacity: 0.88; }
@@ -10309,6 +10316,12 @@ try {
                     @click="openRequestModal(keyword)" title="没有想看的那部？求片">
                     <i class="fas fa-paper-plane me-0 me-md-2"></i><span class="d-none d-md-inline">求片</span>
                 </button>
+            </div>
+            <!-- 🔤 打错字纠错(服务器 SSE event: fix):片库里没有原词,这次也按最像的那部搜了;点「只搜原词」带 fix=0 重搜 -->
+            <div v-if="searchFix" class="dg-sfix">
+                <i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i>
+                <span>没找到「{{ searchFix.from }}」,已按「<b>{{ searchFix.to }}</b>」搜索</span>
+                <button type="button" class="dg-sfix-btn" @click="searchNoFix">只搜「{{ searchFix.from }}」</button>
             </div>
 
             <!-- 📰 杂志风:搜索页刊头(大字「搜索 · 片名」),只在杂志风渲染;原来那行「正在搜索」在杂志风下由 CSS 藏起来。别在这里放按钮:TV 模式进搜索页聚焦的是本区第一个按钮(返回) -->
@@ -19367,7 +19380,7 @@ try {
                     TMDB_BACKDROP_URL: TMDB_BACKDROP_URL,
 
                     // 恢复缺失的状态变量
-                    keyword: '', loading: false, searched: false, rawList: [],
+                    keyword: '', loading: false, searched: false, rawList: [], searchFix: null,
                     showDetail: false, currentGroup: null, currentSource: null,
                     episodeList: [], currentUrl: '', loadingDetail: false,
                     imageMap: {}, fallbackMap: {}, heroList: [],   // 轮播当前第几张不放这里(放这里 6 秒一切就整页重渲),在 <dg-hero-dots> 里
@@ -26933,7 +26946,9 @@ try {
                     this._originalTitle = originalTitle;  // 保存原始标题用于搜索
                     this.doSearch();
                 },
-                clearSearch() { this.searched = false; this.keyword = ''; this.rawList = []; this._originalTitle = ''; },
+                clearSearch() { this.searched = false; this.keyword = ''; this.rawList = []; this._originalTitle = ''; this.searchFix = null; },
+                // 🔤 纠错提示上的「只搜「原词」」:这一次不让服务器纠错
+                searchNoFix() { this._noFixOnce = true; this.doSearch(); },
                 doSearch() {
                     if (!this.keyword) return;
 
@@ -26978,7 +26993,16 @@ try {
                     if (this._originalTitle && this._originalTitle !== this.keyword) {
                         url += `&original=${encodeURIComponent(this._originalTitle)}`;
                     }
+                    // 🔤 打错字纠错:服务器在片库里对不上原词时按最像的那部一起搜,发 event: fix。深链(片名是准的)和点了「只搜原词」的不纠
+                    const _fixOn = !this._noFixOnce && !(this._deepLink && !this._deepLink.done);
+                    this._noFixOnce = false;
+                    this.searchFix = null;
+                    if (_fixOn) url += '&fix=1';
                     this._evtSource = new EventSource(url);
+                    const _fixEs = this._evtSource;
+                    this._evtSource.addEventListener('fix', (e) => {
+                        try { const f = JSON.parse(e.data); if (f && f.to && this._evtSource === _fixEs) this.searchFix = { from: String(f.from || this.keyword), to: String(f.to) }; } catch (err) { }
+                    });
                     if (this._deepLink && !this._deepLink.done) this._deepLink.es = this._evtSource;   // 深链(同名)用的是这条
 
                     this._evtSource.onmessage = (e) => {
