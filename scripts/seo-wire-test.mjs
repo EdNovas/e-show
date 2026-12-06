@@ -92,6 +92,19 @@ console.log('① robots.txt');
     ok(!rules.some(r => /^Crawl-delay/i.test(r)), '不写 Crawl-delay');
     ok(!rules.some(r => /^Disallow:\s*\/tv/i.test(r)) && !rules.some(r => /^Disallow:\s*\/(movie|sitemap|today|category)/i.test(r)), '不挡 /tv/(数字的是落地页)、/movie/、/today、/category/、sitemap');
     ok(rules.filter(r => /^Sitemap:/i.test(r)).length === 1 && rules.includes('Sitemap: https://ednovas.video/sitemap.xml'), 'Sitemap 指规范域名的 /sitemap.xml(服务器按 SITE_URL 换)');
+    // 按组解析:每个 User-agent 拿到的规则(连续的 User-agent 行同一组)
+    const groups = []; let cur = null, inUa = false;
+    for (const r of rules) {
+        const m = /^([A-Za-z-]+):\s*(.*)$/.exec(r); if (!m) continue;
+        const k = m[1].toLowerCase(), v = m[2];
+        if (k === 'user-agent') { if (!inUa) { cur = { uas: [], rules: [] }; groups.push(cur); } cur.uas.push(v.toLowerCase()); inUa = true; }
+        else { inUa = false; if (cur && (k === 'allow' || k === 'disallow')) cur.rules.push(k + ':' + v); }
+    }
+    const groupOf = (ua) => groups.find(g => g.uas.includes(ua.toLowerCase())) || groups.find(g => g.uas.includes('*'));
+    const blocked = ['GPTBot', 'ClaudeBot', 'CCBot', 'meta-externalagent', 'AhrefsBot', 'SemrushBot', 'DotBot'];
+    ok(blocked.every(u => { const g = groupOf(u); return g && g.uas[0] !== '*' && g.rules.includes('disallow:/'); }), 'AI 训练爬虫 / SEO 工具爬虫整站不让抓', blocked.filter(u => !(groupOf(u) || {}).rules?.includes('disallow:/')));
+    const free = ['Googlebot', 'bingbot', 'YandexBot', 'Baiduspider', 'Bytespider', 'Applebot', 'OAI-SearchBot', 'ChatGPT-User', 'Claude-SearchBot', 'Claude-User'];
+    ok(free.every(u => groupOf(u).uas.includes('*')), '搜索引擎 / 头条 / AI 搜索的实时抓取照常走 * 组', free.filter(u => !groupOf(u).uas.includes('*')));
 }
 
 console.log('② isSocialCrawler');

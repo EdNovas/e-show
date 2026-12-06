@@ -11,5 +11,26 @@ Disallow: /api/
 Disallow: /admin
 Disallow: /clear-cache.html
 
+# AI 训练爬虫和 SEO 工具爬虫:不带来访客,一天能抓几十万页(2026-12 实测占全站请求 2/3)→ 整站不让抓
+# 搜索引擎(Google / 必应 / Yandex / 百度…)和 AI 搜索的实时抓取(OAI-SearchBot / ChatGPT-User / Claude-SearchBot / Claude-User)不受影响
+User-agent: GPTBot
+User-agent: ClaudeBot
+User-agent: anthropic-ai
+User-agent: CCBot
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+User-agent: meta-externalagent
+User-agent: Amazonbot
+User-agent: cohere-ai
+User-agent: Diffbot
+User-agent: ImagesiftBot
+User-agent: AhrefsBot
+User-agent: SemrushBot
+User-agent: DotBot
+User-agent: MJ12bot
+User-agent: DataForSeoBot
+User-agent: Barkrowler
+Disallow: /
+
 # 站点地图
 Sitemap: https://ednovas.video/sitemap.xml
