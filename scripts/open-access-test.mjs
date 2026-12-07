@@ -47,7 +47,7 @@ const S = {
     v2b: one(SJ, /const V2BOARD_LOGIN = (?:true|false);/),
     acc: one(SJ, /function accountsExist\(\) \{[^\n]*\}/),
     wall: one(SJ, /function wallOn\(\) \{[^\n]*\}/),
-    own: one(SJ, /const ownToken = [^\n]*;/),
+    own: one(SJ, /const ownToken = (?:\(token\) => \{\n[\s\S]*?\n\};|[^\n]*;)/),
     ai: one(SJ, /function aiCaller\(req\) \{[\s\S]*?\n\}/),
     check: block(SJ, "app.get('/api/auth/check', (req, res) => {"),
     verify: block(SJ, "app.post('/api/auth/verify', (req, res) => {"),

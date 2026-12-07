@@ -160,7 +160,7 @@ const eq = (a, b, name) => ok(JSON.stringify(a) === JSON.stringify(b), name, { g
     const vc = fs.readFileSync(path.join(ROOT, 'api/index.js'), 'utf8');
     ok(/require\('\.\/lib\/site-profiles'\)/.test(srv), 'wire: server.js 静态 require');
     ok(/require\('\.\.\/lib\/site-profiles'\)/.test(vc), 'wire: api/index.js 静态 require');
-    ok(/res\.json\(withSiteProfiles\(sitesData\)\)/.test(srv), 'wire: server.js /api/sites 带档案表');
+    ok(/res\.json\(sitesPublic\(withSiteProfiles\(sitesData\)\)\)/.test(srv), 'wire: server.js /api/sites 带档案表(只发 key / 名字,不发 API 地址)');
     // 搜索:发出的每个出口都附 site_profile;写进缓存的 list 不带
     ok((srv.match(/site_profile/g) || []).length >= 6, 'wire: server.js 搜索出口附 site_profile');
     ok((vc.match(/site_profile/g) || []).length >= 6, 'wire: api/index.js 搜索出口附 site_profile');

@@ -162,9 +162,17 @@
     // ---------- 登录(键名 / 规则同 index.html 的 auth 脚本) ----------
     var K_HASH = 'emax_auth_hash', K_EXP = 'emax_auth_expiry', K_TYPE = 'emax_auth_type', K_EMAIL = 'emax_v2board_email',
         K_V2T = 'emax_v2board_token', K_PLAN = 'emax_v2board_plan', K_LAST = 'emax_v2board_last_check', K_V2EXP = 'emax_v2board_expires';
-    var V2B_CHECK_INTERVAL = 5 * DAY, YEAR = 365 * DAY;
+    var V2B_CHECK_INTERVAL = DAY, YEAR = 365 * DAY;   // 每天找面板核一次套餐(以前 5 天;服务器超过 2 天没核就不当会员)
     function token() { return lsRaw(K_HASH) || ''; }
     api.token = token;
+    // 按登录给的接口(搜索、片头标记、测速、直播)带上令牌,服务器按它判会员;没登录 = ''
+    function tq(sep) { var t = token(); return t ? (sep || '&') + 'token=' + enc(t) : ''; }
+    api.tq = tq;
+    // 服务器认不认这个令牌是会员:true / false;连不上 / 老服务器没这个接口 → null(按本机状态,不打断使用)
+    function serverMember(t) {
+        if (!t) return Promise.resolve(false);
+        return getJ('/api/auth/member?token=' + enc(t), 5000).then(function (j) { return (j && typeof j.member === 'boolean') ? j.member : null; }, function () { return null; });
+    }
     // 开放访问(服务器 OPEN_ACCESS):不登录也能搜、能播;登录只解锁去广告 / 自动跳片头 / 追剧 / 观看记录同步这些。
     //   以 /api/auth/check 的 openAccess 为准,记一份给断网启动用(没开过的站这里永远是 false,和以前一模一样)
     var openMode = lsRaw('tv_open_access') === '1';
@@ -231,11 +239,14 @@
     function startExpiryTimer() {
         clearInterval(expiryT);
         expiryT = setInterval(function () {
-            var exp = parseInt(lsRaw(K_V2EXP) || '0', 10);
-            if (!(exp > 0 && now() > exp) || !isV2b() || !lsRaw(K_V2T)) return;
+            if (!isV2b() || !lsRaw(K_V2T)) return;
+            // 本地记的到期时间过了,或者离上次核实超过一天(电视常年开着,不限期的套餐也每天核:退订 / 流量用完只有面板知道)
+            var exp = parseInt(lsRaw(K_V2EXP) || '0', 10), stale = now() - parseInt(lsRaw(K_LAST) || '0', 10) > V2B_CHECK_INTERVAL;
+            if (!(exp > 0 && now() > exp) && !stale) return;
             revalidate().then(function (r) {
                 if (r === true || (r && r.unreachable === true)) return;
-                hardLogout('您的 VPN 套餐已到期，请续费后重新登录', true);
+                if (r && r.tokenExpired && !r.expired) hardLogout('登录已失效，请重新登录', false);
+                else hardLogout('您的 VPN 套餐已到期，请续费后重新登录', true);
             });
         }, 2 * 3600 * 1000);
     }
@@ -270,14 +281,18 @@
             if (type === 'v2board') {
                 if (!expired) {
                     var last = parseInt(lsRaw(K_LAST) || '0', 10);
-                    if (now() - last <= V2B_CHECK_INTERVAL) return res(false);
-                    return revalidate().then(function (r) {
-                        if (r === true) return res(false);
-                        // 面板连不上 ≠ 套餐失效:按上次的登录状态放行
-                        if (r && typeof r === 'object' && r.unreachable === true) return res(false);
-                        clearAuthState();
-                        return res(true, r && r.message ? '登录已过期:' + r.message : '', r);
-                    });
+                    var viaPanel = function () {
+                        return revalidate().then(function (r) {
+                            if (r === true) return res(false);
+                            // 面板连不上 ≠ 套餐失效:按上次的登录状态放行
+                            if (r && typeof r === 'object' && r.unreachable === true) return res(false);
+                            clearAuthState();
+                            return res(true, r && r.message ? '登录已过期:' + r.message : '', r);
+                        });
+                    };
+                    // 一天内核过,还要服务器认:服务器重启后令牌没登记 / 套餐到期被撤 / 本机登录状态是改出来的 → 马上找面板核
+                    if (now() - last <= V2B_CHECK_INTERVAL) return serverMember(hash).then(function (m) { return m === false ? viaPanel() : res(false); });
+                    return viaPanel();
                 }
                 return revalidate().then(function (r) {
                     if (r === true) { lsSet(K_EXP, String(now() + YEAR)); return res(false); }
@@ -1762,13 +1777,13 @@
             }
             function plain() {
                 if (done) return;
-                TV.http('/api/search?wd=' + enc(word), { timeout: 20000 }).then(function (d) {
+                TV.http('/api/search?wd=' + enc(word) + tq(), { timeout: 20000 }).then(function (d) {
                     add((d && d.list) || []);
                     finish();
                 }, function (e) { finish(e); });
             }
             hardT = setTimeout(function () { finish(); }, opt.timeout || 25000);
-            var url = '/api/search?wd=' + enc(word) + '&stream=true' + (opt.original && opt.original !== word ? '&original=' + enc(opt.original) : '') + (opt.fix ? '&fix=1' : '');
+            var url = '/api/search?wd=' + enc(word) + '&stream=true' + (opt.original && opt.original !== word ? '&original=' + enc(opt.original) : '') + (opt.fix ? '&fix=1' : '') + tq();
             if (!window.EventSource) { plain(); return; }
             try { es = new EventSource(url); } catch (e) { es = null; plain(); return; }
             es.onmessage = function (e) { try { add(JSON.parse(e.data)); } catch (x) { } };
@@ -1776,6 +1791,11 @@
             es.addEventListener('fix', function (e) {
                 if (done || !opt.onFix) return;
                 try { var f = JSON.parse(e.data); if (f && f.to) opt.onFix({ from: str(f.from || word), to: str(f.to) }); } catch (x) { }
+            });
+            // 没登录:服务器只搜了一部分资源站
+            es.addEventListener('lite', function (e) {
+                if (done || !opt.onLite) return;
+                try { var f = JSON.parse(e.data); opt.onLite({ sites: +f.sites || 0, total: +f.total || 0 }); } catch (x) { }
             });
             es.onerror = function () {
                 if (done) return;
@@ -2054,7 +2074,8 @@
         var S = segShared;
         if (S && (S.loading || now() - (S.at || 0) < 600000)) return;
         segShared = { at: (S && S.at) || 0, sites: (S && S.sites) || {}, loading: true };
-        TV.http('/api/seg-speed', { noAuth: true, timeout: 6000 }).then(function (j) {
+        if (isGuest()) { segShared = { at: now(), sites: {}, loading: false }; return; }   // 测速共享只给登录的人(服务器也只给会员)
+        TV.http('/api/seg-speed' + tq('?'), { noAuth: true, timeout: 6000 }).then(function (j) {
             segShared = (j && j.sites && typeof j.sites === 'object') ? { at: now(), sites: j.sites, loading: false } : { at: now(), sites: {}, loading: false };
         }, function () { segShared = { at: now(), sites: {}, loading: false }; });
     }
@@ -2069,7 +2090,7 @@
         segRepT = setTimeout(function () {
             segRepT = 0;
             var items = segRepQ.splice(0, segRepQ.length);
-            if (items.length) postJ('/api/seg-speed/report', { items: items }, 10000).then(null, function () { });
+            if (items.length && !isGuest()) postJ('/api/seg-speed/report', { items: items, token: token() }, 10000).then(null, function () { });
         }, 8000);
     }
     //   src:'probe' / 'play' = 本机实测(交给服务器汇总);不给 = 卡顿换线时硬标的「慢」(不交)
@@ -2104,7 +2125,7 @@
         if (typeof k !== 'number') return '';
         return k >= need * 2 ? 'spd-g' : k >= need * 1.3 ? 'spd-y' : 'spd-r';
     }
-    api.speedText = speedText;
+    api.speedText = function (l) { return isGuest() ? '' : speedText(l); };   // 测速数字只给登录的人看
     api.speedClass = speedClass;
     P.speedText = speedText;
     P.speedClass = speedClass;
@@ -2549,7 +2570,7 @@
     }
     // 续播位置(秒;0 = 从头):30 天内、看过 1 分钟以上、离结尾 2 分钟以上(时长已知时)
     api.getResume = function (work, epName, single, dur) {
-        if (!work) return 0;
+        if (!work || isGuest()) return 0;   // 本机记住每集看到哪是登录后的功能
         if (typeof single !== 'boolean') { var n = lineEpCount(work); single = n ? n === 1 : !epName; }
         var v = lsJSON(progressKey(work.title, epName, single), null);
         if (!v || typeof v !== 'object') return 0;
@@ -2627,6 +2648,7 @@
     // 移植 saveProgress:离结尾 2 分钟内 = 看完(清进度,历史记 100%);1 分钟以内不记
     api.saveProgress = function (work, lineIdx, epIdx, t, dur) {
         if (!work || !work.title || !work.lines) return;
+        if (isGuest()) return;   // 没登录:不记看到哪、不记观看历史(和网页版一样,登录后的功能)
         var line = work.lines[lineIdx] || work.lines[0];
         if (!line) return;
         var eps = line.eps || [], ep = eps[epIdx];
@@ -3040,11 +3062,14 @@
     }
     api.liveChannels = function () {
         if (cfg.live_enabled === false) return Promise.resolve({ enabled: false, groups: [], channels: [] });
+        // 直播只给登录的人(服务器也按令牌判):没登录的连本机缓存的频道表也不拿出来
+        if (isGuest()) return Promise.resolve({ enabled: true, needLogin: true, groups: [], channels: [] });
         var CK = 'donggua_live_cache', TTL = 2 * 3600 * 1000;
         var c = lsJSON(CK, null);
         if (c && isArr(c.channels) && c.channels.length && now() - (c.at || 0) < TTL) return Promise.resolve(liveShape(c));
-        return TV.http('/api/live/channels', { timeout: 15000 }).then(function (d) {
+        return TV.http('/api/live/channels' + tq('?'), { timeout: 15000 }).then(function (d) {
             if (d && d.enabled === false) return { enabled: false, groups: [], channels: [] };
+            if (d && d.needLogin) return { enabled: true, needLogin: true, groups: [], channels: [] };
             if (d && isArr(d.channels) && d.channels.length) {
                 var v = { at: now(), channels: d.channels, groups: isArr(d.groups) ? d.groups : [], langs: isArr(d.langs) ? d.langs : [] };
                 lsSet(CK, v);

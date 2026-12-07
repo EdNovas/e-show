@@ -1454,11 +1454,11 @@ console.log('④ W2 服务器重启后 v2board 同步靠本页补验证恢复(�
     const AUTH_KEYS = ['emax_auth_hash', 'emax_auth_type', 'emax_auth_expiry', 'emax_v2board_token', 'emax_v2board_email', 'emax_v2board_expires'];
 
     await T(async () => {
-        // ① 面板正常:5 天内验证过(启动不验)→ 服务器重启后 sync_enabled:false → 补验证一次 → 重读配置 → 同步全部恢复
-        const srv = mkServer('ok'), store = new Map(), LAST = Date.now() - DAY;
+        // ① 面板正常:1 天内验证过(启动不验)→ 服务器重启后 sync_enabled:false → 补验证一次 → 重读配置 → 同步全部恢复
+        const srv = mkServer('ok'), store = new Map(), LAST = Date.now() - 2 * 3600e3;
         const tmp = makeVm({ store }); seed(tmp.ls, LAST);
         const p = await pageLoad(srv, store);
-        ok(p.r.ev.includes('startApp') && checksIn(p).length === 1 && srv.checks === 1, '启动不验证(5 天内验过);同步检查补验证正好一次');
+        ok(p.r.ev.includes('startApp') && checksIn(p).length === 1 && srv.checks === 1, '启动不验证(1 天内验过);同步检查补验证正好一次');
         ok(checksIn(p)[0].body && checksIn(p)[0].body.v2boardToken === 'v2tok' && checksIn(p)[0].body.email === 'a@x.com', '补验证带本机的 v2board token + 邮箱(真实 revalidateV2boardSession)');
         ok(cfgN(p) === 2 && p.vm.syncEnabled === true && p.vm.syncToken === TOK, '重读配置:sync_enabled:true,进同步模式');
         ok(Number(p.ls.getItem('emax_v2board_last_check')) > LAST, '验证成功:更新上次验证时间');
@@ -1480,7 +1480,7 @@ console.log('④ W2 服务器重启后 v2board 同步靠本页补验证恢复(�
 
     await T(async () => {
         // ② 面板连不上:同样场景,补验证回 unreachable:true → App 照常(启动时已经进了),收藏只显示、不写本机,什么都不删,不循环
-        const srv = mkServer('unreachable'), store = new Map(), LAST = Date.now() - DAY, session = new Map();
+        const srv = mkServer('unreachable'), store = new Map(), LAST = Date.now() - 2 * 3600e3, session = new Map();
         const tmp = makeVm({ store }); seed(tmp.ls, LAST);
         const before = new Map(store);
         const p = await pageLoad(srv, store, session);
@@ -1508,7 +1508,7 @@ console.log('④ W2 服务器重启后 v2board 同步靠本页补验证恢复(�
     });
 
     await T(async () => {
-        // ③ 启动时的 5 天验证本页已经问过(面板连不上 → K3 放行):同步检查不再问第二遍
+        // ③ 启动时的每天验证本页已经问过(面板连不上 → K3 放行):同步检查不再问第二遍
         const srv = mkServer('unreachable'), store = new Map(), LAST = Date.now() - 6 * DAY;
         const tmp = makeVm({ store }); seed(tmp.ls, LAST);
         const p = await pageLoad(srv, store);
@@ -1518,7 +1518,7 @@ console.log('④ W2 服务器重启后 v2board 同步靠本页补验证恢复(�
     });
 
     await T(async () => {
-        // ④ 启动时的 5 天验证成功(已重新登记):同步检查直接是 sync_enabled:true,不再补验证
+        // ④ 启动时的每天验证成功(已重新登记):同步检查直接是 sync_enabled:true,不再补验证
         const srv = mkServer('ok'), store = new Map();
         const tmp = makeVm({ store }); seed(tmp.ls, Date.now() - 6 * DAY);
         const p = await pageLoad(srv, store);
@@ -1527,7 +1527,7 @@ console.log('④ W2 服务器重启后 v2board 同步靠本页补验证恢复(�
 
     await T(async () => {
         // ⑤ 补验证的请求本身失败(断网/超时 → fail-open):只显示,什么都不删;本页之后也不再验证
-        const srv = mkServer('ok'), store = new Map(), LAST = Date.now() - DAY;
+        const srv = mkServer('ok'), store = new Map(), LAST = Date.now() - 2 * 3600e3;
         const tmp = makeVm({ store }); seed(tmp.ls, LAST);
         const before = new Map(store);
         const r = mkAuth({ store, reply: (u) => srv.fn(u, null).json });
@@ -1548,7 +1548,7 @@ console.log('④ W2 服务器重启后 v2board 同步靠本页补验证恢复(�
         // ⑥ 点「求片有结果了」推送进来(?requests=1):求片弹窗、大家都在看都比补验证先发请求 → 先吃 401;
         //    以前列表被清成「还没有求片记录」、大家都在看整页不显示(第三轮审查实锤)。现在 401 不清空,登记确认后自动重拉
         const srv = mkServer('ok'), store = new Map();
-        const tmp = makeVm({ store }); seed(tmp.ls, Date.now() - DAY);
+        const tmp = makeVm({ store }); seed(tmp.ls, Date.now() - 2 * 3600e3);
         const r = mkAuth({ store, reply: (u) => srv.fn(u, null).json });
         await r.g.checkAuthStatus(); await flush();
         const x = makeVm({ store, booted: false, realSync: true });

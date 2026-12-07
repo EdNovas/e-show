@@ -53,6 +53,7 @@
         });
         TV.on(wBox, 'tvok', function (e) {
             if (e.target.hasAttribute('data-retry')) { load(); return; }
+            if (e.target.hasAttribute('data-livelogin')) { if (TV.openLogin) TV.openLogin(function () { data = null; load(); }); return; }
             var c = e.target.closest ? e.target.closest('.lc') : e.target;
             if (!c) return;
             var i = +c.getAttribute('data-i');
@@ -69,6 +70,13 @@
             TV.api.liveChannels().then(function (d) {
                 loading = false;
                 if (d && d.enabled === false) { data = d; wBox.innerHTML = TV.ui.empty('直播暂不可用'); return; }
+                // 直播只给登录的人:给个「去登录」,登好了回来重读
+                if (d && d.needLogin) {
+                    data = null; gBox.innerHTML = '';
+                    wBox.innerHTML = '<div class="empty">登录后看直播<br><br><span class="btn f" data-livelogin data-first>去登录</span></div>';
+                    if (window.dgVisit) { try { window.dgVisit.prompt('live'); } catch (x) { } }
+                    return;
+                }
                 if (!d || !d.channels || !d.channels.length) { data = null; failed('直播频道还没准备好'); return; }
                 data = d;
                 var gs = groupsOf();

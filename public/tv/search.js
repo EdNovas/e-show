@@ -96,6 +96,7 @@
             var t = e.target;
             if (t.getAttribute('data-op') === 'clrhist') { TV.store.del(HIST_KEY); showHome(); TV.focusFirst(kb); return; }
             if (t.getAttribute('data-op') === 'nofix') { runSearch(t.getAttribute('data-w') || '', true); return; }
+            if (t.getAttribute('data-op') === 'litelogin') { var lw = t.getAttribute('data-w') || ''; if (TV.openLogin) TV.openLogin(function () { if (lw) runSearch(lw); }); return; }
             var w = t.getAttribute('data-w');
             if (w) runSearch(w);
         });
@@ -103,8 +104,11 @@
         // ---------- 搜线路 ----------
         // 打错字纠错(服务器 event: fix):片库里没有这个词,也按最像的那部搜了 → 标题下面一行提示 + 「只搜原词」
         var fixInfo = null;
+        // 没登录(服务器 event: lite):只搜了一部分资源站 → 同一个位置一行「登录后搜全部线路」+「去登录」(登好了重搜这个词)
+        var liteInfo = null;
         function fixHtml() {
-            if (!fixInfo) return '';
+            if (!fixInfo) return liteInfo ? '<div class="sres-fix">没登录只搜了部分资源站,登录后搜全部线路' +
+                '<span class="sl-i f sres-nofix" data-op="litelogin" data-w="' + TV.esc(liteInfo.word) + '">去登录</span></div>' : '';
             return '<div class="sres-fix">没找到「' + TV.esc(fixInfo.from) + '」,已按「' + TV.esc(fixInfo.to) + '」搜索' +
                 '<span class="sl-i f sres-nofix" data-op="nofix" data-w="' + TV.esc(fixInfo.from) + '">只搜「' + TV.esc(fixInfo.from) + '」</span></div>';
         }
@@ -112,7 +116,7 @@
             var old = TV.$('.sres-fix', right);
             if (old) old.parentNode.removeChild(old);
             var head = TV.$('.sres-t', right);
-            if (!head || !fixInfo) return;
+            if (!head || !fixHtml()) return;
             var box = document.createElement('div');
             box.innerHTML = fixHtml();
             if (box.firstChild) head.parentNode.insertBefore(box.firstChild, head.nextSibling);
@@ -122,13 +126,17 @@
             addHist(word);
             results = [];
             fixInfo = null;
+            liteInfo = null;
             right.innerHTML = '<div class="sres-t">「' + TV.esc(word) + '」的结果</div>' + TV.ui.loading('正在各个资源站里找');
             resultWall = null;
             TV.api.searchWorks(word, function (partial) {
                 // 流式:先到的站先画出来
                 if (my !== searchSeq) return;
                 paint(word, partial, false);
-            }, { fix: !noFix, onFix: function (f) { if (my !== searchSeq) return; fixInfo = f; showFix(); } }).then(function (works) {
+            }, {
+                fix: !noFix, onFix: function (f) { if (my !== searchSeq) return; fixInfo = f; showFix(); },
+                onLite: function () { if (my !== searchSeq) return; liteInfo = { word: word }; showFix(); }
+            }).then(function (works) {
                 if (my !== searchSeq) return;
                 paint(word, works, true);
             }, function (err) {

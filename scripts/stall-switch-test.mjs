@@ -356,7 +356,7 @@ console.log('⑦ 卡顿换线回归(网页 _stall* 在沙箱里真跑)');
     }
     { const h = { _dgSrc: 'a' }; setDp(h, mkVid({ currentTime: 0.4 })); const app = mkApp({ _stallS: playing() }); app._stallSwitch('long'); eq(app._stallResume, null, '还没播出 1 秒:不记(照常起播)'); }
     {
-        const fresh = /if \(progressRestored\) return;\n\s*\/\/ 🐢[^\n]*\n\s*const _sr = this\._stallResumeTake\(this\.currentUrl\);\n\s*if \(_sr != null\) \{ progressRestored = true; safeSeek\(this\._cutToPlay\(_sr\)\); [^\n]*return; \}\n\n\s*try \{\n\s*const currentKey = getProgressKey\(\);/.test(HTML);
+        const fresh = /if \(progressRestored\) return;\n\s*\/\/ 🐢[^\n]*\n\s*const _sr = this\._stallResumeTake\(this\.currentUrl\);\n\s*if \(_sr != null\) \{ progressRestored = true; safeSeek\(this\._cutToPlay\(_sr\)\); [^\n]*return; \}\n(?:\s*\/\/ 👑[^\n]*\n\s*if \(this\.dgAnon\) [^\n]*\n)?\n\s*try \{\n\s*const currentKey = getProgressKey\(\);/.test(HTML);
         const swi = /progressRestored = true;\n\s*\/\/ 🐢[^\n]*\n\s*const _sr = this\._stallResumeTake\(url\);\n\s*if \(_sr != null\) \{\n\s*setTimeout\(\(\) => \{ if \(this\._playToken !== playToken\) return; safeSeek\(this\._cutToPlay\(_sr\)\);[^\n]*\}, 500\);\n\s*return;\n\s*\}\n[\s\S]{0,400}const saved = localStorage\.getItem\(progressKey\);/.test(HTML);
         ok(fresh && swi, '起播恢复进度(新建播放器 / 复用播放器两处)先看卡顿换线的位置,用上了就不再按进度记忆跳', { fresh, swi });
     }

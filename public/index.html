@@ -8915,8 +8915,8 @@ try {
                 <ul class="login-perks">
                     <!-- data-perk:点了哪个会员功能出的登录框,就高亮哪一条(dgOpenLoginFor / DG_PERK_OF) -->
                     <li data-perk="ads"><i class="fas fa-forward" aria-hidden="true"></i><span><b>跳过广告 · 片头片尾</b><small>看剧不被打断</small></span></li>
-                    <li data-perk="hd"><i class="fas fa-gem" aria-hidden="true"></i><span><b>2K · 4K · 自动选最快</b><small>没登录最高 1080P</small></span></li>
-                    <li data-perk="play"><i class="fas fa-comment-dots" aria-hidden="true"></i><span><b>弹幕 · 倍速 · 投屏</b><small>边看边聊，投上大屏</small></span></li>
+                    <li data-perk="hd"><i class="fas fa-gem" aria-hidden="true"></i><span><b>全部线路 · 2K · 4K</b><small>搜全部资源站，自动选最快</small></span></li>
+                    <li data-perk="play"><i class="fas fa-comment-dots" aria-hidden="true"></i><span><b>直播 · 弹幕 · 倍速</b><small>投屏、画中画、竖屏刷短剧</small></span></li>
                     <li data-perk="sync"><i class="fas fa-computer" aria-hidden="true"></i><span><b>换设备接着看</b><small>历史和进度多端同步</small></span></li>
                     <li data-perk="follow"><i class="fas fa-bell" aria-hidden="true"></i><span><b>追剧更新提醒</b><small>收藏的剧上新就通知</small></span></li>
                     <li data-perk="ai"><i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i><span><b>AI 找片 · 离线缓存</b><small>剧情找片，没网也能看</small></span></li>
@@ -10323,6 +10323,12 @@ try {
                 <span>没找到「{{ searchFix.from }}」,已按「<b>{{ searchFix.to }}</b>」搜索</span>
                 <button type="button" class="dg-sfix-btn" @click="searchNoFix">只搜「{{ searchFix.from }}」</button>
             </div>
+            <!-- 👑 没登录的搜索降级(服务器 SSE event: lite):只搜了一部分资源站,登录后搜全部 -->
+            <div v-if="searchLite && !searchFix" class="dg-sfix">
+                <i class="fas fa-crown" aria-hidden="true"></i>
+                <span>没登录只搜了部分资源站,登录后搜全部线路、可纠错别字</span>
+                <button type="button" class="dg-sfix-btn" @click="needLogin('search')">登录</button>
+            </div>
 
             <!-- 📰 杂志风:搜索页刊头(大字「搜索 · 片名」),只在杂志风渲染;原来那行「正在搜索」在杂志风下由 CSS 藏起来。别在这里放按钮:TV 模式进搜索页聚焦的是本区第一个按钮(返回) -->
             <header v-if="isMagazine" class="mgs-mast">
@@ -11036,7 +11042,8 @@ try {
                                     <span>{{ source.site_name }}</span>
                                     <!-- 🎞️ 延迟和视频速度合成一段小字(546ms · 1.4M/s):点的颜色看延迟,速度自己按够不够这条线路的画质上色(绿 / 黄 / 红),说明在悬停提示里(srcTitle) -->
                                     <span class="latency-dot" :class="getLatencyClass(source.latency)"></span>
-                                    <span style="font-size:10px;"><span style="opacity:0.6;">{{ source.latency }}ms</span><template v-if="srcSpeedText(source)"><span style="opacity:0.6;"> · </span><span :class="srcSpeedClass(source)">{{ srcSpeedText(source) }}</span></template><span v-else-if="source._segNa" style="opacity:0.45;"> · 视频测不通</span></span>
+                                    <!-- 👑 测速数字(延迟 / 视频速度)只给登录的人看;没登录只剩前面那个颜色点 -->
+                                    <span v-if="!dgAnon" style="font-size:10px;"><span style="opacity:0.6;">{{ source.latency }}ms</span><template v-if="srcSpeedText(source)"><span style="opacity:0.6;"> · </span><span :class="srcSpeedClass(source)">{{ srcSpeedText(source) }}</span></template><span v-else-if="source._segNa" style="opacity:0.45;"> · 视频测不通</span></span>
                                     <span v-if="srcResLabel(source)" class="src-res" :class="{ hd: srcResRank(source) >= 2, uhd: srcResRank(source) >= 3 }">{{ srcResLabel(source) }}</span>
                                     <span v-if="srcHdLocked(source)" class="src-vip" title="2K / 4K 线路登录后才能看">会员</span>
                                     <!-- 线路上不再挂分级(无广告 / 有水印 / 未评测)和「海外受限」角标:三个分组标题已经说明了;各条的分级、海外受限说明在悬停提示里(srcTitle)。
@@ -11720,7 +11727,7 @@ try {
         const V2B_PLAN_KEY = 'emax_v2board_plan';
         const V2B_LAST_CHECK_KEY = 'emax_v2board_last_check'; // 上次API验证时间
         const V2B_EXPIRES_KEY = 'emax_v2board_expires';       // v2board 套餐到期时间 (ms)
-        const V2B_CHECK_INTERVAL = 5 * 24 * 60 * 60 * 1000;  // 每5天验证一次套餐
+        const V2B_CHECK_INTERVAL = 24 * 60 * 60 * 1000;  // 每天找面板核一次套餐(以前 5 天;服务器那边超过 2 天没核就不当会员,见 server.js memberOk)
         let v2boardExpiryTimer = null;
         let SHARE_TRIAL_SEC = 0;   // 🎟️ 分享链接没登录可试看的秒数(/api/auth/check 的 shareTrial;0 = 不试看)
         let QR_LOGIN = false;      // 📱 本站开了扫码登录(/api/auth/check 的 qrLogin:server.js 部署 + 配了访问密码;Vercel 没有)
@@ -11746,15 +11753,18 @@ try {
         })();
 
         // V2Board 套餐到期实时检测（每2小时检查一次）
+        //   2026-12 起:本地记的到期时间过了,或者离上次找面板核实超过一天,都调 API 核一次 —— 页面一直开着不关的也每天核;
+        //   不限期的套餐同样核(退订、套餐被收回、流量用完只有问面板才知道)。服务器那边超过 2 天没核就不当会员(server.js memberOk)
         function startV2boardExpiryTimer() {
             if (v2boardExpiryTimer) clearInterval(v2boardExpiryTimer);
-            const expiresAt = localStorage.getItem(V2B_EXPIRES_KEY);
-            if (!expiresAt || expiresAt === 'null') return; // 永久套餐不检测
+            if (localStorage.getItem(AUTH_TYPE_KEY) !== 'v2board') return;
 
+            let failData = null;
             v2boardExpiryTimer = setInterval(async () => {
                 const expires = parseInt(localStorage.getItem(V2B_EXPIRES_KEY) || '0');
-                if (expires > 0 && Date.now() > expires) {
-                    console.log('[V2Board] 本地检测到套餐已到期，调 API 确认...');
+                const stale = Date.now() - parseInt(localStorage.getItem(V2B_LAST_CHECK_KEY) || '0') > V2B_CHECK_INTERVAL;
+                if ((expires > 0 && Date.now() > expires) || stale) {
+                    console.log('[V2Board] ' + (stale ? '超过一天没核实' : '本地检测到套餐已到期') + '，调 API 确认...');
 
                     // 先调 API 确认（用户可能已续费）
                     const email = localStorage.getItem(V2B_EMAIL_KEY);
@@ -11768,8 +11778,9 @@ try {
                             });
                             if (res.status === 429) return;   // 被限流:暂不登出,下次再确认
                             const data = await res.json();
+                            failData = data;
                             if (data.success) {
-                                console.log('[V2Board] API 确认套餐仍然有效，用户已续费');
+                                console.log('[V2Board] API 确认套餐仍然有效');
                                 localStorage.setItem(AUTH_STORAGE_KEY, data.userToken);
                                 localStorage.setItem(V2B_LAST_CHECK_KEY, Date.now().toString());
                                 if (data.plan) {
@@ -11778,7 +11789,6 @@ try {
                                         localStorage.setItem(V2B_EXPIRES_KEY, data.plan.expiresAt.toString());
                                     } else {
                                         localStorage.removeItem(V2B_EXPIRES_KEY);
-                                        clearInterval(v2boardExpiryTimer);
                                     }
                                 }
                                 return; // 不登出
@@ -11796,13 +11806,29 @@ try {
 
                     // API 确认已过期，执行登出(被动登出只清登录态:收藏/推送留着,同一个人续费后重新登录照旧;
                     //   换了别的账号登录时,推送由 _pushRefreshState 的归属检查退掉、收藏缓存按账号认,不会串)
-                    console.log('[V2Board] API 确认套餐已过期，自动登出');
+                    console.log('[V2Board] API 确认套餐已失效，自动登出');
                     clearAuthState();
-                    alert('VPN 套餐到期了，续费后影视会员自动恢复。\n\n前往续费: domain.ednovas.xyz');
+                    // 面板说令牌失效(不是套餐到期 / 流量用完)→ 只说登录失效,别叫人去续费
+                    if (failData && failData.tokenExpired && !failData.expired) alert('登录已失效，重新登录就能恢复会员功能。');
+                    else alert('VPN 套餐到期了，续费后影视会员自动恢复。\n\n前往续费: domain.ednovas.xyz');
                     location.reload();
                 }
             }, 2 * 60 * 60 * 1000); // 每2小时检查
         }
+
+        // 👑 服务器认不认这个令牌是会员(/api/auth/member):true / false;连不上 / 超时 / 老服务器没这个接口 → null(按本机状态,不打断使用)
+        async function dgServerMember(token) {
+            if (!token) return false;
+            try {
+                const r = await fetchT('/api/auth/member?token=' + encodeURIComponent(token), { cache: 'no-store' }, 5000);
+                if (!r.ok) return null;
+                const j = await r.json();
+                return (j && typeof j.member === 'boolean') ? j.member : null;
+            } catch (e) { return null; }
+        }
+        // 本机登录令牌(没登录 / 登录过期 = ''):搜索、片头标记、测速、直播这些按登录给的接口带上它,服务器按它判会员
+        window.dgTok = function () { try { return isAuthenticated() || ''; } catch (e) { return ''; } };
+        window.dgTokQ = function (sep) { const t = window.dgTok(); return t ? (sep || '&') + 'token=' + encodeURIComponent(t) : ''; };
 
         // Check if already authenticated
         function isAuthenticated() {
@@ -12325,14 +12351,14 @@ try {
                             const lastCheck = parseInt(localStorage.getItem(V2B_LAST_CHECK_KEY) || '0');
                             const needsCheck = (Date.now() - lastCheck) > V2B_CHECK_INTERVAL;
 
-                            if (!needsCheck) {
-                                // 5天内已验证过，直接进入
+                            if (!needsCheck && (await dgServerMember(storedHash)) !== false) {
+                                // 一天内验过、服务器也认这个令牌,直接进入
                                 startV2boardExpiryTimer(); // 启动实时检测
                                 window.startApp && window.startApp();
                                 return;
                             }
 
-                            // 超过5天，静默验证
+                            // 超过一天 / 服务器不认(重启后还没登记、套餐到期被撤、本机登录状态是改出来的),静默验证
                             renewResult = await revalidateV2boardSession();
                             if (renewResult === true) {
                                 window.startApp && window.startApp();
@@ -12451,7 +12477,8 @@ try {
                 if (!isExpired) {
                     const lastCheck = parseInt(localStorage.getItem(V2B_LAST_CHECK_KEY) || '0');
                     const needsCheck = (Date.now() - lastCheck) > V2B_CHECK_INTERVAL;
-                    if (!needsCheck) { startV2boardExpiryTimer(); return ''; }   // 5 天内验过
+                    // 一天内验过,还要服务器认:服务器重启后令牌没登记 / 套餐到期被撤 / 本机登录状态是改出来的 → 当没验过,马上找面板核
+                    if (!needsCheck && (await dgServerMember(storedHash)) !== false) { startV2boardExpiryTimer(); return ''; }
                     r = await revalidateV2boardSession();
                     if (r === true) return '';
                     // 机场面板连不上(unreachable)≠ 套餐失效:照常进,不更新"上次验证",下次打开再验(同 checkAuthStatus)
@@ -12673,7 +12700,7 @@ try {
         // 🔗 唤起半透明登录浮层(深链锁定框架里的"立即登录"按钮调用)
         // 🎯 点了会员功能(没登录)→ 直接出这个登录框,「会员专享」里对应那一条高亮(_dgNeedLogin 调;kind 同它的文案表)
         let LOGIN_NO_PWD = false;   // true = 这次是在视频页上打开的(开放访问):不出「访问密码」标签(独立密码一般在首页登)
-        const DG_PERK_OF = { ads: 'ads', adfilter: 'ads', skip: 'ads', hd: 'hd', fastest: 'hd', danmaku: 'play', speed: 'play', cast: 'play',
+        const DG_PERK_OF = { ads: 'ads', adfilter: 'ads', skip: 'ads', hd: 'hd', fastest: 'hd', search: 'hd', danmaku: 'play', speed: 'play', cast: 'play', live: 'play', pip: 'play', shorts: 'play',
             ended: 'sync', playlist: 'sync', fav: 'follow', push: 'follow', ai: 'ai', voice: 'ai', offline: 'ai' };
         // 📈 访客记录(dgVisit,<head> 里 dg-visit 那段;只记没登录的访客):登录框 / 登录墙出来一次记一次「为什么出的」。
         //   原因先记在登录框上(dgLoginWhy:dgOpenLoginFor 记功能名 ads / danmaku / speed / fav…,试看到点记 trial),showLoginForDeepLink 用一次就清;
@@ -12878,9 +12905,10 @@ try {
                         const A = M.src;
                         const url = A ? '/api/shorts/list?full=1&limit=8&offset=' + M.next + ['cat', 'sort', 'q', 'only'].filter(k => A[k]).map(k => '&' + k + '=' + encodeURIComponent(A[k])).join('')
                             : '/api/shorts/feed?offset=' + M.next + '&limit=8';
-                        const r = await fetchT(url, null, 15000);
-                        const d = r.ok ? await r.json() : null;
+                        const r = await fetchT(url + (globalThis.dgTokQ ? globalThis.dgTokQ() : ''), null, 15000);   // 👑 竖屏刷要登录(服务器按令牌判)
+                        const d = (r.ok || r.status === 401) ? await r.json() : null;
                         if (this._dead) return;
+                        if (d && d.needLogin) { this.listMsg = '登录后竖屏刷短剧'; M.done = this.done = true; return; }
                         if (!d || d.enabled === false) { this.listMsg = '短剧暂时没有开放'; M.done = this.done = true; return; }
                         if (A && !d.total) { M.done = this.done = true; return; }   // 分类页的列表到头了
                         if (!d.total) {   // 服务器刚启动、片库还在拉(十几秒):过一会儿再要
@@ -13055,7 +13083,7 @@ try {
                     const raw = Vue.markRaw || (x => x);
                     return (it._loading = (async () => {
                         try {
-                            const r = await fetchT('/api/shorts/item?id=' + encodeURIComponent(it.id), null, 12000);
+                            const r = await fetchT('/api/shorts/item?id=' + encodeURIComponent(it.id) + (globalThis.dgTokQ ? globalThis.dgTokQ() : ''), null, 12000);
                             const d = r.ok ? await r.json() : null;
                             if (!d || !(d.srcs || []).length || this._dead) return null;
                             const full = raw(Object.assign({}, it, d, { _loading: null }));
@@ -19380,7 +19408,7 @@ try {
                     TMDB_BACKDROP_URL: TMDB_BACKDROP_URL,
 
                     // 恢复缺失的状态变量
-                    keyword: '', loading: false, searched: false, rawList: [], searchFix: null,
+                    keyword: '', loading: false, searched: false, rawList: [], searchFix: null, searchLite: null,
                     showDetail: false, currentGroup: null, currentSource: null,
                     episodeList: [], currentUrl: '', loadingDetail: false,
                     imageMap: {}, fallbackMap: {}, heroList: [],   // 轮播当前第几张不放这里(放这里 6 秒一切就整页重渲),在 <dg-hero-dots> 里
@@ -20384,8 +20412,9 @@ try {
                     let had = null;   // 这次直播板块出没出(拉失败 = null,不记)
                     try {
                         if (!this.liveEnabled) return;
-                        const res = await fetch('/api/live/channels');
+                        const res = await fetch('/api/live/channels' + (globalThis.dgTokQ ? globalThis.dgTokQ('?') : ''));   // 👑 直播只给登录的人(服务器按令牌判)
                         const data = await res.json();
+                        if (data && data.needLogin) { this.liveEnabled = false; this.liveChannels = []; this.liveSeed = []; had = false; return; }
                         if (data && data.enabled === false) {
                             this.liveEnabled = false; this.liveChannels = []; this.liveSeed = []; had = false;
                             try { localStorage.removeItem('donggua_live_home'); } catch (e) { }
@@ -20465,6 +20494,7 @@ try {
                 // 打开/切换直播频道：建最小 group → 测线路 → 播放 → 记最近观看
                 async openLiveChannel(ch) {
                     if (!ch || !ch.id) return;
+                    if (this.dgAnon) { this._dgNeedLogin('live'); return; }   // 👑 直播只给登录的人(本机缓存的首页直播行 / 最近频道点进来的)
                     try { window.dgLoadPlayerLibs().catch(() => { }); } catch (e) { }   // 🧩 播放器库现在就开始下(和测线路并行;play() 会等它)
                     // 跨设备同步过来的"最近"只有 id(无 sources)，从已拉取的频道表补全
                     const resolve = () => {
@@ -20583,7 +20613,8 @@ try {
                         //    不再卡死在"正在连接服务器"。SW 对 /api/config 也有缓存,这里是客户端最后一道兜底。
                         let config;
                         try {
-                            const res = await fetchT('/api/config', null, 8000);
+                            // 👑 带上登录令牌:去广告代理地址服务器只发给会员(没登录 / 服务器不认的拿不到,直连资源站)
+                            const res = await fetchT('/api/config' + (globalThis.dgTokQ ? globalThis.dgTokQ('?') : ''), null, 8000);
                             config = await res.json();
                             try { localStorage.setItem('donggua_config_cache', JSON.stringify({ ts: Date.now(), config })); } catch (e) { }
                         } catch (e) {
@@ -20634,7 +20665,9 @@ try {
                         this.plEnabled = !!config.playlists_enabled;   // 📚 片单存服务器 / 能分享(没有 = 只存本机)
                         this.appDl = config.app_download || null;      // 📱 右下角 APP 按钮(站点开了 /app 下载页才有)
                         // 📺 直播开关（默认开；服务端 LIVE_TV_DISABLED=1 则关，前端隐藏直播区）
-                        this.liveEnabled = !!config.live_enabled;
+                        // 👑 直播只给登录的人:没登录的整块不出(首页直播行 / 直播页),?live= 深链出登录提示(_resolveLiveDeepLink)
+                        this._cfgLive = !!config.live_enabled;
+                        this.liveEnabled = this._cfgLive && !this.dgAnon;
                         // 🧱 站长没开直播 / 没开观看统计(大家都在看靠它):占位立刻收起(这时 loader 还盖着)
                         if (!this.liveEnabled) this._homeDone('live', null);
                         if (!this.watchStatsEnabled) this._homeDone('popular', null);
@@ -23172,7 +23205,7 @@ try {
                     const rr = this._srcRealRes(s);
                     if (rr) parts.push('分辨率 ' + rr.w + '×' + rr.h + (rr.from === 'play' ? '（播放实测）' : '（片源清单）'));
                     // 🎞️ 小字里的 ms 是打开清单的延迟,后面那个是这一小时实测的视频下载速度
-                    const sp = this.srcSpeedText(s);
+                    const sp = this.dgAnon ? '' : this.srcSpeedText(s);   // 👑 没登录不显示测速数字
                     if (sp) parts.push('视频下载速度 ' + sp + (s._segShared ? '（同一地区的用户这一小时实测，你这里还没测）' : '（这一小时实测）') + (s._slow ? '：跟不上这条线路的画质，可能会卡' : ''));
                     else if (s._segNa) parts.push('视频测不通：这次没能从这条线路下载到视频（地址打不开或出错），换到它可能放不了；点「刷新线路」会重测');
                     const longSec = this.srcLongSec(s);
@@ -23928,6 +23961,11 @@ try {
                             adfilter: '登录后自动跳过插播广告',
                             danmaku: '登录后看弹幕，和大家一起追剧',
                             fastest: '登录后自动挑最快的线路',
+                            search: '登录后搜全部线路',          // 搜索结果上方「没登录只搜了部分资源站」的登录按钮
+                            live: '登录后看直播',
+                            pip: '登录后可以画中画',
+                            skip: '登录后一键跳过片头片尾',
+                            shorts: '登录后竖屏刷短剧',
                         };
                         const msg = Object.prototype.hasOwnProperty.call(MSG, kind) ? MSG[kind] : '';
                         if (!msg) return false;
@@ -23962,6 +24000,8 @@ try {
                         return true;
                     } catch (e) { return false; }
                 },
+                // 模板里用的公开名字(模板访问不到 _ 开头的方法)
+                needLogin(kind) { return this._dgNeedLogin(kind); },
                 dgNlClose() {
                     clearTimeout(this._dgNlTimer);
                     if (this.dgNl.show) this.dgNl = { show: false, kind: '', msg: '' };
@@ -24038,6 +24078,7 @@ try {
                 // 📺 解析 ?live=频道名 深链：等频道表就绪后按名匹配打开直播
                 async _resolveLiveDeepLink(want) {
                     try {
+                        if (this.dgAnon && this._cfgLive) { this._dgNeedLogin('live'); return; }
                         if (!this.liveEnabled) return;
                         if (!this.liveChannels.length) await this.fetchLiveChannels();
                         const norm = s => String(s || '').replace(/[\s\-_]/g, '').toUpperCase().replace('＋', '+');
@@ -24570,6 +24611,7 @@ try {
                 //   o.list = { items, start, next, args }:从「短剧」分类页点一部,接着刷同一个列表;o.resume:从播放页「返回刷短剧」,原样接着刷
                 openShorts(o) {
                     if (this.shortsOpen || this.showDetail) return;
+                    if (this.dgAnon) { this._dgNeedLogin('shorts'); return; }   // 👑 竖屏刷短剧是登录后的功能(「短剧」分类页照常能看)
                     try { window.dgLoadPlayerLibs().catch(() => { }); } catch (e) { }   // 🧩 播放器库现在就开始下(和拿短剧列表并行;竖屏刷的 _play 会等它)
                     this._shortsOpts = (o && (o.list || o.resume)) ? o : null;
                     this._shortsOpener = document.activeElement;
@@ -26946,7 +26988,7 @@ try {
                     this._originalTitle = originalTitle;  // 保存原始标题用于搜索
                     this.doSearch();
                 },
-                clearSearch() { this.searched = false; this.keyword = ''; this.rawList = []; this._originalTitle = ''; this.searchFix = null; },
+                clearSearch() { this.searched = false; this.keyword = ''; this.rawList = []; this._originalTitle = ''; this.searchFix = null; this.searchLite = null; },
                 // 🔤 纠错提示上的「只搜「原词」」:这一次不让服务器纠错
                 searchNoFix() { this._noFixOnce = true; this.doSearch(); },
                 doSearch() {
@@ -26998,10 +27040,15 @@ try {
                     this._noFixOnce = false;
                     this.searchFix = null;
                     if (_fixOn) url += '&fix=1';
+                    url += (globalThis.dgTokQ ? globalThis.dgTokQ() : '');   // 👑 没登录(不带令牌)服务器只搜一部分站,发 event: lite
+                    this.searchLite = null;
                     this._evtSource = new EventSource(url);
                     const _fixEs = this._evtSource;
                     this._evtSource.addEventListener('fix', (e) => {
                         try { const f = JSON.parse(e.data); if (f && f.to && this._evtSource === _fixEs) this.searchFix = { from: String(f.from || this.keyword), to: String(f.to) }; } catch (err) { }
+                    });
+                    this._evtSource.addEventListener('lite', (e) => {
+                        try { const f = JSON.parse(e.data); if (f && this._evtSource === _fixEs) this.searchLite = { sites: +f.sites || 0, total: +f.total || 0 }; } catch (err) { }
                     });
                     if (this._deepLink && !this._deepLink.done) this._deepLink.es = this._evtSource;   // 深链(同名)用的是这条
 
@@ -27665,7 +27712,7 @@ try {
                         if (!vodId && this.currentGroup?.name) {
                             console.log('[刷新集数] vod_id 缺失，通过搜索获取...');
                             try {
-                                const searchRes = await fetchT(`/api/search?wd=${encodeURIComponent(this.currentGroup.name)}&site_key=${encodeURIComponent(source.site_key)}`, null, 20000);
+                                const searchRes = await fetchT(`/api/search?wd=${encodeURIComponent(this.currentGroup.name)}&site_key=${encodeURIComponent(source.site_key)}` + (globalThis.dgTokQ ? globalThis.dgTokQ() : ''), null, 20000);
                                 const searchData = await searchRes.json();
                                 if (searchData.list && searchData.list.length > 0) {
                                     // 找到匹配当前 site_key 的结果
@@ -27767,7 +27814,7 @@ try {
                     const name = String(g.name).trim();
                     if (this._fillEs) { try { this._fillEs.close(); } catch (e) { } this._fillEs = null; }
                     let es;
-                    try { es = this._fillEs = new EventSource(`/api/search?wd=${encodeURIComponent(name)}&stream=true`); } catch (e) { return; }
+                    try { es = this._fillEs = new EventSource(`/api/search?wd=${encodeURIComponent(name)}&stream=true` + (globalThis.dgTokQ ? globalThis.dgTokQ() : '')); } catch (e) { return; }
                     const arr = g.sources, n0 = arr.length, acc = [], queue = [];
                     let running = 0, closed = false;
                     const alive = () => seq === _navSeq && this.currentGroup === g && g.sources === arr;   // 刷新线路换了整个列表:它自己是全的,这边作罢
@@ -27913,13 +27960,13 @@ try {
                         const currentEpName = this.currentEpisodeName || this.episodeList?.find(ep => ep.url === this.currentUrl)?.name;
 
                         // 完整重新搜索(⏱️ 20s 超时:弱网挂起会让 isTestingSources/refreshingSources 卡 true 数分钟)
-                        const res = await fetchT(`/api/search?wd=${encodeURIComponent(searchName)}&nocache=1`, null, 20000);
+                        const res = await fetchT(`/api/search?wd=${encodeURIComponent(searchName)}&nocache=1` + (globalThis.dgTokQ ? globalThis.dgTokQ() : ''), null, 20000);
                         const data = await res.json();
                         // 这张卡是几种写法合起来的(第1季 / 第一季、带空格):资源站按字面搜,每种写法各搜一次,最多再搜 2 种
                         const alts = [...new Set((reqGroup.sources || []).filter(s => s && !this._isKzSource(s)).map(s => s.vod_name))]
                             .filter(n => n && n !== searchName && DgTitle.same(n, searchName)).slice(0, 2);
                         if (alts.length) {
-                            const got = await Promise.all(alts.map(n => fetchT(`/api/search?wd=${encodeURIComponent(n)}&nocache=1`, null, 20000).then(r => r.json()).catch(() => null)));
+                            const got = await Promise.all(alts.map(n => fetchT(`/api/search?wd=${encodeURIComponent(n)}&nocache=1` + (globalThis.dgTokQ ? globalThis.dgTokQ() : ''), null, 20000).then(r => r.json()).catch(() => null)));
                             const seen = new Set((data.list || []).map(x => x.site_key + '|' + x.vod_id));
                             got.forEach(d => ((d && d.list) || []).forEach(x => {
                                 const k = x.site_key + '|' + x.vod_id;
@@ -28365,6 +28412,8 @@ try {
                         // 只在直播(无固定片头)排除;点播全类型通吃——剧集/动漫/综艺/电影都跑。综艺没固定片头曲的自然学不出(返回空,安全),
                         // 有固定开场的(不少综艺有)照样能用;不按"类型"关。单集(电影)不做本地跨集学习,但仍消费全站共享标记。
                         if (this._liveActive || !this.currentGroup) { this._introCur = null; this.introBtn.show = false; this._introRenderBtn(); return; }
+                        // 👑 跳过片头片尾(按钮 / 自动跳 / 下一集按钮)是登录后的功能:没登录的不拉标记、不分析(也省得下载几十 MB 音频去学片头)
+                        if (this.dgAnon) { this._introCur = null; this.introBtn.show = false; this._introRenderBtn(); if (window.afpEngine) window.afpEngine.stop(); return; }
                         const multiEp = (this.episodeList || []).length >= 2;   // 跨集自学需 ≥2 集;单集只消费共享标记
                         const title = this._introTitleKey();
                         const site = (this.currentSource && this.currentSource.site_key) || '';
@@ -28399,7 +28448,7 @@ try {
                             let marks = {};
                             let marksFailed = false;
                             try {
-                                const r = await fetchT('/api/intro/marks?title=' + encodeURIComponent(this.currentGroup.name) + '&site=' + encodeURIComponent(site), null, 5000);
+                                const r = await fetchT('/api/intro/marks?title=' + encodeURIComponent(this.currentGroup.name) + '&site=' + encodeURIComponent(site) + (globalThis.dgTokQ ? globalThis.dgTokQ() : ''), null, 5000);
                                 const j = await r.json(); marks = (j && j.marks) || {};
                             } catch (e) { marksFailed = true; console.warn('[跳过片头] 共享标记拉取失败(网络/服务器不可达),本集暂无按钮数据:', e && e.message); }
                             // 失败的空 marks 只负缓存 2 分钟(at 回拨),且带 failed 标记——别让一次弱网超时触发数十MB的离线分析
@@ -28770,6 +28819,7 @@ try {
                 // 🌏 拉同一国家这一小时的视频测速(GET /api/seg-speed,国家看 Cloudflare 的 cf-ipcountry,不查 IP):页面开着每 10 分钟最多一次。
                 //   第一次来的人打开剧就有各条线路的速度,不用先测 ~2 秒。拿不到(没这个接口 / 断网)不碍事,照常本机测
                 _segSharedLoad() {
+                    if (this.dgAnon) return;   // 👑 同地区测速共享只给登录的人(服务器也只给会员)
                     const S = this._segShared;
                     if (S && (S.loading || Date.now() - (S.at || 0) < 600000)) return;
                     this._segShared = Object.assign({ sites: {} }, S || {}, { loading: true });
@@ -28784,11 +28834,12 @@ try {
                             if (r) this._segApply(s, r);
                         });
                     };
-                    fetch('/api/seg-speed', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(done, () => done(null));
+                    fetch('/api/seg-speed' + (globalThis.dgTokQ ? globalThis.dgTokQ('?') : ''), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(done, () => done(null));
                 },
                 // 本机实测的(探测 / 播放器拉的整片)交给服务器汇总:攒 8 秒一起发。从服务器拿来的不交(不然旧数字自己喂自己)
                 _segReport(k, r, src) {
                     if (!k || !r || !(r.kbps > 0) || r.kbps >= 99999 || r.shared) return;
+                    if (this.dgAnon) return;   // 👑 服务器只收会员交的
                     const Q = this._segRepQ || (this._segRepQ = []);
                     Q.push({ k, kbps: Math.round(r.kbps), need: Math.round(r.need || 250), src: src === 'play' ? 'play' : 'probe' });
                     if (Q.length > 60) Q.splice(0, Q.length - 60);
@@ -28797,7 +28848,7 @@ try {
                         this._segRepT = 0;
                         const items = (this._segRepQ || []).splice(0);
                         if (!items.length) return;
-                        const body = JSON.stringify({ items });
+                        const body = JSON.stringify({ items, token: (globalThis.dgTok ? globalThis.dgTok() : '') });
                         try { if (navigator.sendBeacon && navigator.sendBeacon('/api/seg-speed/report', body)) return; } catch (e) { }
                         fetch('/api/seg-speed/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => { });
                     }, 8000);
@@ -31772,6 +31823,8 @@ try {
                                             e.stopPropagation();
                                             const v = dp && dp.video;
                                             if (!v) return;
+                                            // 👑 画中画是登录后的功能:没登录点了出登录提示
+                                            if (this.dgAnon) { try { if (document.pictureInPictureElement) await document.exitPictureInPicture(); } catch (err) { } this._dgNeedLogin('pip'); return; }
                                             try {
                                                 if (document.pictureInPictureEnabled) {
                                                     if (document.pictureInPictureElement) await document.exitPictureInPicture();
@@ -32248,7 +32301,7 @@ try {
                             // 📺 提前声明允许 AirPlay/远程播放 + 内联播放（否则 iOS 投屏可能搜不到设备）
                             // 🔓 开放访问没登录:投屏登录后才能用 —— 浏览器自带的投屏入口(iOS 原生全屏里的 AirPlay 钮、安卓 Chrome 画面上的投屏钮)一并关掉;
                             //   页面上的「一键投屏」照样露着,点了出登录提示(castVideo)
-                            if (this.dgAnon) { try { v.setAttribute('x-webkit-airplay', 'deny'); v.setAttribute('playsinline', ''); v.setAttribute('disableremoteplayback', ''); } catch (e) { } }
+                            if (this.dgAnon) { try { v.setAttribute('x-webkit-airplay', 'deny'); v.setAttribute('playsinline', ''); v.setAttribute('disableremoteplayback', ''); v.setAttribute('disablepictureinpicture', ''); v.disablePictureInPicture = true; } catch (e) { } }   // 👑 浏览器自带的画中画入口也关掉
                             else { try { v.setAttribute('x-webkit-airplay', 'allow'); v.setAttribute('playsinline', ''); v.removeAttribute('disableRemotePlayback'); } catch (e) { } }
                             ['play', 'playing', 'pause', 'ended', 'waiting', 'canplay'].forEach((ev) => {
                                 v.removeEventListener(ev, window._syncPlayOverlays);
@@ -32549,6 +32602,8 @@ try {
                             // 🐢 卡顿换线换过来的(换线时重建了播放器):接着换线前的确切位置,不看进度记忆的 1 分钟 / 结尾 2 分钟门槛
                             const _sr = this._stallResumeTake(this.currentUrl);
                             if (_sr != null) { progressRestored = true; safeSeek(this._cutToPlay(_sr)); dp.notice('▶ 已接着原位置播放', 2000); return; }
+                            // 👑 本机记住每集看到哪是登录后的功能:没登录的不接着上次的位置(换线接着播照旧,见上)
+                            if (this.dgAnon) { progressRestored = true; return; }
 
                             try {
                                 const currentKey = getProgressKey();
@@ -32584,6 +32639,7 @@ try {
                         // - 距离结尾 < 2分钟 视为完播，清除进度
                         const saveProgress = (currentTime) => {
                             if (this._liveActive) return;  // 📺 直播无进度：不写进度键、不进 VOD 历史(改记最近频道)
+                            if (this.dgAnon) return;       // 👑 没登录:不记每集看到哪(登录后的功能)
                             // ✂️ 进度/历史一律存原时间轴(换线路、换设备、离线副本都对得上;播放前剪过插播时换算回去)
                             currentTime = this._cutToBase(currentTime);
                             const d0 = dp.video?.duration;
@@ -32778,6 +32834,7 @@ try {
                                 setTimeout(() => { if (this._playToken !== playToken) return; safeSeek(this._cutToPlay(_sr)); dp.notice('▶ 已接着原位置播放', 2000); }, 500);
                                 return;
                             }
+                            if (this.dgAnon) return;   // 👑 没登录:不接着上次看到的位置(登录后的功能)
 
                             try {
                                 const saved = localStorage.getItem(progressKey);

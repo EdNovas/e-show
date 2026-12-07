@@ -168,6 +168,39 @@ function registerV2boardToken(token, info) {
     PASSWORD_HASH_MAP[token] = info;
 }
 
+// 👑 会员 = 登录而且现在还有效,以服务器为准(前端 localStorage 里的登录状态只是缓存,改了它骗不过这里):
+//   · 独立 / 主密码令牌:配置里有、没被封
+//   · VPN 账号令牌:登录 / 续期(/api/auth/v2board、/check)时面板核过 —— 有套餐、没过期、流量没用完。记下套餐到期时间(exp,0 = 不限期)
+//     和这次核实的时间(at)。到期了令牌直接撤销(整条删掉,同步 / 收藏这些一起停,见 ownToken 和下面每 10 分钟的扫描);
+//     核实超过 2 天也不算会员 —— 前端每天找面板核一次(index.html / 电视版 V2B_CHECK_INTERVAL),开着不关的页面由 2 小时定时器补核
+//   没账号可登的站(没配密码、也没开开放访问)谁都算会员:以前就是谁都能用全部功能(main 分支的默认部署就是这样)
+const V2B_VERIFY_TTL = 2 * 24 * 3600 * 1000;
+function v2bTokenInfo(expiresAtMs) {
+    const exp = Number(expiresAtMs);
+    return { index: -1, syncEnabled: true, exp: Number.isFinite(exp) && exp > 0 ? exp : 0, at: Date.now() };
+}
+function memberOk(token) {
+    if (!ownToken(token) || isBanned(token)) return false;
+    const i = PASSWORD_HASH_MAP[token];
+    if (i.index >= 0) return true;
+    return !!i.at && Date.now() - i.at < V2B_VERIFY_TTL;
+}
+function memberOrOpen(token) { return !accountsExist() || memberOk(token); }
+// 请求里的登录令牌:?token= / JSON 正文的 token(只认字符串)
+function reqToken(req) {
+    const q = req.query && req.query.token, b = req.body && typeof req.body === 'object' ? req.body.token : undefined;
+    return typeof q === 'string' && q ? q : (typeof b === 'string' ? b : '');
+}
+// 套餐到期的 VPN 令牌:每 10 分钟扫一遍撤销(接口里 ownToken 碰到也会当场撤)
+setInterval(() => {
+    const now = Date.now();
+    for (let i = _v2boardTokenOrder.length - 1; i >= 0; i--) {
+        const t = _v2boardTokenOrder[i], info = PASSWORD_HASH_MAP[t];
+        if (!info) { _v2boardTokenOrder.splice(i, 1); continue; }
+        if (info.exp && now > info.exp) { delete PASSWORD_HASH_MAP[t]; _v2boardTokenOrder.splice(i, 1); }
+    }
+}, 10 * 60 * 1000).unref();
+
 // [v2board 分支专用] 机场令牌故意只活在内存、绝不落盘/重启恢复:令牌 = 'v2board_' + 未加盐 sha256(邮箱),
 //   谁知道邮箱谁就算得出来。曾把它存进 SQLite 并在重启时放回(30 天),结果任何知道某人邮箱的人在重启后都能读他的历史/收藏/求片、
 //   把他的推送订阅换成自己的(审查实锤)。要持久化必须先做 HMAC(密钥, 邮箱) 令牌迁移(待站长拍板)。
@@ -1119,7 +1152,8 @@ app.get('/api/seg-speed', segSpeedReadLimiter, (req, res) => {
     res.set('Cache-Control', 'no-store');
     const country = segSpeedLib ? segSpeedLib.normCountry(segCountry(req)) : 'XX';
     let sites = {};
-    if (segSpeed) { try { sites = segSpeed.snapshot(country); } catch (e) { sites = {}; } }
+    // 测速数字 / 自动选最快是登录后的功能:没登录的拿空表(前端照常本机测,只是不显示数字)
+    if (segSpeed && memberOrOpen(reqToken(req))) { try { sites = segSpeed.snapshot(country); } catch (e) { sites = {}; } }
     res.json({ country, ttl: Math.round(SEG_SPEED_TTL_MS / 1000), minReporters: SEG_SPEED_MIN_REPORTERS, sites });
 });
 const segSpeedText = express.text({ type: () => true, limit: '16kb' });
@@ -1128,7 +1162,8 @@ app.post('/api/seg-speed/report', segSpeedReportLimiter, (req, res, next) => seg
     if (segSpeed && typeof req.body === 'string' && req.body) {
         try {
             const b = JSON.parse(req.body);
-            if (b && Array.isArray(b.items)) segSpeed.report(segCountry(req), ipKey(req), b.items);
+            // 只收会员交的(正文里带 token;没登录的不显示数字,也就不收他们的)
+            if (b && Array.isArray(b.items) && memberOrOpen(typeof b.token === 'string' ? b.token : '')) segSpeed.report(segCountry(req), ipKey(req), b.items);
         } catch (e) { /* 写坏了就不记 */ }
     }
     res.status(204).end();
@@ -1186,6 +1221,25 @@ app.use(apiLimiter);
 
 // 对搜索 API 应用更严格的限流
 app.use('/api/search', searchLimiter);
+// 🔍 没登录的搜索降级(站上有账号可登时;没账号可登的站照旧):只搜站长排在前面的一部分资源站(ANON_SEARCH_SITES:数字 = 前几个,默认 16;
+//   也可以写逗号分隔的站 key;all = 不降级),不扩词、不翻译英文片名、不纠错,番剧源(Kazumi 规则站)不搜,每 IP 每分钟最多 30 次。
+//   没登录的一次搜索没命中缓存时要打几百个资源站请求,这是省钱的大头;登录后搜全部
+const ANON_SEARCH = (() => {
+    const raw = String(process.env.ANON_SEARCH_SITES == null ? '' : process.env.ANON_SEARCH_SITES).trim();
+    if (/^(all|off|false|none)$/i.test(raw)) return null;
+    if (/^\d+$/.test(raw) && +raw > 0) return { n: Math.min(500, +raw) };
+    const keys = raw.split(/[,\s]+/).filter(Boolean);
+    return keys.length && !/^\d+$/.test(raw) ? { keys: new Set(keys) } : { n: 16 };
+})();
+function searchLite(req) { return !!ANON_SEARCH && !memberOrOpen(reqToken(req)); }
+// 这个请求能搜哪些站:{ sites, lite, total }。lite = 没登录降级了
+function searchSitesFor(req, sites) {
+    if (!searchLite(req)) return { sites, lite: false, total: sites.length };
+    const pool = sites.filter(s => !(kazumi && kazumi.isKzSite(s)));
+    let out = ANON_SEARCH.keys ? pool.filter(s => ANON_SEARCH.keys.has(s.key)) : pool.slice(0, ANON_SEARCH.n);
+    if (!out.length) out = pool.slice(0, 16);   // key 全写错了:别让没登录的一个站都搜不到
+    return { sites: out, lite: true, total: sites.length };
+}
 // 🎬 TMDB 代理 / 海报代理:不占通用额度,各自单独按 IP 限流 —— 以前完全不限,一个 IP 换着参数刷 /api/tmdb-proxy(绕过服务器缓存)
 //    就能把全站共用的 TMDB 配额(按本机出口 IP 算)打满,所有人首页一起空。额度按"机场出口 IP 常是很多人共用"放宽:
 //    一个人开一次首页约 25 次 TMDB 请求、上百张海报。超了回 429 + no-store(不让 CDN / 浏览器把限流响应记住)
@@ -1194,6 +1248,12 @@ const rateLimitedNoStore = (body) => (req, res) => {
     res.status(429);
     if (typeof body === 'string') res.type('text/plain').send(body); else res.json(body);
 };
+// 没登录的搜索每 IP 每分钟最多 30 次(要在 rateLimitedNoStore 定义之后)
+app.use('/api/search', rateLimit({
+    windowMs: 60 * 1000, max: 30, legacyHeaders: false, keyGenerator: ipKey,
+    skip: (req) => !searchLite(req),
+    handler: rateLimitedNoStore({ error: '搜索太频繁了，登录后不限次数' })
+}));
 const tmdbProxyLimiter = rateLimit({ windowMs: 60 * 1000, max: 240, legacyHeaders: false, keyGenerator: ipKey, handler: rateLimitedNoStore({ error: 'TMDB 请求过于频繁，请稍后再试' }) });
 const tmdbImageLimiter = rateLimit({ windowMs: 60 * 1000, max: 1200, legacyHeaders: false, keyGenerator: ipKey, handler: rateLimitedNoStore('Too many requests') });
 app.use('/api/tmdb-proxy', tmdbProxyLimiter);
@@ -1214,12 +1274,18 @@ try {
             ipOf: ipKey,
             // 来源 = IP(+ 有效令牌):单密码站所有人共用一个令牌,只按令牌分会把"每来源 12 条"变成全站 12 条
             ownerOf: (req, body) => 'ip:' + ipKey(req) + ((body && own(body.token)) ? '|t:' + body.token : ''),
-            authorize: (token) => (token && own(token) && isBanned(token)) ? 'banned' : 'ok'
+            // 去插播是登录后的功能(前端没登录本来就不交):站上有账号可登时只收会员的;没账号可登的站照旧谁都收
+            authorize: (token) => (token && own(token) && isBanned(token)) ? 'banned' : (memberOrOpen(token) ? 'ok' : 'unauth')
         });
     }
 } catch (e) { console.warn('[HlsCut] 路由注册失败,原生 HLS 播放前去插播已禁用:', e.message); }
-// 用户令牌校验:只认 PASSWORD_HASH_MAP 自有属性(原型键 'constructor' 等曾绕过登录)
-const ownToken = (token) => typeof token === 'string' && Object.prototype.hasOwnProperty.call(PASSWORD_HASH_MAP, token);
+// 用户令牌校验:只认 PASSWORD_HASH_MAP 自有属性(原型键 'constructor' 等曾绕过登录)。套餐到期的 VPN 令牌当场撤销、不算(见 memberOk 上面)
+const ownToken = (token) => {
+    if (typeof token !== 'string' || !Object.prototype.hasOwnProperty.call(PASSWORD_HASH_MAP, token)) return false;
+    const i = PASSWORD_HASH_MAP[token];
+    if (i && i.exp && Date.now() > i.exp) { delete PASSWORD_HASH_MAP[token]; return false; }
+    return true;
+};
 // 后台发通知(收藏更新/求片结果)前的令牌闸门 —— 只管"发不发",接口鉴权仍用 ownToken;封禁在两个模块里另判。
 //   · 独立密码/主密码令牌:还在 PASSWORD_HASH_MAP 里才发(站长删了/改了这个密码 → 不再发给旧令牌)
 //   · [v2board 分支专用] 机场令牌:不在内存表也照发。它只活在内存(见 registerV2boardToken 下的说明),重启后要等用户再打开网站
@@ -1671,13 +1737,22 @@ if (!process.env.VERCEL && SHORTS_ENABLED) {
         shortsFeed.start();   // 启动 75s 后第一轮,之后每 30 分钟;片库空着时有人来刷会提前开一轮
     } catch (e) { console.warn('[Shorts] 模块加载失败,短剧竖屏刷已禁用:', e.message); shortsFeed = null; }
 }
+// 📱 竖屏刷短剧是登录后的功能(站上有账号可登时):没登录的 feed / 带线路的 list(full=1)/ item 回 needLogin,前端出登录提示。
+//    「短剧」分类页的卡片(不带线路)照常给,当个门面
+function shortsNeedLogin(req, res) {
+    if (memberOrOpen(reqToken(req))) return false;
+    res.set('Cache-Control', 'no-store');
+    res.status(401).json({ enabled: true, needLogin: true, items: [], total: 0, error: '登录后刷短剧' });
+    return true;
+}
 app.get('/api/shorts/feed', (req, res) => {
     if (!shortsFeed) return res.json({ enabled: false, items: [], total: 0 });
+    if (shortsNeedLogin(req, res)) return;
     shortsFeed.kick();   // 片库还空着(刚启动)才会真的开一轮
     const r = shortsFeed.feed(req.query.offset, req.query.limit);
     const byKey = new Map(shortsAllSites().map(s => [s.key, s]));
     const items = r.items.map(it => shortsMapItem(it, byKey)).filter(it => it.srcs.length);
-    res.set('Cache-Control', r.total ? 'public, max-age=60' : 'no-store');
+    res.set('Cache-Control', r.total ? 'private, max-age=60' : 'no-store');   // 要登录了:不让 CDN 存
     res.json(Object.assign({ enabled: true }, r, { items }));
 });
 // 🎞️「短剧」分类页:?cat=<题材>&sort=new|hot&q=<片名>&only=eps&offset=&limit=(卡片不带选集串;full=1 带,竖屏刷接着往下刷用)
@@ -1685,18 +1760,20 @@ app.get('/api/shorts/list', (req, res) => {
     if (!shortsFeed) return res.json({ enabled: false, items: [], total: 0 });
     shortsFeed.kick();
     const full = req.query.full === '1';
+    if (full && shortsNeedLogin(req, res)) return;
     const r = shortsFeed.list({ cat: req.query.cat, sort: req.query.sort, q: req.query.q, only: req.query.only, offset: req.query.offset, limit: req.query.limit, full });
     let items = r.items;
     if (full) { const byKey = new Map(shortsAllSites().map(s => [s.key, s])); items = items.map(it => shortsMapItem(it, byKey)).filter(it => it.srcs.length); }
-    res.set('Cache-Control', r.total ? 'public, max-age=60' : 'no-store');
+    res.set('Cache-Control', r.total ? (full ? 'private' : 'public') + ', max-age=60' : 'no-store');
     res.json(Object.assign({ enabled: true }, r, { items }));
 });
 app.get('/api/shorts/item', (req, res) => {
     if (!shortsFeed) return res.status(404).json({ error: '短剧没开' });
+    if (shortsNeedLogin(req, res)) return;
     const it = shortsFeed.item(req.query.id);
     const out = it && shortsMapItem(it, new Map(shortsAllSites().map(s => [s.key, s])));
     if (!out || !out.srcs.length) return res.status(404).json({ error: '没有这部' });
-    res.set('Cache-Control', 'public, max-age=60');
+    res.set('Cache-Control', 'private, max-age=60');
     res.json(out);
 });
 app.get('/api/shorts/cats', (req, res) => {
@@ -1916,12 +1993,16 @@ function isSocialCrawler(req) {
 
 // 🔗 分享深链富预览页：按剧名输出 OG/Twitter 卡片，再 JS 跳转回 SPA。
 //    只给社交爬虫返回此页；真实用户照常拿 SPA（SPA 自己解析 ?play= 打开剧）。
+const sharePosterCache = new Map();   // 片名 → { url(''=没找到), at }
 async function renderSharePage(req, res, rawName) {
     const name = String(rawName || '').slice(0, 100);
     const siteUrl = getSiteUrl(req);
     let poster = `${siteUrl}/icon.png`;
-    // 尽力用 TMDB 搜一张海报作为卡片大图（失败/超时则用站点图标，不阻塞）
-    try {
+    // 尽力用 TMDB 搜一张海报作为卡片大图（失败/超时则用站点图标，不阻塞）。
+    //   同一个片名 6 小时内只问一次 TMDB(以前每次都问:伪装成微信 UA 换着片名刷 /?play= 就能把全站共用的 TMDB 配额打满)
+    const cachedPoster = name ? sharePosterCache.get(name) : null;
+    if (cachedPoster && Date.now() - cachedPoster.at < 6 * 3600 * 1000) poster = cachedPoster.url || poster;
+    else try {
         const TMDB_API_KEY = process.env.TMDB_API_KEY;
         if (TMDB_API_KEY && name) {
             const TMDB_PROXY_URL = process.env['TMDB_PROXY_URL'];
@@ -1930,8 +2011,10 @@ async function renderSharePage(req, res, rawName) {
             const r = await axios.get(`${base}/search/multi`, { params: { api_key: TMDB_API_KEY, language: 'zh-CN', query: name }, timeout: 2500 });
             const hit = ((r.data && r.data.results) || []).find(x => x.poster_path || x.backdrop_path);
             if (hit) poster = `https://image.tmdb.org/t/p/w500${hit.poster_path || hit.backdrop_path}`;
+            if (sharePosterCache.size >= 2000) sharePosterCache.delete(sharePosterCache.keys().next().value);
+            sharePosterCache.set(name, { url: hit ? poster : '', at: Date.now() });   // 没找到也记(站点图标),同样 6 小时
         }
-    } catch (e) { /* 忽略，用站点图标 */ }
+    } catch (e) { /* 忽略，用站点图标(超时 / 出错不记,下次再试) */ }
 
     const eName = escapeHtml(name);
     const ePoster = escapeHtml(poster);
@@ -2638,9 +2721,14 @@ async function getLiveChannels(force = false) {
 // 📺 直播频道列表(精选 + 6h 缓存)。前端再本地缓存。
 app.get('/api/live/channels', async (req, res) => {
     if (!LIVE_TV_ENABLED) return res.json({ enabled: false, channels: [], groups: [], langs: [] });
+    // 📺 直播只给登录的人(站上有账号可登时):http 直播源整条走我们的转发,很费额度。needLogin 让前端出「登录后看直播」
+    if (!memberOrOpen(reqToken(req))) {
+        res.set('Cache-Control', 'no-store');
+        return res.json({ enabled: true, needLogin: true, channels: [], groups: [], langs: [] });
+    }
     try {
         const data = await getLiveChannels(false);
-        res.set('Cache-Control', 'public, max-age=1800');   // 客户端/CDN 缓存 30 分钟
+        res.set('Cache-Control', 'private, max-age=1800');   // 客户端缓存 30 分钟(要登录了,不让 CDN 存一份给所有人)
         res.json({ enabled: true, updatedAt: _liveCache.at, count: data.channels.length, channels: data.channels, groups: data.groups, langs: data.langs });
     } catch (e) {
         res.json({ enabled: true, channels: [], groups: [], langs: [], error: 'fetch_failed' });
@@ -2758,11 +2846,16 @@ if (LIVE_TV_ENABLED && !IS_VERCEL) { getLiveChannels(false).catch(() => {}); }
 
 app.get('/api/config', (req, res) => {
     // 检查请求中的 token 是否支持同步
-    const userToken = req.query.token || '';
-    const userInfo = PASSWORD_HASH_MAP[userToken];
+    const userToken = typeof req.query.token === 'string' ? req.query.token : '';
+    const userInfo = ownToken(userToken) ? PASSWORD_HASH_MAP[userToken] : null;
     const syncEnabled = userInfo ? userInfo.syncEnabled : false;
+    // 👑 去广告代理(CF worker)地址只给会员:以前发给每个打开页面的人,没登录的照样能拿它去广告。
+    //    没登录的直连资源站(本来就是);只能经代理才放得出来的线路他们放不了,自动换下一条。没账号可登的站照旧发给所有人
+    const member = memberOrOpen(userToken);
 
+    res.set('Cache-Control', 'private, no-store');   // 按令牌回的不一样(代理地址只给会员):别让任何共享缓存记住
     res.json({
+        member,
         // 🔑 TMDB key 不再下发(以前原样发给任何打开页面的人):前端只拿它当「配没配 TMDB」的开关,真正的请求全走 /api/tmdb-proxy。
         //   tmdb_api_key 留给还开着旧页面的浏览器(只看真假),新页面看 tmdb_enabled
         tmdb_api_key: process.env.TMDB_API_KEY ? 'proxy' : '',
@@ -2770,8 +2863,8 @@ app.get('/api/config', (req, res) => {
         tmdb_proxy_url: process.env['TMDB_PROXY_URL'],
         // CORS 代理 URL（用于中转无法直接访问的资源站 API）。cors_proxy_url=主代理(向后兼容);
         // cors_proxy_urls=全部代理(前端故障时轮换到备用 worker)
-        cors_proxy_url: CORS_PROXY_URL || null,
-        cors_proxy_urls: CORS_PROXY_URLS,
+        cors_proxy_url: member ? (CORS_PROXY_URL || null) : null,
+        cors_proxy_urls: member ? CORS_PROXY_URLS : [],
         // Vercel 环境下禁用本地图片缓存，防止写入报错
         enable_local_image_cache: !IS_VERCEL,
         // 多用户同步功能
@@ -3060,6 +3153,8 @@ const introLimiter = rateLimit({ windowMs: 60 * 1000, max: 60, keyGenerator: ipK
 app.get('/api/intro/marks', introLimiter, (req, res) => {
     const title = String(req.query.title || '').trim();
     if (!title) return res.json({ marks: {} });
+    // ⏭️ 跳过片头片尾(按钮和自动跳)是登录后的功能:没登录的不给标记(站上没账号可登的照旧给)
+    if (!memberOrOpen(reqToken(req))) { res.set('Cache-Control', 'no-store'); return res.json({ marks: {}, needLogin: true }); }
     const map = cacheManager.get('intro', introKey(title, req.query.site)) || {};
     res.json({ marks: introMarksForRead(map) });
 });
@@ -3879,6 +3974,15 @@ async function loadRemoteDb() {
 }
 
 // 1. 获取站点列表
+// 🧾 只发前端要用的:站 key / 名字 + 广告分级档案。以前把整份 db.json(含每个资源站的 API 地址)发给任何人,
+//    前端从来没读过 api(sitesMap 只存不读,电视版只看 profiles),等于把采集站清单白送出去
+function sitesPublic(d) {
+    d = d || {};
+    return {
+        sites: (Array.isArray(d.sites) ? d.sites : []).filter(s => s && typeof s.key === 'string').map(s => ({ key: s.key, name: s.name })),
+        profiles: d.profiles, profiles_version: d.profiles_version
+    };
+}
 app.get('/api/sites', async (req, res) => {
     // 尝试从远程加载
     let sitesData = REMOTE_DB_URL ? await loadRemoteDb() : null;
@@ -3888,7 +3992,7 @@ app.get('/api/sites', async (req, res) => {
         sitesData = JSON.parse(fs.readFileSync(DATA_FILE, 'utf-8').replace(/^\uFEFF/, ''));
     }
 
-    res.json(withSiteProfiles(sitesData));
+    res.json(sitesPublic(withSiteProfiles(sitesData)));
 });
 
 // 服务器端测速兜底：客户端直连+代理都失败时(混合内容/CORS)由服务器测资源站 API 延迟。
@@ -5259,8 +5363,10 @@ app.get('/api/search', async (req, res) => {
         return res.status(400).json({ error: 'Missing keyword' });
     }
 
-    const sites = sitesSafe();
-    if (!sites) return res.status(503).json({ error: 'Sites unavailable' });
+    const sitesAll = sitesSafe();
+    if (!sitesAll) return res.status(503).json({ error: 'Sites unavailable' });
+    // 🔍 没登录:只搜一部分站、不扩词不翻译不纠错(见 searchSitesFor)
+    const { sites, lite, total: siteTotal } = searchSitesFor(req, sitesAll);
 
     if (!stream) {
         // 非流式模式：返回聚合的 JSON 结果（用于 refreshEpisodes 查找 vod_id）
@@ -5268,7 +5374,7 @@ app.get('/api/search', async (req, res) => {
         const targetSites = siteKey ? sites.filter(s => s.key === siteKey) : sites;
 
         const allResults = [];
-        const relK = relevance ? relevance.keywords(keyword, smartSearch ? generateSearchKeywords(keyword, originalTitle) : originalTitle) : [];
+        const relK = relevance ? relevance.keywords(keyword, (smartSearch && !lite) ? generateSearchKeywords(keyword, originalTitle) : originalTitle) : [];
         const searchPromises = targetSites.map(async (site) => {
             const site_profile = profOf(site);   // 🏷️ 发出时才附加:不进搜索缓存,改 db.json 覆盖/档案表立即生效
             if (kazumi && kazumi.isKzSite(site)) {   // 🎌 规则站:模块自带关键词策略与缓存
@@ -5300,13 +5406,13 @@ app.get('/api/search', async (req, res) => {
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no'); // 禁用 Nginx 缓冲
 
-    // 生成搜索关键词变体
-    let searchKeywords = smartSearch
+    // 生成搜索关键词变体(没登录不扩词)
+    let searchKeywords = (smartSearch && !lite)
         ? generateSearchKeywords(keyword, originalTitle)
         : [keyword];
 
-    // 智能翻译：如果关键词是英文，尝试通过 TMDB 获取中文名
-    if (smartSearch && isMainlyEnglish(keyword)) {
+    // 智能翻译：如果关键词是英文，尝试通过 TMDB 获取中文名(没登录不翻译)
+    if (smartSearch && !lite && isMainlyEnglish(keyword)) {
         console.log(`[Smart Search] 检测到英文关键词，尝试获取中文翻译: ${keyword}`);
         const chineseTitles = await chineseTitlesCached(keyword);   // 同一个英文词 6 小时内不再重复问 TMDB
         if (chineseTitles.length > 0) {
@@ -5327,7 +5433,7 @@ app.get('/api/search', async (req, res) => {
 
     // 🔤 打错字:原词和它的变体在片库里一部都对不上 → 最像的那部插在原词后面一起搜(原词照搜:片库外的站可能有)
     let fix = null;
-    if (titleFix && smartSearch && req.query.fix === '1') {
+    if (titleFix && smartSearch && !lite && req.query.fix === '1') {
         try { fix = await titleFix.suggest(keyword, searchKeywords.slice(1)); } catch (e) { fix = null; }
         if (fix && fix.to) {
             const add = [fix.to, ...generateSearchKeywords(fix.to)].map(searchKwUpstream).filter((v) => v && !searchKeywords.includes(v));
@@ -5345,6 +5451,8 @@ app.get('/api/search', async (req, res) => {
     const sseSend = (items) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(items)}\n\n`); };
     const gate = relevance ? relevance.createGate({ K: relK, send: sseSend }) : { push: (k, items) => sseSend(items), end() { } };
     if (fix) res.write(`event: fix\ndata: ${JSON.stringify({ from: keyword, to: fix.to, title: fix.title, how: fix.how })}\n\n`);
+    // 没登录降级了:告诉前端只搜了几个站(搜索结果上方出「登录后搜全部线路」)
+    if (lite) res.write(`event: lite\ndata: ${JSON.stringify({ sites: sites.length, total: siteTotal })}\n\n`);
 
     // 用于跟踪已发送的结果，避免重复
     const sentVodIds = new Map(); // key: site_key_vod_id, value: true
@@ -5435,8 +5543,9 @@ app.get('/api/search', async (req, res) => {
 // 2b. 搜索 API - POST 版本 (用于单站点搜索)
 app.post('/api/search', async (req, res) => {
     const { keyword, siteKey } = req.body;
-    const sites = sitesSafe();
-    if (!sites) return res.status(503).json({ error: 'Sites unavailable' });
+    const sitesAll = sitesSafe();
+    if (!sitesAll) return res.status(503).json({ error: 'Sites unavailable' });
+    const sites = searchSitesFor(req, sitesAll).sites;   // 🔍 没登录只能搜降级后的那几个站
     const site = sites.find(s => s.key === siteKey);
 
     if (!site) return res.status(404).json({ error: 'Site not found' });
@@ -5975,8 +6084,8 @@ app.post('/api/auth/v2board', async (req, res) => {
             // 生成 v2board user token (用于历史同步)
             const v2boardUserToken = 'v2board_' + crypto.createHash('sha256').update(email.toLowerCase()).digest('hex');
 
-            // 将 v2board 用户加入同步白名单（动态，带容量上限防无限增长）
-            registerV2boardToken(v2boardUserToken, { index: -1, syncEnabled: true });
+            // 将 v2board 用户加入同步白名单（动态，带容量上限防无限增长）;带上套餐到期时间和核实时间(会员判断 memberOk 看它们)
+            registerV2boardToken(v2boardUserToken, v2bTokenInfo(expiredAt > 0 ? expiredAt * 1000 : 0));
             // 统计：记录登录时间 + email 身份（站长后台用）
             touchUser(v2boardUserToken, { label: email, login: true });
             if (trafficStats) trafficStats.login('v2b');   // 📈 后台「开放 / SEO」页的登录数(只计数)
@@ -6168,11 +6277,23 @@ app.post('/api/auth/v2board/check', async (req, res) => {
 
             const subscription = subData.data;
             const expiredAt = subscription.expired_at;
+            // 面板说这个号现在不是会员(没套餐 / 过期 / 流量用完)→ 它在本站登记过的令牌当场撤销(邮箱能拿到的话),不等定时扫描
+            const revoke = () => {
+                const em = String(subscription.email || '').trim().toLowerCase();
+                if (em) delete PASSWORD_HASH_MAP['v2board_' + crypto.createHash('sha256').update(em).digest('hex')];
+            };
+
+            // 没套餐(以前续期不看这个,只有登录看:退订 / 套餐被收回的号续期照样成功)
+            if (!subscription.plan_id && subscription.plan_id !== 0) {
+                revoke();
+                return res.json({ success: false, message: '您还没有订阅任何套餐，请先购买套餐', expired: true });
+            }
 
             // 检查是否过期
             if (expiredAt && expiredAt !== 0) {
                 const expiredMs = expiredAt * 1000;
                 if (Date.now() > expiredMs) {
+                    revoke();
                     return res.json({
                         success: false,
                         message: '您的套餐已过期，请续费后再使用',
@@ -6187,6 +6308,7 @@ app.post('/api/auth/v2board/check', async (req, res) => {
             if (totalTraffic > 0 && usedTraffic >= totalTraffic) {
                 const usedGB = (usedTraffic / (1024 * 1024 * 1024)).toFixed(2);
                 const totalGB = (totalTraffic / (1024 * 1024 * 1024)).toFixed(2);
+                revoke();
                 return res.json({
                     success: false,
                     message: `流量已用尽 (${usedGB}GB / ${totalGB}GB)`,
@@ -6223,7 +6345,7 @@ app.post('/api/auth/v2board/check', async (req, res) => {
 
             // 生成 userToken
             const v2boardUserToken = 'v2board_' + crypto.createHash('sha256').update(realEmail.toLowerCase()).digest('hex');
-            registerV2boardToken(v2boardUserToken, { index: -1, syncEnabled: true });
+            registerV2boardToken(v2boardUserToken, v2bTokenInfo(expiresAt));
             // 统计：免密续期(回访用户主要走这条)也记登录时间 + email，否则"上次登录"对老用户永远缺失
             touchUser(v2boardUserToken, { label: realEmail, login: true });
 
@@ -6330,6 +6452,15 @@ app.get('/api/auth/check', (req, res) => {
         shareTrial: SHARE_TRIAL_SEC,
         qrLogin: !!qrLogin && ACCESS_PASSWORDS.length > 0
     });
+});
+
+// 👑 这个令牌现在是不是会员(见 memberOk):前端启动时问一句,本机记着已登录、服务器却不认(服务器重启后 VPN 令牌还没重新登记 /
+//    套餐到期被撤 / 改 localStorage 伪造的)→ 前端拿面板令牌重新核实一次,核实不过就当没登录。
+//    known = 令牌在表里(同步这些还能用);member = 会员功能能用。open = 本站没账号可登、谁都算
+app.get('/api/auth/member', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const t = typeof req.query.token === 'string' ? req.query.token : '';
+    res.json({ member: memberOrOpen(t), known: ownToken(t), open: !accountsExist() });
 });
 
 // 6. 验证密码 API（支持多密码 + v2board token）

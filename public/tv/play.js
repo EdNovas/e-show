@@ -839,6 +839,8 @@
     // ---------- 片头片尾(只读:/api/intro/marks,别的设备学出来的标记) ----------
     var marksCache = {};
     function getMarks(title, site, cb) {
+        // 跳过片头片尾(提示 / 自动跳)是登录后的功能:没登录不拉标记(服务器也只给会员),也不进缓存(登录后马上能拉)
+        if (guest()) { cb({}); return; }
         var key = title + '|' + site, r = marksCache[key], t = now();
         if (r && r.marks && t - r.at < (r.failed ? 2 : 15) * 60 * 1000) { cb(r.marks); return; }
         if (r && r.wait) { r.wait.push(cb); return; }
@@ -848,7 +850,8 @@
             TV.each(w, function (f) { try { f(marks); } catch (e) { } });
         }
         if (typeof TV.http !== 'function') { done({}, true); return; }
-        TV.http('/api/intro/marks?title=' + encodeURIComponent(title) + '&site=' + encodeURIComponent(site), { timeout: 5000 })
+        var tk = sraw('emax_auth_hash') || '';
+        TV.http('/api/intro/marks?title=' + encodeURIComponent(title) + '&site=' + encodeURIComponent(site) + (tk ? '&token=' + encodeURIComponent(tk) : ''), { timeout: 5000 })
             .then(function (j) { done((j && j.marks && typeof j.marks === 'object') ? j.marks : {}, false); }, function () { done({}, true); });
     }
     // 自动跳片头是登录福利:没登录只提示「按 ▶▶ 跳过」

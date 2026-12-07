@@ -32,7 +32,7 @@ const ROUTE = "app.get('/api/danmaku/v3/', async (req, res) => {";
 const GATE_LINE = 'if (!danmakuLoginOk(req)) return res.json(Object.assign({}, empty, { needLogin: true }));';
 
 console.log('① 服务器闸门(沙箱)');
-const S = { gate: one(SJ, /function dmOpenGate\(\) \{[^\n]*\}/), ok: one(SJ, /function danmakuLoginOk\(req\) \{[\s\S]*?\n\}/), own: one(SJ, /const ownToken = [^\n]*;/) };
+const S = { gate: one(SJ, /function dmOpenGate\(\) \{[^\n]*\}/), ok: one(SJ, /function danmakuLoginOk\(req\) \{[\s\S]*?\n\}/), own: one(SJ, /const ownToken = (?:\(token\) => \{\n[\s\S]*?\n\};|[^\n]*;)/) };
 const A = { gate: one(AJ, /function dmOpenGate\(\) \{[^\n]*\}/), ok: one(AJ, /function danmakuLoginOk\(req\) \{[\s\S]*?\n\}/) };
 ok(S.gate && S.ok && S.own && A.gate && A.ok, '两个后端都找得到 dmOpenGate / danmakuLoginOk(server.js 还有 ownToken)', Object.keys(S).filter(k => !S[k]).concat(Object.keys(A).filter(k => !A[k]).map(k => 'api:' + k)));
 const ALICE = sha('alice'), BANNED = sha('banned');
