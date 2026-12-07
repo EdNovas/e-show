@@ -801,7 +801,8 @@
             TV.each(w, function (f) { try { f(marks); } catch (e) { } });
         }
         if (typeof TV.http !== 'function') { done({}, true); return; }
-        TV.http('/api/intro/marks?title=' + encodeURIComponent(title) + '&site=' + encodeURIComponent(site), { timeout: 5000 })
+        var tk = sraw('emax_auth_hash') || '';
+        TV.http('/api/intro/marks?title=' + encodeURIComponent(title) + '&site=' + encodeURIComponent(site) + (tk ? '&token=' + encodeURIComponent(tk) : ''), { timeout: 5000 })
             .then(function (j) { done((j && j.marks && typeof j.marks === 'object') ? j.marks : {}, false); }, function () { done({}, true); });
     }
     function skipOn() { return sget('tv_skip_intro', true) !== false; }

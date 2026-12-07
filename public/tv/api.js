@@ -167,6 +167,9 @@
     var V2B_CHECK_INTERVAL = 5 * DAY, YEAR = 365 * DAY;
     function token() { return lsRaw(K_HASH) || ''; }
     api.token = token;
+    // 搜索、片头标记、测速、直播这些接口带上令牌(网址参数),配了访问密码时服务器按它判;没登录 = ''
+    function tq(sep) { var t = token(); return t ? (sep || '&') + 'token=' + enc(t) : ''; }
+    api.tq = tq;
     function isV2b() { return lsRaw(K_TYPE) === 'v2board'; }
     api.userLabel = function () { return token() && isV2b() ? (lsRaw(K_EMAIL) || '') : ''; };
     function clearAuthState() {
@@ -1720,13 +1723,13 @@
             }
             function plain() {
                 if (done) return;
-                TV.http('/api/search?wd=' + enc(word), { timeout: 20000 }).then(function (d) {
+                TV.http('/api/search?wd=' + enc(word) + tq(), { timeout: 20000 }).then(function (d) {
                     add((d && d.list) || []);
                     finish();
                 }, function (e) { finish(e); });
             }
             hardT = setTimeout(function () { finish(); }, opt.timeout || 25000);
-            var url = '/api/search?wd=' + enc(word) + '&stream=true' + (opt.original && opt.original !== word ? '&original=' + enc(opt.original) : '') + (opt.fix ? '&fix=1' : '');
+            var url = '/api/search?wd=' + enc(word) + '&stream=true' + (opt.original && opt.original !== word ? '&original=' + enc(opt.original) : '') + (opt.fix ? '&fix=1' : '') + tq();
             if (!window.EventSource) { plain(); return; }
             try { es = new EventSource(url); } catch (e) { es = null; plain(); return; }
             es.onmessage = function (e) { try { add(JSON.parse(e.data)); } catch (x) { } };
@@ -2012,7 +2015,7 @@
         var S = segShared;
         if (S && (S.loading || now() - (S.at || 0) < 600000)) return;
         segShared = { at: (S && S.at) || 0, sites: (S && S.sites) || {}, loading: true };
-        TV.http('/api/seg-speed', { noAuth: true, timeout: 6000 }).then(function (j) {
+        TV.http('/api/seg-speed' + tq('?'), { noAuth: true, timeout: 6000 }).then(function (j) {
             segShared = (j && j.sites && typeof j.sites === 'object') ? { at: now(), sites: j.sites, loading: false } : { at: now(), sites: {}, loading: false };
         }, function () { segShared = { at: now(), sites: {}, loading: false }; });
     }
@@ -2027,7 +2030,7 @@
         segRepT = setTimeout(function () {
             segRepT = 0;
             var items = segRepQ.splice(0, segRepQ.length);
-            if (items.length) postJ('/api/seg-speed/report', { items: items }, 10000).then(null, function () { });
+            if (items.length) postJ('/api/seg-speed/report', { items: items, token: token() }, 10000).then(null, function () { });
         }, 8000);
     }
     //   src:'probe' / 'play' = 本机实测(交给服务器汇总);不给 = 卡顿换线时硬标的「慢」(不交)
@@ -2998,8 +3001,9 @@
         var CK = 'donggua_live_cache', TTL = 2 * 3600 * 1000;
         var c = lsJSON(CK, null);
         if (c && isArr(c.channels) && c.channels.length && now() - (c.at || 0) < TTL) return Promise.resolve(liveShape(c));
-        return TV.http('/api/live/channels', { timeout: 15000 }).then(function (d) {
+        return TV.http('/api/live/channels' + tq('?'), { timeout: 15000 }).then(function (d) {
             if (d && d.enabled === false) return { enabled: false, groups: [], channels: [] };
+            if (d && d.needLogin) return { enabled: true, needLogin: true, groups: [], channels: [] };
             if (d && isArr(d.channels) && d.channels.length) {
                 var v = { at: now(), channels: d.channels, groups: isArr(d.groups) ? d.groups : [], langs: isArr(d.langs) ? d.langs : [] };
                 lsSet(CK, v);

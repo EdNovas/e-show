@@ -10,6 +10,7 @@ import path from 'path';
 import fs from 'fs';
 import os from 'os';
 import { spawn } from 'child_process';
+import { createHash } from 'crypto';
 import { fileURLToPath } from 'url';
 
 const require = createRequire(import.meta.url);
@@ -171,8 +172,10 @@ const B = `http://127.0.0.1:${port}`;
 const CF_EDGE = '173.245.48.5';
 const viaCF = (client, country) => Object.assign({ 'x-real-ip': CF_EDGE, 'cf-connecting-ip': client }, country === undefined ? {} : { 'cf-ipcountry': country });
 const direct = (client, country) => Object.assign({ 'x-real-ip': client }, country === undefined ? {} : { 'cf-ipcountry': country });
-const report = (headers, body, ctype) => fetch(B + '/api/seg-speed/report', { method: 'POST', headers: Object.assign({ 'Content-Type': ctype || 'application/json' }, headers), body: typeof body === 'string' ? body : JSON.stringify(body) });
-const get = async (headers) => { const r = await fetch(B + '/api/seg-speed', { headers: headers || {} }); const text = await r.text(); let j = null; try { j = JSON.parse(text); } catch (e) { } return { status: r.status, cc: r.headers.get('cache-control'), j }; };
+// 👑 大家的测速只给登录的人看、只记登录的人报的:默认带主密码的令牌(sha256),noTok = 没登录
+const TOK = createHash('sha256').update('mainpw').digest('hex');
+const report = (headers, body, ctype, noTok) => fetch(B + '/api/seg-speed/report', { method: 'POST', headers: Object.assign({ 'Content-Type': ctype || 'application/json' }, headers), body: typeof body === 'string' ? body : JSON.stringify(noTok ? body : Object.assign({ token: TOK }, body)) });
+const get = async (headers, noTok) => { const r = await fetch(B + '/api/seg-speed' + (noTok ? '' : '?token=' + TOK), { headers: headers || {} }); const text = await r.text(); let j = null; try { j = JSON.parse(text); } catch (e) { } return { status: r.status, cc: r.headers.get('cache-control'), j }; };
 try {
     let up = false;
     for (let i = 0; i < 150 && !up; i++) { await new Promise(r => setTimeout(r, 100)); try { up = (await fetch(B + '/api/seg-speed', { headers: { 'x-real-ip': '192.0.2.250' } })).ok; } catch (e) { } }
@@ -189,6 +192,12 @@ try {
     ok(r.status === 204, 'sendBeacon 那种 text/plain 也收');
     g = await get(viaCF('198.51.100.50', 'US'));
     ok(g.j && g.j.country === 'XX' && same(g.j.sites, { example1: { kbps: 1000, need: 300, n: 2 } }), '2 个不同 IP → 看到 example1(速度偏低那票、码率偏高那票);站点表里没有的 nosuch、kbps 不是数字的 example2 没进来;带 US 头也是同一个池子', g.j);
+    g = await get(viaCF('198.51.100.50', 'JP'), true);
+    ok(g.status === 200 && g.j && same(g.j.sites, {}), '没登录(不带令牌)→ 看不到大家的测速', g.j);
+    await report(viaCF('203.0.113.3', 'JP'), { items: [{ k: 'example2', kbps: 700 }] }, null, true);
+    await report(viaCF('203.0.113.4', 'JP'), { items: [{ k: 'example2', kbps: 700 }] }, null, true);
+    g = await get(viaCF('198.51.100.50', 'JP'));
+    ok(g.j && !g.j.sites.example2, '没登录的上报不记(两个 IP 都报了 example2 也不出现)', g.j);
     r = await report(viaCF('203.0.113.1', 'JP'), { items: [{ k: 'example1', kbps: 2000, need: 200 }] });
     g = await get(direct('203.0.113.12'));
     ok(g.j && g.j.country === 'XX' && same(g.j.sites, { example1: { kbps: 2000, need: 300, n: 2 } }), '同一 IP 再报 → 盖掉自己上次的,还是 2 票', g.j);

@@ -10815,6 +10815,9 @@
 
             return storedHash;
         }
+        // 本机登录令牌(没登录 / 登录过期 = ''):搜索、片头标记、测速、直播这些接口带上它,配了访问密码时服务器按它判(没带的只给降级版)
+        window.dgTok = function () { try { return isAuthenticated() || ''; } catch (e) { return ''; } };
+        window.dgTokQ = function (sep) { const t = window.dgTok(); return t ? (sep || '&') + 'token=' + encodeURIComponent(t) : ''; };
 
         // Toggle password visibility
         function togglePasswordVisibility() {
@@ -11422,8 +11425,9 @@
                         const A = M.src;
                         const url = A ? '/api/shorts/list?full=1&limit=8&offset=' + M.next + ['cat', 'sort', 'q', 'only'].filter(k => A[k]).map(k => '&' + k + '=' + encodeURIComponent(A[k])).join('')
                             : '/api/shorts/feed?offset=' + M.next + '&limit=8';
-                        const r = await fetchT(url, null, 15000);
-                        const d = r.ok ? await r.json() : null;
+                        const r = await fetchT(url + (globalThis.dgTokQ ? globalThis.dgTokQ() : ''), null, 15000);   // 竖屏刷要登录(服务器按令牌判)
+                        const d = (r.ok || r.status === 401) ? await r.json() : null;
+                        if (d && d.needLogin) { this.listMsg = '登录后竖屏刷短剧'; M.done = this.done = true; return; }
                         if (this._dead) return;
                         if (!d || d.enabled === false) { this.listMsg = '短剧暂时没有开放'; M.done = this.done = true; return; }
                         if (A && !d.total) { M.done = this.done = true; return; }   // 分类页的列表到头了
@@ -11599,7 +11603,7 @@
                     const raw = Vue.markRaw || (x => x);
                     return (it._loading = (async () => {
                         try {
-                            const r = await fetchT('/api/shorts/item?id=' + encodeURIComponent(it.id), null, 12000);
+                            const r = await fetchT('/api/shorts/item?id=' + encodeURIComponent(it.id) + (globalThis.dgTokQ ? globalThis.dgTokQ() : ''), null, 12000);
                             const d = r.ok ? await r.json() : null;
                             if (!d || !(d.srcs || []).length || this._dead) return null;
                             const full = raw(Object.assign({}, it, d, { _loading: null }));
@@ -18790,8 +18794,9 @@
                     let had = null;   // 这次直播板块出没出(拉失败 = null,不记)
                     try {
                         if (!this.liveEnabled) return;
-                        const res = await fetch('/api/live/channels');
+                        const res = await fetch('/api/live/channels' + (globalThis.dgTokQ ? globalThis.dgTokQ('?') : ''));   // 直播要登录(服务器按令牌判)
                         const data = await res.json();
+                        if (data && data.needLogin) { this.liveEnabled = false; this.liveChannels = []; this.liveSeed = []; had = false; return; }
                         if (data && data.enabled === false) {
                             this.liveEnabled = false; this.liveChannels = []; this.liveSeed = []; had = false;
                             try { localStorage.removeItem('donggua_live_home'); } catch (e) { }
@@ -18987,7 +18992,7 @@
                         //    不再卡死在"正在连接服务器"。SW 对 /api/config 也有缓存,这里是客户端最后一道兜底。
                         let config;
                         try {
-                            const res = await fetchT('/api/config', null, 8000);
+                            const res = await fetchT('/api/config' + (globalThis.dgTokQ ? globalThis.dgTokQ('?') : ''), null, 8000);   // 带上登录令牌:去广告代理地址服务器只发给登录的人
                             config = await res.json();
                             try { localStorage.setItem('donggua_config_cache', JSON.stringify({ ts: Date.now(), config })); } catch (e) { }
                         } catch (e) {
@@ -25097,6 +25102,7 @@
                     this._noFixOnce = false;
                     this.searchFix = null;
                     if (_fixOn) url += '&fix=1';
+                    url += (globalThis.dgTokQ ? globalThis.dgTokQ() : '');   // 不带令牌的服务器只搜一部分站
                     this._evtSource = new EventSource(url);
                     const _fixEs = this._evtSource;
                     this._evtSource.addEventListener('fix', (e) => {
@@ -25759,7 +25765,7 @@
                         if (!vodId && this.currentGroup?.name) {
                             console.log('[刷新集数] vod_id 缺失，通过搜索获取...');
                             try {
-                                const searchRes = await fetchT(`/api/search?wd=${encodeURIComponent(this.currentGroup.name)}&site_key=${encodeURIComponent(source.site_key)}`, null, 20000);
+                                const searchRes = await fetchT(`/api/search?wd=${encodeURIComponent(this.currentGroup.name)}&site_key=${encodeURIComponent(source.site_key)}` + (globalThis.dgTokQ ? globalThis.dgTokQ() : ''), null, 20000);
                                 const searchData = await searchRes.json();
                                 if (searchData.list && searchData.list.length > 0) {
                                     // 找到匹配当前 site_key 的结果
@@ -25861,7 +25867,7 @@
                     const name = String(g.name).trim();
                     if (this._fillEs) { try { this._fillEs.close(); } catch (e) { } this._fillEs = null; }
                     let es;
-                    try { es = this._fillEs = new EventSource(`/api/search?wd=${encodeURIComponent(name)}&stream=true`); } catch (e) { return; }
+                    try { es = this._fillEs = new EventSource(`/api/search?wd=${encodeURIComponent(name)}&stream=true` + (globalThis.dgTokQ ? globalThis.dgTokQ() : '')); } catch (e) { return; }
                     const arr = g.sources, n0 = arr.length, acc = [], queue = [];
                     let running = 0, closed = false;
                     const alive = () => seq === _navSeq && this.currentGroup === g && g.sources === arr;   // 刷新线路换了整个列表:它自己是全的,这边作罢
@@ -26007,13 +26013,13 @@
                         const currentEpName = this.currentEpisodeName || this.episodeList?.find(ep => ep.url === this.currentUrl)?.name;
 
                         // 完整重新搜索(⏱️ 20s 超时:弱网挂起会让 isTestingSources/refreshingSources 卡 true 数分钟)
-                        const res = await fetchT(`/api/search?wd=${encodeURIComponent(searchName)}&nocache=1`, null, 20000);
+                        const res = await fetchT(`/api/search?wd=${encodeURIComponent(searchName)}&nocache=1` + (globalThis.dgTokQ ? globalThis.dgTokQ() : ''), null, 20000);
                         const data = await res.json();
                         // 这张卡是几种写法合起来的(第1季 / 第一季、带空格):资源站按字面搜,每种写法各搜一次,最多再搜 2 种
                         const alts = [...new Set((reqGroup.sources || []).filter(s => s && !this._isKzSource(s)).map(s => s.vod_name))]
                             .filter(n => n && n !== searchName && DgTitle.same(n, searchName)).slice(0, 2);
                         if (alts.length) {
-                            const got = await Promise.all(alts.map(n => fetchT(`/api/search?wd=${encodeURIComponent(n)}&nocache=1`, null, 20000).then(r => r.json()).catch(() => null)));
+                            const got = await Promise.all(alts.map(n => fetchT(`/api/search?wd=${encodeURIComponent(n)}&nocache=1` + (globalThis.dgTokQ ? globalThis.dgTokQ() : ''), null, 20000).then(r => r.json()).catch(() => null)));
                             const seen = new Set((data.list || []).map(x => x.site_key + '|' + x.vod_id));
                             got.forEach(d => ((d && d.list) || []).forEach(x => {
                                 const k = x.site_key + '|' + x.vod_id;
@@ -26492,7 +26498,7 @@
                             let marks = {};
                             let marksFailed = false;
                             try {
-                                const r = await fetchT('/api/intro/marks?title=' + encodeURIComponent(this.currentGroup.name) + '&site=' + encodeURIComponent(site), null, 5000);
+                                const r = await fetchT('/api/intro/marks?title=' + encodeURIComponent(this.currentGroup.name) + '&site=' + encodeURIComponent(site) + (globalThis.dgTokQ ? globalThis.dgTokQ() : ''), null, 5000);
                                 const j = await r.json(); marks = (j && j.marks) || {};
                             } catch (e) { marksFailed = true; console.warn('[跳过片头] 共享标记拉取失败(网络/服务器不可达),本集暂无按钮数据:', e && e.message); }
                             // 失败的空 marks 只负缓存 2 分钟(at 回拨),且带 failed 标记——别让一次弱网超时触发数十MB的离线分析
@@ -26874,7 +26880,7 @@
                             if (r) this._segApply(s, r);
                         });
                     };
-                    fetch('/api/seg-speed', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(done, () => done(null));
+                    fetch('/api/seg-speed' + (globalThis.dgTokQ ? globalThis.dgTokQ('?') : ''), { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(done, () => done(null));
                 },
                 // 本机实测的(探测 / 播放器拉的整片)交给服务器汇总:攒 8 秒一起发。从服务器拿来的不交(不然旧数字自己喂自己)
                 _segReport(k, r, src) {
@@ -26887,7 +26893,7 @@
                         this._segRepT = 0;
                         const items = (this._segRepQ || []).splice(0);
                         if (!items.length) return;
-                        const body = JSON.stringify({ items });
+                        const body = JSON.stringify({ items, token: (globalThis.dgTok ? globalThis.dgTok() : '') });
                         try { if (navigator.sendBeacon && navigator.sendBeacon('/api/seg-speed/report', body)) return; } catch (e) { }
                         fetch('/api/seg-speed/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => { });
                     }, 8000);

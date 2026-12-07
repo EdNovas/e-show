@@ -944,7 +944,8 @@ app.get('/api/seg-speed', segSpeedReadLimiter, (req, res) => {
     res.set('Cache-Control', 'no-store');
     const country = segSpeedLib ? segSpeedLib.normCountry(segCountry(req)) : 'XX';
     let sites = {};
-    if (segSpeed) { try { sites = segSpeed.snapshot(country); } catch (e) { sites = {}; } }
+    // 同地区测速共享只给登录的人(配了访问密码时):没登录的拿空表
+    if (segSpeed && memberOrOpen(reqToken(req))) { try { sites = segSpeed.snapshot(country); } catch (e) { sites = {}; } }
     res.json({ country, ttl: Math.round(SEG_SPEED_TTL_MS / 1000), minReporters: SEG_SPEED_MIN_REPORTERS, sites });
 });
 const segSpeedText = express.text({ type: () => true, limit: '16kb' });
@@ -953,7 +954,8 @@ app.post('/api/seg-speed/report', segSpeedReportLimiter, (req, res, next) => seg
     if (segSpeed && typeof req.body === 'string' && req.body) {
         try {
             const b = JSON.parse(req.body);
-            if (b && Array.isArray(b.items)) segSpeed.report(segCountry(req), ipKey(req), b.items);
+            // 只收登录的人交的(正文里带 token)
+            if (b && Array.isArray(b.items) && memberOrOpen(typeof b.token === 'string' ? b.token : '')) segSpeed.report(segCountry(req), ipKey(req), b.items);
         } catch (e) { /* 写坏了就不记 */ }
     }
     res.status(204).end();
@@ -1010,6 +1012,30 @@ app.use(apiLimiter);
 
 // 对搜索 API 应用更严格的限流
 app.use('/api/search', searchLimiter);
+// 🔍 没登录的搜索降级(配了访问密码时;没配的站照旧):只搜站长排在前面的一部分资源站(ANON_SEARCH_SITES:数字 = 前几个,默认 16;
+//   也可以写逗号分隔的站 key;all = 不降级),不扩词、不翻译英文片名、不纠错,番剧源(Kazumi 规则站)不搜,每 IP 每分钟最多 30 次。
+//   页面都带着令牌,这只挡不登录直接调接口的
+const ANON_SEARCH = (() => {
+    const raw = String(process.env.ANON_SEARCH_SITES == null ? '' : process.env.ANON_SEARCH_SITES).trim();
+    if (/^(all|off|false|none)$/i.test(raw)) return null;
+    if (/^\d+$/.test(raw) && +raw > 0) return { n: Math.min(500, +raw) };
+    const keys = raw.split(/[,\s]+/).filter(Boolean);
+    return keys.length && !/^\d+$/.test(raw) ? { keys: new Set(keys) } : { n: 16 };
+})();
+function searchLite(req) { return !!ANON_SEARCH && !memberOrOpen(reqToken(req)); }
+// 这个请求能搜哪些站:{ sites, lite, total }。lite = 没登录降级了
+function searchSitesFor(req, sites) {
+    if (!searchLite(req)) return { sites, lite: false, total: sites.length };
+    const pool = sites.filter(s => !(kazumi && kazumi.isKzSite(s)));
+    let out = ANON_SEARCH.keys ? pool.filter(s => ANON_SEARCH.keys.has(s.key)) : pool.slice(0, ANON_SEARCH.n);
+    if (!out.length) out = pool.slice(0, 16);   // key 全写错了:别让没登录的一个站都搜不到
+    return { sites: out, lite: true, total: sites.length };
+}
+app.use('/api/search', rateLimit({
+    windowMs: 60 * 1000, max: 30, legacyHeaders: false, keyGenerator: ipKey,
+    skip: (req) => !searchLite(req),
+    handler: (req, res) => { res.set('Cache-Control', 'no-store'); res.status(429).json({ error: '搜索太频繁了，登录后不限次数' }); }
+}));
 // 🎌 Kazumi 规则源的播放端点:/api/kz/ep(解析成 {type,url})、/api/kz/m3u8(同源清单)、/api/kz/mp4(302 签名直链)
 if (kazumi) { try { kazumi.registerRoutes(app); } catch (e) { console.warn('[Kazumi] 路由注册失败:', e.message); } }
 // ✂️ 剪掉插播后的清单托管(Safari 原生 HLS / AirPlay / 投屏用,见 lib/hls-cut):服务器只存客户端交上来的清单,自己不拉任何 m3u8。
@@ -1026,12 +1052,22 @@ try {
             ipOf: ipKey,
             // 来源 = IP(+ 有效令牌):单密码站所有人共用一个令牌,只按令牌分会把"每来源 12 条"变成全站 12 条
             ownerOf: (req, body) => 'ip:' + ipKey(req) + ((body && own(body.token)) ? '|t:' + body.token : ''),
-            authorize: (token) => (token && own(token) && isBanned(token)) ? 'banned' : 'ok'
+            // 配了访问密码时只收登录的人的;没配的站照旧谁都收
+            authorize: (token) => (token && own(token) && isBanned(token)) ? 'banned' : (memberOrOpen(token) ? 'ok' : 'unauth')
         });
     }
 } catch (e) { console.warn('[HlsCut] 路由注册失败,原生 HLS 播放前去插播已禁用:', e.message); }
 // 用户令牌校验:只认 PASSWORD_HASH_MAP 自有属性(原型键 'constructor' 等曾绕过登录)
 const ownToken = (token) => typeof token === 'string' && Object.prototype.hasOwnProperty.call(PASSWORD_HASH_MAP, token);
+// 👑 会员 = 登录令牌有效、没被封,以服务器为准(前端 localStorage 里的登录状态只是缓存)。
+//   没配访问密码的站谁都算会员:以前就是谁都能用全部功能(默认部署照旧)
+function memberOk(token) { return ownToken(token) && !isBanned(token); }
+function memberOrOpen(token) { return ACCESS_PASSWORDS.length === 0 || memberOk(token); }
+// 请求里的登录令牌:?token= / JSON 正文的 token(只认字符串)
+function reqToken(req) {
+    const q = req.query && req.query.token, b = req.body && typeof req.body === 'object' ? req.body.token : undefined;
+    return typeof q === 'string' && q ? q : (typeof b === 'string' ? b : '');
+}
 // 后台发通知(收藏更新/求片结果)前的令牌闸门 —— 只管"发不发",接口鉴权仍用 ownToken;封禁在两个模块里另判。
 //   · 独立密码/主密码令牌:还在 PASSWORD_HASH_MAP 里才发(站长删了/改了这个密码 → 不再发给旧令牌)
 const notifyTokenOk = (token) => ownToken(token);
@@ -1435,13 +1471,21 @@ if (!process.env.VERCEL && SHORTS_ENABLED) {
         shortsFeed.start();   // 启动 75s 后第一轮,之后每 30 分钟;片库空着时有人来刷会提前开一轮
     } catch (e) { console.warn('[Shorts] 模块加载失败,短剧竖屏刷已禁用:', e.message); shortsFeed = null; }
 }
+// 📱 竖屏刷短剧要登录(配了访问密码时):没登录的 feed / 带线路的 list(full=1)/ item 回 needLogin。「短剧」分类页的卡片照常给
+function shortsNeedLogin(req, res) {
+    if (memberOrOpen(reqToken(req))) return false;
+    res.set('Cache-Control', 'no-store');
+    res.status(401).json({ enabled: true, needLogin: true, items: [], total: 0, error: '登录后刷短剧' });
+    return true;
+}
 app.get('/api/shorts/feed', (req, res) => {
     if (!shortsFeed) return res.json({ enabled: false, items: [], total: 0 });
+    if (shortsNeedLogin(req, res)) return;
     shortsFeed.kick();   // 片库还空着(刚启动)才会真的开一轮
     const r = shortsFeed.feed(req.query.offset, req.query.limit);
     const byKey = new Map(shortsAllSites().map(s => [s.key, s]));
     const items = r.items.map(it => shortsMapItem(it, byKey)).filter(it => it.srcs.length);
-    res.set('Cache-Control', r.total ? 'public, max-age=60' : 'no-store');
+    res.set('Cache-Control', r.total ? 'private, max-age=60' : 'no-store');   // 要登录了:不让 CDN 存
     res.json(Object.assign({ enabled: true }, r, { items }));
 });
 // 🎞️「短剧」分类页:?cat=<题材>&sort=new|hot&q=<片名>&only=eps&offset=&limit=(卡片不带选集串;full=1 带,竖屏刷接着往下刷用)
@@ -1449,18 +1493,20 @@ app.get('/api/shorts/list', (req, res) => {
     if (!shortsFeed) return res.json({ enabled: false, items: [], total: 0 });
     shortsFeed.kick();
     const full = req.query.full === '1';
+    if (full && shortsNeedLogin(req, res)) return;
     const r = shortsFeed.list({ cat: req.query.cat, sort: req.query.sort, q: req.query.q, only: req.query.only, offset: req.query.offset, limit: req.query.limit, full });
     let items = r.items;
     if (full) { const byKey = new Map(shortsAllSites().map(s => [s.key, s])); items = items.map(it => shortsMapItem(it, byKey)).filter(it => it.srcs.length); }
-    res.set('Cache-Control', r.total ? 'public, max-age=60' : 'no-store');
+    res.set('Cache-Control', r.total ? (full ? 'private' : 'public') + ', max-age=60' : 'no-store');
     res.json(Object.assign({ enabled: true }, r, { items }));
 });
 app.get('/api/shorts/item', (req, res) => {
     if (!shortsFeed) return res.status(404).json({ error: '短剧没开' });
+    if (shortsNeedLogin(req, res)) return;
     const it = shortsFeed.item(req.query.id);
     const out = it && shortsMapItem(it, new Map(shortsAllSites().map(s => [s.key, s])));
     if (!out || !out.srcs.length) return res.status(404).json({ error: '没有这部' });
-    res.set('Cache-Control', 'public, max-age=60');
+    res.set('Cache-Control', 'private, max-age=60');
     res.json(out);
 });
 app.get('/api/shorts/cats', (req, res) => {
@@ -2080,9 +2126,14 @@ async function getLiveChannels(force = false) {
 // 📺 直播频道列表(精选 + 6h 缓存)。前端再本地缓存。
 app.get('/api/live/channels', async (req, res) => {
     if (!LIVE_TV_ENABLED) return res.json({ enabled: false, channels: [], groups: [], langs: [] });
+    // 📺 直播只给登录的人(配了访问密码时)
+    if (!memberOrOpen(reqToken(req))) {
+        res.set('Cache-Control', 'no-store');
+        return res.json({ enabled: true, needLogin: true, channels: [], groups: [], langs: [] });
+    }
     try {
         const data = await getLiveChannels(false);
-        res.set('Cache-Control', 'public, max-age=1800');   // 客户端/CDN 缓存 30 分钟
+        res.set('Cache-Control', 'private, max-age=1800');   // 客户端缓存 30 分钟(要登录了,不让 CDN 存一份给所有人)
         res.json({ enabled: true, updatedAt: _liveCache.at, count: data.channels.length, channels: data.channels, groups: data.groups, langs: data.langs });
     } catch (e) {
         res.json({ enabled: true, channels: [], groups: [], langs: [], error: 'fetch_failed' });
@@ -2200,17 +2251,21 @@ if (LIVE_TV_ENABLED && !IS_VERCEL) { getLiveChannels(false).catch(() => {}); }
 
 app.get('/api/config', (req, res) => {
     // 检查请求中的 token 是否支持同步
-    const userToken = req.query.token || '';
-    const userInfo = PASSWORD_HASH_MAP[userToken];
+    const userToken = typeof req.query.token === 'string' ? req.query.token : '';
+    const userInfo = ownToken(userToken) ? PASSWORD_HASH_MAP[userToken] : null;
     const syncEnabled = userInfo ? userInfo.syncEnabled : false;
+    // 👑 去广告代理(CF worker)地址只给登录的人(配了访问密码时):以前发给任何来要配置的请求。没配密码的站照旧发给所有人
+    const member = memberOrOpen(userToken);
+    res.set('Cache-Control', 'private, no-store');   // 按令牌回的不一样:别让任何共享缓存记住
 
     res.json({
         tmdb_api_key: process.env.TMDB_API_KEY,
         tmdb_proxy_url: process.env['TMDB_PROXY_URL'],
         // CORS 代理 URL（用于中转无法直接访问的资源站 API）。cors_proxy_url=主代理(向后兼容);
         // cors_proxy_urls=全部代理(前端故障时轮换到备用 worker)
-        cors_proxy_url: CORS_PROXY_URL || null,
-        cors_proxy_urls: CORS_PROXY_URLS,
+        cors_proxy_url: member ? (CORS_PROXY_URL || null) : null,
+        cors_proxy_urls: member ? CORS_PROXY_URLS : [],
+        member,
         // Vercel 环境下禁用本地图片缓存，防止写入报错
         enable_local_image_cache: !IS_VERCEL,
         // 多用户同步功能
@@ -2499,6 +2554,8 @@ const introLimiter = rateLimit({ windowMs: 60 * 1000, max: 60, keyGenerator: ipK
 app.get('/api/intro/marks', introLimiter, (req, res) => {
     const title = String(req.query.title || '').trim();
     if (!title) return res.json({ marks: {} });
+    // ⏭️ 配了访问密码时,没登录的不给片头片尾标记
+    if (!memberOrOpen(reqToken(req))) { res.set('Cache-Control', 'no-store'); return res.json({ marks: {}, needLogin: true }); }
     const map = cacheManager.get('intro', introKey(title, req.query.site)) || {};
     res.json({ marks: introMarksForRead(map) });
 });
@@ -3048,6 +3105,14 @@ async function loadRemoteDb() {
 }
 
 // 1. 获取站点列表
+// 🧾 只发前端要用的:站 key / 名字 + 广告分级档案。以前把整份 db.json(含每个资源站的 API 地址)发给任何人,前端从来没读过 api
+function sitesPublic(d) {
+    d = d || {};
+    return {
+        sites: (Array.isArray(d.sites) ? d.sites : []).filter(s => s && typeof s.key === 'string').map(s => ({ key: s.key, name: s.name })),
+        profiles: d.profiles, profiles_version: d.profiles_version
+    };
+}
 app.get('/api/sites', async (req, res) => {
     // 尝试从远程加载
     let sitesData = REMOTE_DB_URL ? await loadRemoteDb() : null;
@@ -3057,7 +3122,7 @@ app.get('/api/sites', async (req, res) => {
         sitesData = JSON.parse(fs.readFileSync(DATA_FILE));
     }
 
-    res.json(withSiteProfiles(sitesData));
+    res.json(sitesPublic(withSiteProfiles(sitesData)));
 });
 
 // 服务器端测速兜底：客户端直连+代理都失败时(混合内容/CORS)由服务器测资源站 API 延迟。
@@ -4380,7 +4445,8 @@ app.get('/api/search', async (req, res) => {
         return res.status(400).json({ error: 'Missing keyword' });
     }
 
-    const sites = allSites();
+    // 🔍 没登录:只搜一部分站、不扩词不翻译不纠错(见 searchSitesFor)
+    const { sites, lite, total: siteTotal } = searchSitesFor(req, allSites());
 
     if (!stream) {
         // 非流式模式：返回聚合的 JSON 结果（用于 refreshEpisodes 查找 vod_id）
@@ -4388,7 +4454,7 @@ app.get('/api/search', async (req, res) => {
         const targetSites = siteKey ? sites.filter(s => s.key === siteKey) : sites;
 
         const allResults = [];
-        const relK = relevance ? relevance.keywords(keyword, smartSearch ? generateSearchKeywords(keyword, originalTitle) : originalTitle) : [];
+        const relK = relevance ? relevance.keywords(keyword, (smartSearch && !lite) ? generateSearchKeywords(keyword, originalTitle) : originalTitle) : [];
         const searchPromises = targetSites.map(async (site) => {
             const site_profile = profOf(site);   // 🏷️ 发出时才附加:不进 1 小时搜索缓存,改 db.json 覆盖/档案表立即生效
             if (kazumi && kazumi.isKzSite(site)) {   // 🎌 规则站:模块自带关键词策略与缓存
@@ -4440,12 +4506,12 @@ app.get('/api/search', async (req, res) => {
     res.setHeader('X-Accel-Buffering', 'no'); // 禁用 Nginx 缓冲
 
     // 生成搜索关键词变体
-    let searchKeywords = smartSearch
+    let searchKeywords = (smartSearch && !lite)
         ? generateSearchKeywords(keyword, originalTitle)
         : [keyword];
 
     // 智能翻译：如果关键词是英文，尝试通过 TMDB 获取中文名
-    if (smartSearch && isMainlyEnglish(keyword)) {
+    if (smartSearch && !lite && isMainlyEnglish(keyword)) {
         console.log(`[Smart Search] 检测到英文关键词，尝试获取中文翻译: ${keyword}`);
         const chineseTitles = await fetchChineseTitleFromTMDB(keyword);
         if (chineseTitles.length > 0) {
@@ -4463,7 +4529,7 @@ app.get('/api/search', async (req, res) => {
 
     // 🔤 打错字:原词和它的变体在片库里一部都对不上 → 最像的那部插在原词后面一起搜(原词照搜:片库外的站可能有)
     let fix = null;
-    if (titleFix && smartSearch && req.query.fix === '1') {
+    if (titleFix && smartSearch && !lite && req.query.fix === '1') {
         try { fix = await titleFix.suggest(keyword, searchKeywords.slice(1)); } catch (e) { fix = null; }
         if (fix && fix.to) {
             const add = [fix.to, ...generateSearchKeywords(fix.to)].filter((v) => v && !searchKeywords.includes(v));
@@ -4481,6 +4547,8 @@ app.get('/api/search', async (req, res) => {
     const sseSend = (items) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(items)}\n\n`); };
     const gate = relevance ? relevance.createGate({ K: relK, send: sseSend }) : { push: (k, items) => sseSend(items), end() { } };
     if (fix) res.write(`event: fix\ndata: ${JSON.stringify({ from: keyword, to: fix.to, title: fix.title, how: fix.how })}\n\n`);
+    // 没登录降级了:告诉前端只搜了几个站
+    if (lite) res.write(`event: lite\ndata: ${JSON.stringify({ sites: sites.length, total: siteTotal })}\n\n`);
 
     // 用于跟踪已发送的结果，避免重复
     const sentVodIds = new Map(); // key: site_key_vod_id, value: true
@@ -4605,7 +4673,7 @@ app.get('/api/search', async (req, res) => {
 // 2b. 搜索 API - POST 版本 (用于单站点搜索)
 app.post('/api/search', async (req, res) => {
     const { keyword, siteKey } = req.body;
-    const sites = allSites();
+    const sites = searchSitesFor(req, allSites()).sites;   // 🔍 没登录只能搜降级后的那几个站
     const site = sites.find(s => s.key === siteKey);
 
     if (!site) return res.status(404).json({ error: 'Site not found' });
