@@ -27576,7 +27576,7 @@ try {
                             const newItems = JSON.parse(e.data);
                             if (Array.isArray(newItems) && newItems.length > 0) {
                                 this.rawList = this.rawList.concat(newItems);
-                                if (this.fy4kOk === null && newItems.some(it => it && it.site_key === 'kz_fy4k')) this._fy4kCheck();
+                                if (newItems.some(it => it && it.site_key === 'kz_fy4k')) { if (this.fy4kOk === null) this._fy4kCheck(); this._fyAutoCheck(); }
                                 newItems.forEach(item => {
                                     if (!item.vod_pic || item.vod_pic.includes('mac_default')) this.handleImgError(item.vod_name);
                                 });
@@ -27711,6 +27711,18 @@ try {
                     // 🎯 上次手动选的线路(没开自动选最快时):这部剧有这个站、本机测得通 → 先用它(它还在测就等它一会儿,最多 2.5 秒)
                     const prefK0 = this._prefSiteGet();
                     const prefK = (this.autoFastOn() && !/^kz_fy/.test(prefK0 || '')) ? '' : prefK0;
+                    // 📺 国内会员自动选腾讯4K(条件见 _fyAutoPick)。wait:还在探(地区 / 次数 / 这条线路)时先等,最多等到打开后 2.5 秒;
+                    //   返回 true = 已选上,'wait' = 先等,false = 不选它
+                    const tryFyAuto = (wait, tag) => {
+                        const fyp = this._fyAutoPick(this.currentGroup.sources, this._deepLinkTargetEp);
+                        if (fyp === 'wait') return (wait && Date.now() - _openT0 < 2500) ? 'wait' : false;
+                        if (!fyp) return false;
+                        hasAutoSelected = true;
+                        this._fyAutoNav = _openSeq;
+                        console.log(`${tag} 人在国内的会员:自动选「${fyp.site_name}」(官方 4K、没有插播)`);
+                        this.switchSource(fyp);
+                        return true;
+                    };
                     // 检查是否可以提前返回 - 优先用户端测速结果(规则见 _earlyPick;广告分级只在同一可达档内挑,绝不越档)
                     const checkEarlyReturn = () => {
                         if (_openSeq !== _navSeq) return;  // 🧭 已切换到别的剧，停止自动选源
@@ -27727,6 +27739,7 @@ try {
                                 return;
                             }
                         }
+                        if (tryFyAuto(true, '[快速返回]')) return;
                         const r = this._earlyPick(this.currentGroup.sources, Date.now() - _openT0, FAST_THRESHOLD, EARLY_RETURN_COUNT);
                         if (!r) return;   // 空手不烧标志:等下一个测速回调 / 1.2s 复查 / 3s 定时器 / 测速完成路径
                         hasAutoSelected = true;
@@ -27754,6 +27767,7 @@ try {
                         // 📡 服务器测速档(用户端多半播不了,海外用户就是"海外受限")在 3s 时只有【没有线路还在测】才可选:
                         //    否则直连/代理还在测、先选上一条注定播不了的,起播反而更慢(实测兰香如故生产环境 3s 选中 dyttzy)。
                         //    还在测时交给 6.5s 的晚定时器 / 测速完成路径(都不烧空标志)。
+                        if (tryFyAuto(false, '[超时返回]') === true) return;
                         const testing = this.currentGroup.sources.some(s => s.latency === '...');
                         const pick = this._autoPick(this.currentGroup.sources, testing ? 1 : 2);
                         if (pick) {
@@ -27767,6 +27781,7 @@ try {
                         if (_openSeq !== _navSeq) return;
                         if (hasAutoSelected || this._manualPickNav === _openSeq) return;   // 用户已手动选了线路:自动选源让路
                         if (!this.currentGroup || !this.currentGroup.sources) return;
+                        if (tryFyAuto(false, '[超时返回]') === true) return;
                         const pick = this._autoPick(this.currentGroup.sources, 2);
                         if (pick) {
                             hasAutoSelected = true;
@@ -27980,7 +27995,7 @@ try {
                     if (!gatePending && (!hasAutoSelected || !this.currentSource)) {
                         // 可达性分档依次找:直连(+无广告 kz) → 代理(CF Worker 能拉到、用户端能播) → 服务器测速(可能播不了，靠自动换源兜底)
                         //   → 🎌 maccms 全不可用才轮到其余 Kazumi 源(年份对不上的不自动选)。档内按广告分级挑(_pickPreferred)
-                        const pick = this._autoPick(this.currentGroup.sources, 3);
+                        const pick = tryFyAuto(false, '[测速完成]') === true ? null : this._autoPick(this.currentGroup.sources, 3);
                         if (pick) {
                             await autoSwitch(pick, 3, `[测速完成] 自动选择线路: ${pick.site_name} (${pick.latency}ms ${this._srcLogTag(pick)})`);
                         }
@@ -29680,12 +29695,13 @@ try {
                 // 换集(选集按钮 / 下一集 / 放完自动下一集):先看要不要换到更快的线路(_epFasterLine),不换就照常放这一集
                 playEp(url) {
                     const ep = (this.episodeList || []).find(e => e.url === url);
-                    const s = (ep && url !== this.currentUrl) ? this._epFasterLine(ep.name) : null;
+                    const fyOut = (ep && url !== this.currentUrl) ? this._fyAutoLeave(ep.name) : null;
+                    const s = fyOut || ((ep && url !== this.currentUrl) ? this._epFasterLine(ep.name) : null);
                     if (!s) { this.play(url); return; }
-                    console.log(`[自动选最快] 下一集换线路:「${this.currentSource.site_name}」(${this.srcSpeedText(this.currentSource)})→「${s.site_name}」(${this.srcSpeedText(s)})`);
+                    console.log(fyOut ? `[腾讯4K] 今天 4K 次数快用完了,下一集换回「${s.site_name}」` : `[自动选最快] 下一集换线路:「${this.currentSource.site_name}」(${this.srcSpeedText(this.currentSource)})→「${s.site_name}」(${this.srcSpeedText(s)})`);
                     try { if (this._saveProgressOnUnload) this._saveProgressOnUnload(); } catch (e) { }
                     this._deepLinkTargetEp = ep.name;   // switchSource 按这个集名在新线路上定位(用一次就清)
-                    const msg = `换到更快的线路「${s.site_name}」`;
+                    const msg = fyOut ? `今天 4K 次数快用完了，换到「${s.site_name}」` : `换到更快的线路「${s.site_name}」`;
                     this.autoRetryMessage = msg;
                     setTimeout(() => { if (this.autoRetryMessage === msg) this.autoRetryMessage = ''; }, 4000);
                     this.switchSource(s);
@@ -30114,6 +30130,7 @@ try {
                                 this._kzResolving = 0;
                                 this.playbackErrorCount = 0;
                                 this._proxyRetrying = false;
+                                if (kzFy && e && (e.status === 429 || e.status === 403 || e.needLogin)) this._fyAutoR = { at: Date.now(), ok: false };   // 次数用完 / 不是会员:不再自动选腾讯4K
                                 const fyMsg = kzFy && e ? (e.needLogin ? (((this.currentSource && this.currentSource.site_name) || '4K 线路') + ' 要登录会员才能看，正在换源') : e.status === 429 ? (e.message + '，正在换源') : '') : '';
                                 try { if (dp) dp.notice(fyMsg || '该线路本集解析失败，正在换源', 2500); } catch (e2) { }
                                 // force:播放器里还挂着上一个源/上一集的画面(暂停、可播),宽限期的"其实能播"检测会误判而取消换源
@@ -34074,7 +34091,7 @@ try {
                 _isKzUrl(u) { return typeof u === 'string' && /(^|\/)api\/kz\/ep\//.test(u); },
                 _isKzSource(s) { return !!(s && (s._kz || /^kz_/.test(s.site_key || ''))); },
                 // 📺 腾讯4K(福盈解析,lib/fy4k):清单是腾讯 CDN 的 4K HEVC,每个分片都按访问者 IP 认地区(海外 418)→ 只有国内放得了,
-                //   还要本机能解 HEVC。这条线路按次扣解析额度:永不自动选,只在用户手点 / 上次手点过它时用
+                //   还要本机能解 HEVC。这条线路按次扣解析额度:只有人在国内的会员打开剧时自动选它(见 _fyAutoPick),其余只在用户手点 / 上次手点过它时用
                 _isFy4k(s) { return !!(s && (s._fy4k || s.site_key === 'kz_fy4k')); },
                 // 福盈 4K 官方线路(kz_fy4k 腾讯 / kz_fyrr 人人 / kz_fymg 芒果 / kz_fybl B站):都按次扣解析额度、永不自动选
                 _isFyLine(s) { return !!(s && (s._fy || s._fy4k || /^kz_fy/.test(s.site_key || ''))); },
@@ -34106,6 +34123,40 @@ try {
                         return ok;
                     })();
                     return this._fy4kP;
+                },
+                // 🚀 国内会员自动选腾讯4K(用户定的:人在国内时官方 4K 没插播、码率和 1080P 差不多 → 打开剧优先放它)。条件:
+                //   登录会员、本机在国内且能解 HEVC(fy4kOk)、年份对得上、有要放的那一集、服务器说今天全站 / 本人的解析次数都没用到七成
+                //   (/api/kz/fy/auto,剩下三成留给手点的)。没开自动选最快、上次手动选过别的站且这部剧有它时照旧先用那个站。
+                //   解析失败(次数用完 / 不是会员)本次不再自动选;只自动选腾讯 —— 芒果要绕 Cloudflare 中转、国内慢,人人 / B站不自动选
+                _fyAutoCheck() {
+                    const now = Date.now(), R = this._fyAutoR;
+                    if (R && (R.p || now - R.at < 5 * 60e3)) return;
+                    if (this.dgAnon || (this.trial && this.trial.on)) { this._fyAutoR = { at: now, ok: false }; return; }
+                    const r = this._fyAutoR = { at: now, ok: null, p: true };
+                    fetchT('/api/kz/fy/auto' + (window.dgTokQ ? window.dgTokQ('?') : ''), { cache: 'no-store' }, 6000)
+                        .then(x => x.json()).then(j => { r.ok = !!(j && j.ok); }, () => { r.ok = false; })
+                        .then(() => { r.p = false; r.at = Date.now(); });
+                },
+                // null = 不自动选;'wait' = 还在探;否则就是腾讯4K 那条线路
+                _fyAutoPick(sources, epName) {
+                    if (this.dgAnon || (this.trial && this.trial.on) || this.fy4kOk === false) return null;
+                    const s = (sources || []).find(x => this._isFy4k(x) && !x._kzMismatch);
+                    if (!s) return null;
+                    this._fyAutoCheck();
+                    const R = this._fyAutoR;
+                    if (R && R.ok === false) return null;
+                    if (this.fy4kOk === null || !R || R.ok === null || typeof s.latency !== 'number') return 'wait';
+                    if (s.latency >= 9000 || s._failNav === _navSeq || this._sourceHasEpisode(s, epName) === false) return null;
+                    return s;
+                },
+                // 自动选上的腾讯4K 换集时:今天次数已到七成(或解析失败过)→ 下一集换回普通线路里最好的那条(手动选的不管)
+                _fyAutoLeave(epName) {
+                    const cur = this.currentSource;
+                    if (!cur || !this._isFy4k(cur) || this._fyAutoNav !== _navSeq || this._manualPickNav === _navSeq) return null;
+                    this._fyAutoCheck();
+                    if (!this._fyAutoR || this._fyAutoR.ok !== false) return null;
+                    const list = (this.availableSources || []).filter(s => !this._isFyLine(s) && s._failNav !== _navSeq && this._sourceHasEpisode(s, epName) !== false);
+                    return this._autoPick(list, 2);
                 },
                 // 🎌 Kazumi 源测速:第 1 集交给服务器解析(只走 页面→解析器 拿地址,绝不拉媒体——守"服务器不验 m3u8"铁律),
                 //   耗时即延迟,顺带预热解析缓存。_testType='kz' 不进直连/代理两档,只在没有可用 maccms 源时才被自动选中。

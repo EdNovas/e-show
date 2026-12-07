@@ -1023,7 +1023,7 @@
         }
         return hevcMemo;
     }
-    // 📺 福盈 4K 官方线路(kz_fy4k 腾讯 / kz_fyrr 人人 / kz_fybl B站 / kz_fymg 芒果):按次扣解析额度 → 测速不解析、永不自动选、
+    // 📺 福盈 4K 官方线路(kz_fy4k 腾讯 / kz_fyrr 人人 / kz_fybl B站 / kz_fymg 芒果):按次扣解析额度 → 测速不解析、不进自动选(只有人在国内的会员自动选腾讯4K,见 fyAutoIdx)、
     //   换线排最后;本机放不了的不进线路:腾讯4K 要在国内(腾讯 CDN 海外 418)+ 系统 HLS 能解 HEVC(电视版没有 hls.js 1.7,
     //   走安卓自带的 HLS 播放);B站4K 是 DASH,要 MSE(dash.js)
     function isFyKey(k) { return /^kz_fy/.test(str(k)); }
@@ -1048,6 +1048,27 @@
         return fyCnP;
     }
     api.fyCnCheck = fyCnCheck;
+    // 🚀 人在国内的会员打开剧时自动选腾讯4K(和网页版 _fyAutoPick 同一条):服务器说今天全站 / 本人的解析次数都没用到七成才选
+    //   (GET /api/kz/fy/auto,5 分钟问一次);解析失败(次数用完 / 不是会员)本次不再自动选。芒果绕中转、国内慢,不自动选
+    var fyAuto = null;
+    function fyAutoCheck() {
+        if (fyAuto && (fyAuto.p || now() - fyAuto.at < 5 * 60 * 1000)) return fyAuto.p || Promise.resolve(fyAuto.ok);
+        if (isGuest()) { fyAuto = { at: now(), ok: false }; return Promise.resolve(false); }
+        var r = fyAuto = { at: now(), ok: null, p: null };
+        r.p = TV.http('/api/kz/fy/auto' + tq('?'), { noAuth: true, timeout: 6000 }).then(function (j) { return !!(j && j.ok); }, function () { return false; })
+            .then(function (ok) { r.ok = ok; r.p = null; r.at = now(); return ok; });
+        return r.p;
+    }
+    api.fyAutoOff = function () { fyAuto = { at: now(), ok: false }; };
+    function fyAutoIdx(lines) {
+        if (isGuest() || fyCn !== true || !fyAuto || fyAuto.ok !== true) return -1;
+        for (var i = 0; i < lines.length; i++) {
+            var l = lines[i];
+            if (l && l.key === 'kz_fy4k' && !l.kzMismatch && typeof l.latency === 'number' && l.latency < 9000) return i;
+        }
+        return -1;
+    }
+    api.fyAutoIdx = function (work) { return fyAutoIdx((work && work.lines) || []); };
     function fyShown(it) {
         var k = it && it.site_key;
         if (!isFyKey(k)) return true;
@@ -1311,6 +1332,8 @@
                 if (pl && pl.key === pk && !pl.kz && (pl.test === 'direct' || pl.test === 'proxy') && typeof pl.latency === 'number' && pl.latency < 9000 && !pl.segNa && !hdLocked(pl)) return pi;
             }
         }
+        var fi = fyAutoIdx(lines);   // 人在国内的会员:腾讯4K(见 fyAutoIdx)
+        if (fi >= 0) return fi;
         var pool_ = hdPrune(lines, 2);   // 开放访问没登录:有 ≤1080P 的线路就不选 2K/4K
         var pick = autoPick(pool_, 2, maxLatency) || find(pool_, function (l) { return typeof l.latency === 'number' && l.latency < 9000; }) || lines[0];
         return lines.indexOf(pick);
@@ -2045,7 +2068,7 @@
             }
         } catch (e) { }
         if (isFyKey(l.key)) {   // 福盈 4K:解析按次扣额度,测速不打;腾讯4K 看本机在不在国内
-            return (l.key === 'kz_fy4k' ? fyCnCheck().then(function () { return true; }) : Promise.resolve(fyShown({ site_key: l.key }))).then(function (ok) {
+            return (l.key === 'kz_fy4k' ? Promise.all([fyCnCheck(), fyCn === false ? false : fyAutoCheck()]).then(function () { return true; }) : Promise.resolve(fyShown({ site_key: l.key }))).then(function (ok) {
                 var fl = fyLatGet(l.key);   // 上次播的时候量到的响应时间(见 noteFyPlay);没播过还是 800
                 l.latency = ok ? (l.kzMismatch ? 8999 : (fl ? Math.min(5000, Math.max(50, fl)) : 800)) : 9999;
                 if (l.key === 'kz_fy4k') applyMeta(l);   // 探完地区再分一次组(国内 → 无广告,海外 → 可能无法播放)

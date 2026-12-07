@@ -1187,6 +1187,7 @@
         if (fy) { var a0 = api(); u += (u.indexOf('?') >= 0 ? '&' : '?') + 'fyv=2' + (has(a0, 'tq') ? a0.tq('&') : ''); }
         function fail(e) {
             if (tok !== S.tok || S.dead) return;
+            if (fy && e && (e.status === 403 || e.status === 429)) { try { var a1 = api(); if (has(a1, 'fyAutoOff')) a1.fyAutoOff(); } catch (x) { } }   // 不再自动选腾讯4K
             if (fy && e && e.status === 403) status(S, '4K 线路要登录会员才能看，正在换线路');
             else if (fy && e && e.status === 429) status(S, ((e.data && e.data.error) || '4K 线路今天的次数用完了') + '，正在换线路');
             lineFailed(S, o.seekTo || 0, 'kz');

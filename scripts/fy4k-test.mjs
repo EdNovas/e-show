@@ -209,5 +209,39 @@ eq(wr.status, 502, '跳到白名单外 → 502');
 wr = await W.fetch(new Request('https://relay.test/?u=x', { method: 'OPTIONS' }), env);
 ok(wr.status === 204 && /Range/.test(wr.headers.get('Access-Control-Allow-Headers')), 'OPTIONS 预检放行 Range');
 
+console.log('[8] 国内会员自动选腾讯4K:今天次数用到七成就不自动选');
+{
+    const autoQ = (token) => new Promise((resolve) => {
+        const res = { _s: 200, _h: {}, set(k, val) { this._h[k] = val; return this; }, status(x) { this._s = x; return this; }, json(b) { resolve({ s: this._s, b, h: this._h }); } };
+        routes['/api/kz/fy/auto']({ query: token ? { token } : {} }, res);
+    });
+    const epQ = (tok, token) => new Promise((resolve) => {
+        const res = { _s: 200, set() { return this; }, status(x) { this._s = x; return this; }, json(b) { resolve({ s: this._s, b }); } };
+        routes['/api/kz/ep/kz_fy4k/:tok']({ params: { tok }, query: { token } }, res);
+    });
+    I.resetQuota();
+    process.env.FY_LINES = 'qq,rrmj';
+    process.env.FY4K_DAILY = '20'; process.env.FY4K_USER_DAILY = '10';
+    delete process.env.FY4K_NO_AUTO;
+    let r = await autoQ('');
+    eq(r.b, { ok: false }, '没登录 → 不自动选');
+    r = await autoQ('u1');
+    ok(r.b.ok === true && r.h['Cache-Control'] === 'no-store', '会员、今天没用过 → 自动选(不缓存)');
+    eq(Object.keys(r.b), ['ok'], '只回 ok,不报次数');
+    for (let i = 0; i < 7; i++) await epQ('auto' + i + '.vvv' + i, 'u1');
+    eq((await autoQ('u1')).b.ok, false, '本人用到七成(7/10)→ 他不再自动选');
+    eq((await autoQ('u2')).b.ok, true, '别人照旧(全站 7/20)');
+    for (let i = 0; i < 7; i++) await epQ('auto' + i + '.www' + i, 'u2');
+    eq((await autoQ('u3')).b.ok, false, '全站用到七成(14/20)→ 谁都不自动选');
+    I.resetQuota();
+    eq(I.autoOk('u3'), true, '第二天清零 → 又自动选');
+    process.env.FY4K_NO_AUTO = '1';
+    eq(I.autoOk('u3'), false, 'FY4K_NO_AUTO=1 → 关掉');
+    delete process.env.FY4K_NO_AUTO;
+    process.env.FY_LINES = 'rrmj';
+    eq(I.autoOk('u3'), false, '腾讯线路没开 → 不自动选');
+    delete process.env.FY_LINES;
+}
+
 console.log(fail ? `\nFAILED: ${pass} passed, ${fail} failed` : `\nALL PASSED: ${pass} passed, 0 failed`);
 process.exit(fail ? 1 : 0);

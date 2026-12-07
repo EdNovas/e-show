@@ -347,7 +347,7 @@
                     //   否则等到 3.5 秒自动挑线结束
                     if (dead || !autoGo) return;   // 等的时候用户自己按了播放:已经开播了
                     var l = work.lines[lineIdx];
-                    if (picked || (l && (l.test === 'direct' || l.test === 'proxy') && (l.latency < 600 || TV.api.segFull(l)) && TV.api.bestLine(work) === lineIdx)) { playResume(); return; }
+                    if (picked || (l && (((l.test === 'direct' || l.test === 'proxy') && (l.latency < 600 || TV.api.segFull(l))) || (TV.api.fyAutoIdx && TV.api.fyAutoIdx(work) === lineIdx)) && TV.api.bestLine(work) === lineIdx)) { playResume(); return; }
                     setTimeout(waitPick, 200);
                 })();
             }

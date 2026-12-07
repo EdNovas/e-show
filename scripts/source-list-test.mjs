@@ -367,8 +367,8 @@ console.log('[8] openDetail 守卫静态检查');
 {
     const od = extractMember('openDetail').body;
     const sets = od.split('\n').map((l, i, arr) => ({ l, i, arr })).filter(x => /hasAutoSelected = true/.test(x.l));
-    eq(sets.length, 4, 'hasAutoSelected = true 只出现 4 处(上次手动选的线路 / 提前起播 / 3s 定时器 / 6.5s 晚定时器)');
-    ok(sets.every(x => /if \(!r\) return;|if \(pick\) \{|if \(ps && \(pc === 0 \|\| pc === 1\)/.test(x.arr.slice(Math.max(0, x.i - 2), x.i).join('\n'))), '每处都紧跟在"真选中了源"之后(3s 死锁修复保留)');
+    eq(sets.length, 5, 'hasAutoSelected = true 只出现 5 处(上次手动选的线路 / 国内会员自动选腾讯4K / 提前起播 / 3s 定时器 / 6.5s 晚定时器)');
+    ok(sets.every(x => /if \(!r\) return;|if \(pick\) \{|if \(ps && \(pc === 0 \|\| pc === 1\)|if \(!fyp\) return false;/.test(x.arr.slice(Math.max(0, x.i - 2), x.i).join('\n'))), '每处都紧跟在"真选中了源"之后(3s 死锁修复保留)');
     ok(/const MAX_WAIT_TIME = 3000;/.test(od), 'MAX_WAIT_TIME 仍是 3000');
     ok(/if \(_openSeq !== _navSeq\) return;  \/\/ 🧭 已切换到别的剧，停止自动选源/.test(od), 'checkEarlyReturn 导航令牌守卫在');
     ok(/if \(_openSeq !== _navSeq\) return;  \/\/ 🧭 已切换到别的剧，放弃超时自动选源/.test(od), '3s 定时器导航令牌守卫在');
