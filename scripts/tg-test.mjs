@@ -157,6 +157,9 @@ const ENV = { ADULT_TG_RELAY: 'https://relay.example.com', ADULT_TG_SECRET: SECR
     const U = require(path.join(ROOT, 'lib/site-catalog/util.js'));
     ok(U.parseDur(TGL.hms(637)) === 637 && U.parseDur(TGL.hms(3725)) === 3725, '目录 parseDur 读得回 hms');
     ok(a.vod.tg_fsize === 0 && TGL.toVod(cfg, ch, Object.assign({}, base, { size: 123456789 }), '伪娘').vod.tg_fsize === 123456789, '条目带文件字节数(认同一个文件用)');
+    ok(a.vod.tg_res === '1280x720' && a.vod.tg_gid === '' && g1.vod.tg_gid === '123', '条目带分辨率和相册组号', { a: [a.vod.tg_res, a.vod.tg_gid], g1: g1.vod.tg_gid });
+    const solo = TGL.toVod(cfg, ch, Object.assign({}, base, { gid: '999' }), '伪娘', { album: false });
+    ok(solo.vod.vod_name === '黑丝伪娘在酒店自慰 射了好多' && solo.vod.tg_gid === '', '单视频图文贴(album:false)不加消息号、不记相册组号', solo.vod);
 }
 
 // ---------- 5b. 片名(TG_RULES 3,用户 2026-11-25):括号里的标签算正文、字段行 / 分隔线不当片名、带上编号 ----------
@@ -177,6 +180,45 @@ const ENV = { ADULT_TG_RELAY: 'https://relay.example.com', ADULT_TG_SECRET: SECR
     ok(S.similarTitle('伪娘Kyla最新视频完整版(1V,18min)已更新', '伪娘Kyla最新视频完整版(2V,共60min)已更新') === 0, '数字对不上不算(1V / 2V)');
     ok(S.similarTitle('黑丝伪娘小姐姐酒店里被大屌猛操 第一部', '黑丝伪娘小姐姐酒店里被大屌猛操 第二部') === 0 && S.similarTitle('黑丝伪娘小姐姐酒店里被大屌猛操 上集', '黑丝伪娘小姐姐酒店里被大屌猛操 下集') === 0, '上下集 / 第几部不算');
     ok(S.stripMsgNo('伪娘 人妖 #123') === '伪娘 人妖' && S.stripMsgNo('第2部') === '第2部', 'stripMsgNo 只去末尾的 #消息号');
+    // v4 纯函数:引流套话 / 同模板不同博主 / 末尾集号 / 括号上下集 / 防 MD5 微调 / 裁剪改写重发
+    ok(S.similarTitle('所有完整版已上传会员频道', '全部完整版已上传会员频道') === 0, '纯引流套话片名不算相似');
+    ok(S.similarTitle('预览剪辑,伪娘林婉佳最新视频完整版(36V)已更新至 频道. [共36V]', '预览剪辑,伪娘萱十七已订阅,最新视频完整版(36V,共181min)已更新至 频道. [共36V]') === 0, '同模板不同博主不算相似');
+    ok(S.similarTitle('预览剪辑,星野みつき已订阅,最新视频完整版(2V,共13min)已更新至 频道. [共23V]', '预览剪辑,伪娘星野みつき已订阅,最新视频完整版(2V,共13min)已更新至 频道. [共23V]') > 0, '同模板同博主跨频道算相似');
+    ok(S.similarTitle('伪娘小甜甜肉丝高跟职业装约炮', '伪娘小甜甜肉丝高跟职业装约炮3') === 0, '末尾裸集号不同不算相似');
+    ok(S.similarTitle('七夕企划-代驾艳遇变情夫(上)', '七夕企划-代驾艳遇变情夫(下)') === 0 && S.similarTitle('黑丝伪娘小姐姐酒店里被大屌猛操', '黑丝伪娘小姐姐酒店里被大屌猛操 第二部') === 0, '括号上下集 / 单边第几部不算相似');
+    ok(S.nearFile({ fsz: 2e8, dur: 280, res: '' }, { fsz: 2e8, dur: 280, res: '' }), 'nearFile:字节与秒数完全一致');
+    ok(S.nearFile({ fsz: 2e8, dur: 280, res: '720x960' }, { fsz: 2e8 + 16, dur: 280, res: '720x960' }), 'nearFile:同秒同分辨率差 16B(防 MD5 微调)算同一个文件');
+    ok(!S.nearFile({ fsz: 2e8, dur: 280, res: '' }, { fsz: 2e8 + 16, dur: 280, res: '' }), 'nearFile:缺分辨率时差 16B 不并');
+    ok(!S.nearFile({ fsz: 2e8, dur: 280, res: '720x960' }, { fsz: 2e8 + 1723, dur: 280, res: '720x960' }), 'nearFile:差 1723B(不同 CBR 视频)不算');
+    const rpA = {
+        dur: 631, fsz: 340119000, res: '1280x720', gid: '', tags: '人妖,男娘,药娘',
+        name: '快来看这个极品骚货!纯情药娘被男娘大姐姐从后面死死顶住,暴力扩肛把屁眼操得稀烂',
+        body: '快来看这个极品骚货!纯情药娘被男娘大姐姐从后面死死顶住,那根大屌直接暴力扩肛,把屁眼和骚穴操得稀烂。看着这只贱狗被调教到雌堕,一边流口水一边求饶。',
+    };
+    const rpB = {
+        dur: 628, fsz: 338644000, res: '1280x720', gid: '', tags: '男娘,药娘,人妖',
+        name: '快来看看这个骚到没边的极品!药娘小贱货被男娘大姐姐从后方死死顶住,暴力撕开屁眼',
+        body: '快来看看这个骚到没边的极品!药娘小贱货被男娘大姐姐从后方死死顶住,那根大屌直接暴力撕开屁眼,把骚穴操得稀烂。看着这只贱狗被调教到彻底雌堕,口水顺着嘴角流。',
+    };
+    ok(S.sameRepost(rpA, rpB), 'sameRepost:裁剪 3 秒 + 同分辨率同码率 + 同标签 + AI 改写文案 → 认出是重发');
+    ok(S.sameRepost(rpA, Object.assign({}, rpB, { tags: '别的标签' })), 'sameRepost:高正文重合 + 同分辨率同码率(标签略有变化)也能认出');
+    ok(!S.sameRepost(rpA, Object.assign({}, rpB, { res: '1920x1080' })), 'sameRepost:分辨率不同不算');
+    ok(!S.sameRepost(rpA, Object.assign({}, rpB, { fsz: 310000000 })), 'sameRepost:码率差 >0.5% 不算');
+    ok(!S.sameRepost(rpA, Object.assign({}, rpB, { dur: 615, fsz: Math.round(340119000 * 615 / 631) })), 'sameRepost:时长差 >10 秒不算');
+    ok(!S.sameRepost(Object.assign({}, rpA, { gid: 'g1' }), Object.assign({}, rpB, { gid: 'g1' })), 'sameRepost:同一多视频相册不算');
+    ok(!S.sameRepost(rpA, {
+        dur: 629, fsz: Math.round(340119000 * 629 / 631), res: '1280x720', gid: '', tags: '欧美,熟女,皮靴',
+        name: '这欧美熟女大胸长腿穿着皮靴在客厅里给肌肉男口交深喉',
+        body: '这欧美熟女大胸长腿穿着皮靴在客厅里给肌肉男口交深喉,口水流得满地都是,最后在沙发上各种姿势猛干到虚脱。',
+    }), 'sameRepost:同分辨率同码率 CBR 但内容和标签都不同 → 不误并');
+    ok(!S.sameRepost(
+        { dur: 181, fsz: 50000000, res: '1080x1920', gid: '', tags: '伪娘,男娘', name: '预览剪辑,伪娘辣辣姜不辣最新视频《教练与学员》完整版(2V,共23min)已更新至 频道. [共119V]', body: '预览剪辑,伪娘辣辣姜不辣最新视频《教练与学员》完整版(2V,共23min)已更新至 频道. [共119V]' },
+        { dur: 182, fsz: 50276000, res: '1080x1920', gid: '', tags: '伪娘,男娘', name: '预览剪辑,伪娘辣辣姜不辣最新视频完整版:教练哄骗人妻(1V,25min)已更新至 频道. [共120V]', body: '预览剪辑,伪娘辣辣姜不辣最新视频完整版:教练哄骗人妻(1V,25min)已更新至 频道. [共120V]' },
+    ), 'sameRepost:预览模板不同更新不算重发');
+    ok(!S.sameRepost(
+        Object.assign({}, rpA, { name: 'DWD-108 ' + rpA.name }),
+        Object.assign({}, rpB, { name: 'CMF-006 ' + rpB.name }),
+    ), 'sameRepost:番号不同不算重发');
 }
 
 // ---------- 6. 经假中转走真目录:收 / 拦 / 停用 / 进度 ----------
@@ -475,6 +517,103 @@ function mkRelay() {
     await cat.tgKick(true);
     ok(!ids('tg_chanaaa').includes(7), '被拦过的文件以后再发也不收');
     try { await cat.close(); } catch (_) { /* */ }
+}
+
+// ---------- 7c. TG_RULES 4:同频道秒数略差重发 / AI 改写重发 / 单视频图文 gid / 跨频道 2~5s + 双视频相册配对 / v3→v4 升级 ----------
+{
+    const chans = {
+        ChanOne: { info: { title: '伪娘频道一', about: '', members: 10, top: 30 }, msgs: [
+            // 1 & 2: 同频道相似片名、重新压制(大小和分辨率都变了)、秒数差 4 秒 → 只留 #1
+            { id: 1, date: NOW, text: '#伪娘 超美的陈雯雯姐妹双调爆操直男老板 完整记录', dur: 769, w: 1080, h: 1440, mime: 'video/mp4', thumb: true, size: 5e8 },
+            { id: 2, date: NOW + 86400, text: '#伪娘 超美的陈雯雯姐妹双调爆操直男老板 完整记录', dur: 773, w: 720, h: 960, mime: 'video/mp4', thumb: true, size: 2.3e8 },
+            // 3 & 4: 同频道裁剪 3 秒 + 同分辨率同码率 + 同标签 + AI 改写文案 + 单视频图文贴 gid(唯一)→ 都不带 #消息号,且 #4 被去重
+            { id: 3, date: NOW, gid: 'solo3', text: '#人妖 #男娘 #药娘\n快来看这个极品骚货!纯情药娘被男娘大姐姐从后面死死顶住,那根大屌直接暴力扩肛,把屁眼和骚穴操得稀烂。看着这只贱狗被调教到雌堕,一边流口水一边求饶。', dur: 631, w: 1280, h: 720, mime: 'video/mp4', thumb: true, size: 340119000 },
+            { id: 4, date: NOW + 172800, gid: 'solo4', text: '#药娘 #人妖 #男娘\n快来看看这个骚到没边的极品!药娘小贱货被男娘大姐姐从后方死死顶住,那根大屌直接暴力撕开屁眼,把骚穴操得稀烂。看着这只贱狗被调教到彻底雌堕,口水顺着嘴角流。', dur: 628, w: 1280, h: 720, mime: 'video/mp4', thumb: true, size: 338644000 },
+            // 5: CBR 同分辨率同码率但内容与标签完全不同(dur 差 2 秒)→ 不能被 #3 误吞
+            { id: 5, date: NOW + 200000, text: '#欧美 #熟女 #皮靴\n这欧美熟女大胸长腿穿着皮靴在客厅里给肌肉男口交深喉,口水流得满地都是,最后在沙发上各种姿势猛干到虚脱。', dur: 629, w: 1280, h: 720, mime: 'video/mp4', thumb: true, size: 339040000 },
+            // 6 & 7: 纯引流套话片名(差 2 秒)→ 不能误并
+            { id: 6, date: NOW, text: '#伪娘 所有完整版已上传会员频道', dur: 203, w: 1080, h: 1920, mime: 'video/mp4', thumb: true, size: 8e7 },
+            { id: 7, date: NOW, text: '#伪娘 全部完整版已上传会员频道', dur: 205, w: 720, h: 1280, mime: 'video/mp4', thumb: true, size: 4e7 },
+            // 8 & 9: 多视频相册(同 gid, 差 5 秒, 共用配文)→ 都保留且各是一部;再加 #10 同相册但差 99B(防 MD5 微调的同一文件)→ #10 被去重
+            { id: 8, date: NOW, gid: 'alb1', text: '#伪娘 可爱猫耳男娘在卧室里穿着白丝展示身材和自慰合集', dur: 280, w: 720, h: 960, mime: 'video/mp4', thumb: true, size: 120000000 },
+            { id: 9, date: NOW, gid: 'alb1', text: '#伪娘 可爱猫耳男娘在卧室里穿着白丝展示身材和自慰合集', dur: 285, w: 720, h: 960, mime: 'video/mp4', thumb: true, size: 121500000 },
+            { id: 10, date: NOW, gid: 'alb1', text: '#伪娘 可爱猫耳男娘在卧室里穿着白丝展示身材和自慰合集', dur: 280, w: 720, h: 960, mime: 'video/mp4', thumb: true, size: 120000099 },
+            // 11 & 12: 多视频相册同秒但差 1723B(不同 CBR 视频)→ 不能误并
+            { id: 11, date: NOW, gid: 'alb2', text: '#fembabyth #伪娘', dur: 279, w: 720, h: 960, mime: 'video/mp4', thumb: true, size: 95000000 },
+            { id: 12, date: NOW, gid: 'alb2', text: '#fembabyth #伪娘', dur: 279, w: 720, h: 960, mime: 'video/mp4', thumb: true, size: 95001723 },
+            // 13 & 14: 双视频相册(用于测跨频道 ±5s 精准配对)
+            { id: 13, date: NOW, gid: 'alb3', text: '#伪娘 #男娘 预览剪辑,伪娘SissySlut小瑜(小柴猫)最新视频完整版(2V,共45min)已更新至 频道. [共67V]', dur: 252, w: 1080, h: 1440, mime: 'video/mp4', thumb: true, size: 166000000 },
+            { id: 14, date: NOW, gid: 'alb3', text: '#伪娘 #男娘 预览剪辑,伪娘SissySlut小瑜(小柴猫)最新视频完整版(2V,共45min)已更新至 频道. [共67V]', dur: 243, w: 1920, h: 1080, mime: 'video/mp4', thumb: true, size: 148000000 },
+        ] },
+        ChanTwo: { info: { title: '伪娘频道二', about: '', members: 10, top: 30 }, msgs: [
+            // 21: 跨频道防 MD5 差 16B 同秒同分辨率 → 并进 ChanOne #11
+            { id: 21, date: NOW, text: '#fembabyth #男娘', dur: 279, w: 720, h: 960, mime: 'video/mp4', thumb: true, size: 95000016 },
+            // 22 & 23: 跨频道双视频相册(分别差 2s 和 1s)→ 精准一对一配对到 #13 和 #14,绝不交叉/全并到同一部
+            { id: 22, date: NOW, gid: 'balb3', text: '#伪娘 #男娘 预览剪辑,SissySlut小瑜(小柴猫)最新视频完整版(2V,共45min)已更新至 频道. [共67V]', dur: 250, w: 1080, h: 1440, mime: 'video/mp4', thumb: true, size: 165000000 },
+            { id: 23, date: NOW, gid: 'balb3', text: '#伪娘 #男娘 预览剪辑,SissySlut小瑜(小柴猫)最新视频完整版(2V,共45min)已更新至 频道. [共67V]', dur: 242, w: 1920, h: 1080, mime: 'video/mp4', thumb: true, size: 147000000 },
+        ] },
+    };
+    const fetch = async (url, opts) => {
+        const u = new URL(url);
+        const json = (code, j) => ({ ok: code === 200, status: code, json: async () => j });
+        if (((opts && opts.headers && opts.headers.authorization) || '') !== 'Bearer ' + SECRET) return json(401, {});
+        if (u.pathname === '/api/warm') return json(200, { ok: true, queued: 0 });
+        const c = chans[u.searchParams.get('ch')];
+        const after = Number(u.searchParams.get('after')) || 0;
+        const rows = c.msgs.filter((m) => m.id > after);
+        return json(200, { ok: true, info: c.info, next: rows.length ? rows[rows.length - 1].id : after, done: true, items: rows });
+    };
+    const E = Object.assign({}, ENV, { ADULT_TG_CHANNELS: 'ChanOne:伪娘:120, ChanTwo:伪娘:120' });
+    const tg = TGL.createTg(E);
+    const db = new Database(':memory:');
+    const cat = createCatalog({ db, getSites: () => tg.sites(), adult, httpGet: async () => { throw new Error('x'); }, log: () => {}, env: {}, now: () => NOW * 1000, sleep: async () => {}, tg, fetch });
+    await cat.tgKick(true);
+    const items = (site) => db.prepare('SELECT vod_id, wk, dur, fsz, res, tg_gid, name FROM adult_items WHERE site=? ORDER BY CAST(vod_id AS INTEGER)').all(site);
+    const ids = (site) => items(site).map((r) => Number(r.vod_id));
+    const rowOf = (site, id) => items(site).find((r) => Number(r.vod_id) === id);
+    const meta = (k) => { const r = db.prepare('SELECT v FROM adult_meta WHERE k=?').get(k); return r ? JSON.parse(r.v) : null; };
+
+    ok(ids('tg_chanone').join() === '1,3,5,6,7,8,9,11,12,13,14', '同频道去重:干掉 #2(秒差4s相似片名)、#4(裁剪3s+AI改写)、#10(同相册差99B),保留其余全部', ids('tg_chanone'));
+    ok(meta('tg:tg_chanone').sk.dup === 3, '同频道去重全部记在 sk.dup', meta('tg:tg_chanone'));
+    ok(rowOf('tg_chanone', 3).res === '1280x720' && rowOf('tg_chanone', 3).tg_gid === '' && !/#3$/.test(rowOf('tg_chanone', 3).name), '单视频图文 gid:记分辨率、不记相册组号、不加 #消息号', rowOf('tg_chanone', 3));
+    ok(rowOf('tg_chanone', 8).tg_gid === 'alb1' && rowOf('tg_chanone', 9).tg_gid === 'alb1' && rowOf('tg_chanone', 8).wk !== rowOf('tg_chanone', 9).wk, '多视频相册:记相册组号且同相册不同视频不误并', [rowOf('tg_chanone', 8), rowOf('tg_chanone', 9)]);
+    ok(rowOf('tg_chanone', 3).wk !== rowOf('tg_chanone', 5).wk, '同分辨率同码率 CBR 不同内容不误并');
+    ok(rowOf('tg_chanone', 6).wk !== rowOf('tg_chanone', 7).wk, '纯引流套话片名不误并');
+    ok(rowOf('tg_chanone', 11).wk !== rowOf('tg_chanone', 12).wk, '同相册差 1723B 的不同 CBR 视频不误并');
+    ok(rowOf('tg_chantwo', 21).wk === rowOf('tg_chanone', 11).wk, '跨频道差 16B(防 MD5 微调)同秒同分辨率 → 并进同一部', [rowOf('tg_chantwo', 21), rowOf('tg_chanone', 11)]);
+    ok(rowOf('tg_chantwo', 22).wk === rowOf('tg_chanone', 13).wk && rowOf('tg_chantwo', 23).wk === rowOf('tg_chanone', 14).wk && rowOf('tg_chanone', 13).wk !== rowOf('tg_chanone', 14).wk, '跨频道双视频相册(差 2s / 1s)精准一对一配对', [rowOf('tg_chantwo', 22).wk, rowOf('tg_chanone', 13).wk, rowOf('tg_chantwo', 23).wk, rowOf('tg_chanone', 14).wk]);
+
+    // 模拟 v3→v4 升级 + 隐藏跟随:在库里塞入一条旧版 v3 没去重掉的重发(res=NULL, tg_gid='',且站长把它隐藏了),同时把相册行的 tg_gid 清空模拟旧库
+    const db2 = new Database(':memory:');
+    let hideRes = true;
+    const fetchUp = async (url, opts) => {
+        const u = new URL(url);
+        const json = (code, j) => ({ ok: code === 200, status: code, json: async () => j });
+        if (u.pathname === '/api/warm') return json(200, { ok: true, queued: 0 });
+        const c = chans.ChanOne;
+        const after = Number(u.searchParams.get('after')) || 0;
+        let rows = c.msgs.filter((m) => [3, 4, 8, 9].includes(m.id) && m.id > after);
+        if (hideRes) rows = rows.map((m) => Object.assign({}, m, { w: 0, h: 0 }));
+        return json(200, { ok: true, info: c.info, next: rows.length ? rows[rows.length - 1].id : after, done: true, items: rows });
+    };
+    const tgUp = TGL.createTg(Object.assign({}, ENV, { ADULT_TG_CHANNELS: 'ChanOne:伪娘:120' }));
+    const catUp = createCatalog({ db: db2, getSites: () => tgUp.sites(), adult, httpGet: async () => { throw new Error('x'); }, log: () => {}, env: {}, now: () => NOW * 1000, sleep: async () => {}, tg: tgUp, fetch: fetchUp });
+    await catUp.tgKick(true);
+    const dupRow = db2.prepare("SELECT wk FROM adult_items WHERE site='tg_chanone' AND vod_id='4'").get();
+    const keepRow = db2.prepare("SELECT wk FROM adult_items WHERE site='tg_chanone' AND vod_id='3'").get();
+    ok(!!dupRow && !!keepRow && dupRow.wk !== keepRow.wk, '升级前(无 res):重发 #4 和 #3 各是一部');
+    await catUp.adminHide(dupRow.wk, true);
+    db2.exec("UPDATE adult_items SET res = NULL, tg_gid = ''");
+    const stUp = JSON.parse(db2.prepare("SELECT v FROM adult_meta WHERE k='tg:tg_chanone'").get().v);
+    stUp.rv = 3;
+    db2.prepare("UPDATE adult_meta SET v=? WHERE k='tg:tg_chanone'").run(JSON.stringify(stUp));
+    hideRes = false;
+    await catUp.tgKick(true);
+    const upIds = db2.prepare("SELECT vod_id FROM adult_items WHERE site='tg_chanone' ORDER BY CAST(vod_id AS INTEGER)").all().map((r) => Number(r.vod_id));
+    const hidFollow = !!db2.prepare('SELECT 1 FROM adult_hidden WHERE wk=?').get(keepRow.wk) && db2.prepare('SELECT hid FROM adult_works WHERE wk=?').get(keepRow.wk).hid === 1;
+    ok(upIds.join() === '3,8,9', 'v3→v4 升级重读:旧库重发 #4 被删掉,旧相册兄弟 #8/#9 都活下来', upIds);
+    ok(!db2.prepare('SELECT 1 FROM adult_works WHERE wk=?').get(dupRow.wk) && hidFollow, 'v3→v4 升级:重复作品删干净且隐藏跟着挪到留下的那部', { hidFollow });
+    try { await cat.close(); await catUp.close(); } catch (_) { /* */ }
 }
 
 // ---------- 8. 中转:分块缓存淘汰 / 限流秒数 / 起一个真的中转(没账号)看鉴权 ----------
