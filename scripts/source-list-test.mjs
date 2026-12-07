@@ -247,6 +247,13 @@ console.log('[4b] _srcFilterOn:noburn 只有 worker 真在链路里才算插播�
     const vf = mk();
     eq(vf.vm._srcReachClass({ site_key: 'kz_fy4k', _kz: 1, _fy4k: 1, _testType: 'kz', latency: 800 }), -1, '腾讯4K:按次扣额度,永不自动选');
     ['kz_fyrr', 'kz_fymg', 'kz_fybl'].forEach(k => eq(vf.vm._srcReachClass({ site_key: k, _kz: 1, _fy: 1, _testType: 'kz', latency: 800 }), -1, k + ':福盈线路同样永不自动选'));
+    const q4 = { site_key: 'kz_fy4k', _kz: 1, _fy4k: 1, _testType: 'kz', latency: 800 };
+    vf.vm.fy4kOk = null;
+    ok(vf.vm._fyLineShown(q4) && vf.vm._srcUnreach(q4), '腾讯4K 还没探完:照样显示,先归「可能无法播放」');
+    vf.vm.fy4kOk = false;
+    ok(vf.vm._fyLineShown(q4) && vf.vm._srcUnreach(q4), '腾讯4K 在海外:照样显示,归「可能无法播放」');
+    vf.vm.fy4kOk = true;
+    ok(vf.vm._fyLineShown(q4) && !vf.vm._srcUnreach(q4), '腾讯4K 在国内能解 HEVC:不算「可能无法播放」(按档案进无广告)');
 }
 console.log('[5] srcProfile 数据来源与标签');
 {

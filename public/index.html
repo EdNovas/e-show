@@ -19671,7 +19671,7 @@ try {
                 return {
                     searchTimer: null,  // 防抖搜索定时器
                     isTestingSources: false,  // 正在测速状态
-                    fy4kOk: null,  // 📺 腾讯4K 线路:本机在国内且能解 HEVC(null = 还没探;只有 true 才显示这条线路)
+                    fy4kOk: null,  // 📺 腾讯4K 线路:本机在国内且能解 HEVC(null = 还没探;只有 true 才归「无广告」,否则归「可能无法播放」)
                     refreshingEpisodes: false,  // 刷新集数中
                     refreshingSources: false,  // 刷新线路中
                     srcFilling: false,         // 🧩 正在按片名补齐线路(_srcFill):这时别报「所有采集站均不可用」
@@ -29204,7 +29204,11 @@ try {
                 },
                 // "可能无法播放"组:只收用户端真测过、直连(+代理)都不通、只有服务器能连的线路(_srvOnly)。
                 //   从没在用户端测过的(历史快照里补进来的、详情兜底路径的)不知道能不能播,留在原分组
-                _srcUnreach(s) { return !!(s && s._srvOnly) && this._srcReachClass(s) === 2; },
+                _srcUnreach(s) {
+                    // 腾讯4K:在国内 + 本机能解 HEVC 才算能播;海外 / 还没探完 → 归「可能无法播放」(照样显示,用户可以试)
+                    if (s && this._isFy4k(s)) return this.fy4kOk !== true;
+                    return !!(s && s._srvOnly) && this._srcReachClass(s) === 2;
+                },
                 // Cloudflare Worker 能不能从公网拉到本站(去广告要 worker 去取 /api/kz/m3u8):localhost / 内网 / .local 拉不到
                 _kzWorkerOk() {
                     try {
@@ -34029,10 +34033,11 @@ try {
                 _isFy4k(s) { return !!(s && (s._fy4k || s.site_key === 'kz_fy4k')); },
                 // 福盈 4K 官方线路(kz_fy4k 腾讯 / kz_fyrr 人人 / kz_fymg 芒果 / kz_fybl B站):都按次扣解析额度、永不自动选
                 _isFyLine(s) { return !!(s && (s._fy || s._fy4k || /^kz_fy/.test(s.site_key || ''))); },
-                // 本机放不了的福盈线路不进列表:腾讯4K 要在国内 + 能解 HEVC;B站4K 是 DASH,要 MSE(没有 MSE 的老 iPhone 放不了)
+                // 本机放不了的福盈线路不进列表:B站4K 是 DASH,要 MSE(没有 MSE 的老 iPhone 放不了)。
+                //   腾讯4K 一律显示:国内 + 能解 HEVC 进「无广告」,海外 / 解不了 HEVC 进「可能无法播放」(见 _srcUnreach)
                 _fyLineShown(it) {
                     const k = it && it.site_key;
-                    if (k === 'kz_fy4k') return this.fy4kOk === true;
+                    if (k === 'kz_fy4k') return true;
                     if (k === 'kz_fybl') return !!(window.MediaSource || window.ManagedMediaSource);
                     return true;
                 },
@@ -34052,7 +34057,7 @@ try {
                             } catch (e) { ok = false; }
                         }
                         this.fy4kOk = ok;
-                        console.log('[腾讯4K] ' + (ok ? '本机在国内、能解 HEVC → 显示这条线路' : hevc ? '本机不在国内(腾讯 CDN 拒绝)→ 不显示' : '本机解不了 HEVC → 不显示'));
+                        console.log('[腾讯4K] ' + (ok ? '本机在国内、能解 HEVC → 归「无广告」' : hevc ? '本机不在国内(腾讯 CDN 拒绝)→ 归「可能无法播放」' : '本机解不了 HEVC → 归「可能无法播放」'));
                         return ok;
                     })();
                     return this._fy4kP;
@@ -34080,7 +34085,8 @@ try {
                         }
                     } catch (e) { }
                     if (this._isFyLine(source)) {   // 📺 福盈 4K 线路:测速不打解析(按次计费)。腾讯4K 只看本机在不在国内 + 能不能解 HEVC,其余固定 800
-                        source.latency = this._isFy4k(source) ? ((await this._fy4kCheck()) ? 800 : 9999) : (this._fyLineShown(source) ? 800 : 9999);
+                        if (this._isFy4k(source)) await this._fy4kCheck();   // 只为分组(国内 → 无广告,海外 → 可能无法播放),不影响显示
+                        source.latency = this._fyLineShown(source) ? 800 : 9999;
                         if (source._kzMismatch && source.latency < 9000) source.latency = 8999;
                         return source;
                     }

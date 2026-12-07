@@ -106,9 +106,16 @@ const UP = {
     bl: 'https://hc.fuyingapi.top/bz/4KCache/ep836527.mpd',
 };
 calls = 0;
+// B站 mpd:福盈缓存过期的那份(没带换写法参数时给 mpdStale 那份),换写法再解析才新鲜
+let mpdStale = null, mpdDur = 'PT1204S', lastSrc = '';
 globalThis.fetch = async (u) => {
+    if (String(u).endsWith('.mpd')) {
+        const left = (mpdStale != null && !lastSrc.includes('from_spmid')) ? mpdStale : 7200;
+        return { status: 200, text: async () => `<MPD mediaPresentationDuration="${mpdDur}"><BaseURL>https://upos-x.bilivideo.com/a.m4s?e=1&amp;deadline=${Math.floor(Date.now() / 1000) + left}&amp;x=1</BaseURL></MPD>` };
+    }
     calls++; lastUrl = String(u);
     const src = new URL(u).searchParams.get('url');
+    lastSrc = src;
     const body = src.includes('yichengwlkj') ? (src.includes('episodeNo=7') ? { code: 200, url: 'https://x.test/a.m3u8', type: 'm3u8' } : { code: 200, url: UP.rr, type: 'mp4', quality: 'AI4K' })
         : src.includes('mgtv') ? { code: 200, url: UP.mg, type: 'm3u8', quality: '4K HDR 50帧', headers: { Referer: 'x' } }
         : { code: 200, url: UP.bl, type: 'mpd', quality: '4K' };
@@ -128,6 +135,21 @@ r = await route('kz_fybl')('ep836527', { token: 'm' });
 ok(r.s === 409 && calls === before, 'B站:旧页面(没 fyv=2)→ 409,不扣额度');
 r = await route('kz_fybl')('ep836527', { token: 'm', fyv: '2' });
 ok(r.s === 200 && r.b.type === 'dash' && relayU(r.b.url).u === UP.bl, 'B站 → DASH 中转地址');
+ok(calls === before + 1, 'B站 mpd 新鲜:只解析一次');
+let c0 = calls;
+mpdStale = -4142;
+r = await route('kz_fybl')('ep900001', { token: 'm', fyv: '2' });
+ok(r.s === 200 && calls === c0 + 2 && lastSrc.includes('ep900001?from_spmid=') && relayU(r.b.url).u === UP.bl, 'B站 mpd 过期了(福盈缓存)→ 换写法再解析一次,拿到新的');
+c0 = calls; mpdStale = 1200;
+r = await route('kz_fybl')('ep900002', { token: 'm', fyv: '2' });
+ok(r.s === 200 && calls === c0 + 2, 'B站 mpd 只剩 20 分钟 → 也重取');
+c0 = calls; mpdStale = null; mpdDur = 'PT42S';
+r = await route('kz_fybl')('ep900003', { token: 'm', fyv: '2' });
+ok(r.s === 502 && calls === c0 + 2, 'B站只给 42 秒试看 → 重取还是试看 → 502');
+mpdDur = 'PT1204S';
+c0 = calls;
+r = await route('kz_fybl')('ss48056', { token: 'm', fyv: '2' });
+ok(r.s === 200 && calls === c0 + 1, 'B站电影新鲜 → 一次');
 r = await route('kz_fymg')('1-2', {});
 eq(r.s, 403, '芒果没登录 → 403');
 delete process.env.FY_RELAY_SECRET;

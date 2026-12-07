@@ -1051,7 +1051,7 @@
     function fyShown(it) {
         var k = it && it.site_key;
         if (!isFyKey(k)) return true;
-        if (k === 'kz_fy4k') { if (fyCn === null) fyCnCheck(); return fyCn === true; }
+        if (k === 'kz_fy4k') { if (fyCn === null) fyCnCheck(); return true; }   // 一律显示;不在国内的归「可能无法播放」(见 unreach)
         if (k === 'kz_fybl') return !!(window.MediaSource || window.WebKitMediaSource);
         return true;
     }
@@ -1218,7 +1218,11 @@
     function autoPick(lines, maxClass, maxLatency, env) { var r = autoPickIn(lines, maxClass, maxLatency, env); return r ? r.pick : null; }
     P.autoPick = autoPick;
     P.autoPickIn = autoPickIn;
-    function unreach(l, env) { return !!(l && l.srvOnly) && reachClass(l, env) === 2; }
+    function unreach(l, env) {
+        // 腾讯4K:在国内 + 本机能放 HEVC 才算能播;海外 / 还没探完 → 归「可能无法播放」(照样显示,用户可以试)
+        if (l && (l.key || l.site_key) === 'kz_fy4k') return fyCn !== true;
+        return !!(l && l.srvOnly) && reachClass(l, env) === 2;
+    }
     function groupOf(l, env) { var p = profileOf(l, env); return (unreach(l, env) || p.tier === 'unknown') ? 'unreach' : SRC_TIER_GROUP[p.tier]; }
     // 档位 / 标签 / 分辨率写回线路(测速、换代理后重算)
     function applyMeta(l) {
@@ -2041,8 +2045,9 @@
             }
         } catch (e) { }
         if (isFyKey(l.key)) {   // 福盈 4K:解析按次扣额度,测速不打;腾讯4K 看本机在不在国内
-            return (l.key === 'kz_fy4k' ? fyCnCheck() : Promise.resolve(fyShown({ site_key: l.key }))).then(function (ok) {
+            return (l.key === 'kz_fy4k' ? fyCnCheck().then(function () { return true; }) : Promise.resolve(fyShown({ site_key: l.key }))).then(function (ok) {
                 l.latency = ok ? (l.kzMismatch ? 8999 : 800) : 9999;
+                if (l.key === 'kz_fy4k') applyMeta(l);   // 探完地区再分一次组(国内 → 无广告,海外 → 可能无法播放)
             });
         }
         var t0 = now();
