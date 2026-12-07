@@ -105,6 +105,7 @@
             try { var q = window.qrcode(0, 'M'); q.addData(url); q.make(); img = '<img alt="" src="' + q.createDataURL(8, 0) + '">'; } catch (e) { }
             var box = TV.el('<div class="mnu"><div class="mnu-box cfm appq"><div class="mnu-t">开通 VPN · 送影视会员</div>' +
                 '<div class="appq-r"><div class="lg-qrbox appq-qr">' + img + '</div><div class="cfm-x">手机扫码打开 <b>ednovas.me</b> 开通 VPN 套餐。<br>' +
+                '下单时填优惠码 <b class="appq-code">e.show</b> 打 9 折。<br>' +
                 '翻墙、回国节点都有;套餐有效期内送影视会员:自动去广告、跳过片头、追剧提醒、多设备同步。<br>开通后回到这里,用 VPN 账号登录。</div></div>' +
                 '<div class="cfm-b"><div class="btn f" data-first>知道了</div></div></div></div>');
             var L = TV.layer(box);

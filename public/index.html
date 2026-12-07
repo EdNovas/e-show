@@ -6052,6 +6052,48 @@ try {
             transform: translateX(3px);
         }
 
+        /* 「9 折优惠码 e.show 复制」:开通按钮下面一行小字,点整行复制 */
+        .login-promo {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            width: 100%;
+            margin-top: 8px;
+            padding: 6px 10px;
+            border: 0;
+            background: none;
+            color: var(--text-7);
+            font-size: 13px;
+            line-height: 1.4;
+            cursor: pointer;
+        }
+
+        .login-promo-code {
+            padding: 2px 10px;
+            border: 1.5px dashed rgba(var(--accent-rgb), 0.6);
+            border-radius: calc(8px * var(--radius-k));
+            color: var(--text-1);
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 14px;
+            letter-spacing: 0.5px;
+            user-select: all;
+            -webkit-user-select: all;
+        }
+
+        .login-promo-cp {
+            color: var(--accent-text);
+            font-weight: 700;
+        }
+
+        .login-promo:hover .login-promo-code {
+            background: rgba(var(--accent-rgb), 0.08);
+        }
+
+        .login-promo.done .login-promo-code {
+            border-style: solid;
+        }
+
         /* 「先不登录，继续看」:只在开放访问的浮层里(.is-open,showLoginForDeepLink 加) */
         .login-guest {
             display: none;
@@ -9031,6 +9073,10 @@ try {
                     <a class="login-buy" href="https://ednovas.me" target="_blank" rel="noopener noreferrer">
                         <span class="login-buy-q">还没有 VPN？</span><span class="login-buy-go">开通 VPN · 送影视会员</span><i class="fas fa-arrow-right" aria-hidden="true"></i>
                     </a>
+                    <!-- 注册 / 下单时填的 9 折优惠码:点一下复制 -->
+                    <button type="button" class="login-promo" onclick="dgCopyPromo(this)" aria-label="复制 9 折优惠码 e.show">
+                        <span class="login-promo-t">9 折优惠码</span><b class="login-promo-code">e.show</b><span class="login-promo-cp">复制</span>
+                    </button>
                 </div>
 
                 <!-- 🌐 开放访问才有(.is-open):登录是可选的 -->
@@ -11878,6 +11924,30 @@ try {
         }
 
         // Toggle password visibility (standalone mode)
+        // 登录框「9 折优惠码 e.show」:复制到剪贴板(老浏览器 / 非 https 走 textarea 兜底;都不行就提示手动选中)
+        function dgCopyPromo(btn) {
+            const code = 'e.show';
+            const cp = btn.querySelector('.login-promo-cp');
+            const done = ok => {
+                if (cp) cp.textContent = ok ? '已复制' : '请手动复制';
+                btn.classList.toggle('done', !!ok);
+                clearTimeout(btn._dgT);
+                btn._dgT = setTimeout(() => { if (cp) cp.textContent = '复制'; btn.classList.remove('done'); }, 2500);
+            };
+            const legacy = () => {
+                try {
+                    const ta = document.createElement('textarea');
+                    ta.value = code; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+                    document.body.appendChild(ta); ta.select();
+                    const ok = document.execCommand('copy'); document.body.removeChild(ta);
+                    return ok;
+                } catch (e) { return false; }
+            };
+            if (window.dgVisit) { try { window.dgVisit.buy('promo'); } catch (e) { } }   // 访客记录:复制了优惠码也算一次「点了开通」
+            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(() => done(true), () => done(legacy()));
+            else done(legacy());
+        }
+
         function togglePasswordVisibility() {
             const input = document.getElementById('password-input');
             const eye = document.getElementById('password-eye');
