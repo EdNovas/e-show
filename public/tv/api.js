@@ -2046,7 +2046,8 @@
         } catch (e) { }
         if (isFyKey(l.key)) {   // 福盈 4K:解析按次扣额度,测速不打;腾讯4K 看本机在不在国内
             return (l.key === 'kz_fy4k' ? fyCnCheck().then(function () { return true; }) : Promise.resolve(fyShown({ site_key: l.key }))).then(function (ok) {
-                l.latency = ok ? (l.kzMismatch ? 8999 : 800) : 9999;
+                var fl = fyLatGet(l.key);   // 上次播的时候量到的响应时间(见 noteFyPlay);没播过还是 800
+                l.latency = ok ? (l.kzMismatch ? 8999 : (fl ? Math.min(5000, Math.max(50, fl)) : 800)) : 9999;
                 if (l.key === 'kz_fy4k') applyMeta(l);   // 探完地区再分一次组(国内 → 无广告,海外 → 可能无法播放)
             });
         }
@@ -2181,6 +2182,54 @@
         var x = { kbps: Math.round(r.kbps), need: Math.round(r.need || SEG_NEED) };
         segSet(line.key, x, src);
         applySeg(line, x);
+    };
+    // 📺 福盈线路播过一次就记下(和网页版 _fyPlayTick 同一套,同一份 donggua_fy_lat / donggua_src_res):
+    //   解析按次扣额度,所以测速时不测 —— 分辨率:播 5 秒按画面记(B站 / 芒果起播档低,只往大了记);
+    //   响应时间:直连地址取播放器自己第一次请求的首字节时间(Resource Timing),按站记 7 天,下次这条线路显示真数字而不是 800ms。
+    //   下载速度量不了:人人视频的 CDN 不给跨域读,拿不到字节
+    var FY_LAT_KEY = 'donggua_fy_lat', FY_LAT_TTL = 7 * DAY;
+    function fyLatGet(k) {
+        var r = (lsJSON(FY_LAT_KEY, {}) || {})[k];
+        return (r && r.ms > 0 && now() - (r.ts || 0) < FY_LAT_TTL) ? r.ms : 0;
+    }
+    function fyLatPut(k, ms) {
+        var t = now(), m = lsJSON(FY_LAT_KEY, {}) || {};
+        m[k] = { ms: ms, ts: t };
+        keysOf(m).forEach(function (x) { if (!m[x] || t - (m[x].ts || 0) > FY_LAT_TTL) delete m[x]; });
+        lsSet(FY_LAT_KEY, m);
+    }
+    function fyTtfb(src) {
+        try {
+            var es = performance.getEntriesByName(src) || [];
+            for (var i = 0; i < es.length; i++) {
+                var e = es[i];
+                if (e.responseStart > 0 && e.initiatorType !== 'fetch' && e.initiatorType !== 'xmlhttprequest') return Math.max(1, Math.round(e.responseStart - e.startTime));
+            }
+        } catch (e) { }
+        return 0;
+    }
+    P.fyLatGet = fyLatGet;
+    P.fyLatPut = fyLatPut;
+    var fyNoted = {};
+    // 播放层每次 timeupdate 调(只在福盈线路);tok = 这一次起播的令牌(同一次只记一回响应时间)
+    api.noteFyPlay = function (line, v, tok) {
+        if (!line || !isFyKey(line.key) || !v) return;
+        var t = v.currentTime || 0;
+        if (t < 5 || v.readyState < 2) return;
+        var w = v.videoWidth, h = v.videoHeight;
+        if (w && h) {
+            var known = realRes(line);
+            if (!known || (known.from === 'play' && w * h > known.w * known.h)) { setRes(line, w, h, 'play'); applyMeta(line); }
+        }
+        var dk = line.key + '|' + tok;
+        if (fyNoted[dk]) return;
+        fyNoted[dk] = 1;
+        var src = str(v.currentSrc || v.src);
+        if (!/^https:\/\//i.test(src)) return;
+        var ms = fyTtfb(src);
+        if (!ms) return;
+        fyLatPut(line.key, ms);
+        log('[福盈线路] ' + (line.name || line.key) + ': 视频地址响应 ' + ms + 'ms,画面 ' + w + '×' + h);
     };
     // 媒体清单中间那一片 + 它的时长(和网页版 _segMid 同一套)。
     //   EXT-X-BYTERANGE(整部一个文件、按段取)再带上这一段的长度 len:不带的话拉到的大小是整个文件,码率被算成封顶的 1500KB/s

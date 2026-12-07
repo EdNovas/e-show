@@ -1073,6 +1073,7 @@
                 if (t > 1) S.pos = toList(S.hls, t);   // 清单时间(换线 / 重来接着放)
                 // 播稳 30s 之后,"重来过一次"的额度还回去(隔很久的第二次网络抖动也能原地重来)
                 if (c.started && (c.fragRetried || c.retried) && t - c.startT > 30) { c.fragRetried = false; c.retried = false; }
+                if (c.kz && c.kz.fy && c.started) { try { var a = api(); if (has(a, 'noteFyPlay')) a.noteFyPlay(c.line, video, c.tok); } catch (e) { } }   // 福盈线路播过一次就记下分辨率 / 响应时间
                 if (c.clip && clipCheck(S, c.clip, t)) return;
                 introCheck(S, c, t);
             },

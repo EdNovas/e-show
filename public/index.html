@@ -23261,6 +23261,7 @@ try {
                         const s = this.currentSource;
                         if (!v || !s || this._liveActive || (this._isCasting && this._isCasting())) return;
                         if (this.dgAnon && this._hdGuardTick(v, s)) return;   // 🔓 没登录播到 2K/4K 画面 → 换 ≤1080P 线路
+                        if (this._isFyLine(s) && this._activeKz) { this._fyPlayTick(v, s); return; }   // 📺 福盈线路:播 5 秒就记(见 _fyPlayTick)
                         const t = v.currentTime || 0;
                         if (t < 120 || !v.videoWidth || !v.videoHeight) return;
                         const known = this._srcRealRes(s);
@@ -23274,6 +23275,50 @@ try {
                         if (t - c.t < 60) return;
                         c.done = true;
                         this._srcSetRes(s, v.videoWidth, v.videoHeight, 'play');
+                    } catch (e) { }
+                },
+                // 📺 福盈线路(人人视频 / B站4K / 芒果4K / 腾讯4K):测一次就要解析一集、扣福盈的次数,所以测速时不测(只标 800ms)。
+                //   改成播过一次就记下 —— 分辨率:官方片源没有插播,播 5 秒就按画面记(按剧,30 天,和别的线路同一份 donggua_src_res;
+                //   B站 / 芒果起播档低、会往上升 → 只往大了记);响应时间:直连地址(人人视频 MP4)取播放器自己第一次请求的首字节时间
+                //   (Resource Timing,CDN 给了 Timing-Allow-Origin;含 DNS / 建连,和别的线路拉清单的毫秒数同一类),按站记 7 天
+                //   (donggua_fy_lat),下次打开剧这条线路显示真数字。下载速度(M/s)量不了:人人视频的 CDN 不给跨域读(没有 CORS 头),
+                //   页面拿不到字节;B站 / 芒果 / 腾讯是分片流(blob:),也不记
+                _fyPlayTick(v, s) {
+                    const t = v.currentTime || 0;
+                    if (t < 5 || v.readyState < 2) return;
+                    const w = v.videoWidth, h = v.videoHeight;
+                    if (w && h) {
+                        const known = this._srcRealRes(s);
+                        if (!known || (known.from === 'play' && w * h > known.w * known.h)) this._srcSetRes(s, w, h, 'play');
+                    }
+                    const k = s.site_key, done = this._fyProbed || (this._fyProbed = new Set()), dk = k + '|' + _navSeq;
+                    if (done.has(dk)) return;
+                    done.add(dk);
+                    const src = String(v.currentSrc || v.src || '');
+                    if (!/^https:\/\//i.test(src)) return;
+                    const ms = this._fyTtfb(src);
+                    if (!ms) return;
+                    this._fyLatPut(k, ms);
+                    console.log(`[福盈线路] ${s.site_name}: 视频地址响应 ${ms}ms,画面 ${w}×${h}`);
+                },
+                _fyTtfb(src) {
+                    try {
+                        const e = performance.getEntriesByName(src).find(x => x.responseStart > 0 && x.initiatorType !== 'fetch' && x.initiatorType !== 'xmlhttprequest');
+                        return e ? Math.max(1, Math.round(e.responseStart - e.startTime)) : 0;
+                    } catch (e) { return 0; }
+                },
+                _fyLatGet(k) {
+                    try {
+                        const r = (JSON.parse(localStorage.getItem('donggua_fy_lat') || '{}') || {})[k];
+                        return (r && r.ms > 0 && Date.now() - (r.ts || 0) < 7 * 86400e3) ? r.ms : 0;
+                    } catch (e) { return 0; }
+                },
+                _fyLatPut(k, ms) {
+                    try {
+                        const now = Date.now(), m = JSON.parse(localStorage.getItem('donggua_fy_lat') || '{}') || {};
+                        m[k] = { ms, ts: now };
+                        for (const x of Object.keys(m)) { if (!m[x] || now - (m[x].ts || 0) > 7 * 86400e3) delete m[x]; }
+                        localStorage.setItem('donggua_fy_lat', JSON.stringify(m));
                     } catch (e) { }
                 },
                 // 🎚️ 比本集各线路时长(判定见 dg-src-len-core)。只读清单文本、只在浏览器端直连(VPS 不拉 m3u8,也不占 worker 配额),播放稳定才动,
@@ -34086,7 +34131,8 @@ try {
                     } catch (e) { }
                     if (this._isFyLine(source)) {   // 📺 福盈 4K 线路:测速不打解析(按次计费)。腾讯4K 只看本机在不在国内 + 能不能解 HEVC,其余固定 800
                         if (this._isFy4k(source)) await this._fy4kCheck();   // 只为分组(国内 → 无广告,海外 → 可能无法播放),不影响显示
-                        source.latency = this._fyLineShown(source) ? 800 : 9999;
+                        const fl = this._fyLatGet(source.site_key);   // 上次播的时候量到的响应时间(见 _fyPlayTick);没播过还是 800
+                        source.latency = this._fyLineShown(source) ? (fl ? Math.min(5000, Math.max(50, fl)) : 800) : 9999;
                         if (source._kzMismatch && source.latency < 9000) source.latency = 8999;
                         return source;
                     }
