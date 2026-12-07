@@ -57,7 +57,7 @@
     "kz_xfdm": { "t": "clean", "r": "1080p", "n": "HEVC", "c": "hevc" },
     "kz_dm84": { "t": "noburn", "r": "1080p" },
     "kz_fy4k": { "t": "clean", "r": "4k", "n": "腾讯官方片源 · 只有国内能看", "c": "hevc" },
-    "kz_fyrr": { "t": "clean", "r": "4k", "n": "人人视频官方片源 · 4K" },
+    "kz_fyrr": { "t": "clean", "n": "人人视频官方片源 · 部分 4K" },
     "kz_fymg": { "t": "clean", "r": "4k", "n": "芒果官方片源 · 4K" },
     "kz_fybl": { "t": "clean", "r": "4k", "n": "B站官方片源 · 4K" }
   }

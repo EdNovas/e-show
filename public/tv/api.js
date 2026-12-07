@@ -1023,6 +1023,39 @@
         }
         return hevcMemo;
     }
+    // 📺 福盈 4K 官方线路(kz_fy4k 腾讯 / kz_fyrr 人人 / kz_fybl B站 / kz_fymg 芒果):按次扣解析额度 → 测速不解析、永不自动选、
+    //   换线排最后;本机放不了的不进线路:腾讯4K 要在国内(腾讯 CDN 海外 418)+ 系统 HLS 能解 HEVC(电视版没有 hls.js 1.7,
+    //   走安卓自带的 HLS 播放);B站4K 是 DASH,要 MSE(dash.js)
+    function isFyKey(k) { return /^kz_fy/.test(str(k)); }
+    api.isFyKey = isFyKey;
+    P.isFyKey = isFyKey;
+    var nativeMemo = null;
+    function canNative(type) { try { return !!document.createElement('video').canPlayType(type); } catch (e) { return false; } }
+    function fy4kDevOk() {
+        if (nativeMemo === null) nativeMemo = canNative('application/vnd.apple.mpegurl') && (canNative('video/mp4; codecs="hvc1.1.6.L150.90"') || canNative('video/mp4; codecs="hev1.1.6.L150.90"') || hevcOk());
+        return nativeMemo;
+    }
+    // 探地区:向腾讯 CDN 要一个不存在的分片 —— 国内回 403(带 CORS 头,拿得到状态码),海外回 418(不带 CORS 头,请求直接失败)。
+    //   不花额度、不碰媒体;记 30 分钟(开关 VPN 会变)。结果出来之前当作不在国内(这次搜索不显示,下次就有)
+    var fyCn = null, fyCnAt = 0, fyCnP = null;
+    function fyCnCheck() {
+        if (fyCnP && now() - fyCnAt < 30 * 60 * 1000) return fyCnP;
+        fyCnAt = now();
+        if (!fy4kDevOk()) { fyCn = false; fyCnP = Promise.resolve(false); return fyCnP; }
+        fyCnP = TV.http('https://apd-vlive.apdcdn.tc.qq.com/defaultts.tc.qq.com/x.ts', { noAuth: true, raw: true, timeout: 6000 })
+            .then(function () { return true; }, function (e) { return !!(e && e.status && e.status !== 418); })
+            .then(function (ok) { fyCn = ok; return ok; });
+        return fyCnP;
+    }
+    api.fyCnCheck = fyCnCheck;
+    function fyShown(it) {
+        var k = it && it.site_key;
+        if (!isFyKey(k)) return true;
+        if (k === 'kz_fy4k') { if (fyCn === null) fyCnCheck(); return fyCn === true; }
+        if (k === 'kz_fybl') return !!(window.MediaSource || window.WebKitMediaSource);
+        return true;
+    }
+    P.fyShown = fyShown;
     // 播放器能不能按分辨率突变跳插播(TV.play 的 adClipSkip 端口);播放层给了判断就用它的
     function clipOn() {
         try {
@@ -1113,7 +1146,7 @@
     function reachClass(l, env) {
         if (!l || typeof l.latency !== 'number' || l.latency >= 9000) return -1;
         if (l.test === 'kz' || l.kz) {
-            if (l.kzMismatch) return -1;
+            if (l.kzMismatch || isFyKey(l.key)) return -1;   // 福盈 4K:按次扣额度,只在用户手点时用
             var p = profileOf(l, env);
             return (p.tier === 'clean' && (p.codec !== 'hevc' || (env && env.hevcOk ? env.hevcOk() : hevcOk()))) ? 0 : 3;
         }
@@ -1659,8 +1692,8 @@
     function groupList(rawList) {
         var out = [];
         // 写法不同的同一部(第1季 / 第一季、带空格、零宽字符)合成一张卡,见 DgTitle
-        // 📺 福盈 4K 官方线路(kz_fy*:腾讯 / 人人 / 芒果 / B站)要 hls.js 1.7 / dash.js、要带会员令牌解析:电视版不支持,不进线路
-        rawList = (rawList || []).filter(function (it) { return !(it && /^kz_fy/.test(it.site_key || '')); });
+        // 📺 福盈 4K 官方线路:本机放不了的不进线路(见 fyShown)
+        rawList = (rawList || []).filter(fyShown);
         DgTitle.groups(rawList).forEach(function (g) {
             var own = find(g.items, function (it) { return it.vod_name === g.name && !isDefaultPic(it.vod_pic); }) || find(g.items, function (it) { return !isDefaultPic(it.vod_pic); });
             g.pic = own ? own.vod_pic : g.items[0].vod_pic;
@@ -2007,6 +2040,11 @@
                 if (yr !== major && clear) l.kzMismatch = true;
             }
         } catch (e) { }
+        if (isFyKey(l.key)) {   // 福盈 4K:解析按次扣额度,测速不打;腾讯4K 看本机在不在国内
+            return (l.key === 'kz_fy4k' ? fyCnCheck() : Promise.resolve(fyShown({ site_key: l.key }))).then(function (ok) {
+                l.latency = ok ? (l.kzMismatch ? 8999 : 800) : 9999;
+            });
+        }
         var t0 = now();
         return TV.http(videoUrl, { timeout: 20000 }).then(function (j) {
             l.latency = (j && j.url) ? Math.max(600, now() - t0) : 9999;

@@ -23665,6 +23665,8 @@ try {
                     let cands = order.filter(s => s !== failingSource && s._failNav !== _navSeq && !s._kzMismatch);
                     // 🔓 没登录:≤1080P 的线路先试,2K/4K 排到最后(都试过了才轮到它们,不拦唯一能播的)
                     if (this.dgAnon) cands = cands.filter(s => !this.srcHdLocked(s)).concat(cands.filter(s => this.srcHdLocked(s)));
+                    // 📺 福盈 4K 官方线路按次扣解析额度:别的线路都试过了才轮到它们
+                    cands = cands.filter(s => !this._isFyLine(s)).concat(cands.filter(s => this._isFyLine(s)));
                     return cands.find(s => this._sourceHasEpisode(s, curEpName) !== false) || cands[0] || null;
                 },
                 // 投屏功能：纯粹的原生实现
@@ -30447,7 +30449,7 @@ try {
                                         if (v && (v.error || v.readyState < 2)) { console.warn('[Kazumi] 重解析后仍无法播放 → 换源'); this.handlePlaybackError({ force: true }); }
                                     }, 8500);
                                 };
-                                // 📺 人人4K(福盈):直链是人人视频 CDN 的签名地址,不能在它上面加 fresh —— 让服务器带令牌重解析一次,拿新地址续播
+                                // 📺 人人视频(福盈):直链是人人视频 CDN 的签名地址,不能在它上面加 fresh —— 让服务器带令牌重解析一次,拿新地址续播
                                 if (kz.fy) {
                                     const tokAt0 = this._playToken, seqAt0 = _navSeq;
                                     this._proxyRetrying = true;   // 重解析期间吞掉本源后续的成对错误

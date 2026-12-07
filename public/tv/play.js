@@ -72,6 +72,7 @@
     //   → { route: 'lineproxy'|'worker'|'nofilter'|'direct', url }
     function routeOf(o) {
         var line = o.line || {}, url = o.raw, route = 'direct';
+        if (o.fy) return { route: 'direct', url: url };   // 📺 福盈 4K:官方流不过滤、不经 worker
         if (!o.kz && line.useProxy && line.proxyUrl) { url = wrapUrl(line.proxyUrl, o.raw, !!o.noAd); route = 'lineproxy'; }
         var m3u8 = o.kz ? (o.kz === 'hls' && !!o.kzOk) : String(o.raw || '').indexOf('.m3u8') >= 0;
         if (o.adOn && !o.noAd && m3u8 && !line.useProxy && o.proxy && !o.adBad) { url = wrapUrl(o.proxy, url); route = 'worker'; }
@@ -385,6 +386,30 @@
         return lo.concat(hi);
     }
     P._pure.hdLast = hdLast;
+    function fyLast(lines, order) {
+        var a = api();
+        if (!has(a, 'isFyKey')) return order;
+        var lo = [], hi = [];
+        TV.each(order, function (i) { (lines[i] && a.isFyKey(lines[i].key) ? hi : lo).push(i); });
+        return lo.concat(hi);
+    }
+    P._pure.fyLast = fyLast;
+    // 📺 B站4K(DASH)用 dash.js(legacy 版,老内核也认得);按需加载一次
+    var dashP = null;
+    function loadDash() {
+        if (window.dashjs && window.dashjs.MediaPlayer) return Promise.resolve(window.dashjs);
+        if (!dashP) {
+            dashP = new Promise(function (resolve, reject) {
+                var sc = document.createElement('script');
+                sc.src = '/libs/js/dash530.legacy.min.js?v=5.3.0';
+                sc.onload = function () { if (window.dashjs && window.dashjs.MediaPlayer) resolve(window.dashjs); else reject(new Error('dashjs')); };
+                sc.onerror = function () { reject(new Error('dashjs')); };
+                document.getElementsByTagName('head')[0].appendChild(sc);
+            });
+            dashP.then(null, function () { dashP = null; });
+        }
+        return dashP;
+    }
 
     // ---------- 环境 ----------
     var preferNative = (function () {
@@ -507,6 +532,7 @@
         var v = S.video;
         clearTimeout(S.wd);
         if (S.hls) { var h = S.hls; S.hls = null; try { h.destroy(); } catch (e) { } }   // 旧实例立刻销毁(两个 hls 抢一个 video = 错误风暴)
+        if (S.dash) { var dj = S.dash; S.dash = null; try { dj.reset(); } catch (e) { } }
         try { v.pause(); } catch (e) { }
         if (v.getAttribute && v.getAttribute('src')) { try { v.removeAttribute('src'); v.load(); } catch (e) { } }
         S.cur = null;
@@ -1155,12 +1181,21 @@
         var tok = ++S.tok;   // 解析要几秒到几十秒:先作废上一个地址的看门狗 / 分诊
         status(S, '正在解析视频地址');
         var u = resolveUrl(ep.url, location.href);
+        var fy = /\/api\/kz\/ep\/kz_fy/.test(ep.url);   // 📺 福盈 4K:只给会员解析(带令牌);fyv=2 = 认得 DASH
         if (o.fresh) u += (u.indexOf('?') >= 0 ? '&' : '?') + 'fresh=1';
-        function fail() { if (tok !== S.tok || S.dead) return; lineFailed(S, o.seekTo || 0, 'kz'); }
+        if (fy) { var a0 = api(); u += (u.indexOf('?') >= 0 ? '&' : '?') + 'fyv=2' + (has(a0, 'tq') ? a0.tq('&') : ''); }
+        function fail(e) {
+            if (tok !== S.tok || S.dead) return;
+            if (fy && e && e.status === 403) status(S, '4K 线路要登录会员才能看，正在换线路');
+            else if (fy && e && e.status === 429) status(S, ((e.data && e.data.error) || '4K 线路今天的次数用完了') + '，正在换线路');
+            lineFailed(S, o.seekTo || 0, 'kz');
+        }
         TV.http(u, { timeout: 45000 }).then(function (j) {
             if (tok !== S.tok || S.dead) return;
-            if (!(j && typeof j.url === 'string' && (j.type === 'hls' || j.type === 'mp4'))) { fail(); return; }
-            playAttempt(S, { raw: resolveUrl(j.url, location.href), kz: { type: j.type, epUrl: ep.url, retried: !!o.kzRetried }, seekTo: o.seekTo });
+            if (!(j && typeof j.url === 'string' && (j.type === 'hls' || j.type === 'mp4' || (j.type === 'dash' && fy)))) { fail(); return; }
+            var raw = resolveUrl(j.url, location.href);
+            var go = function () { if (tok === S.tok && !S.dead) playAttempt(S, { raw: raw, kz: { type: j.type, epUrl: ep.url, retried: !!o.kzRetried, fy: fy, hls17: !!(j.hls17 || j.fy4k) }, seekTo: o.seekTo }); };
+            if (j.type === 'dash') loadDash().then(go, fail); else go();
         }, fail);
     }
 
@@ -1173,23 +1208,30 @@
         var proxy = o.proxy || curProxy(), route = o.route, url;
         var kzType = o.kz ? o.kz.type : '';
         if (!route) {
-            var r = routeOf({ raw: o.raw, kz: kzType, line: line, proxy: proxy, adOn: adOn(), adBad: adBad(line.key), kzOk: kzWorkerOk(location.hostname), https: pageHttps(), noAd: guest() });
+            var r = routeOf({ raw: o.raw, kz: kzType, fy: !!(o.kz && o.kz.fy), line: line, proxy: proxy, adOn: adOn(), adBad: adBad(line.key), kzOk: kzWorkerOk(location.hostname), https: pageHttps(), noAd: guest() });
             route = r.route; url = r.url;
         } else url = urlFor(route, o.raw, proxy, line, guest());
-        var native = kzType === 'mp4' || !useHlsJs();
+        var native = kzType === 'mp4' || !!(o.kz && o.kz.hls17) || !useHlsJs();   // 腾讯4K 的 HEVC:hls.js 1.1.5 解不了,交给系统 HLS
         var c = S.cur = {
             tok: tok, line: line, lineIdx: S.lineIdx, ep: ep, epIdx: S.epIdx, route: route, raw: o.raw, url: url, proxy: proxy,
             kz: o.kz || null, native: native, retried: !!o.retried, fragRetried: !!o.fragRetried, seekTo: +o.seekTo || 0, resumeAt: +o.seekTo || 0,
             started: false, manifestOk: false, switched: !!o.switched, startT: 0, clip: null, hole: null, playBlocked: false, userPaused: false, tri: o.tri | 0
         };
         log('▶ ' + (S.work.title || '') + ' ' + (ep && ep.name) + ' · ' + (line.key || line.name) + ' · ' + route + (native ? ' · 原生' : ''));
-        if (native) {
+        if (kzType === 'dash') {
+            c.native = false;
+            var D = window.dashjs, dj = D.MediaPlayer().create();
+            S.dash = dj;
+            try { dj.updateSettings({ debug: { logLevel: 1 }, streaming: { buffer: { bufferTimeAtTopQuality: 40, bufferTimeAtTopQualityLongForm: 60, bufferToKeep: 30 } } }); } catch (e) { }
+            try { dj.on(D.MediaPlayer.events.ERROR, function (ev) { if (S.dash === dj) onErr(S, tok, 'dash:' + (ev && ev.error && (ev.error.code || ev.error.message))); }); } catch (e) { }
+            dj.initialize(v, url, false);
+        } else if (native) {
             v.src = url;
         } else {
             var Hl = window.Hls, hls = new Hl(hlsConfig());
             S.hls = hls;
             try { clockWatch(hls, Hl.Events.LEVEL_LOADED); } catch (e) { }   // ⏱️ 记下各片在清单里的起点(必须在 loadSource 前)
-            if (!kzType || kzType === 'hls') { try { if (clipEnabled()) c.clip = clipAttach(hls, v, tok); } catch (e) { } }   // 要赶在 loadSource 之前(它要 MANIFEST_PARSED)
+            if (!kzType || (kzType === 'hls' && !(o.kz && o.kz.fy))) { try { if (clipEnabled()) c.clip = clipAttach(hls, v, tok); } catch (e) { } }   // 要赶在 loadSource 之前(它要 MANIFEST_PARSED);福盈官方流不剪
             hls.on(Hl.Events.MANIFEST_PARSED, function () { if (S.cur && S.cur.tok === tok) S.cur.manifestOk = true; });
             if (guest()) { try { hdCap(hls, Hl); } catch (e) { } }   // 开放访问没登录:多码率封到 ≤1080P(要收 MANIFEST_PARSED,在 loadSource 前)
             // 实际拉分片的速度:记进视频测速(1 小时,下次选线就知道它快不快,不用另测);播起来后连续 3 片跟不上码率 → 不等卡就换
@@ -1250,7 +1292,7 @@
         var started = c.started || S.epStarted;
         log('出错(' + why + ') ' + (c.line.key || '') + ' 走 ' + c.route + (started ? ' · 已播过' : ''));
         // Kazumi:hls 清单签名过期 / 上游轮换,或 mp4 直链播到一半过期 → 服务器强制重解析一次(起播阶段的 mp4 错直接换线)
-        if (c.kz && !c.kz.retried && (c.kz.type === 'hls' || started)) { startEp(S, { seekTo: at, fresh: true, kzRetried: true }); return; }
+        if (c.kz && !c.kz.retried && (c.kz.type === 'hls' || c.kz.type === 'dash' || started)) { startEp(S, { seekTo: at, fresh: true, kzRetried: true }); return; }
         var again = { route: c.route, raw: c.raw, kz: c.kz, proxy: c.proxy, retried: c.retried, fragRetried: true, seekTo: at, switched: true, tri: c.tri };
         // 清单拿到了、分片拉不下来:走不走 worker 都一样(分片直连 CDN),不用分诊
         if (c.manifestOk && (why === 'timeout' || /frag|networkError\/(?!manifest|level)/i.test(why))) {
@@ -1407,6 +1449,7 @@
             return l && !(l.latency >= 9998) && !l.kzMismatch && !(l.raw && l.raw._kzMismatch) && (!stall || stallOk(l));
         });
         order = hdLast(S.lines, order);   // 开放访问没登录:2K / 4K 线路排到最后
+        order = fyLast(S.lines, order);   // 福盈 4K 官方线路按次扣额度:别的都不行才轮到
         if (skipped || stall) order.push(cur);
         var tok = ++S.tok, pre = {}, late = {};
         function epsP(l) { try { return loadEps(l); } catch (e) { return Promise.resolve([]); } }
