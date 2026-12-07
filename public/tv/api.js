@@ -1659,8 +1659,8 @@
     function groupList(rawList) {
         var out = [];
         // 写法不同的同一部(第1季 / 第一季、带空格、零宽字符)合成一张卡,见 DgTitle
-        // 📺 腾讯4K(kz_fy4k)要 hls.js 1.7 解 HEVC、只有国内会员能用:电视版不支持,不进线路
-        rawList = (rawList || []).filter(function (it) { return !(it && it.site_key === 'kz_fy4k'); });
+        // 📺 福盈 4K 官方线路(kz_fy*:腾讯 / 人人 / 芒果 / B站)要 hls.js 1.7 / dash.js、要带会员令牌解析:电视版不支持,不进线路
+        rawList = (rawList || []).filter(function (it) { return !(it && /^kz_fy/.test(it.site_key || '')); });
         DgTitle.groups(rawList).forEach(function (g) {
             var own = find(g.items, function (it) { return it.vod_name === g.name && !isDefaultPic(it.vod_pic); }) || find(g.items, function (it) { return !isDefaultPic(it.vod_pic); });
             g.pic = own ? own.vod_pic : g.items[0].vod_pic;

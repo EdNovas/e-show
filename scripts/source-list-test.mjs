@@ -44,7 +44,7 @@ if (cStart < 0 || cEnd < 0) throw new Error('SRC_* consts not found');
 const consts = html.slice(cStart, cEnd + 'const EARLY_SETTLE_MS = 1200;'.length);
 
 const methods = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_clipNativeSet', '_srcUnreach', '_kzWorkerOk', 'srcGroupOf', '_srcAdBad', 'srcTierRank', '_srcResRankOf', 'srcResRank', 'srcResLabel', 'srcTierLabel', 'srcTitle', 'srcSpeedText', '_resTagOf', '_srcResLieLow', '_srcResMemo', '_srcRealRes', '_srcResOf', '_srcSetRes', '_srcNoteRes',
-    '_srcReachClass', '_pickPreferred', '_segSp', '_segRaw', '_segFull', '_srcBetter', '_autoPick', '_autoPickIn', '_segPlan', '_earlyPick', '_srcLogTag', '_failoverNext', '_isKzSource', '_isFy4k', '_srcLenId', '_srcLenPub', '_srcLenDem', 'srcLongSec', 'srcLenNote', 'autoFastOn', '_epFasterLine', '_prefSiteGet', '_prefSiteSet'];
+    '_srcReachClass', '_pickPreferred', '_segSp', '_segRaw', '_segFull', '_srcBetter', '_autoPick', '_autoPickIn', '_segPlan', '_earlyPick', '_srcLogTag', '_failoverNext', '_isKzSource', '_isFy4k', '_isFyLine', '_fyLineShown', '_srcLenId', '_srcLenPub', '_srcLenDem', 'srcLongSec', 'srcLenNote', 'autoFastOn', '_epFasterLine', '_prefSiteGet', '_prefSiteSet'];
 const computed = ['playableSources', 'sourceGroups', 'availableSources', 'fastSources', 'slowSources'];
 let objSrc = '{\n';
 methods.forEach(n => { const m = extractMember(n); objSrc += '  ' + n + '(' + m.params + ') ' + m.body + ',\n'; });
@@ -238,7 +238,7 @@ console.log('[4b] _srcFilterOn:noburn 只有 worker 真在链路里才算插播�
         eq(mk({ profiles: P, host }).vm.srcProfile(S('kz_dm84', 'kz', 900, null)).tier, 'insert', '动漫巴士 + ' + host + '(worker 拉不到本站)→ 有插播');
     eq(mk({ profiles: P, host: 'ednovas.video', adBad: { kz_dm84: 1 } }).vm.srcProfile(S('kz_dm84', 'kz', 900, null)).tier, 'insert', 'worker 实测拉不到(记账)→ 有插播');
     eq(mk({ profiles: P, host: 'ednovas.video', cors: false }).vm.srcProfile(S('kz_dm84', 'kz', 900, null)).tier, 'insert', '没配代理 → 有插播');
-    ok(html.indexOf("const kzHls = !!(this._activeKz && this._activeKz.type === 'hls' && !this._activeKz.fy4k && this._kzWorkerOk());") > 0 &&
+    ok(html.indexOf("const kzHls = !!(this._activeKz && this._activeKz.type === 'hls' && !this._activeKz.fy4k && !this._activeKz.fy && this._kzWorkerOk());") > 0 &&
         html.indexOf("const isDirectM3U8 = ((url && url.includes('.m3u8')) || kzHls) &&") > 0, 'play():kz HLS 清单也路由到 worker');
 }
 
@@ -246,6 +246,7 @@ console.log('[4b] _srcFilterOn:noburn 只有 worker 真在链路里才算插播�
 {
     const vf = mk();
     eq(vf.vm._srcReachClass({ site_key: 'kz_fy4k', _kz: 1, _fy4k: 1, _testType: 'kz', latency: 800 }), -1, '腾讯4K:按次扣额度,永不自动选');
+    ['kz_fyrr', 'kz_fymg', 'kz_fybl'].forEach(k => eq(vf.vm._srcReachClass({ site_key: k, _kz: 1, _fy: 1, _testType: 'kz', latency: 800 }), -1, k + ':福盈线路同样永不自动选'));
 }
 console.log('[5] srcProfile 数据来源与标签');
 {
@@ -798,7 +799,7 @@ console.log('[12] 视频速度为主的选线');
         eq(vp._prefSiteGet(), '', '过了 30 天不算');
         const od = extractMember('openDetail').body, pm = extractMember('pickSourceManual').body;
         ok(pm.includes('this._prefSiteSet(source && source.site_key)'), '手动选线路(pickSourceManual)记下站名');
-        ok(od.includes("const prefK = (this.autoFastOn() && prefK0 !== 'kz_fy4k') ? '' : prefK0;") && od.includes("if (ps && ps.latency === '...' && Date.now() - _openT0 < 2500) return;"), '打开剧:没开自动选最快时先用上次手选的站(还在测就等它最多 2.5 秒)');
+        ok(od.includes("const prefK = (this.autoFastOn() && !/^kz_fy/.test(prefK0 || '')) ? '' : prefK0;") && od.includes("if (ps && ps.latency === '...' && Date.now() - _openT0 < 2500) return;"), '打开剧:没开自动选最快时先用上次手选的站(还在测就等它最多 2.5 秒)');
     }
     eq(pk([V('a', 'direct', 100, 'ads'), V('b', 'direct', 300, 'ads')]), 'a', '都没测过:和以前一样按延迟');
     const ap = (arr, mc) => { const p = vm._autoPick(arr, mc || 2); return p && p.site_key; };
