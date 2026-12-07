@@ -443,6 +443,9 @@ function danmakuWarnNoUrl(base) {
     danmakuWarnOnce('nourl|' + base, `⚠️ [弹幕] ${base} 的 danmu_api 太旧:搜索结果不带视频地址(url 字段 v1.20.10 起才有),本站按视频地址取弹幕,从这个实例一条都取不到。` +
         `请把 danmu_api 升级到最新版(自己服务器上只跑一个实例的,也可以设 DANMU_API_SINGLE_INSTANCE=1 改按 id 取)`);
 }
+// 🎯 福盈弹幕模块(见下面 danmakuViaFy;放在纯函数区外,两个后端的 require 路径不一样)
+let fyDm = null;
+try { fyDm = require('../lib/fy4k/dm'); } catch (e) { console.warn('[福盈弹幕] 模块加载失败:', e.message); }
 function dandanToDplayer(comments) {
     const modeMap = { '1': 0, '6': 0, '5': 1, '4': 2 };
     const out = [];
@@ -1151,6 +1154,13 @@ function danmakuSourceOf(episode) {
     return byHost || tag;
 }
 // ⛔ 以下联网(非纯函数),scripts/danmaku-match-test.mjs 抽取的纯函数区到此为止
+// 🎯 福盈弹幕(lib/fy4k/dm,配了 FY4K_DM_KEY 才用):认出这一集的官方视频地址后先问福盈,比 danmu_api 现抓快得多
+//   (优酷一集 1 秒 vs 28 秒、B站 danmu_api 取不到)。只换"按地址取"这一步,认剧认集还是 danmu_api + 本站规则;
+//   取不到(没配 / 平台不支持 / 出错 / 今天次数用完)返回 null,调用方照旧问 danmu_api
+async function danmakuViaFy(url, waitMs) {
+    if (!fyDm || !url) return null;
+    try { return await fyDm.fetch(url, Math.min(Math.max(waitMs || 0, 3000), 15000)); } catch (e) { return null; }
+}
 // 腾讯选集接口一页。同一页全站共享:并发只打一次、固定 5s 超时(不随调用方剩余时间缩短,慢页照样落进缓存给后来的人用)。
 //   成功缓存 30 分钟;过期或要求更新(maxAge)时重拉,重拉失败继续用旧的(6 小时内;1 分钟内不再重试);没成功过的失败只记 30 秒。
 const danmakuQqPageCache = new Map();
@@ -1351,11 +1361,14 @@ async function fetchDanmakuFromInstance(base, token, title, ep, hints) {
         const url = `https://v.qq.com/x/cover/${cid}/${it.vid}.html`;
         const _q0 = Date.now();
         try {
-            // 只这一条可取(不会退回别的候选),给足时间:danmu_api 冷抓几万条的腾讯弹幕要十几秒(实测 4 万条 >12s);Vercel 函数 10 秒封顶
-            const cr = await axios.get(`${base}${prefix}/api/v2/comment`, { params: { url, chConvert: '0', format: 'json' }, timeout: process.env.VERCEL ? 7000 : 25000 });
-            if (!cr.data || !Array.isArray(cr.data.comments)) throw new Error('bad body');
-            const d = dandanToDplayer(cr.data.comments);
-            console.log(`[弹幕诊断] comment(url) ${url} (腾讯发布日期) → ${d.length} 条 (${Date.now() - _q0}ms)`);
+            let d = await danmakuViaFy(url, 15000), how = 'fy';
+            if (!d || !d.length) {
+                // 只这一条可取(不会退回别的候选),给足时间:danmu_api 冷抓几万条的腾讯弹幕要十几秒(实测 4 万条 >12s);Vercel 函数 10 秒封顶
+                const cr = await axios.get(`${base}${prefix}/api/v2/comment`, { params: { url, chConvert: '0', format: 'json' }, timeout: process.env.VERCEL ? 7000 : 25000 });
+                if (!cr.data || !Array.isArray(cr.data.comments)) throw new Error('bad body');
+                d = dandanToDplayer(cr.data.comments); how = 'url';
+            }
+            console.log(`[弹幕诊断] comment(${how}) ${url} (腾讯发布日期) → ${d.length} 条 (${Date.now() - _q0}ms)`);
             if (!d.length) return danmakuVetoed();
             d._tier = Math.min(bestTier, 1);
             d._oracle = true;
@@ -1391,8 +1404,10 @@ async function fetchDanmakuFromInstance(base, token, title, ep, hints) {
         const rawUrl = String(episode.url || '');
         const url = (/^local:/.test(rawUrl) || (/^https?:\/\//i.test(rawUrl) && !/bgm\.tv|bangumi\.tv|ani\.gamer\.com\.tw/i.test(rawUrl))) ? rawUrl : '';
         let d = null, via = '';
+        // 先问福盈(见 danmakuViaFy);取到就不再问 danmu_api
+        if (url) { const fd = await danmakuViaFy(url, cWait()); if (fd && fd.length) { d = fd; via = 'fy'; } }
         // "这个 danmu_api 不认 ?url="的时间见上面 urlUnsupported;1 小时后再试一次(站长升级了 danmu_api 不用重启本站)
-        if (url && !urlUnsupported()) {
+        if (d === null && url && !urlUnsupported()) {
             try {
                 const cr = await axios.get(`${base}${prefix}/api/v2/comment`, { params: { url, chConvert: '0', format: 'json' }, timeout: cWait() });
                 if (!cr.data || !Array.isArray(cr.data.comments)) throw new Error('bad body');
@@ -1425,10 +1440,10 @@ async function fetchDanmakuFromInstance(base, token, title, ep, hints) {
             }
         }
         if (d === null) continue;
-        console.log(`[弹幕诊断] comment(${via}) ${via === 'url' ? url : episode.episodeId} (${platOf(pool[tries].animeTitle) || '?'}) 《${pool[tries].animeTitle}》 ${why} → ${d.length} 条 (${Date.now() - _c0}ms)`);
+        console.log(`[弹幕诊断] comment(${via}) ${via !== 'id' ? url : episode.episodeId} (${platOf(pool[tries].animeTitle) || '?'}) 《${pool[tries].animeTitle}》 ${why} → ${d.length} 条 (${Date.now() - _c0}ms)`);
         // _tier 供端点分级缓存:包含档、以及按 id 取到的(可能串到别的剧)都不给长缓存、不进持久层
         // _src:实际取到这份弹幕的候选的平台(前面的候选失败、后面顶上时也跟着变);按 id 取的可能串到别的剧,不算数
-        if (d.length) { d._tier = (via === 'url' && !transient) ? bestTier : Math.max(bestTier, 2); if (via === 'id') d._viaId = true; else d._src = danmakuSourceOf(episode); return d; }
+        if (d.length) { d._tier = ((via === 'url' || via === 'fy') && !transient) ? bestTier : Math.max(bestTier, 2); if (via === 'id') d._viaId = true; else d._src = danmakuSourceOf(episode); return d; }
     }
     return transient ? danmakuFailed() : [];
 }
