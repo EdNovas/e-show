@@ -16132,8 +16132,32 @@ try {
                 });
             } catch (e) { }
         };
+        // 📺 腾讯4K(HEVC 装在 TS 里)要 hls.js 1.7:全站那份 1.1.5 补丁版解不了 HEVC(只出声音),Safari 原生 HLS 也不认 TS 里的 HEVC。
+//   ESM 动态加载、只挂 window.Hls17,绝不顶掉全站用的 window.Hls。import() 用 Function 包一层:老内核解析整段脚本时不认 import() 语法
+        window.dgLoadHls17 = function () {
+            if (window.Hls17) return Promise.resolve(window.Hls17);
+            if (!window._dgHls17P) {
+                window._dgHls17P = Promise.resolve().then(() => (new Function('u', 'return import(u)'))(new URL('/libs/js/hls17.esm.js?v=1.7.4', location.href).href))
+                    .then(m => { if (!m || !m.default) throw new Error('hls17 load failed'); window.Hls17 = m.default; return m.default; })
+                    .catch(e => { window._dgHls17P = null; throw e; });
+            }
+            return window._dgHls17P;
+        };
+        // 腾讯4K 通道:干净的官方流,不剪插播 / 不跳广告 / 不做进度条预览(预览会另拉 4K 分片);只记真实分辨率
+        function dgFy4kHls(video, player) {
+            const H = window.Hls17;
+            const hls = new H({ workerPath: '/libs/js/hls17.worker.js?v=1.7.4', maxBufferLength: 40, maxMaxBufferLength: 120, backBufferLength: 60 });
+            hls._dgFy4k = true;
+            player.plugins.hls = hls;
+            try { hls.on(H.Events.MANIFEST_PARSED, (ev, d) => { try { if (window.vueApp && window.vueApp._srcNoteLevels) window.vueApp._srcNoteLevels(hls.url, d && d.levels); } catch (e) { } }); } catch (e) { }
+            hls.loadSource(video.src);
+            hls.attachMedia(video);
+            player.events.on('destroy', () => { try { hls.destroy(); } catch (e) { } if (player.plugins.hls === hls) delete player.plugins.hls; });
+        }
         window._dgHlsCustomType = function (video, player) {
             try {
+                const _fyV = window.vueApp;
+                if (_fyV && _fyV._activeKz && _fyV._activeKz.fy4k && window.Hls17 && window.Hls17.isSupported()) { dgFy4kHls(video, player); return; }
                 if (window._dgPreferNativeHls || !window.Hls || !Hls.isSupported()) {   // 原生通道(DPlayer 已设好 video.src)
                     try { if (window.adCut) window.adCut.attachNative(video, player); } catch (e) { }   // ✂️ 播放前剪插播:src 换成本站占位地址(必须先于下一行)
                     try { if (window.adClipSkip) window.adClipSkip.attachNative(video, player); } catch (e) { }   // 🛡️ 去插播:原生 HLS 自己探分片头(静默跳过兜底)
@@ -19572,6 +19596,7 @@ try {
                 return {
                     searchTimer: null,  // 防抖搜索定时器
                     isTestingSources: false,  // 正在测速状态
+                    fy4kOk: null,  // 📺 腾讯4K 线路:本机在国内且能解 HEVC(null = 还没探;只有 true 才显示这条线路)
                     refreshingEpisodes: false,  // 刷新集数中
                     refreshingSources: false,  // 刷新线路中
                     srcFilling: false,         // 🧩 正在按片名补齐线路(_srcFill):这时别报「所有采集站均不可用」
@@ -20443,7 +20468,7 @@ try {
                 groupedList() {
                     const isDefault = (url) => !url || url.includes('mac_default') || url.includes('nopic');
                     // 写法不同的同一部(第1季 / 第一季、带空格、零宽字符)合成一张卡,见 DgTitle
-                    const groups = DgTitle.groups(this.rawList);
+                    const groups = DgTitle.groups(this.fy4kOk === true ? this.rawList : this.rawList.filter(it => !(it && it.site_key === 'kz_fy4k')));
                     groups.forEach(g => {
                         // 注：图片回退(handleImgError)已在搜索 onmessage 中按新到达的项处理，
                         //     computed 内不再调用，保持纯函数、避免渲染期副作用引发的重渲染抖动。
@@ -23443,6 +23468,7 @@ try {
                     if (!s || typeof s.latency !== 'number' || s.latency >= 9000) return -1;
                     if (s._testType === 'kz' || this._isKzSource(s)) {
                         if (s._kzMismatch) return -1;
+                        if (this._isFy4k(s)) return -1;   // 📺 腾讯4K:按次扣解析额度,不自动选(上次手点过它的走 prefK)
                         const p = this.srcProfile(s);
                         return (p.tier === 'clean' && (p.codec !== 'hevc' || this._srcHevcOk())) ? 0 : 3;
                     }
@@ -27428,6 +27454,7 @@ try {
                             const newItems = JSON.parse(e.data);
                             if (Array.isArray(newItems) && newItems.length > 0) {
                                 this.rawList = this.rawList.concat(newItems);
+                                if (this.fy4kOk === null && newItems.some(it => it && it.site_key === 'kz_fy4k')) this._fy4kCheck();
                                 newItems.forEach(item => {
                                     if (!item.vod_pic || item.vod_pic.includes('mac_default')) this.handleImgError(item.vod_name);
                                 });
@@ -27560,16 +27587,17 @@ try {
                     };
 
                     // 🎯 上次手动选的线路(没开自动选最快时):这部剧有这个站、本机测得通 → 先用它(它还在测就等它一会儿,最多 2.5 秒)
-                    const prefK = this.autoFastOn() ? '' : this._prefSiteGet();
+                    const prefK0 = this._prefSiteGet();
+                    const prefK = (this.autoFastOn() && prefK0 !== 'kz_fy4k') ? '' : prefK0;
                     // 检查是否可以提前返回 - 优先用户端测速结果(规则见 _earlyPick;广告分级只在同一可达档内挑,绝不越档)
                     const checkEarlyReturn = () => {
                         if (_openSeq !== _navSeq) return;  // 🧭 已切换到别的剧，停止自动选源
                         if (hasAutoSelected || this._manualPickNav === _openSeq) return;   // 用户已手动选了线路:自动选源让路
                         if (!this.currentGroup || !this.currentGroup.sources) return;
                         if (prefK) {
-                            const ps = this.currentGroup.sources.find(s => s.site_key === prefK && !this._isKzSource(s));
+                            const ps = this.currentGroup.sources.find(s => s.site_key === prefK && (!this._isKzSource(s) || this._isFy4k(s)));
                             if (ps && ps.latency === '...' && Date.now() - _openT0 < 2500) return;
-                            const pc = ps ? this._srcReachClass(ps) : -1;
+                            const pc = ps ? (this._isFy4k(ps) ? ((typeof ps.latency === 'number' && ps.latency < 9000 && !ps._kzMismatch) ? 0 : -1) : this._srcReachClass(ps)) : -1;
                             if (ps && (pc === 0 || pc === 1) && !ps._segNa && !(this.dgAnon && this.srcHdLocked(ps))) {
                                 hasAutoSelected = true;
                                 console.log(`[快速返回] 用上次手动选的线路: ${ps.site_name} (${ps.latency}ms ${this._srcLogTag(ps)})`);
@@ -29942,8 +29970,10 @@ try {
                         this._dmTimeBegin();   // 🗨️ 解析期间令牌已变:上一集的弹幕时间映射先作废
                         try { if (dp) { dp.pause(); if (dp.plugins && dp.plugins.hls) dp.plugins.hls.stopLoad(); dp.notice('正在解析视频地址…', 3000); } } catch (e) { }
                         // 45s > 服务器最坏解析耗时(多线路回退预算 25s + 在途请求),免得服务器刚解出来客户端已放弃
-                        fetchT(url, null, 45000)
-                            .then(r => r.json().catch(() => null).then(j => (r.ok && j && j.url) ? j : Promise.reject(new Error((j && j.error) || ('HTTP ' + r.status)))))
+                        const kzFy = /\/api\/kz\/ep\/kz_fy4k\//.test(url);   // 📺 腾讯4K:只给会员解析,要带登录令牌
+                        fetchT(url + (kzFy && window.dgTokQ ? window.dgTokQ('?') : ''), null, 45000)
+                            .then(r => r.json().catch(() => null).then(j => (r.ok && j && j.url) ? j : Promise.reject(Object.assign(new Error((j && j.error) || ('HTTP ' + r.status)), { status: r.status, needLogin: !!(j && j.needLogin) }))))
+                            .then(j => (j.fy4k ? window.dgLoadHls17().then(() => j) : j))   // HEVC 要 hls.js 1.7(全站那份 1.1.5 只出声音)
                             .then(j => {
                                 if (this._kzPlayTok !== kzTok || kzSeq !== _navSeq) return;   // 解析期间已换集/换源/换剧
                                 console.log('[Kazumi] 解析成功:', j.type, (j.road != null ? '线路' + j.road : ''), String(j.url).slice(0, 60));
@@ -29955,7 +29985,8 @@ try {
                                 console.warn('[Kazumi] 本集解析失败(' + (this.currentSource && this.currentSource.site_name) + '):', e && e.message);
                                 this.playbackErrorCount = 0;
                                 this._proxyRetrying = false;
-                                try { if (dp) dp.notice('该线路本集解析失败，正在换源', 2500); } catch (e2) { }
+                                const fyMsg = kzFy && e ? (e.needLogin ? '腾讯4K 要登录会员才能看，正在换源' : e.status === 429 ? (e.message + '，正在换源') : '') : '';
+                                try { if (dp) dp.notice(fyMsg || '该线路本集解析失败，正在换源', 2500); } catch (e2) { }
                                 // force:播放器里还挂着上一个源/上一集的画面(暂停、可播),宽限期的"其实能播"检测会误判而取消换源
                                 this.handlePlaybackError({ force: true });
                             });
@@ -30069,7 +30100,7 @@ try {
                     // 📦 已缓存的集也不套(_offCacheRec):缓存的就是净化版,包一层只会让缓存键错位
                     // 🎌 Kazumi HLS:选集地址是 /api/kz/ep/…(不含 .m3u8),解析出的同源清单 /api/kz/m3u8/….m3u8 照样交给 worker 过滤 ——
                     //   worker 从公网拉本站这个端点(无需登录);本地开发(localhost/内网)worker 够不着,不套
-                    const kzHls = !!(this._activeKz && this._activeKz.type === 'hls' && this._kzWorkerOk());
+                    const kzHls = !!(this._activeKz && this._activeKz.type === 'hls' && !this._activeKz.fy4k && this._kzWorkerOk());   // 📺 腾讯4K 不套:worker 在海外,腾讯 CDN 回 418
                     const isDirectM3U8 = ((url && url.includes('.m3u8')) || kzHls) && !(this.currentSource && this.currentSource._useProxy) && !this._liveActive && !_offCacheRec;
                     // 🔓 开放访问没登录:不套去广告 worker(去广告是登录后的功能;要代理才通的线路上面已走无过滤通道)
                     if (!this.dgAnon && window.AdFilter && window.AdFilter.isEnabled() && isDirectM3U8 && this.corsProxyUrl) {
@@ -30328,7 +30359,7 @@ try {
                                 const tokAt = this._playToken, seqAt = _navSeq;
                                 console.warn('[Kazumi] hls 播放出错 → 强制重新解析一次');
                                 this._proxyRetrying = true;   // 重解析期间吞掉本源后续的成对错误
-                                fetchT(kz.epUrl + '?fresh=1', null, 45000)
+                                fetchT(kz.epUrl + '?fresh=1' + (kz.fy4k && window.dgTokQ ? window.dgTokQ('&') : ''), null, 45000)
                                     .then(r => r.json().catch(() => null).then(j => (r.ok && j && j.url) ? j : Promise.reject(new Error('resolve failed'))))
                                     .then(j => {
                                         this._proxyRetrying = false;
@@ -33868,6 +33899,30 @@ try {
                 // 🎌 Kazumi 规则源识别:选集地址形如 /api/kz/ep/<站点>/<vid>-<sid>-<nid>(相对路径,多域名部署也不失效)
                 _isKzUrl(u) { return typeof u === 'string' && /(^|\/)api\/kz\/ep\//.test(u); },
                 _isKzSource(s) { return !!(s && (s._kz || /^kz_/.test(s.site_key || ''))); },
+                // 📺 腾讯4K(福盈解析,lib/fy4k):清单是腾讯 CDN 的 4K HEVC,每个分片都按访问者 IP 认地区(海外 418)→ 只有国内放得了,
+                //   还要本机能解 HEVC。这条线路按次扣解析额度:永不自动选,只在用户手点 / 上次手点过它时用
+                _isFy4k(s) { return !!(s && (s._fy4k || s.site_key === 'kz_fy4k')); },
+                // 探地区:向腾讯 CDN 要一个不存在的分片 —— 国内回 403 且带 CORS 头(拿得到状态码),海外回 418(不带 CORS 头,fetch 直接报错)。
+                //   不花解析额度、不碰媒体;记 30 分钟(开关 VPN 会变)
+                _fy4kCheck() {
+                    const now = Date.now();
+                    if (this._fy4kP && now - (this._fy4kAt || 0) < 30 * 60e3) return this._fy4kP;
+                    this._fy4kAt = now;
+                    this._fy4kP = (async () => {
+                        const hevc = this._srcHevcOk();
+                        let ok = false;
+                        if (hevc) {
+                            try {
+                                const r = await fetchT('https://apd-vlive.apdcdn.tc.qq.com/defaultts.tc.qq.com/x.ts', { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' }, 6000);
+                                ok = r.status !== 418;
+                            } catch (e) { ok = false; }
+                        }
+                        this.fy4kOk = ok;
+                        console.log('[腾讯4K] ' + (ok ? '本机在国内、能解 HEVC → 显示这条线路' : hevc ? '本机不在国内(腾讯 CDN 拒绝)→ 不显示' : '本机解不了 HEVC → 不显示'));
+                        return ok;
+                    })();
+                    return this._fy4kP;
+                },
                 // 🎌 Kazumi 源测速:第 1 集交给服务器解析(只走 页面→解析器 拿地址,绝不拉媒体——守"服务器不验 m3u8"铁律),
                 //   耗时即延迟,顺带预热解析缓存。_testType='kz' 不进直连/代理两档,只在没有可用 maccms 源时才被自动选中。
                 //   年份校验:HTML 刮削站的搜索列表没有年份,同名不同年的条目(动漫巴士"间谍过家家 第二季"有 2022 与 2023 两部)
@@ -33890,6 +33945,11 @@ try {
                             }
                         }
                     } catch (e) { }
+                    if (this._isFy4k(source)) {   // 📺 腾讯4K:测速不打解析(按次计费),只看本机在不在国内 + 能不能解 HEVC
+                        source.latency = (await this._fy4kCheck()) ? 800 : 9999;
+                        if (source._kzMismatch && source.latency < 9000) source.latency = 8999;
+                        return source;
+                    }
                     const t0 = Date.now();
                     try {
                         const r = await fetchT(videoUrl, null, 20000);
