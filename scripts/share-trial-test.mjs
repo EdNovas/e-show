@@ -280,7 +280,7 @@ console.log('④ 服务器 / 模板接线');
     ok(/<div v-if="trial\.on" class="trial-bar">[\s\S]*?\{\{ trialLimitText \}\}[\s\S]*?\{\{ trialLeftText \}\}[\s\S]*?@click="promptLogin"/.test(TPL), '标题下有试看剩余时间 + 登录按钮');
     ok(/<div v-if="trial\.on && trial\.ended" class="preview-lock-overlay trial-end">[\s\S]*?试看结束[\s\S]*?@click="promptLogin"/.test(TPL), '到点后播放器上盖"试看结束"遮罩 + 立即登录');
     ok(/\.preview-lock-overlay\.trial-end \{ z-index: 2000; \}/.test(HTML), '…遮罩盖过播放器暂停时的大播放键(z-index 1000)和控制栏,点不到播放');
-    ok(/'trial-ended': trial\.on && trial\.ended/.test(TPL) && /\.player-box\.trial-ended \.desktop-play-overlay \{ display: none; \}/.test(HTML), '…大播放键也藏起来(半透明遮罩后面不再透出一个播放键)');
+    ok(/'trial-ended': \(?trial\.on && trial\.ended\)?/.test(TPL) && /\.player-box\.trial-ended \.desktop-play-overlay \{ display: none; \}/.test(HTML), '…大播放键也藏起来(半透明遮罩后面不再透出一个播放键)');
     ok(/v-if="favoritesEnabled && !previewLocked && !trial\.on/.test(TPL) && /<div v-if="!previewLocked && !trial\.on" style="display: flex; gap: 10px; align-items: center;">\s*<button class="btn-cast"[^>]*@click="openSharePanel"/.test(TPL)
         && /'dg-no-frame': previewLocked \|\| trial\.on/.test(TPL) && /<span v-if="!previewLocked && !trial\.on" @click="toggleOfflinePanel"/.test(TPL),
         '试看时不显示收藏、分享、投屏、分享当前画面、离线缓存(投屏 / 缓存后看不计试看时长)');

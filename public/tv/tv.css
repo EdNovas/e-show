@@ -185,6 +185,10 @@ img { border: 0; }
 .ply-top { top: 0; padding: 2.6rem 4rem 5rem; display: -webkit-flex; display: flex; background: -webkit-linear-gradient(top, rgba(0,0,0,.75), rgba(0,0,0,0)); background: linear-gradient(to bottom, rgba(0,0,0,.75), rgba(0,0,0,0)); }
 .ply-ttl { font-size: 2.2rem; font-weight: 700; -webkit-flex: 1; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 .1rem .4rem rgba(0,0,0,.6); }
 .ply-clock { font-size: 2rem; color: #ddd; margin-left: 2rem; }
+/* 开放访问没登录:每天免费看 1 小时,信息栏里显示还剩多少(最后 5 分钟变红) */
+.ply-daily { display: none; font-size: 1.6rem; color: #f3c969; margin-left: 2rem; padding: .3rem 1.2rem; border-radius: 2rem; border: .1rem solid rgba(243,201,105,.55); white-space: nowrap; -webkit-align-self: center; align-self: center; }
+.ply-daily.on { display: block; }
+.ply-daily.warn { color: #fff; background: #e50914; border-color: #e50914; }
 .ply-bot { bottom: 0; padding: 6rem 4rem 2.6rem; background: -webkit-linear-gradient(top, rgba(0,0,0,0), rgba(0,0,0,.8)); background: linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.8)); }
 .ply.osd .ply-top, .ply.osd .ply-bot, .ply.seeking .ply-bot { opacity: 1; }
 .ply-seek { display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; font-size: 1.6rem; color: #eee; }

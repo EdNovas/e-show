@@ -115,6 +115,16 @@ const SHARE_TRIAL_SEC = (() => {
     return Number.isFinite(m) && m > 0 ? Math.round(Math.min(m, 120) * 60) : 0;
 })();
 
+// ⏳ 开放访问没登录的人每天能免费看多少分钟(只算画面真正往前走的时间,按设备、按浏览器所在时区的自然日;0 / off = 不限)。
+//   默认 60。前端(网页 / 电视版)从 /api/config 的 anon_daily_min 读;站上没账号可登时恒为 0(没人能登录,限了没意义)
+const ANON_DAILY_MIN = (() => {
+    const raw = String(process.env.ANON_DAILY_MINUTES == null ? '' : process.env.ANON_DAILY_MINUTES).trim();
+    if (raw === '') return 60;
+    if (/^(off|false|no|none)$/i.test(raw)) return 0;
+    const m = Number(raw);
+    return Number.isFinite(m) && m > 0 ? Math.min(Math.round(m), 24 * 60) : 0;
+})();
+
 // 🔓 开放访问(OPEN_ACCESS=1,或站长后台「开放 / SEO」页随时开关;开关 openAccessOn() 在下面 envFlag 之后才定义,所以下面两个函数只能在请求时调用):不登录也能搜、看全站
 //    (线路、选集、弹幕、直播、追剧日历,本机记住每集看到哪),登录变成可选,解锁观看历史、多设备同步、收藏追剧和推送、片单、
 //    去广告、自动跳过片头片尾、离线下载、AI 找片。不开 = 跟以前一模一样(配了访问密码就整站要登录)。
@@ -2856,6 +2866,8 @@ app.get('/api/config', (req, res) => {
     res.set('Cache-Control', 'private, no-store');   // 按令牌回的不一样(代理地址只给会员):别让任何共享缓存记住
     res.json({
         member,
+        // ⏳ 没登录每天免费看几分钟(0 = 不限;会员 / 没账号可登的站 = 0)
+        anon_daily_min: member ? 0 : ANON_DAILY_MIN,
         // 🔑 TMDB key 不再下发(以前原样发给任何打开页面的人):前端只拿它当「配没配 TMDB」的开关,真正的请求全走 /api/tmdb-proxy。
         //   tmdb_api_key 留给还开着旧页面的浏览器(只看真假),新页面看 tmdb_enabled
         tmdb_api_key: process.env.TMDB_API_KEY ? 'proxy' : '',

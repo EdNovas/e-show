@@ -4547,6 +4547,20 @@ try {
             border: none; border-radius: calc(999px * var(--radius-k)); padding: 4px 12px; font-size: 12px; font-weight: 600; color: var(--on-accent); cursor: pointer;
             background: linear-gradient(135deg, var(--accent), var(--accent-deep));
         }
+        /* ⏳ 没登录每天免费看 1 小时:最后 5 分钟 / 用完了换醒目的颜色。
+           播放器里剩 5 分钟 / 1 分钟 / 用完的提示条由 _dailyTip 注入 #dplayer(全屏时也看得见;dp.notice 被样式藏了) */
+        .daily-bar.warn { color: var(--accent); background: rgba(var(--accent-rgb), 0.1); border-color: rgba(var(--accent-rgb), 0.45); }
+        .dg-daily-tip {
+            position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 30; max-width: calc(100% - 24px);
+            display: flex; align-items: center; gap: 10px; padding: 7px 7px 7px 14px; border-radius: 999px;
+            background: rgba(20, 20, 20, 0.86); border: 1px solid rgba(255, 255, 255, 0.35); color: #fff; font-size: 14px; line-height: 1.4;
+            animation: dgDailyIn 0.25s ease-out;
+        }
+        .dg-daily-tip button {
+            border: none; border-radius: 999px; padding: 4px 12px; font-size: 12px; font-weight: 600; color: #fff; background: #e50914; cursor: pointer; white-space: nowrap;
+        }
+        @keyframes dgDailyIn { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translateX(-50%); } }
+        @media (max-width: 690px) { .dg-daily-tip { top: 8px; font-size: 12px; } }
 
         /* 投屏按钮 */
         .btn-cast {
@@ -10918,6 +10932,14 @@ try {
                             <span v-else>试看已结束</span>
                             <button type="button" class="trial-login" @click="promptLogin">登录看完整版</button>
                         </div>
+                        <!-- ⏳ 开放访问没登录:每天免费看 1 小时的倒计时(只在画面真正往前走时倒数;秒数 _dailyTick 每秒直接写进 .dg-daily-left,不走响应式) -->
+                        <div v-if="daily.on && !previewLocked && !currentGroup._isLive" class="trial-bar daily-bar" :class="{ warn: daily.warn || daily.over }">
+                            <i class="fas fa-hourglass-half" aria-hidden="true"></i>
+                            <span v-if="!daily.over">没登录每天免费看 {{ dailyLimitText }} · 今天还剩 <b class="dg-daily-left">{{ dailyLeftText }}</b></span>
+                            <span v-else-if="daily.blocked">今天的免费时间用完了 · 登录后接着看</span>
+                            <span v-else>今天的免费时间用完了 · 这一集可以看完</span>
+                            <button type="button" class="trial-login" @click="dailyLogin">登录不限时</button>
+                        </div>
                     </div>
                     <!-- 分享 / 投屏:未登录预览与试看时不显示(投屏到电视上播不计试看时长) -->
                     <div v-if="!previewLocked && !trial.on" style="display: flex; gap: 10px; align-items: center;">
@@ -10935,7 +10957,7 @@ try {
                 </div>
 
                 <!-- 2. 中部：超大播放器 -->
-                <div class="player-box" style="position: relative;" :class="{ 'dg-no-frame': previewLocked || trial.on || currentGroup._isLive, 'trial-ended': trial.on && trial.ended }"
+                <div class="player-box" style="position: relative;" :class="{ 'dg-no-frame': previewLocked || trial.on || currentGroup._isLive, 'trial-ended': (trial.on && trial.ended) || daily.blocked }"
                     :style="previewLocked && currentGroup && currentGroup.pic ? { backgroundImage: 'url(' + currentGroup.pic + ')', backgroundSize: 'cover', backgroundPosition: 'center' } : {}">
                     <div id="dplayer" style="width: 100%; height: 100%;"></div>
                     <!-- ⏭️ 跳过按钮由 JS 注入进 #dplayer 容器内(而非此处兄弟节点)——否则全屏时(#dplayer 独占 top layer)按钮不可见 -->
@@ -10966,6 +10988,15 @@ try {
                             <div class="preview-lock-title">试看结束</div>
                             <div class="preview-lock-sub">登录后从这里接着看</div>
                             <button class="preview-lock-btn" @click="promptLogin">立即登录</button>
+                        </div>
+                    </div>
+                    <!-- ⏳ 每天免费的时间用完了,又开了新的一集 / 别的剧:盖住播放器,登录后从这一集接着看 -->
+                    <div v-if="daily.blocked" class="preview-lock-overlay trial-end">
+                        <div class="preview-lock-card">
+                            <i class="fas fa-hourglass-half" aria-hidden="true"></i>
+                            <div class="preview-lock-title">今天的免费时间用完了</div>
+                            <div class="preview-lock-sub">没登录每天免费看 {{ dailyLimitText }} · 登录后不限时，从这一集接着看</div>
+                            <button class="preview-lock-btn" @click="dailyLogin">立即登录</button>
                         </div>
                     </div>
                     <!-- 自动切换线路提示 -->
@@ -12085,7 +12116,7 @@ try {
             }
             localStorage.setItem(AUTH_EXPIRY_KEY, String(Date.now() + 365 * 24 * 60 * 60 * 1000));
             // 🌐 开放访问:页面早已按访客初始化过(initApp 只跑一次)→ 刷新,账号功能按登录状态重新起来
-            if (window.dgOpenAccess === true) { location.reload(); return; }
+            if (window.dgOpenAccess === true) { dgReloadAfterLogin(); return; }
             if (window.startApp) await window.startApp();
             hideLoginScreen();
         }
@@ -12168,7 +12199,7 @@ try {
                     }
 
                     // 🌐 开放访问:页面早已按访客初始化过(initApp 只跑一次)→ 刷新一下,收藏 / 同步 / 去广告等账号功能按登录状态重新起来
-                    if (window.dgOpenAccess === true) { location.reload(); return false; }
+                    if (window.dgOpenAccess === true) { dgReloadAfterLogin(); return false; }
 
                     // 启动应用
                     if (window.startApp) {
@@ -12290,7 +12321,7 @@ try {
                     }
 
                     // 🌐 开放访问:同上,刷新让账号功能起来
-                    if (window.dgOpenAccess === true) { location.reload(); return false; }
+                    if (window.dgOpenAccess === true) { dgReloadAfterLogin(); return false; }
 
                     if (window.startApp) {
                         await window.startApp();
@@ -12707,6 +12738,12 @@ try {
         //   普通「登录」按钮打开的 = nav;没开放访问的站整页登录墙 = wall(一页只记一次)
         function dgVisitPrompt(kind) {
             try { if (window.dgVisit && window.dgVisit.active()) window.dgVisit.prompt(String(kind || 'nav').slice(0, 20)); } catch (e) { }
+        }
+        // 🌐 开放访问登录成功 → 刷新页面让账号功能起来(initApp 只跑一次)。刷新前把正在看的剧 / 集 / 秒数写进地址栏(?play=&ep=&t=),
+        //   刷新后接着放(没登录时本机不记进度);被「每天免费时间用完」拦下的从要开的那一集开始(见 _keepSpotForReload)
+        function dgReloadAfterLogin() {
+            try { const a = window.vueApp; if (a && a._keepSpotForReload) a._keepSpotForReload(); } catch (e) { }
+            location.reload();
         }
         window.dgLoginWhy = function (kind) {
             try { const screen = document.getElementById('password-screen'); if (screen) screen._dgWhy = String(kind || '').slice(0, 20); } catch (e) { }
@@ -18901,6 +18938,86 @@ try {
             return { KEY, keyOf, read, used, put, left, fmt };
         })();
         // </dg-trial-core>
+        // <dg-daily-core>
+        // ⏳ 开放访问没登录:每天免费看 N 分钟(/api/config 的 anon_daily_min)。网页和电视版逐字同一段(ES5),scripts/anon-daily-test.mjs 直接测。
+        //   · 只算画面真正往前走的时间:一拍最多算「流逝时间 × 倍速 + 0.2 秒」,暂停 / 缓冲 / 拖进度条跳过去的不算
+        //   · 按本机、按浏览器时区的自然日;几个标签页同时开着各自只把「自己新看的秒数」加到本机记录上(不互相覆盖)
+        //   · 时间到的那一集(grace)可以看完;之后开播别的集 / 别的剧要登录
+        var DgDaily = (function () {
+            var KEY = 'donggua_anon_daily';
+            function pad(n) { return (n < 10 ? '0' : '') + n; }
+            function day(now) { var d = new Date(now); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+            // 本机记录 → { d, used(秒), grace(看完这一集的那集键), w5, w1(提醒过没有) };不是今天的从 0 开始
+            function read(raw, now) {
+                var o = null, d = day(now);
+                try { o = JSON.parse(raw); } catch (e) { o = null; }
+                if (!o || typeof o !== 'object' || o.d !== d) return { d: d, used: 0, grace: '', w5: 0, w1: 0 };
+                var u = +o.used;
+                return { d: d, used: u > 0 && u < 864000 ? u : 0, grace: typeof o.grace === 'string' ? o.grace.slice(0, 400) : '', w5: o.w5 ? 1 : 0, w1: o.w1 ? 1 : 0 };
+            }
+            // 这一拍算几秒:adv = 画面往前走了几秒,dtMs = 离上一拍过了多久(后台标签页定时器可能很久才跑一次,最多按 70 秒算),rate = 倍速
+            function step(adv, dtMs, rate) {
+                if (!(adv > 0) || !(dtMs > 0)) return 0;
+                var cap = Math.min(dtMs, 70000) / 1000 * Math.max(1, +rate || 1) + 0.2;
+                return Math.min(adv, cap);
+            }
+            // 把 sec 秒加到记录上,返回这次跨过的提醒:'w5'(剩 5 分钟)、'w1'(剩 1 分钟)、'over'(用完了,epKey 这一集可以看完)
+            function add(st, sec, limitSec, epKey) {
+                var ev = [];
+                if (!(limitSec > 0) || !(sec > 0)) return ev;
+                var before = st.used;
+                st.used = before + sec;
+                if (before < limitSec) {
+                    if (!st.w5 && limitSec > 600 && st.used >= limitSec - 300 && st.used < limitSec - 60) { st.w5 = 1; ev.push('w5'); }
+                    if (!st.w1 && limitSec > 120 && st.used >= limitSec - 60 && st.used < limitSec) { st.w1 = 1; st.w5 = 1; ev.push('w1'); }
+                    if (st.used >= limitSec) { st.w5 = 1; st.w1 = 1; st.grace = String(epKey || ''); ev.push('over'); }
+                }
+                return ev;
+            }
+            // 新开播的这一集能不能放:没限 / 还有时间 / 正是时间到时在看的那一集(重开、换线路、刷新都算同一集)
+            function canStart(st, limitSec, epKey) {
+                if (!(limitSec > 0) || st.used < limitSec) return true;
+                return !!st.grace && st.grace === String(epKey || '');
+            }
+            function left(st, limitSec) { return Math.max(0, limitSec - st.used); }
+            // 「哪一集」:剧名 + 集号(第05集 / EP5 / 05 都认成第 5 集,日期式按日期,上 / 下 / 加更这类后缀分开;规则同网页 _epMatchKey),
+            //   换线路后集名写法不同也对得上;只有一集的(电影)按剧算。网页和电视版同一个本机记录,键要一样
+            function epKey(title, epName, single) {
+                var t = String(title || '').replace(/^\s+|\s+$/g, '').toLowerCase();
+                if (single) return t + '|*';
+                var s = String(epName || '').replace(/^\s+|\s+$/g, ''), core = '', m;
+                m = s.match(/(?:^|\D)((?:19|20)\d{2})[-.\/]?(\d{2})[-.\/]?(\d{2})(?=\D|$)/);
+                if (m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31) core = m[1] + m[2] + m[3];
+                if (!core) {
+                    m = s.match(/第\s*0*(\d+)\s*[集话話期]/) || s.match(/(?:^|[^a-z0-9])ep\.?\s*0*(\d+)/i) || s.match(/^0*(\d+)$/);
+                    if (m) core = 'N' + parseInt(m[1], 10);
+                }
+                if (!core) return t + '|T' + s.toLowerCase().replace(/\s+/g, '');
+                var suf = '', rest = s.replace(/(?:19|20)?\d{2,8}/g, ''), re = /(上|中|下|加更|纯享|先导|特辑|彩蛋|花絮|预告|回顾|集结篇|plus)/g;
+                while ((m = re.exec(rest))) suf += m[1];
+                return t + '|' + core + '|' + suf.toLowerCase();
+            }
+            // 存盘:重读本机记录(别的标签页可能也加过),只把自己这段时间新看的 pending 秒加上去;提醒标记 / grace 取并集
+            function commit(raw, now, pending, mine) {
+                var st = read(raw, now);
+                if (mine && mine.d === st.d) {
+                    st.used += Math.max(0, +pending || 0);
+                    if (mine.w5) st.w5 = 1;
+                    if (mine.w1) st.w1 = 1;
+                    if (mine.grace) st.grace = mine.grace;
+                }
+                return st;
+            }
+            function fmtLeft(sec) {
+                var m = Math.ceil(Math.max(0, sec) / 60);
+                return m >= 60 ? (Math.floor(m / 60) + ' 小时' + (m % 60 ? ' ' + (m % 60) + ' 分钟' : '')) : (m + ' 分钟');
+            }
+            function limitText(limitSec) { return fmtLeft(limitSec); }
+            // 倒计时「42:13」(分钟可以过 60:「89:59」)
+            function clock(sec) { var s = Math.ceil(Math.max(0, sec)); return Math.floor(s / 60) + ':' + pad(s % 60); }
+            return { KEY: KEY, day: day, read: read, step: step, add: add, canStart: canStart, left: left, epKey: epKey, commit: commit, fmtLeft: fmtLeft, limitText: limitText, clock: clock };
+        })();
+        // </dg-daily-core>
 
         // 🚦 并发池：逐批执行 worker，限制同时进行的请求数。
         //    用于测速——测"全部"资源站以保留完整可用列表，但同时最多 limit 个，避免一次性几十个请求打满连接。
@@ -19398,6 +19515,9 @@ try {
                     previewLocked: false,   // 🔒 未登录深链预览态：只渲染框架(标题+简介+黑屏)，不加载任何资源站
                     // 🎟️ 分享链接试看(没登录):on = 试看中;ended = 时间到了(暂停着等登录);used / limit 秒(DgTrial 按剧名记在本机)
                     trial: { on: false, ended: false, name: '', used: 0, limit: 0 },
+                    // ⏳ 开放访问没登录:每天免费看 limit 秒(DgDaily 记在本机)。left 只是粗略值(十几秒更新一次,秒数由 _dailyTick 直接写进 .dg-daily-left);
+                    //   warn = 最后 5 分钟;over = 今天用完了(时间到时在看的那一集可以看完);blocked = 新开的一集被拦下、盖着登录卡
+                    daily: { on: false, limit: 0, left: 0, warn: false, over: false, blocked: false },
                     // 📱 扫码登录(手机这一侧):state = loading | confirm | sending | done | error
                     tvLogin: { show: false, state: '', code: '', device: '', msg: '' },
                     deepLinkLoading: false,  // ⏳ 已登录深链：立即显示播放页框架(加载态)，搜索/测速在后台进行，避免先闪搜索结果页
@@ -20139,6 +20259,8 @@ try {
                 calEmptyText() { const d = this.cal.data; return d && this.cal.day > d.today ? '这天还没有排期' : '这天资源站还没有更新'; },
                 trialLeftText() { return DgTrial.fmt(DgTrial.left(this.trial.limit, this.trial.used)); },
                 trialLimitText() { const s = this.trial.limit; return s % 60 ? DgTrial.fmt(s) : (s / 60) + ' 分钟'; },
+                dailyLeftText() { return DgDaily.clock(this.daily.left); },
+                dailyLimitText() { return DgDaily.limitText(this.daily.limit); },
                 catTypes() { return DgCatalog.TYPES; },
                 shortsTags() { return DG_SHORTS_TAGS; },
                 catDir() { return DgCatalog.directory(); },
@@ -20668,6 +20790,8 @@ try {
                         // 👑 直播只给登录的人:没登录的整块不出(首页直播行 / 直播页),?live= 深链出登录提示(_resolveLiveDeepLink)
                         this._cfgLive = !!config.live_enabled;
                         this.liveEnabled = this._cfgLive && !this.dgAnon;
+                        // ⏳ 开放访问没登录:每天免费看几分钟(服务器 ANON_DAILY_MINUTES,默认 60;会员 / 站长关了 = 0)
+                        this._dailyInit(this.dgAnon ? +config.anon_daily_min || 0 : 0);
                         // 🧱 站长没开直播 / 没开观看统计(大家都在看靠它):占位立刻收起(这时 loader 还盖着)
                         if (!this.liveEnabled) this._homeDone('live', null);
                         if (!this.watchStatsEnabled) this._homeDone('popular', null);
@@ -23966,6 +24090,7 @@ try {
                             pip: '登录后可以画中画',
                             skip: '登录后一键跳过片头片尾',
                             shorts: '登录后竖屏刷短剧',
+                            daily: '今天的免费时间用完了 · 登录不限时',   // ⏳ 没登录每天免费看 1 小时:用完后开了新的一集 / 点了倒计时旁的「登录不限时」
                         };
                         const msg = Object.prototype.hasOwnProperty.call(MSG, kind) ? MSG[kind] : '';
                         if (!msg) return false;
@@ -24394,6 +24519,182 @@ try {
                     if (this._trialBoot === 'done') this._trialRunDeferred();
                     else this._trialBoot = 'upgrade';   // initApp 还没跑完:由它收尾时补
                     if (resume) { try { if (dp) dp.play(); } catch (e) { } }
+                },
+                // ⏳ 开放访问没登录:每天免费看 N 分钟(DgDaily,见 <dg-daily-core>)。initApp 拿到配置后调一次;min = 0(会员 / 站长关了)什么都不做。
+                //   只算画面真正往前走的时间(暂停 / 缓冲 / 拖进度条跳过去的不算);剩 5 分钟、1 分钟、用完各在画面上提示一次(全屏也看得见);
+                //   时间到时在看的那一集照常看完(不打断),之后开播新的一集 / 别的剧 → 暂停、退出全屏 / 画中画、盖登录卡、出登录框;
+                //   登录后页面刷新,地址栏里的剧 / 集 / 秒数(_keepSpotForReload)接着放。按本机记(localStorage),不按 IP
+                _dailyInit(min) {
+                    const lim = Math.max(0, Math.round(+min || 0)) * 60;
+                    this._dailyLim = lim;
+                    if (!lim || this._dailyTimer) return;
+                    let st = null;
+                    try { st = DgDaily.read(localStorage.getItem(DgDaily.KEY), Date.now()); } catch (e) { st = DgDaily.read('', Date.now()); }
+                    this._dailySt = st; this._dailyPend = 0; this._dailyAt = Date.now(); this._dailySavedAt = Date.now();
+                    this._dailyCt = -1; this._dailyVid = null; this._dailySrc = ''; this._dailyDone = '';
+                    const left = DgDaily.left(st, lim);
+                    this.daily = { on: true, limit: lim, left, warn: left <= 300, over: left <= 0, blocked: false };
+                    this._dailyTimer = setInterval(() => this._dailyTick(), 1000);
+                    window.addEventListener('pagehide', () => this._dailySave());
+                    document.addEventListener('visibilitychange', () => { if (document.hidden) this._dailySave(); });
+                },
+                // 「哪一集」(DgDaily.epKey:剧名 + 集号,换线路后集名写法不同也认成同一集;只有一集的按剧算)
+                _dailyEpKey(url) {
+                    const list = this.episodeList || [];
+                    const ep = list.length > 1 ? list.find(e => e.url === url) : null;
+                    return DgDaily.epKey((this.currentGroup || {}).name, ep ? ep.name : String(url || '').slice(0, 200), list.length <= 1);
+                },
+                // 每秒一次:画面往前走了多少算多少(一拍最多算「流逝时间 × 倍速」,DgDaily.step);每 5 秒存一次本机
+                _dailyTick() {
+                    const d = this.daily;
+                    if (!d.on || !this._dailySt) return;
+                    const now = Date.now(), dt = now - this._dailyAt;
+                    this._dailyAt = now;
+                    if (this._dailySt.d !== DgDaily.day(now)) {   // 过了零点:新的一天从 0 算
+                        this._dailySave();
+                        if (this._dailySt.d !== DgDaily.day(now)) { this._dailySt = DgDaily.read('', now); this._dailyPend = 0; }
+                        this._dailyDone = '';
+                        if (d.blocked) d.blocked = false;
+                    }
+                    const v = (typeof dp !== 'undefined' && dp) ? dp.video : null;
+                    const src = v ? String(v.currentSrc || v.src || '') : '';
+                    if (v !== this._dailyVid || src !== this._dailySrc) { this._dailyVid = v; this._dailySrc = src; this._dailyCt = -1; }   // 换了播放器 / 片源:这一拍只记起点
+                    const ct = v ? (+v.currentTime || 0) : -1, adv = (ct >= 0 && this._dailyCt >= 0) ? ct - this._dailyCt : 0;
+                    this._dailyCt = ct;
+                    this._dailyShow(false);
+                    const playing = !!(v && !v.paused && !v.ended && v.readyState >= 2);
+                    if (d.blocked) {
+                        if (!this.showDetail) d.blocked = false;   // 关了播放页:下次开播再拦
+                        else if (playing) { try { dp.pause(); } catch (e) { } }   // 拦着又被播起来(空格 / 媒体键)→ 按住
+                        return;
+                    }
+                    if (!playing || !this.showDetail || this.previewLocked || this._liveActive || (this.currentGroup && this.currentGroup._isLive)) return;
+                    const key = this._dailyEpKey(this.currentUrl), lim = this._dailyLim, st = this._dailySt;
+                    // 用完以后看完了的那一集又放起来(开着循环 / 点了重播)→ 拦
+                    if (this._dailyDone && this._dailyDone === key && !DgDaily.canStart(st, lim, key)) { this._dailyBlock(this.currentUrl); return; }
+                    const sec = DgDaily.step(adv, dt, v.playbackRate);
+                    if (!(sec > 0)) return;
+                    const ev = DgDaily.add(st, sec, lim, key);
+                    this._dailyPend += sec;
+                    this._dailyShow(ev.length > 0);
+                    ev.forEach(e => this._dailyTip(e));
+                    if (ev.length || now - this._dailySavedAt > 5000) this._dailySave();
+                },
+                // 倒计时:秒数每秒直接写进 .dg-daily-left(整页每秒重渲染太贵);响应式的粗略值差 15 秒以上、或最后 5 分钟 / 用完这种状态变了才写
+                _dailyShow(force) {
+                    const d = this.daily, left = DgDaily.left(this._dailySt, this._dailyLim);
+                    const warn = left <= 300, over = left <= 0;
+                    if (force || warn !== d.warn || over !== d.over || Math.abs(d.left - left) >= 15) { d.left = left; d.warn = warn; d.over = over; }
+                    const txt = DgDaily.clock(left);
+                    try { document.querySelectorAll('.dg-daily-left').forEach(el => { if (el.textContent !== txt) el.textContent = txt; }); } catch (e) { }
+                },
+                // 存本机:重读(别的标签页可能也在看),只把这段时间新看的秒数加上去(DgDaily.commit)
+                _dailySave() {
+                    if (!this._dailySt) return;
+                    this._dailySavedAt = Date.now();
+                    try {
+                        const st = DgDaily.commit(localStorage.getItem(DgDaily.KEY), Date.now(), this._dailyPend, this._dailySt);
+                        localStorage.setItem(DgDaily.KEY, JSON.stringify(st));
+                        this._dailyPend = 0;
+                        this._dailySt = st;
+                    } catch (e) { }   // 存不了(隐私模式 / 满了):只在这个页面里接着算
+                },
+                // 播放器里的提示条(注入 #dplayer,全屏时也看得见),几秒后自己消失;点「登录不限时」= 登录框
+                _dailyTip(kind) {
+                    const txt = kind === 'w5' ? '今天的免费时间还剩 5 分钟' : kind === 'w1' ? '今天的免费时间还剩 1 分钟'
+                        : kind === 'over' ? '今天的免费时间用完了 · 这一集可以看完' : '';
+                    if (!txt) return;
+                    try {
+                        const box = document.getElementById('dplayer');
+                        if (!box) return;
+                        const old = box.querySelector('.dg-daily-tip');
+                        if (old) old.remove();
+                        const el = document.createElement('div');
+                        el.className = 'dg-daily-tip';
+                        el.setAttribute('role', 'status');
+                        const s = document.createElement('span');
+                        s.textContent = txt;
+                        const b = document.createElement('button');
+                        b.type = 'button';
+                        b.textContent = '登录不限时';
+                        b.addEventListener('click', (e) => { e.stopPropagation(); el.remove(); this.dailyLogin(); });
+                        el.addEventListener('click', (e) => e.stopPropagation());   // 别点穿到播放器(暂停 / 播放)
+                        el.appendChild(s);
+                        el.appendChild(b);
+                        box.appendChild(el);
+                        setTimeout(() => { try { el.remove(); } catch (e) { } }, kind === 'over' ? 12000 : 8000);
+                    } catch (e) { }
+                },
+                // play() 开头调:今天的免费时间用完了,要开的又不是时间到时在看的那一集 → 拦下(返回 true,play 不往下走)
+                _dailyGate(url) {
+                    const d = this.daily;
+                    if (!d.on || !this._dailySt || this._liveActive || (this.currentGroup && this.currentGroup._isLive)) return false;
+                    if (DgDaily.canStart(this._dailySt, this._dailyLim, this._dailyEpKey(url))) {
+                        if (d.blocked) d.blocked = false;
+                        return false;
+                    }
+                    this._dailyBlock(url);
+                    return true;
+                },
+                // 拦下:地址栏写成要开的那一集(登录后刷新从这一集开始),暂停,退出全屏 / 画中画(那里面看不到遮罩和登录框),盖登录卡,出登录框
+                _dailyBlock(url) {
+                    const d = this.daily;
+                    try {
+                        const g = this.currentGroup;
+                        if (g && g.name && !g._isLive) {
+                            const list = this.episodeList || [];
+                            const ep = (url && list.length > 1) ? list.find(e => e.url === url) : null;
+                            let u = '/?play=' + encodeURIComponent(g.name);
+                            if (ep && ep.name) u += '&ep=' + encodeURIComponent(ep.name);
+                            if (g._workLabel && g._workSig) u += '&w=' + encodeURIComponent(g._workSig);
+                            history.replaceState(history.state, '', u);
+                        }
+                    } catch (e) { }
+                    if (d.blocked) return;   // 已经拦着(自动选源又调了一次 play / 看完自动下一集):只换要开的那一集
+                    d.blocked = true;
+                    d.over = true;
+                    this.deepLinkLoading = false;
+                    this._dailySave();
+                    const v = (typeof dp !== 'undefined' && dp) ? dp.video : null;
+                    try { if (dp) dp.pause(); } catch (e) { }
+                    try { if (dp && dp.fullScreen) { if (dp.fullScreen.isFullScreen('browser')) dp.fullScreen.cancel('browser'); if (dp.fullScreen.isFullScreen('web')) dp.fullScreen.cancel('web'); } } catch (e) { }
+                    try { if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); } catch (e) { }
+                    try { if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => { }); } catch (e) { }
+                    try { if (v && v.webkitDisplayingFullscreen && v.webkitExitFullscreen) v.webkitExitFullscreen(); } catch (e) { }   // iPhone 原生全屏
+                    try { if (v && v.webkitPresentationMode && v.webkitPresentationMode !== 'inline') v.webkitSetPresentationMode('inline'); } catch (e) { }   // Safari 画中画
+                    this._dgNeedLogin('daily');
+                },
+                // 'ended' 里调:今天已经用完 → 看完的这一集到头了(不能再从头放;下一集 / 重播都拦)。返回 true = 用完了(不再出「看完一集」那条提示)
+                _dailyEnded() {
+                    const d = this.daily;
+                    if (!d.on || !this._dailySt) return false;
+                    this._dailySave();
+                    if (DgDaily.left(this._dailySt, this._dailyLim) > 0) return false;
+                    const key = this._dailyEpKey(this.currentUrl);
+                    this._dailyDone = key;
+                    if (this._dailySt.grace === key) {
+                        this._dailySt.grace = '';
+                        try {
+                            const st = DgDaily.read(localStorage.getItem(DgDaily.KEY), Date.now());
+                            if (st.grace === key) { st.grace = ''; localStorage.setItem(DgDaily.KEY, JSON.stringify(st)); }
+                        } catch (e) { }
+                    }
+                    this._dailyBlock(this.currentUrl);
+                    return true;
+                },
+                dailyLogin() { if (!this._dgNeedLogin('daily')) this.promptLogin(); },
+                // 开放访问登录成功、页面刷新之前(dgReloadAfterLogin):正在看的剧 / 集 / 秒数写进地址栏,刷新后 handleDeepLink 接着放(没登录时本机不记进度)。
+                //   被每天免费时间拦下的:地址栏已经是要开的那一集(_dailyBlock 写的),从头放
+                _keepSpotForReload() {
+                    try {
+                        this._dailySave();
+                        const g = this.currentGroup;
+                        if (!this.showDetail || !g || !g.name || g._isLive || this.previewLocked || this.daily.blocked || !this.currentUrl) return;
+                        this.syncShareUrl();
+                        const v = (typeof dp !== 'undefined' && dp) ? dp.video : null;
+                        const t = v ? Math.floor(this._cutToBase(+v.currentTime || 0)) : 0;
+                        if (t > 5 && /^\?play=/.test(location.search)) history.replaceState(history.state, '', location.pathname + location.search + '&t=' + t);
+                    } catch (e) { }
                 },
                 _trialRunDeferred() {
                     this._trialBoot = null;
@@ -29500,6 +29801,8 @@ try {
                         return;
                     }
                     this._libWaitTok = (this._libWaitTok || 0) + 1;   // 库已在:还在等库的那一次作废
+                    // ⏳ 开放访问没登录:今天的免费时间用完了,这又不是时间到时在看的那一集 → 不开播,盖登录卡(_dailyGate)
+                    if (this.daily.on && this._dailyGate(url)) return;
                     this._stallEnsure();   // 🐢 卡顿换线的看门狗:继续观看 / 收藏 / 短剧看完整版不经 switchSource,直接走这里
                     // ⬇️ 离线缓存重定向:本集(剧名|集名)已完整缓存 → 本次播放【完全走本地】:
                     //    ①URL 不同(资源站轮换/换过线路)→ 改播下载时的 URL 并钉回选集条目;
@@ -32748,7 +33051,8 @@ try {
                             }
 
                             // 🔓 开放访问没登录:看完一集提示一次(进度只记在这台设备上;登录后换手机 / 电视接着看)
-                            if (this.dgAnon) this._dgNeedLogin('ended');
+                            //   今天的免费时间已经用完 → 这一集看完就到头了:盖登录卡(_dailyEnded),不出这条
+                            if (this.dgAnon && !this._dailyEnded()) this._dgNeedLogin('ended');
                             // 自动播放下一集（非单曲循环模式下）
                             // 循环开关在 dp.setting.loop(DPlayer 自己的 ended 读的也是它);dp.loop 从来不存在 → 以前开了循环照样切下一集
                             if (!(dp.setting && dp.setting.loop)) {

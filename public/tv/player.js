@@ -13,6 +13,86 @@
     var SPEEDS = [0.75, 1, 1.25, 1.5, 2];
     // 开放访问没登录:同一集真播满 30 秒记一次「没登录播放」(站长后台「开放 / SEO」看搜索引擎带来的人看没看);打开页面期间每集只发一次
     var guestPinged = {};
+    // <dg-daily-core>
+    // ⏳ 开放访问没登录:每天免费看 N 分钟(/api/config 的 anon_daily_min)。网页和电视版逐字同一段(ES5),scripts/anon-daily-test.mjs 直接测。
+    //   · 只算画面真正往前走的时间:一拍最多算「流逝时间 × 倍速 + 0.2 秒」,暂停 / 缓冲 / 拖进度条跳过去的不算
+    //   · 按本机、按浏览器时区的自然日;几个标签页同时开着各自只把「自己新看的秒数」加到本机记录上(不互相覆盖)
+    //   · 时间到的那一集(grace)可以看完;之后开播别的集 / 别的剧要登录
+    var DgDaily = (function () {
+        var KEY = 'donggua_anon_daily';
+        function pad(n) { return (n < 10 ? '0' : '') + n; }
+        function day(now) { var d = new Date(now); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+        // 本机记录 → { d, used(秒), grace(看完这一集的那集键), w5, w1(提醒过没有) };不是今天的从 0 开始
+        function read(raw, now) {
+            var o = null, d = day(now);
+            try { o = JSON.parse(raw); } catch (e) { o = null; }
+            if (!o || typeof o !== 'object' || o.d !== d) return { d: d, used: 0, grace: '', w5: 0, w1: 0 };
+            var u = +o.used;
+            return { d: d, used: u > 0 && u < 864000 ? u : 0, grace: typeof o.grace === 'string' ? o.grace.slice(0, 400) : '', w5: o.w5 ? 1 : 0, w1: o.w1 ? 1 : 0 };
+        }
+        // 这一拍算几秒:adv = 画面往前走了几秒,dtMs = 离上一拍过了多久(后台标签页定时器可能很久才跑一次,最多按 70 秒算),rate = 倍速
+        function step(adv, dtMs, rate) {
+            if (!(adv > 0) || !(dtMs > 0)) return 0;
+            var cap = Math.min(dtMs, 70000) / 1000 * Math.max(1, +rate || 1) + 0.2;
+            return Math.min(adv, cap);
+        }
+        // 把 sec 秒加到记录上,返回这次跨过的提醒:'w5'(剩 5 分钟)、'w1'(剩 1 分钟)、'over'(用完了,epKey 这一集可以看完)
+        function add(st, sec, limitSec, epKey) {
+            var ev = [];
+            if (!(limitSec > 0) || !(sec > 0)) return ev;
+            var before = st.used;
+            st.used = before + sec;
+            if (before < limitSec) {
+                if (!st.w5 && limitSec > 600 && st.used >= limitSec - 300 && st.used < limitSec - 60) { st.w5 = 1; ev.push('w5'); }
+                if (!st.w1 && limitSec > 120 && st.used >= limitSec - 60 && st.used < limitSec) { st.w1 = 1; st.w5 = 1; ev.push('w1'); }
+                if (st.used >= limitSec) { st.w5 = 1; st.w1 = 1; st.grace = String(epKey || ''); ev.push('over'); }
+            }
+            return ev;
+        }
+        // 新开播的这一集能不能放:没限 / 还有时间 / 正是时间到时在看的那一集(重开、换线路、刷新都算同一集)
+        function canStart(st, limitSec, epKey) {
+            if (!(limitSec > 0) || st.used < limitSec) return true;
+            return !!st.grace && st.grace === String(epKey || '');
+        }
+        function left(st, limitSec) { return Math.max(0, limitSec - st.used); }
+        // 「哪一集」:剧名 + 集号(第05集 / EP5 / 05 都认成第 5 集,日期式按日期,上 / 下 / 加更这类后缀分开;规则同网页 _epMatchKey),
+        //   换线路后集名写法不同也对得上;只有一集的(电影)按剧算。网页和电视版同一个本机记录,键要一样
+        function epKey(title, epName, single) {
+            var t = String(title || '').replace(/^\s+|\s+$/g, '').toLowerCase();
+            if (single) return t + '|*';
+            var s = String(epName || '').replace(/^\s+|\s+$/g, ''), core = '', m;
+            m = s.match(/(?:^|\D)((?:19|20)\d{2})[-.\/]?(\d{2})[-.\/]?(\d{2})(?=\D|$)/);
+            if (m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31) core = m[1] + m[2] + m[3];
+            if (!core) {
+                m = s.match(/第\s*0*(\d+)\s*[集话話期]/) || s.match(/(?:^|[^a-z0-9])ep\.?\s*0*(\d+)/i) || s.match(/^0*(\d+)$/);
+                if (m) core = 'N' + parseInt(m[1], 10);
+            }
+            if (!core) return t + '|T' + s.toLowerCase().replace(/\s+/g, '');
+            var suf = '', rest = s.replace(/(?:19|20)?\d{2,8}/g, ''), re = /(上|中|下|加更|纯享|先导|特辑|彩蛋|花絮|预告|回顾|集结篇|plus)/g;
+            while ((m = re.exec(rest))) suf += m[1];
+            return t + '|' + core + '|' + suf.toLowerCase();
+        }
+        // 存盘:重读本机记录(别的标签页可能也加过),只把自己这段时间新看的 pending 秒加上去;提醒标记 / grace 取并集
+        function commit(raw, now, pending, mine) {
+            var st = read(raw, now);
+            if (mine && mine.d === st.d) {
+                st.used += Math.max(0, +pending || 0);
+                if (mine.w5) st.w5 = 1;
+                if (mine.w1) st.w1 = 1;
+                if (mine.grace) st.grace = mine.grace;
+            }
+            return st;
+        }
+        function fmtLeft(sec) {
+            var m = Math.ceil(Math.max(0, sec) / 60);
+            return m >= 60 ? (Math.floor(m / 60) + ' 小时' + (m % 60 ? ' ' + (m % 60) + ' 分钟' : '')) : (m + ' 分钟');
+        }
+        function limitText(limitSec) { return fmtLeft(limitSec); }
+        // 倒计时「42:13」(分钟可以过 60:「89:59」)
+        function clock(sec) { var s = Math.ceil(Math.max(0, sec)); return Math.floor(s / 60) + ':' + pad(s % 60); }
+        return { KEY: KEY, day: day, read: read, step: step, add: add, canStart: canStart, left: left, epKey: epKey, commit: commit, fmtLeft: fmtLeft, limitText: limitText, clock: clock };
+    })();
+    // </dg-daily-core>
 
     TV.screen('player', function (params) {
         var work = params.work;
@@ -21,7 +101,7 @@
             '<div class="ply">' +
             '<video class="ply-v" preload="auto" playsinline webkit-playsinline x5-playsinline></video>' +
             '<div class="ply-wait"><span class="spin"></span><span class="ply-wait-t">正在连接</span></div>' +
-            '<div class="ply-top"><div class="ply-ttl"></div><div class="ply-clock"></div></div>' +
+            '<div class="ply-top"><div class="ply-ttl"></div><div class="ply-daily"></div><div class="ply-clock"></div></div>' +
             '<div class="ply-bot">' +
             '  <div class="ply-seek"><span class="ply-cur">0:00</span><div class="ply-bar"><i class="ply-buf"></i><i class="ply-pos"></i><b class="ply-dot"></b></div><span class="ply-dur">--:--</span></div>' +
             '  <div class="ply-hint">OK 暂停 · ←→ 快退快进(按住更快)· ' + (TV.noBackKey ? '↓ 选集 / 线路 / 退出播放' : '↓ 选集 / 线路 / 倍速 · 返回 退出') + '</div>' +
@@ -88,6 +168,151 @@
                 });
             });
             if (window.dgVisit) { try { window.dgVisit.prompt('speed'); } catch (e) { } }   // 访客记录:因为倍速问过登录
+        }
+        // ---------- 开放访问没登录:每天免费看 N 分钟(DgDaily,和网页同一套、同一个本机记录;服务器 /api/config 的 anon_daily_min) ----------
+        //   只算画面真正往前走的时间;信息栏(↑ / 暂停时出来的顶栏)里一直显示还剩多少,剩 5 分钟 / 1 分钟 / 用完各提示一次;
+        //   时间到时在看的那一集照常看完,之后换集 / 开别的剧 → 暂停、盖「今天的免费时间用完了」卡片,登录后从那一集接着放
+        var dailyEl = TV.$('.ply-daily', el);
+        var dLim = 0, dSt = null, dPend = 0, dAt = 0, dCt = -1, dSrc = '', dSaved = 0, dTimer = 0, dDone = '';
+        var dBlocked = false, dWant = null, dCardL = null, dGoing = false;
+        function dLimit() {
+            var c = TV.api && TV.api.cfg, m = c ? +c.anon_daily_min || 0 : 0;
+            return (m > 0 && isGuest()) ? Math.round(m) * 60 : 0;
+        }
+        function dKey(i) { var list = eps(), e = list[i]; return DgDaily.epKey(work.title, e ? e.name : '', list.length <= 1); }
+        // 存本机:重读(网页版 / 别的页面可能也在看),只把这段时间新看的秒数加上去
+        function dSave() {
+            if (!dSt) return;
+            dSaved = TV.now();
+            try {
+                var st = DgDaily.commit(localStorage.getItem(DgDaily.KEY), TV.now(), dPend, dSt);
+                localStorage.setItem(DgDaily.KEY, JSON.stringify(st));
+                dPend = 0; dSt = st;
+            } catch (e) { }   // 存不了:只在这次打开里接着算
+        }
+        function dShow() {
+            if (!dailyEl) return;
+            if (!dLim || !dSt) { if (dailyEl.className !== 'ply-daily') dailyEl.className = 'ply-daily'; return; }
+            var left = DgDaily.left(dSt, dLim);
+            var txt = left > 0 ? '免费还剩 ' + DgDaily.clock(left) : '今天的免费时间用完了';
+            if (dailyEl.textContent !== txt) dailyEl.textContent = txt;
+            var cls = 'ply-daily on' + (left <= 300 ? ' warn' : '');
+            if (dailyEl.className !== cls) dailyEl.className = cls;
+        }
+        function dTip(k) {
+            var t = k === 'w5' ? '今天的免费时间还剩 5 分钟 · 在「我的」里登录不限时' : k === 'w1' ? '今天的免费时间还剩 1 分钟 · 在「我的」里登录不限时'
+                : k === 'over' ? '今天的免费时间用完了 · 这一集可以看完' : '';
+            if (!t) return;
+            msg(t, 8000);
+            showOsd(8000);
+        }
+        function dStop() { clearInterval(dTimer); dTimer = 0; dLim = 0; dBlocked = false; dShow(); }
+        // 拦下:记住要开的那一集(登录后从它开始),暂停,出卡片
+        function dBlock(i, at) {
+            dWant = { i: i, at: at };
+            if (dBlocked) return;
+            dBlocked = true;
+            dSave();
+            try { v.pause(); } catch (e) { }
+            waitEl.style.display = 'none';
+            setTimeout(dCard, 0);   // 播放页刚打开时等它显示出来再盖(不然焦点被页面抢走)
+        }
+        // 开播这一集之前问:今天用完了、又不是时间到时在看的那一集 → 拦下(返回 true)
+        function dGate(i, at) {
+            if (!dLim || !dSt) return false;
+            if (!isGuest()) { dStop(); return false; }
+            if (DgDaily.canStart(dSt, dLim, dKey(i))) return false;
+            dBlock(i, at);
+            return true;
+        }
+        // 一集放完:今天已经用完 → 这一集到头了(不能再从头放),下一集要登录。返回 true = 用完了(不出「即将播放下一集」)
+        function dEnded() {
+            if (!dLim || !dSt || !isGuest()) return false;
+            dSave();
+            if (DgDaily.left(dSt, dLim) > 0) return false;
+            var k = dKey(epIdx);
+            dDone = k;
+            if (dSt.grace === k) {
+                dSt.grace = '';
+                try {
+                    var st = DgDaily.read(localStorage.getItem(DgDaily.KEY), TV.now());
+                    if (st.grace === k) { st.grace = ''; localStorage.setItem(DgDaily.KEY, JSON.stringify(st)); }
+                } catch (e) { }
+            }
+            dBlock(epIdx + 1 < eps().length ? epIdx + 1 : epIdx, 0);
+            return true;
+        }
+        // 卡片:去登录 / 退出播放;返回键 = 退出播放。登录页上按返回回来 → 下一拍(dTick)再盖上
+        function dCard() {
+            if (destroyed || !dBlocked || dCardL || dGoing) return;
+            var c = TV.current && TV.current();
+            if (c && c.name !== 'player') return;
+            if (panel) panel.close();
+            closeNext();
+            var card = TV.el('<div class="mnu"><div class="mnu-box cfm"><div class="mnu-t">今天的免费时间用完了</div>' +
+                '<div class="cfm-x">没登录每天免费看 ' + TV.esc(DgDaily.limitText(dLim)) + ' · 登录后不限时，从这一集接着看</div>' +
+                '<div class="cfm-b"><div class="btn pri f" data-first data-v="1">去登录</div><div class="btn f" data-v="0">退出播放</div></div></div></div>');
+            var L = dCardL = TV.layer(card, { onClose: function () {
+                if (dCardL === L) dCardL = null;
+                if (destroyed || !dBlocked || dGoing) return;
+                TV.whenSettled(function () { if (!destroyed && dBlocked && !dGoing) TV.back(); });
+            } });
+            TV.on(card, 'tvok', function (e) {
+                if (destroyed || e.target.getAttribute('data-v') !== '1') { L.close(); return; }
+                dGoing = true;
+                L.close();
+                TV.whenSettled(function () { dGoing = false; if (!destroyed) dLogin(); });
+            });
+            if (window.dgVisit) { try { window.dgVisit.prompt('daily'); } catch (e) { } }   // 访客记录:因为每天免费时间用完问过登录
+        }
+        function dLogin() {
+            if (!TV.openLogin) return;
+            TV.openLogin(function () {
+                if (destroyed || isGuest()) return;
+                var w = dWant;
+                dWant = null;
+                dStop();
+                msg('登录好了 · 不限时', 3000);
+                if (w) gotoEp(w.i, w.at);
+                else { try { var p = v.play(); if (p && p.catch) p.catch(function () { }); } catch (e) { } }
+            });
+        }
+        // 每秒一次:画面往前走了多少算多少(一拍最多「流逝时间 × 倍速」,DgDaily.step);每 5 秒存一次本机
+        function dTick() {
+            if (destroyed || !dLim || !dSt) return;
+            if (!isGuest()) { dStop(); return; }   // 别处登录了
+            var now = TV.now(), dt = now - dAt;
+            dAt = now;
+            if (dSt.d !== DgDaily.day(now)) {   // 过了零点:新的一天从 0 算
+                dSave();
+                if (dSt.d !== DgDaily.day(now)) { dSt = DgDaily.read('', now); dPend = 0; }
+                dDone = '';
+            }
+            var src = String(v.currentSrc || v.src || '');
+            if (src !== dSrc) { dSrc = src; dCt = -1; }   // 换集 / 换线路:这一拍只记起点
+            var ct = +v.currentTime || 0, adv = dCt >= 0 ? ct - dCt : 0;
+            dCt = ct;
+            dShow();
+            var playing = !v.paused && !v.ended && v.readyState >= 2;
+            if (dBlocked) { if (playing) { try { v.pause(); } catch (e) { } } dCard(); return; }
+            if (!playing) return;
+            var k = dKey(epIdx);
+            if (dDone && dDone === k && !DgDaily.canStart(dSt, dLim, k)) { dBlock(epIdx, 0); return; }   // 看完了的那一集又放起来
+            var sec = DgDaily.step(adv, dt, v.playbackRate);
+            if (!(sec > 0)) return;
+            var ev = DgDaily.add(dSt, sec, dLim, k);
+            dPend += sec;
+            dShow();
+            for (var i = 0; i < ev.length; i++) dTip(ev[i]);
+            if (ev.length || now - dSaved > 5000) dSave();
+        }
+        function dInit() {
+            dLim = dLimit();
+            if (!dLim) { dShow(); return; }
+            dSt = DgDaily.read(TV.store.raw(DgDaily.KEY), TV.now());
+            dAt = TV.now(); dSaved = dAt;
+            dTimer = setInterval(dTick, 1000);
+            dShow();
         }
         // 别的路子改了倍速(盒子自带的播放菜单之类):没登录一律拉回 1
         TV.on(v, 'ratechange', function () {
@@ -199,7 +424,7 @@
         TV.on(v, 'pause', function () { if (!destroyed) showOsd(); });
         TV.on(v, 'timeupdate', function () { if (seekTarget < 0) tick(); if (!v.paused && v.readyState >= 3) waitEl.style.display = 'none'; guestPing(); });
         TV.on(v, 'durationchange', tick);
-        TV.on(v, 'ended', function () { save(true); askNext(); guestEndHint(); });
+        TV.on(v, 'ended', function () { save(true); if (dEnded()) return; askNext(); guestEndHint(); });   // 今天的免费时间用完了:不出「即将播放」,盖登录卡片
 
         // ---------- 快进快退:按"这一串按了多久"加速(有的遥控器按住不连发,只能靠连按),松手 0.6 秒后才 seek ----------
         function seekBy(dir) {
@@ -239,6 +464,7 @@
         var manualLine = false;
         function gotoEp(i, at) {
             if (i < 0 || i >= eps().length) return false;
+            if (dGate(i, at)) return true;   // 没登录、今天的免费时间用完了:不换集,出登录卡片
             save(false);
             // 开着自动选最快、这一部没手动选过线路:现在这条勉强跟得上、另一条有这一集且测过够快 → 下一集在它上面放(TV.api.fasterLine)
             var nm = eps()[i].name, fl = (!manualLine && TV.api.fasterLine) ? TV.api.fasterLine(work, lineIdx, nm) : -1;
@@ -409,7 +635,9 @@
             try { TV.api.saveProgress(work, lineIdx, epIdx, ended ? d : t, d); } catch (e) { TV.log('save', e); }
         }
 
-        start(params.at || 0);
+        dInit();
+        if (dGate(epIdx, params.at || 0)) ttlEl.textContent = title();   // 今天的免费时间用完了:不开播,盖登录卡片
+        else start(params.at || 0);
         clock();
         clockT = setInterval(clock, 15000);
         saveT = setInterval(function () { if (!v.paused) save(false); }, 15000);
@@ -454,6 +682,7 @@
                 save(false);
                 document.removeEventListener('visibilitychange', onVis, false);
                 clearInterval(clockT); clearInterval(saveT); clearTimeout(osdT); clearTimeout(seekT); clearTimeout(msgT); clearInterval(nextT);
+                clearInterval(dTimer); dSave();
                 if (segBg) { segBg.stop(); segBg = null; }
                 if (session) { session.destroy(); session = null; }
                 try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) { }
