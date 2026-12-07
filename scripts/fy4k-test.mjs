@@ -34,7 +34,7 @@ ok(kz.getSites().some((s) => s.key === 'kz_fy4k' && s.kazumi === true), '配了�
 
 console.log('[3] 路由');
 const routes = {};
-fy.registerRoutes({ get: (p, h) => { routes[p] = h; } }, { allow: (req) => !!req.query.token, userKey: (req) => req.query.token || 'ip' });
+fy.registerRoutes({ get: (p, h) => { routes[p] = h; }, post: (p, h) => { routes['POST ' + p] = h; } }, { allow: (req) => !!req.query.token, userKey: (req) => req.query.token || 'ip', adminAuthed: (req) => req.headers && req.headers.admin === 'yes' });
 const h = routes['/api/kz/ep/kz_fy4k/:tok'];
 const call = (tok, query) => new Promise((resolve) => {
     const res = { _s: 200, _h: {}, set(k, val) { this._h[k] = val; return this; }, status(s) { this._s = s; return this; }, json(b) { resolve({ s: this._s, b }); } };
@@ -224,10 +224,10 @@ console.log('[8] 国内会员自动选腾讯4K:今天次数用到七成就不自
     process.env.FY4K_DAILY = '20'; process.env.FY4K_USER_DAILY = '10';
     delete process.env.FY4K_NO_AUTO;
     let r = await autoQ('');
-    eq(r.b, { ok: false }, '没登录 → 不自动选');
+    eq(r.b, { ok: false, relay: false }, '没登录 → 不自动选、也不给中转');
     r = await autoQ('u1');
     ok(r.b.ok === true && r.h['Cache-Control'] === 'no-store', '会员、今天没用过 → 自动选(不缓存)');
-    eq(Object.keys(r.b), ['ok'], '只回 ok,不报次数');
+    eq(Object.keys(r.b), ['ok', 'relay'], '只回 ok / relay,不报次数');
     for (let i = 0; i < 7; i++) await epQ('auto' + i + '.vvv' + i, 'u1');
     eq((await autoQ('u1')).b.ok, false, '本人用到七成(7/10)→ 他不再自动选');
     eq((await autoQ('u2')).b.ok, true, '别人照旧(全站 7/20)');
@@ -241,6 +241,68 @@ console.log('[8] 国内会员自动选腾讯4K:今天次数用到七成就不自
     process.env.FY_LINES = 'rrmj';
     eq(I.autoOk('u3'), false, '腾讯线路没开 → 不自动选');
     delete process.env.FY_LINES;
+}
+
+console.log('[9] 海外会员经国内 SOCKS5 中转看腾讯4K(lib/fy4k/cn-relay)');
+{
+    const R = require('../lib/fy4k/cn-relay.js')._internal;
+    eq(R.parseSocks('socks5h://u%40x:p%3Aw@1.2.3.4:1080'), { host: '1.2.3.4', port: 1080, user: 'u@x', pass: 'p:w' }, 'socks5h 链接:账号密码按 URL 编码解开');
+    eq(R.parseSocks('socks5://example.com:1080'), { host: 'example.com', port: 1080, user: '', pass: '' }, '没账号密码也行');
+    eq(R.parseSocks('http://1.2.3.4:80'), null, '不是 socks5 → 不认');
+    eq(R.parseSocks('socks5://1.2.3.4:70000'), null, '端口不对 → 不认');
+    const pl = R.parseM3u8('#EXTM3U\n#EXT-X-TARGETDURATION:12\n#EXTINF:11.2,\na.ts?index=0&token=x\n#EXTINF:12,\nhttps://apd-vlive.apdcdn.tc.qq.com/b.ts\n#EXT-X-ENDLIST\n', 'https://apd-vlive.apdcdn.tc.qq.com/d/x/index.m3u8?vkey=1');
+    eq(pl.segs, ['https://apd-vlive.apdcdn.tc.qq.com/d/x/a.ts?index=0&token=x', 'https://apd-vlive.apdcdn.tc.qq.com/b.ts'], '分片地址留在服务器(按清单地址补全)');
+    ok(/\ns\/0\.ts\n/.test(pl.text) && /\ns\/1\.ts\n/.test(pl.text) && !/qq\.com/.test(pl.text), '给浏览器的清单只有序号,没有腾讯地址');
+    let threw = 0;
+    for (const bad of ['#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="k"\n#EXTINF:1,\na.ts\n', '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv.m3u8\n', 'hello', '#EXTM3U\n#EXT-X-ENDLIST\n']) { try { R.parseM3u8(bad, 'https://x.qq.com/a.m3u8'); } catch (e) { threw++; } }
+    eq(threw, 4, '加密 / 多码率 / 不是清单 / 空清单 → 都不转');
+    ok(R.hostOk('203.0.113.7') && R.hostOk('s5.example.com') && !R.hostOk('a b') && !R.hostOk('x/../y'), '代理地址只认 IP / 域名');
+    let hostErr = '';
+    try { await R.httpGet(null, 'https://evil.com/x.ts', null, 1000, 10); } catch (e) { hostErr = e.code; }
+    eq(hostErr, 'EURL', '只拉 qq.com 的地址(就算清单里混进别的也不转)');
+
+    const epQ = (tok, token, q) => new Promise((resolve) => {
+        const res = { _s: 200, set() { return this; }, status(x) { this._s = x; return this; }, json(b) { resolve({ s: this._s, b }); } };
+        routes['/api/kz/ep/kz_fy4k/:tok']({ params: { tok }, query: Object.assign({ token }, q || {}) }, res);
+    });
+    const adm = (p, body, who) => new Promise((resolve) => {
+        const res = { _s: 200, set() { return this; }, status(x) { this._s = x; return this; }, json(b) { resolve({ s: this._s, b }); } };
+        const h = routes[p];
+        Promise.resolve(h({ headers: { admin: who || 'yes' }, body: body || {}, query: {} }, res));
+    });
+    globalThis.fetch = async () => { calls++; return { status: 200, text: async () => JSON.stringify({ code: 200, msg: '解析成功', url: 'https://apd-vlive.apdcdn.tc.qq.com/defaultts.tc.qq.com/x.m3u8?vkey=1', type: 'm3u8', quality: '臻彩视听MAX 4K 60帧' }) }; };
+    I.resetQuota();
+    delete process.env.FY_CN_SOCKS;
+    const c0 = calls;
+    let r = await epQ('via0.zzz0', 'u1', { via: 'cn' });
+    ok(r.s === 409 && r.b.noRelay === 1 && calls === c0, '中转没配 → 409,不花解析额度');
+    eq((await adm('/api/admin/fy-relay', null, 'no')).s, 403, '后台接口要站长令牌');
+    r = await adm('/api/admin/fy-relay');
+    ok(r.s === 200 && r.b.source === 'none' && r.b.on === false && r.b.settings.hasPass === false, '没配:状态关着');
+    process.env.FY_CN_SOCKS = 'socks5h://s5:SeCrEtPw@127.0.0.1:1'; process.env.FY_CN_MAX = '3';
+    r = await adm('/api/admin/fy-relay');
+    ok(r.b.source === 'env' && r.b.on === true && r.b.settings.maxUsers === 3 && r.b.settings.hasPass === true, '环境变量 FY_CN_SOCKS / FY_CN_MAX 生效');
+    ok(!JSON.stringify(r.b).includes('SeCrEtPw'), '后台状态里没有密码');
+    r = await adm('POST /api/admin/fy-relay/settings', { port: '99999' });
+    ok(r.s === 400, '端口不对 → 400');
+    r = await adm('POST /api/admin/fy-relay/settings', { enabled: true, host: '127.0.0.1', port: '1', user: 's5', pass: '', maxUsers: 2 });
+    ok(r.s === 200 && r.b.source === 'db' && r.b.settings.hasPass === true && r.b.settings.maxUsers === 2, '后台保存:密码留空 = 不改');
+    r = await adm('POST /api/admin/fy-relay/settings', { host: 'socks5://a:NewPw@10.0.0.2:1081' });
+    ok(r.s === 200 && r.b.settings.host === '10.0.0.2' && r.b.settings.port === 1081 && r.b.settings.user === 'a' && !JSON.stringify(r.b).includes('NewPw'), '地址栏贴整条 socks5:// 链接也认,密码不回显');
+    r = await adm('POST /api/admin/fy-relay/settings', { host: '127.0.0.1', port: '1' });
+    r = await adm('POST /api/admin/fy-relay/test');
+    ok(r.s === 200 && r.b.lastTest && r.b.lastTest.ok === false && !/NewPw/.test(r.b.lastTest.msg), '测试连不上 → 说连不上(不带密码)');
+    const c1 = calls;
+    r = await epQ('via1.zzz1', 'u1', { via: 'cn' });
+    ok(r.s === 502 && r.b.relayFail === 1 && calls === c1 + 1, '代理连不上 → 502 换线(解析照常一次)');
+    r = await adm('/api/admin/fy-relay');
+    ok(r.b.stats.errs >= 1 && r.b.lastErr && !/NewPw/.test(r.b.lastErr.msg), '记一次出错(不带密码)');
+    r = await epQ('via1.zzz1', 'u1');
+    ok(r.s === 200 && /^https:\/\//.test(r.b.url) && !r.b.relay, '不带 via=cn(人在国内)→ 照旧给腾讯直连地址');
+    r = await adm('POST /api/admin/fy-relay/settings', { enabled: false });
+    r = await epQ('via2.zzz2', 'u1', { via: 'cn' });
+    ok(r.s === 409, '后台关掉 → 409');
+    delete process.env.FY_CN_SOCKS; delete process.env.FY_CN_MAX;
 }
 
 console.log(fail ? `\nFAILED: ${pass} passed, ${fail} failed` : `\nALL PASSED: ${pass} passed, 0 failed`);

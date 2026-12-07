@@ -1273,7 +1273,8 @@ app.use('/api/tmdb-image', tmdbImageLimiter);
 //    /api/kz/ep/:site/:tok 注册。只给会员解析(按次扣福盈额度),每人每天 / 全站每天都有上限;腾讯 / 人人地址原样给浏览器直连,
 //    B站 / 芒果经 cloudflare-fy-relay.js 中转(FY_RELAY_URL + FY_RELAY_SECRET)
 if (kazumi) {
-    try { require('./lib/fy4k').registerRoutes(app, { allow: (req) => memberOrOpen(reqToken(req)), userKey: (req) => reqToken(req) || ('ip:' + ipKey(req)) }); }
+    // db / adminAuthed 定义在下面(这里还在 TDZ),一律用闭包,请求进来时才取;海外会员看腾讯4K 的国内中转设置存 cache.db
+    try { require('./lib/fy4k').registerRoutes(app, { allow: (req) => memberOrOpen(reqToken(req)), userKey: (req) => reqToken(req) || ('ip:' + ipKey(req)), db: () => REQ_DB_OK() ? cacheManager.db : null, adminAuthed: (req) => adminAuthed(req) }); }
     catch (e) { console.warn('[福盈4K] 路由注册失败:', e.message); }
 }
 if (kazumi) { try { kazumi.registerRoutes(app); } catch (e) { console.warn('[Kazumi] 路由注册失败:', e.message); } }

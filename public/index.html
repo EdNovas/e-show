@@ -19672,6 +19672,7 @@ try {
                     searchTimer: null,  // 防抖搜索定时器
                     isTestingSources: false,  // 正在测速状态
                     fy4kOk: null,  // 📺 腾讯4K 线路:本机在国内且能解 HEVC(null = 还没探;只有 true 才归「无广告」,否则归「可能无法播放」)
+                    fy4kRelay: null,  // 📺 海外会员看腾讯4K 的国内中转现在能不能用(服务器 /api/kz/fy/auto 的 relay;开着且有空位)
                     refreshingEpisodes: false,  // 刷新集数中
                     refreshingSources: false,  // 刷新线路中
                     srcFilling: false,         // 🧩 正在按片名补齐线路(_srcFill):这时别报「所有采集站均不可用」
@@ -29266,7 +29267,8 @@ try {
                 //   从没在用户端测过的(历史快照里补进来的、详情兜底路径的)不知道能不能播,留在原分组
                 _srcUnreach(s) {
                     // 腾讯4K:在国内 + 本机能解 HEVC 才算能播;海外 / 还没探完 → 归「可能无法播放」(照样显示,用户可以试)
-                    if (s && this._isFy4k(s)) return this.fy4kOk !== true;
+                    //   海外但能解 HEVC、服务器的国内中转开着且有空位(fy4kRelay)→ 也算能播
+                    if (s && this._isFy4k(s)) return this.fy4kOk !== true && !(this.fy4kRelay === true && this._fyNeedRelay());
                     return !!(s && s._srvOnly) && this._srcReachClass(s) === 2;
                 },
                 // Cloudflare Worker 能不能从公网拉到本站(去广告要 worker 去取 /api/kz/m3u8):localhost / 内网 / .local 拉不到
@@ -30114,8 +30116,12 @@ try {
                         try { if (dp) { dp.pause(); if (dp.plugins && dp.plugins.hls) dp.plugins.hls.stopLoad(); dp.notice('正在解析视频地址…', 3000); } } catch (e) { }
                         // 45s > 服务器最坏解析耗时(多线路回退预算 25s + 在途请求),免得服务器刚解出来客户端已放弃
                         const kzFy = /\/api\/kz\/ep\/kz_fy/.test(url);   // 📺 福盈 4K 线路:只给会员解析,要带登录令牌;fyv=2 = 这个页面认得 DASH(B站4K)
-                        fetchT(url + (kzFy ? '?fyv=2' + (window.dgTokQ ? window.dgTokQ('&') : '') : ''), null, 45000)
-                            .then(r => r.json().catch(() => null).then(j => (r.ok && j && j.url) ? j : Promise.reject(Object.assign(new Error((j && j.error) || ('HTTP ' + r.status)), { status: r.status, needLogin: !!(j && j.needLogin) }))))
+                        // 腾讯4K:先等探完本机在不在国内(记 30 分钟,通常早探完了);海外 → ?via=cn 经服务器的国内中转
+                        const kzQq = /\/api\/kz\/ep\/kz_fy4k\//.test(url);
+                        let kzVia = false;
+                        (kzQq ? this._fy4kCheck().catch(() => false) : Promise.resolve())
+                            .then(() => { kzVia = kzQq && this._fyNeedRelay(); return fetchT(url + (kzFy ? '?fyv=2' + (kzVia ? '&via=cn' : '') + (window.dgTokQ ? window.dgTokQ('&') : '') : ''), null, 45000); })
+                            .then(r => r.json().catch(() => null).then(j => (r.ok && j && j.url) ? j : Promise.reject(Object.assign(new Error((j && j.error) || ('HTTP ' + r.status)), { status: r.status, needLogin: !!(j && j.needLogin), relay: !!(j && (j.busy || j.noRelay || j.relayFail)) }))))
                             .then(j => ((j.hls17 || j.fy4k) ? window.dgLoadHls17().then(() => j) : j.type === 'dash' ? window.dgLoadDash().then(() => j) : j))   // HEVC 要 hls.js 1.7(全站那份 1.1.5 只出声音);B站4K 要 dash.js
                             .then(j => {
                                 if (this._kzPlayTok !== kzTok || kzSeq !== _navSeq) return;   // 解析期间已换集/换源/换剧
@@ -30131,7 +30137,8 @@ try {
                                 this.playbackErrorCount = 0;
                                 this._proxyRetrying = false;
                                 if (kzFy && e && (e.status === 429 || e.status === 403 || e.needLogin)) this._fyAutoR = { at: Date.now(), ok: false };   // 次数用完 / 不是会员:不再自动选腾讯4K
-                                const fyMsg = kzFy && e ? (e.needLogin ? (((this.currentSource && this.currentSource.site_name) || '4K 线路') + ' 要登录会员才能看，正在换源') : e.status === 429 ? (e.message + '，正在换源') : '') : '';
+                                if (kzVia && e && e.relay) { this.fy4kRelay = false; if (this._fyAutoR) this._fyAutoR.relay = false; }   // 中转满了 / 没开 / 拉不到:这一阵子归「可能无法播放」
+                                const fyMsg = kzFy && e ? (e.needLogin ? (((this.currentSource && this.currentSource.site_name) || '4K 线路') + ' 要登录会员才能看，正在换源') : e.status === 429 ? (e.message + '，正在换源') : (kzVia && e.relay) ? e.message : '') : '';
                                 try { if (dp) dp.notice(fyMsg || '该线路本集解析失败，正在换源', 2500); } catch (e2) { }
                                 // force:播放器里还挂着上一个源/上一集的画面(暂停、可播),宽限期的"其实能播"检测会误判而取消换源
                                 this.handlePlaybackError({ force: true });
@@ -30505,7 +30512,8 @@ try {
                                 const tokAt = this._playToken, seqAt = _navSeq;
                                 console.warn('[Kazumi] hls 播放出错 → 强制重新解析一次');
                                 this._proxyRetrying = true;   // 重解析期间吞掉本源后续的成对错误
-                                fetchT(kz.epUrl + '?fresh=1' + ((kz.fy || kz.fy4k) ? '&fyv=2' + (window.dgTokQ ? window.dgTokQ('&') : '') : ''), null, 45000)
+                                // 经国内中转的腾讯4K:地址过期服务器自己会重解析 → 这里只重开一个中转会话(不带 fresh,不多扣解析额度)
+                                fetchT(kz.epUrl + (kz.relay ? '?via=cn' : '?fresh=1') + ((kz.fy || kz.fy4k) ? '&fyv=2' + (window.dgTokQ ? window.dgTokQ('&') : '') : ''), null, 45000)
                                     .then(r => r.json().catch(() => null).then(j => (r.ok && j && j.url) ? j : Promise.reject(new Error('resolve failed'))))
                                     .then(j => {
                                         this._proxyRetrying = false;
@@ -34105,12 +34113,15 @@ try {
                 },
                 // 探地区:向腾讯 CDN 要一个不存在的分片 —— 国内回 403 且带 CORS 头(拿得到状态码),海外回 418(不带 CORS 头,fetch 直接报错)。
                 //   不花解析额度、不碰媒体;记 30 分钟(开关 VPN 会变)
+                // 海外(腾讯 CDN 回 418)但能解 HEVC → 腾讯4K 要经服务器的国内中转(?via=cn,lib/fy4k/cn-relay;同时人数有上限,满了回 503 换线)
+                _fyNeedRelay() { return this.fy4kOk === false && this._fy4kHevc === true; },
                 _fy4kCheck() {
                     const now = Date.now();
                     if (this._fy4kP && now - (this._fy4kAt || 0) < 30 * 60e3) return this._fy4kP;
                     this._fy4kAt = now;
                     this._fy4kP = (async () => {
                         const hevc = this._srcHevcOk();
+                        this._fy4kHevc = !!hevc;
                         let ok = false;
                         if (hevc) {
                             try {
@@ -34119,7 +34130,7 @@ try {
                             } catch (e) { ok = false; }
                         }
                         this.fy4kOk = ok;
-                        console.log('[腾讯4K] ' + (ok ? '本机在国内、能解 HEVC → 归「无广告」' : hevc ? '本机不在国内(腾讯 CDN 拒绝)→ 归「可能无法播放」' : '本机解不了 HEVC → 归「可能无法播放」'));
+                        console.log('[腾讯4K] ' + (ok ? '本机在国内、能解 HEVC → 归「无广告」' : hevc ? '本机不在国内(腾讯 CDN 拒绝)→ 经服务器的国内中转看(开着且有空位才归「无广告」)' : '本机解不了 HEVC → 归「可能无法播放」'));
                         return ok;
                     })();
                     return this._fy4kP;
@@ -34134,8 +34145,8 @@ try {
                     if (this.dgAnon || (this.trial && this.trial.on)) { this._fyAutoR = { at: now, ok: false }; return; }
                     const r = this._fyAutoR = { at: now, ok: null, p: true };
                     fetchT('/api/kz/fy/auto' + (window.dgTokQ ? window.dgTokQ('?') : ''), { cache: 'no-store' }, 6000)
-                        .then(x => x.json()).then(j => { r.ok = !!(j && j.ok); }, () => { r.ok = false; })
-                        .then(() => { r.p = false; r.at = Date.now(); });
+                        .then(x => x.json()).then(j => { r.ok = !!(j && j.ok); r.relay = !!(j && j.relay); }, () => { r.ok = false; r.relay = false; })
+                        .then(() => { r.p = false; r.at = Date.now(); this.fy4kRelay = !!r.relay; });
                 },
                 // null = 不自动选;'wait' = 还在探;否则就是腾讯4K 那条线路
                 _fyAutoPick(sources, epName) {

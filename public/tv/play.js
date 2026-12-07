@@ -1183,22 +1183,34 @@
         status(S, '正在解析视频地址');
         var u = resolveUrl(ep.url, location.href);
         var fy = /\/api\/kz\/ep\/kz_fy/.test(ep.url);   // 📺 福盈 4K:只给会员解析(带令牌);fyv=2 = 认得 DASH
-        if (o.fresh) u += (u.indexOf('?') >= 0 ? '&' : '?') + 'fresh=1';
-        if (fy) { var a0 = api(); u += (u.indexOf('?') >= 0 ? '&' : '?') + 'fyv=2' + (has(a0, 'tq') ? a0.tq('&') : ''); }
+        var qq = /\/api\/kz\/ep\/kz_fy4k\//.test(ep.url), via = false;
         function fail(e) {
             if (tok !== S.tok || S.dead) return;
+            var d = (e && e.data) || {};
             if (fy && e && (e.status === 403 || e.status === 429)) { try { var a1 = api(); if (has(a1, 'fyAutoOff')) a1.fyAutoOff(); } catch (x) { } }   // 不再自动选腾讯4K
+            if (via && (d.busy || d.noRelay || d.relayFail)) { try { var a2 = api(); if (has(a2, 'fyRelayOff')) a2.fyRelayOff(); } catch (x) { } }   // 中转满了 / 没开:这一阵子归「可能无法播放」
             if (fy && e && e.status === 403) status(S, '4K 线路要登录会员才能看，正在换线路');
-            else if (fy && e && e.status === 429) status(S, ((e.data && e.data.error) || '4K 线路今天的次数用完了') + '，正在换线路');
+            else if (fy && e && e.status === 429) status(S, (d.error || '4K 线路今天的次数用完了') + '，正在换线路');
+            else if (via && d.error && (d.busy || d.noRelay || d.relayFail)) status(S, d.error);
             lineFailed(S, o.seekTo || 0, 'kz');
         }
-        TV.http(u, { timeout: 45000 }).then(function (j) {
+        // 腾讯4K:海外 + 能放 HEVC → ?via=cn 经服务器的国内中转(先等探完地区,通常早探完了);中转重开不带 fresh(服务器自己会重解析过期地址)
+        var a0 = api();
+        var pre = (qq && has(a0, 'fyCnCheck')) ? a0.fyCnCheck() : Promise.resolve();
+        pre.then(null, function () { }).then(function () {
+            if (tok !== S.tok || S.dead) return;
+            via = qq && has(a0, 'fyNeedRelay') && a0.fyNeedRelay();
+            if (o.fresh && !via) u += (u.indexOf('?') >= 0 ? '&' : '?') + 'fresh=1';
+            if (fy) u += (u.indexOf('?') >= 0 ? '&' : '?') + 'fyv=2' + (via ? '&via=cn' : '') + (has(a0, 'tq') ? a0.tq('&') : '');
+            req();
+        });
+        function req() { TV.http(u, { timeout: 45000 }).then(function (j) {
             if (tok !== S.tok || S.dead) return;
             if (!(j && typeof j.url === 'string' && (j.type === 'hls' || j.type === 'mp4' || (j.type === 'dash' && fy)))) { fail(); return; }
             var raw = resolveUrl(j.url, location.href);
             var go = function () { if (tok === S.tok && !S.dead) playAttempt(S, { raw: raw, kz: { type: j.type, epUrl: ep.url, retried: !!o.kzRetried, fy: fy, hls17: !!(j.hls17 || j.fy4k) }, seekTo: o.seekTo }); };
             if (j.type === 'dash') loadDash().then(go, fail); else go();
-        }, fail);
+        }, fail); }
     }
 
     // 起播一个地址(一次 = 一个令牌 + 一个 hls 实例)。o = { raw, kz, route, proxy, retried, fragRetried, seekTo, switched }

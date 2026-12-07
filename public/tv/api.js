@@ -1055,11 +1055,16 @@
         if (fyAuto && (fyAuto.p || now() - fyAuto.at < 5 * 60 * 1000)) return fyAuto.p || Promise.resolve(fyAuto.ok);
         if (isGuest()) { fyAuto = { at: now(), ok: false }; return Promise.resolve(false); }
         var r = fyAuto = { at: now(), ok: null, p: null };
-        r.p = TV.http('/api/kz/fy/auto' + tq('?'), { noAuth: true, timeout: 6000 }).then(function (j) { return !!(j && j.ok); }, function () { return false; })
+        r.p = TV.http('/api/kz/fy/auto' + tq('?'), { noAuth: true, timeout: 6000 }).then(function (j) { r.relay = !!(j && j.relay); return !!(j && j.ok); }, function () { r.relay = false; return false; })
             .then(function (ok) { r.ok = ok; r.p = null; r.at = now(); return ok; });
         return r.p;
     }
     api.fyAutoOff = function () { fyAuto = { at: now(), ok: false }; };
+    // 🛰️ 海外(腾讯 CDN 回 418)但能放 HEVC → 腾讯4K 经服务器的国内中转看(?via=cn);中转开着且有空位(/api/kz/fy/auto 的 relay)才归「无广告」
+    function fyNeedRelay() { return fyCn === false && fy4kDevOk(); }
+    function fyRelayOk() { return fyNeedRelay() && !!fyAuto && fyAuto.relay === true; }
+    api.fyNeedRelay = fyNeedRelay;
+    api.fyRelayOff = function () { if (fyAuto) fyAuto.relay = false; };
     function fyAutoIdx(lines) {
         if (isGuest() || fyCn !== true || !fyAuto || fyAuto.ok !== true) return -1;
         for (var i = 0; i < lines.length; i++) {
@@ -1241,7 +1246,7 @@
     P.autoPickIn = autoPickIn;
     function unreach(l, env) {
         // 腾讯4K:在国内 + 本机能放 HEVC 才算能播;海外 / 还没探完 → 归「可能无法播放」(照样显示,用户可以试)
-        if (l && (l.key || l.site_key) === 'kz_fy4k') return fyCn !== true;
+        if (l && (l.key || l.site_key) === 'kz_fy4k') return fyCn !== true && !fyRelayOk();
         return !!(l && l.srvOnly) && reachClass(l, env) === 2;
     }
     function groupOf(l, env) { var p = profileOf(l, env); return (unreach(l, env) || p.tier === 'unknown') ? 'unreach' : SRC_TIER_GROUP[p.tier]; }
@@ -2068,7 +2073,7 @@
             }
         } catch (e) { }
         if (isFyKey(l.key)) {   // 福盈 4K:解析按次扣额度,测速不打;腾讯4K 看本机在不在国内
-            return (l.key === 'kz_fy4k' ? Promise.all([fyCnCheck(), fyCn === false ? false : fyAutoCheck()]).then(function () { return true; }) : Promise.resolve(fyShown({ site_key: l.key }))).then(function (ok) {
+            return (l.key === 'kz_fy4k' ? Promise.all([fyCnCheck(), fy4kDevOk() ? fyAutoCheck() : false]).then(function () { return true; }) : Promise.resolve(fyShown({ site_key: l.key }))).then(function (ok) {
                 var fl = fyLatGet(l.key);   // 上次播的时候量到的响应时间(见 noteFyPlay);没播过还是 800
                 l.latency = ok ? (l.kzMismatch ? 8999 : (fl ? Math.min(5000, Math.max(50, fl)) : 800)) : 9999;
                 if (l.key === 'kz_fy4k') applyMeta(l);   // 探完地区再分一次组(国内 → 无广告,海外 → 可能无法播放)

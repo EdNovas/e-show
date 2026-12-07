@@ -299,7 +299,8 @@
         .since { font-size: 12.5px; color: var(--muted); }
         .app-form { margin-top: 14px; max-width: 720px; }
         .app-form > label { display: block; margin: 10px 0; font-size: 13px; color: var(--muted); }
-        .app-form > label > input[type=text] { display: block; margin-top: 5px; color: var(--text); }
+        .app-form > label > input[type=text], .app-form > label > input[type=password], .app-form > label > input[type=number] { display: block; margin-top: 5px; color: var(--text); }
+        .app-form > label > input[type=number] { background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 9px; padding: 7px 11px; min-height: 36px; outline: none; width: 100%; max-width: 160px; }
         .app-form .app-sw { color: var(--text); font-size: 14px; }
         .app-form .app-tip { font-size: 12.5px; margin: -4px 0 8px; }
         /* 🌐 开放 / SEO */
@@ -1656,6 +1657,42 @@
                         </template>
                     </section>
 
+                    <!-- ======================= 🛰️ 4K 中转 ======================= -->
+                    <section v-show="tab === 'fyrelay'" class="sec" aria-label="4K 中转">
+                        <p class="since">腾讯4K 的视频只给国内 IP 看(香港也不行)。海外会员要看，得由服务器经一台国内机器的 SOCKS5 代理去拉，再转给他们。跨境带宽有限(实测 20~45 Mbps，一个人看 4K 要 7~15 Mbps)，所以要限制同时几个人，满了新来的会自动换别的线路。人在国内的会员直接看，不经过这里。</p>
+                        <load-state :st="fr" :has="!!fr.data" label="加载 4K 中转设置" @retry="loadFyRelay"></load-state>
+                        <template v-if="fr.data">
+                            <div v-if="!fr.data.fyOn" class="note-banner warn">福盈腾讯4K 线路没开(没配 <code>FY4K_PARSE_KEY</code> / <code>FY4K_CJ_KEY</code>，或 <code>FY_LINES</code> 里没写 qq)，中转开了也用不上。</div>
+                            <div v-if="!fr.data.dbOk" class="note-banner warn">服务器没有 sqlite 缓存库(<code>CACHE_TYPE=sqlite</code>)，这里改的设置只在内存里，重启就没了。</div>
+                            <div class="kpis">
+                                <div class="kpi" :class="{ warn: !fr.data.on }"><div class="k-l">状态</div><div class="k-v">{{ fr.data.on ? '开着' : '关着' }}</div><div class="k-s wrapany">{{ frSrcLabel }}</div></div>
+                                <div class="kpi"><div class="k-l">正在看</div><div class="k-v">{{ fr.data.users }} / {{ fr.data.settings.maxUsers }}</div><div class="k-s">同时最多 {{ fr.data.settings.maxUsers }} 人</div></div>
+                                <div class="kpi"><div class="k-l">今天转了</div><div class="k-v sm">{{ frMB(fr.data.stats.bytes) }}</div><div class="k-s">{{ fmtNum(fr.data.stats.segs) }} 个分片 · 开了 {{ fmtNum(fr.data.stats.opened) }} 次</div></div>
+                                <div class="kpi" :class="{ warn: fr.data.stats.busy > 0 }"><div class="k-l">人满被换线</div><div class="k-v">{{ fmtNum(fr.data.stats.busy) }}</div><div class="k-s">今天</div></div>
+                                <div class="kpi"><div class="k-l">国内拉过来的速度</div><div class="k-v sm">{{ fr.data.mbps != null ? fr.data.mbps + ' Mbps' : '—' }}</div><div class="k-s">最近几个分片的平均</div></div>
+                                <div class="kpi" :class="{ warn: fr.data.stats.errs > 0 }"><div class="k-l">出错</div><div class="k-v">{{ fmtNum(fr.data.stats.errs) }}</div><div class="k-s wrapany">{{ fr.data.lastErr ? fmtRel(fr.data.lastErr.at) + ' · ' + fr.data.lastErr.msg : '今天没有' }}</div></div>
+                            </div>
+                            <div v-if="fr.data.sessions.length" class="muted" style="margin-top:10px;font-size:13px">
+                                <div v-for="x in fr.data.sessions" :key="x.n">观众 {{ x.n }}:看了 {{ frMin(x.since) }} · 第 {{ x.at + 1 }} / {{ x.of }} 段 · 转了 {{ frMB(x.bytes) }} · {{ fmtRel(x.last) }}还在拉</div>
+                            </div>
+                            <div class="app-form">
+                                <label class="app-sw"><input type="checkbox" v-model="fr.draft.enabled"> 开启：海外会员可以经国内代理看腾讯4K</label>
+                                <label>代理地址(IP 或域名；也可以直接贴整条 socks5://账号:密码@地址:端口)<input type="text" v-model.trim="fr.draft.host" placeholder="例如 1.2.3.4" spellcheck="false" autocomplete="off"></label>
+                                <label>端口<input type="text" inputmode="numeric" v-model.trim="fr.draft.port" placeholder="例如 1080" maxlength="5" autocomplete="off"></label>
+                                <label>账号<input type="text" v-model.trim="fr.draft.user" placeholder="没有账号就留空" spellcheck="false" autocomplete="off"></label>
+                                <label>密码<input type="password" v-model="fr.draft.pass" :placeholder="fr.data.settings.hasPass ? '已设置；不改就留空' : '没有密码就留空'" autocomplete="new-password"></label>
+                                <label>同时最多几个人看<input type="number" min="1" :max="fr.data.maxUsersCap" step="1" v-model.number="fr.draft.maxUsers"></label>
+                                <div class="muted app-tip">一个人看 4K 大约要 7~15 Mbps(峰值 20 多)。按代理出境的实际速度除以 10 左右来定，参考上面「国内拉过来的速度」。</div>
+                                <div class="toolbar">
+                                    <button type="button" class="btn" :disabled="fr.busy || !frDirty" @click="frSave">{{ fr.busy ? '保存中…' : '保存' }}</button>
+                                    <button type="button" class="btn btn-sm" :disabled="fr.busy || fr.testing" @click="frTest" title="经代理向腾讯要一个不存在的分片:国内出口回 403 = 能用,回 418 = 不是国内 IP">{{ fr.testing ? '测试中…' : '测试代理' }}</button>
+                                </div>
+                                <div v-if="fr.data.lastTest" class="note-banner" :class="fr.data.lastTest.ok ? 'info' : 'warn'" style="margin-top:10px">{{ fr.data.lastTest.msg }}<span class="muted"> · {{ fmtRel(fr.data.lastTest.at) }}</span></div>
+                            </div>
+                            <div class="note-banner info" style="margin-top:14px">代理机器那头最好只放行本服务器的 IP、只允许连 <code>.qq.com</code>(dante 的 socks pass 规则)，账号密码也别跟别的服务共用。</div>
+                        </template>
+                    </section>
+
                     <section v-show="tab === 'ucomm'" class="sec" aria-label="评论">
                         <p class="since">播放页的评论和观众自己发的弹幕。被 3 个不同的人举报会自动收起(只有作者自己还看得见)，等你决定恢复还是删除；封禁作者后他发过的全部不再显示，解封就回来。</p>
                         <div class="subtabs" role="group" aria-label="评论还是弹幕">
@@ -2049,7 +2086,7 @@
             const CH_LABEL = Object.fromEntries(CHANNELS);
             const SOURCE_PRESET = ['微信', '企业微信', 'QQ', 'QQ浏览器', '微博', '钉钉', '飞书', '抖音/TikTok', '小红书', '百度App', 'Telegram', 'Facebook', 'Instagram', 'LINE', 'X', 'Google', '百度', 'Bing', '直接打开'];
             const K = Object.freeze({
-                TABS: [{ id: 'overview', label: '概览', icon: '📊' }, { id: 'users', label: '用户', icon: '👥' }, { id: 'requests', label: '求片', icon: '📮' }, { id: 'shares', label: '分享', icon: '🔗' }, { id: 'library', label: '片库', icon: '🗂️' }, { id: 'growth', label: '开放 / SEO', icon: '🌐' }, { id: 'visitors', label: '访客', icon: '👣' }, { id: 'ucomm', label: '评论', icon: '💬' }, { id: 'ai', label: 'AI 模型', icon: '🤖' }, { id: 'app', label: 'App', icon: '📱' }],
+                TABS: [{ id: 'overview', label: '概览', icon: '📊' }, { id: 'users', label: '用户', icon: '👥' }, { id: 'requests', label: '求片', icon: '📮' }, { id: 'shares', label: '分享', icon: '🔗' }, { id: 'library', label: '片库', icon: '🗂️' }, { id: 'growth', label: '开放 / SEO', icon: '🌐' }, { id: 'visitors', label: '访客', icon: '👣' }, { id: 'ucomm', label: '评论', icon: '💬' }, { id: 'ai', label: 'AI 模型', icon: '🤖' }, { id: 'fyrelay', label: '4K 中转', icon: '🛰️' }, { id: 'app', label: 'App', icon: '📱' }],
                 AI_ROLES: [
                     { id: 'text', label: '文字找片', hint: '最多 4 个 · 用户描述剧情/台词找片', max: 4 },
                     { id: 'image', label: '截图找片', hint: '最多 3 个 · 只能选能看图的', max: 3 },
@@ -2635,6 +2672,7 @@
                         ti: Object.assign(st0(), { busy: {}, showAll: false, trySite: '', tryQ: '', tryRes: null, tryBusy: false }),
                         ai: Object.assign(st0(), aiState0()),
                         ap: Object.assign(st0(), { draft: { enabled: true, link: '', version: '' }, busy: false }),
+                        fr: Object.assign(st0(), { draft: { enabled: false, host: '', port: '', user: '', pass: '', maxUsers: 2 }, base: null, busy: false, testing: false }),
                         gr: Object.assign(st0(), { busy: false, draft: { google: '', bing: '', baidu: '' }, base: { google: '', bing: '', baidu: '' }, err: {} }),
                         gb: Object.assign(st0(), { busy: false, input: '', reason: '', err: '', unsupported: '' }),
                         grHover: -1,
@@ -2746,6 +2784,18 @@
                             { k: 'g-play', label: '今日没登录播放', value: fmtNum(t.anonPlays), sub: open ? '一集真看满 30 秒算 1 次' : '开放访问关着，不会有', go },
                             { k: 'g-login', label: '今日登录', value: fmtNum(t.logins), sub: '机场 ' + fmtNum(t.loginsV2b) + ' · 密码 ' + fmtNum(t.loginsPwd) + ' · 扫码 ' + fmtNum(t.loginsQr), go }
                         ];
+                    },
+                    frDirty() {
+                        const s = this.fr.base, x = this.fr.draft;   // 和草稿出发时的那份设置比(不是最新拉到的,免得刷新把正在填的当成没改)
+                        if (!s) return false;
+                        return x.enabled !== !!s.enabled || x.host !== (s.host || '') || String(x.port) !== String(s.port || '') || x.user !== (s.user || '') || x.pass !== '' || Number(x.maxUsers) !== s.maxUsers;
+                    },
+                    frSrcLabel() {
+                        const d = this.fr.data;
+                        if (!d) return '';
+                        if (d.source === 'env') return '用的是环境变量 FY_CN_SOCKS(在这里保存后以这里为准)';
+                        if (d.source === 'none') return '还没设置代理';
+                        return d.settings.host ? d.settings.host + ':' + d.settings.port : '没填地址';
                     },
                     appIsManifest() { return /\.json(\?|#|$)/i.test(this.ap.draft.link || ''); },
                     appDirty() {
@@ -3177,12 +3227,13 @@
                         else if (id === 'library' && !this.ti.loading) this.loadTitleIndex();
                         else if (id === 'ai' && !this.ai.loading) this.loadAi();
                         else if (id === 'app' && !this.ap.loading) this.loadApp();
+                        else if (id === 'fyrelay' && !this.fr.loading) this.loadFyRelay();
                         else if (id === 'visitors' && !this.vi.loading) this.loadVisitors();   // 访客一直在来:每次打开都重拉
                         else if (id === 'ucomm' && !this.uc.data && !this.uc.loading) { this.loadUcomm(); this.loadUcWords(); }
                     },
                     refresh() {
                         if (this.tab === 'overview') { this.loadOverview(); this.loadGrowth(); }
-                        else { this.ov.stale = true; ({ users: this.loadUsers, requests: this.loadRequests, shares: this.loadShares, library: this.loadTitleIndex, ucomm: this.loadUcomm, ai: this.loadAi, app: this.loadApp, growth: this.loadGrowth, visitors: this.loadVisitors })[this.tab].call(this); }
+                        else { this.ov.stale = true; ({ users: this.loadUsers, requests: this.loadRequests, shares: this.loadShares, library: this.loadTitleIndex, ucomm: this.loadUcomm, ai: this.loadAi, fyrelay: this.loadFyRelay, app: this.loadApp, growth: this.loadGrowth, visitors: this.loadVisitors })[this.tab].call(this); }
                     },
                     goKpi(go) {
                         if (go.tab === 'users') {
@@ -3394,6 +3445,43 @@
                         } catch (e) { if (e.code !== 'auth') this.toast('保存失败:' + e.message, 'err'); }
                         finally { a.busy = false; }
                     },
+                    // ---------- 🛰️ 4K 中转(海外会员看腾讯4K 经国内 SOCKS5;密码只进不出:服务器只回「已设置」) ----------
+                    loadFyRelay() {
+                        return runLoad('fr', this.fr, signal => api('/api/admin/fy-relay', { signal })).then(d => { if (d) this.frApply(d, true); });
+                    },
+                    // soft:刷新数据时草稿有改动就不覆盖(正在填的不丢)
+                    frApply(d, soft) {
+                        this.fr.data = d;
+                        if (soft && this.frDirty) return;
+                        const s = d.settings;
+                        this.fr.base = Object.assign({}, s);
+                        this.fr.draft = { enabled: !!s.enabled, host: s.host || '', port: s.port ? String(s.port) : '', user: s.user || '', pass: '', maxUsers: s.maxUsers || 2 };
+                    },
+                    async frSave() {
+                        const f = this.fr, x = f.draft;
+                        f.busy = true;
+                        try {
+                            const body = { enabled: x.enabled, host: x.host, port: x.port, user: x.user, maxUsers: x.maxUsers };
+                            if (x.pass) body.pass = x.pass;
+                            const d = await api('/api/admin/fy-relay/settings', { method: 'POST', body });
+                            this.frApply(d);
+                            this.toast(d.on ? '已保存:海外会员可以经国内代理看腾讯4K' : '已保存:中转关着', 'ok');
+                        } catch (e) { if (e.code !== 'auth') this.toast('保存失败:' + e.message, 'err'); }
+                        finally { f.busy = false; }
+                    },
+                    async frTest() {
+                        const f = this.fr;
+                        if (this.frDirty) { this.toast('先保存，再测试(测的是保存后的设置)', 'err'); return; }
+                        f.testing = true;
+                        try {
+                            const d = await api('/api/admin/fy-relay/test', { method: 'POST', body: {} });
+                            this.frApply(d, true);
+                            this.toast(d.lastTest && d.lastTest.ok ? '代理能用' : '代理测试没通过', d.lastTest && d.lastTest.ok ? 'ok' : 'err');
+                        } catch (e) { if (e.code !== 'auth') this.toast('测试失败:' + e.message, 'err'); }
+                        finally { f.testing = false; }
+                    },
+                    frMB(b) { b = Number(b) || 0; return b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : (b / 1e6).toFixed(0) + ' MB'; },
+                    frMin(t) { return Math.max(1, Math.round((this.now - t) / 60000)) + ' 分钟'; },
                     // ---------- 🌐 开放 / SEO ----------
                     loadGrowth() {
                         if (this.tab === 'growth' && !this.gb.loading && !this.gb.busy) this.loadSeoBlock();   // 下架列表只在这一页要(概览上的今日卡不用)
@@ -4931,6 +5019,16 @@
                     return ok({ enabled: VI_SET.enabled, days: VI_SET.days });
                 }
 
+                // 🛰️ 4K 中转示例(形状 = GET /api/admin/fy-relay)
+                const FR = { enabled: true, host: '203.0.113.10', port: 1080, user: 'relay', hasPass: true, maxUsers: 2, lastTest: null };
+                function frOut() {
+                    const now = Date.now();
+                    return { fyOn: true, source: 'db', dbOk: true, on: FR.enabled && !!FR.host, maxUsersCap: 20, users: 1,
+                        settings: { enabled: FR.enabled, host: FR.host, port: FR.port, user: FR.user, hasPass: FR.hasPass, maxUsers: FR.maxUsers },
+                        sessions: [{ n: 1, since: now - 23 * 60000, last: now - 4000, segs: 118, bytes: 1.9e9, of: 234, at: 121 }],
+                        stats: { day: '', bytes: 4.2e9, segs: 260, opened: 5, busy: 1, errs: 0 }, lastErr: null, lastTest: FR.lastTest, mbps: 24.3 };
+                }
+
                 async function handle(path, method, body, signal) {
                     await sleep(SLOW ? 20000 : 120 + Math.random() * 380, signal);
                     const url = new URL(path, location.origin), p = url.searchParams, route = url.pathname;
@@ -4950,6 +5048,7 @@
                         if (route === '/api/admin/visitor') return viDetail(p.get('sid'));
                         if (route === '/api/admin/seo/block') return QS.get('noseo') === '1' ? { status: 503, data: { error: 'SEO 模块没加载' } } : ok(clone(GB_LIST));
                         if (route === '/api/admin/ai') return ok(aiOut());
+                        if (route === '/api/admin/fy-relay') return ok(frOut());
                         if (route === '/api/admin/ucomm') return ok(ucList(p));
                         if (route === '/api/admin/ucomm/words') return ok({ available: true, words: ucWords, defaults: ['加微信', '加我微信', '加v', '薇信', '博彩', '菠菜', '棋牌', '裸聊', '约炮'] });
                         if (route === '/api/admin/title-index/sample') {
@@ -4964,6 +5063,8 @@
                         if (route === '/api/admin/seo/block') return gbSet(body);
                         if (route === '/api/admin/ai/refresh') { aiCatAt = Date.now(); return ok(aiOut()); }
                         if (route === '/api/admin/ai/settings') return aiSettings(body);
+                        if (route === '/api/admin/fy-relay/settings') { Object.assign(FR, { enabled: !!body.enabled, host: body.host || '', port: +body.port || '', user: body.user || '', maxUsers: +body.maxUsers || 2 }); if (body.pass) FR.hasPass = true; return ok(frOut()); }
+                        if (route === '/api/admin/fy-relay/test') { FR.lastTest = FR.host ? { at: Date.now(), ok: true, ms: 1900, status: 403, msg: '能用:出口在国内(腾讯回 403),用时 1900 ms' } : { at: Date.now(), ok: false, msg: '还没填地址和端口' }; return ok(frOut()); }
                         if (route === '/api/admin/ai/bench') return aiBenchStart(body);
                         if (route === '/api/admin/ucomm/action') {
                             const x = ucItems.find(y => y.kind === body.kind && y.id === body.id); if (!x) return { status: 400, data: { error: '没选中' } };
