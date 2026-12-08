@@ -5296,25 +5296,35 @@ try {
         html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .ep-btn.has-num .ep-name { display: none; }
         html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .ep-btn .ep-num { display: inline; }
 
+        /* 💻 选集「放到下面 / 放到右边」小按钮(用户自己挑,记在本机 donggua_eps_dock):只在电脑宽屏、多集的剧上出现;
+           放到下面 = 播放页加 .dg-eps-below,下面这段右栏样式不再生效,选集排在片名下面、线路上面(和手机一样的顺序) */
+        .dg-eps-dock { display: none; }
+        @media (min-width: 1000px) {
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 .dg-eps-dock {
+                display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 2px 8px; font-size: 12px; font-weight: 400;
+                color: var(--text-8); background: none; border: 1px solid var(--line-3); border-radius: calc(4px * var(--radius-k)); cursor: pointer; transition: all 0.2s;
+            }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 .dg-eps-dock:hover { color: var(--text-1); border-color: var(--line-6); }
+        }
         /* 💻 电脑:多集的剧右边一栏放选集,高度 = 视频高度(contain:size 让它不撑高这一行),集多了栏里自己滚;小节标题吸在栏顶 */
         @media (min-width: 1000px) {
-            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 {
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2:not(.dg-eps-below) {
                 max-width: 1560px;
                 grid-template-columns: minmax(0, 1fr) clamp(300px, 24vw, 380px);
                 column-gap: 20px;
             }
-            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 > .player-box { grid-column: 1; grid-row: 1; }
-            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 > .video-header,
-            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 > .controls-area > :not([data-sec="eps"]) { grid-column: 1 / -1; }
-            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 [data-sec="eps"] {
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2:not(.dg-eps-below) > .player-box { grid-column: 1; grid-row: 1; }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2:not(.dg-eps-below) > .video-header,
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2:not(.dg-eps-below) > .controls-area > :not([data-sec="eps"]) { grid-column: 1 / -1; }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2:not(.dg-eps-below) [data-sec="eps"] {
                 grid-column: 2; grid-row: 1; align-self: stretch; contain: size; overflow-y: auto; overscroll-behavior: contain;
                 padding: 0 14px 14px; border-radius: 14px; background: var(--surface-1); scrollbar-width: thin;
             }
-            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 [data-sec="eps"] > .panel-title {
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2:not(.dg-eps-below) [data-sec="eps"] > .panel-title {
                 position: sticky; top: 0; z-index: 2; margin: 0 -14px 10px; padding: 14px 14px 10px; background: var(--surface-1);
             }
-            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 [data-sec="eps"] .ep-grid { grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); }
-            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 [data-sec="eps"] .ep-grid.ep-grid-long { grid-template-columns: minmax(0, 1fr); }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2:not(.dg-eps-below) [data-sec="eps"] .ep-grid { grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2:not(.dg-eps-below) [data-sec="eps"] .ep-grid.ep-grid-long { grid-template-columns: minmax(0, 1fr); }
         }
 
         /* 📱 手机:视频贴边、吸在顶上(让开 iOS 状态栏;上面那条阴影把状态栏那一段也涂成底色,滚上去的内容不会从视频上方露出来);
@@ -11424,7 +11434,7 @@ try {
 
             <!-- 🎬 默认风格的播放页(html[data-style="default"],见「🎬 播放页 · 默认风格」样式):视频在最上面,电脑上多集的剧右边一栏放选集(dg-pl2),
                  线路 / 简介 / 推荐 / 评论都在视频下面;其他四个风格不认这两个类,样子不变 -->
-            <div class="player-layout" v-if="currentGroup" :class="{ 'dg-vod': !currentGroup._isLive, 'dg-pl2': !currentGroup._isLive && (episodeList || []).length > 1 }">
+            <div class="player-layout" v-if="currentGroup" :class="{ 'dg-vod': !currentGroup._isLive, 'dg-pl2': !currentGroup._isLive && (episodeList || []).length > 1, 'dg-eps-below': epsBelow }">
 
                 <!-- 1. 顶部：标题栏 + 投屏 -->
                 <div class="video-header">
@@ -11623,6 +11633,8 @@ try {
                     <div data-sec="eps">
                         <div class="panel-title" style="display: flex; align-items: center;">
                             选集播放
+                            <!-- 💻 电脑宽屏:选集放右边一栏还是放到视频下面(其他风格 / 手机上不显示,见 .dg-eps-dock) -->
+                            <button type="button" class="dg-eps-dock" @click="toggleEpsDock" :title="epsBelow ? '选集挪回视频右边' : '选集挪到视频下面'"><i :class="['fas', epsBelow ? 'fa-arrow-right' : 'fa-arrow-down']" aria-hidden="true"></i>{{ epsBelow ? '放到右边' : '放到下面' }}</button>
                             <!-- 📱 默认风格手机上选集是一行横滑,点这里展开成整张网格(其他风格 / 电脑上不显示) -->
                             <span v-if="!previewLocked && episodeList.length > 6" class="dg-ep-all" role="button" tabindex="0"
                                 @click="epAllOpen = !epAllOpen" @keydown.enter="epAllOpen = !epAllOpen">{{ epAllOpen ? '收起' : '全部 ' + episodeList.length + ' 集' }}</span>
@@ -20600,7 +20612,8 @@ try {
                     anonSites: null,   // 👀 没登录能点的资源站 key(/api/config anon_sites、搜索 event: lite 的 open);别的线路挂「会员」锁(srcSiteLocked)
                     showDetail: false, currentGroup: null, currentSource: null,
                     episodeList: [], currentUrl: '', loadingDetail: false,
-                    epAllOpen: false,   // 📱 默认风格手机上选集一行横滑,true = 展开成整张网格(「全部 N 集」)
+                    epAllOpen: false,
+                    epsBelow: (function () { try { return localStorage.getItem('donggua_eps_dock') === 'below'; } catch (e) { return false; } })(),   // 💻 电脑上选集放视频下面(默认放右边一栏)   // 📱 默认风格手机上选集一行横滑,true = 展开成整张网格(「全部 N 集」)
                     imageMap: {}, fallbackMap: {}, heroList: [],   // 轮播当前第几张不放这里(放这里 6 秒一切就整页重渲),在 <dg-hero-dots> 里
                     heroState: 'wait',   // 轮播:'wait' 等数据(占住高度,见 .hero-ph)/ 'ok' 有了 / 'none' 拿不到(撤掉占位)
                     infoBgSize: (window.devicePixelRatio || 1) >= 2 ? 'w1280' : 'w780',   // 「更多信息」弹窗顶部背景图(框最宽 800px、半透明),不用原图
@@ -24011,6 +24024,12 @@ try {
 //   让人看到登录后能多看到什么(含福盈 4K、番剧源)。和 2K/4K 不同:站点锁着的永远不自动播(全是锁着的也不播,见 switchSource 开头)
                 srcHdLocked(s) { return !!this.dgAnon && !!s && (this.srcResRank(s) >= 3 || this.srcSiteLocked(s)); },
                 // 🎬 默认风格的选集格子只写集号:「第05集」「05」「EP5」「5集」→ "5";认不出(综艺期名、正片、第12集上)返回空串,照旧显示原名
+                // 💻 选集「放到下面 / 放到右边」:记在本机;挪回右边一栏时把在播的那集滚进视野
+                toggleEpsDock() {
+                    this.epsBelow = !this.epsBelow;
+                    try { localStorage.setItem('donggua_eps_dock', this.epsBelow ? 'below' : 'right'); } catch (e) { }
+                    this._epScrollActive();
+                },
                 epShortLabel(name) {
                     const s = String(name || '').trim();
                     const m = /^(?:第\s*)?0*(\d{1,4})\s*[集话話]?$/.exec(s) || /^ep?\s*\.?\s*0*(\d{1,4})$/i.exec(s);
