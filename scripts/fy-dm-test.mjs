@@ -76,5 +76,13 @@ ok(await dm.fetch('https://www.mgtv.com/b/1/7.html', 5000) === null && calls ===
 delete process.env.FY4K_DM_DISABLE; delete process.env.FY4K_DM_KEY;
 ok(!dm.enabled() && await dm.fetch('https://www.mgtv.com/b/1/8.html', 5000) === null, '没配密钥 → 不用');
 
+console.log('[4] 只给了开头几分钟的 → 让调用方再问 danmu_api');
+const many = (n) => Array.from({ length: n }, (_, i) => [i, 0, 16777215, '', 'x']);
+ok(dm.thin(many(24)) && dm.thin(many(2999)), '少于 3000 条 → thin(线上腾讯一集 23 条只到 3.9 分钟,danmu_api 3.3 万条)');
+ok(!dm.thin(many(3000)) && !dm.thin(null), '3000 条及以上 → 直接用;null 不算(调用方本来就会问 danmu_api)');
+process.env.FY4K_DM_TRUST = '100';
+ok(dm.thin(many(99)) && !dm.thin(many(100)), 'FY4K_DM_TRUST 可调');
+delete process.env.FY4K_DM_TRUST;
+
 console.log(fail ? `\n${fail} FAILED, ${pass} passed` : `\nALL PASSED: ${pass} passed, 0 failed`);
 process.exit(fail ? 1 : 0);
