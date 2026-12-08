@@ -66,8 +66,8 @@ const STATIC_URLS = [
     './libs/img/favicon-64.png',
     './libs/css/bootstrap.min.css',
     './libs/css/animate.min.css',
-    './libs/css/fa-sub.css?v=ebfa0ec2',   // Font Awesome 子集(代替 fontawesome.min.css);?v= 由 scripts/build-fa-subset.mjs 和 index.html 一起改
-    './libs/webfonts/fa-solid-sub.woff2?v=18540541',   // 实心图标子集字体(约 10KB,页面 preload 它);空心 / 品牌两套用到才下,不预缓存
+    './libs/css/fa-sub.css?v=df978a68',   // Font Awesome 子集(代替 fontawesome.min.css);?v= 由 scripts/build-fa-subset.mjs 和 index.html 一起改
+    './libs/webfonts/fa-solid-sub.woff2?v=35886449',   // 实心图标子集字体(约 10KB,页面 preload 它);空心 / 品牌两套用到才下,不预缓存
     './libs/js/vue.global.prod.min.js',
     './libs/js/bootstrap.bundle.min.js',
     './libs/js/hls.min.js?v=1.1.5-lc1',

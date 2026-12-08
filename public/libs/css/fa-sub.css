@@ -4,7 +4,7 @@
  * Copyright 2023 Fonticons, Inc.
  */
 /* 主站用的子集:由 scripts/build-fa-subset.mjs 生成,别手改;页面加了新图标就重跑那个脚本。完整版见 fontawesome.min.css */
-@font-face{font-family:"Font Awesome 6 Free";font-style:normal;font-weight:900;font-display:block;src:url(../webfonts/fa-solid-sub.woff2?v=18540541) format("woff2")}
+@font-face{font-family:"Font Awesome 6 Free";font-style:normal;font-weight:900;font-display:block;src:url(../webfonts/fa-solid-sub.woff2?v=35886449) format("woff2")}
 @font-face{font-family:"Font Awesome 6 Free";font-style:normal;font-weight:400;font-display:block;src:url(../webfonts/fa-regular-sub.woff2?v=7bd658a7) format("woff2")}
 @font-face{font-family:"Font Awesome 6 Brands";font-style:normal;font-weight:400;font-display:block;src:url(../webfonts/fa-brands-sub.woff2?v=1e0e4836) format("woff2")}
 .fa{font-family:var(--fa-style-family,"Font Awesome 6 Free");font-weight:var(--fa-style,900)}
@@ -100,6 +100,7 @@
 .fa-sun:before{content:"\f185"}
 .fa-ellipsis-h:before{content:"\f141"}
 .fa-bell:before{content:"\f0f3"}
+.fa-arrow-down:before{content:"\f063"}
 .fa-link:before{content:"\f0c1"}
 .fa-play:before{content:"\f04b"}
 .fa-magnifying-glass:before,.fa-search:before{content:"\f002"}
