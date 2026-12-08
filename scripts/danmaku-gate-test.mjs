@@ -297,7 +297,7 @@ console.log('④ 前端');
     ok(!!bodyB, '找到 _buildDanmakuOption');
     if (bodyB) {
         const fn = vm.runInNewContext('(function () {' + bodyB + '\n})', { encodeURIComponent });
-        const me = (anon) => ({ _liveActive: false, danmakuEnabled: true, dgAnon: anon, currentGroup: { name: '剧' }, episodeList: [{ url: 'u', name: '第1集' }], currentUrl: 'u', _danmakuHints: () => '', commentsEnabled: true, ucWorkSig: () => '', syncToken: 'T' });
+        const me = (anon) => ({ _liveActive: false, danmakuEnabled: true, dgAnon: anon, currentGroup: { name: '剧' }, episodeList: [{ url: 'u', name: '第1集' }], currentUrl: 'u', _danmakuHints: () => '', _dmPickNow: () => null, commentsEnabled: true, ucWorkSig: () => '', syncToken: 'T' });
         ok(fn.call(me(true)) === null, '_buildDanmakuOption:开放访问没登录 → null(DPlayer 不挂弹幕,平台 / 用户弹幕都不要)');
         const opt = fn.call(me(false));
         ok(opt && opt.api === '/api/danmaku/' && /^%E5%89%A7%7C/.test(opt.id) && Array.isArray(opt.addition), '…登录了照常:api / id / 用户弹幕都在', opt);
