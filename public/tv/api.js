@@ -1463,6 +1463,19 @@
             return s;
         }
         function same(a, b) { return key(a) === key(b); }
+        // 搜索结果卡片的名次档:0 = 片名就是搜的词(写法不同也算,见 key)、1 = 搜的词后面只多了季数 / 续集号 / 年份 / 版本(第二季、2、(2023)、沪语版、剧场版)、
+        //   2 = 其他(片名里带着这个词的别的片、按演员 / 拼音 / 打错字搜出来的)。同一档里照旧按线路多少排。words = 搜的词(原词 + 纠错后的词)
+        var TAIL = /^(第[0-9]+[季部辑]|[0-9]{1,2}|\((19|20)[0-9]{2}\)|[一-龥]{1,3}版|特别篇|国语|粤语|普通话)$/;
+        function rank(name, words) {
+            var k = key(name), best = 2, i, q;
+            for (i = 0; words && i < words.length; i++) {
+                q = words[i] ? key(words[i]) : '';
+                if (!q) continue;
+                if (k === q) return 0;
+                if (k.length > q.length && k.indexOf(q) === 0 && TAIL.test(k.slice(q.length))) best = 1;
+            }
+            return best;
+        }
         function dirty(n) {
             if (n.replace(ZW, '') !== n || /^\s|\s$/.test(n)) return 2;
             return /[一-龥]\s|\s[一-龥]/.test(n) ? 1 : 0;
@@ -1574,7 +1587,7 @@
             var keep = g ? g.items : sm.filter(function (it) { return String(it.vod_name || '').trim() === String(name || '').trim(); });
             return list.filter(function (it) { return keep.indexOf(it) >= 0 || other.indexOf(it) >= 0; });
         }
-        return { key: key, same: same, groups: groups, pick: pick };
+        return { key: key, same: same, rank: rank, groups: groups, pick: pick };
     })();
     // </dg-title-core>
     P.DgTitle = DgTitle;
@@ -1730,7 +1743,8 @@
 
     function isDefaultPic(url) { var u = str(url); return !u || u.indexOf('mac_default') >= 0 || u.indexOf('nopic') >= 0; }
     // 移植 groupedList(不含 Kazumi 片名吸附 _kzSnapGroups:要 kz-titlematch.js,电视版没加载)→ [{ name, pic, _work, _workSig, _workLabel, sources }]
-    function groupList(rawList) {
+    //   words(可不传)= 搜的词(原词 + 纠错后的词):片名就是它的排最前 → 只多了季数 / 版本的 → 其他,同一档里线路多的在前(网页版同一套,见 DgTitle.rank)
+    function groupList(rawList, words) {
         var out = [];
         // 写法不同的同一部(第1季 / 第一季、带空格、零宽字符)合成一张卡,见 DgTitle
         // 📺 福盈 4K 官方线路:本机放不了的不进线路(见 fyShown)
@@ -1748,7 +1762,8 @@
                 });
             });
         });
-        return ssort(out, function (a, b) { return b.sources.length - a.sources.length; });
+        TV.each(out, function (g) { g._rk = DgTitle.rank(g.name, words); });
+        return ssort(out, function (a, b) { return (a._rk - b._rk) || (b.sources.length - a.sources.length); });
     }
     P.groupList = groupList;
 
@@ -1820,11 +1835,11 @@
         if (curSearch) curSearch.stop();
         if (!word) return Promise.resolve([]);
         return new Promise(function (resolve, reject) {
-            var raw = [], es = null, done = false, got = false, byKey = {}, lastP = 0, pT = 0, hardT = 0;
+            var raw = [], es = null, done = false, got = false, byKey = {}, lastP = 0, pT = 0, hardT = 0, fixTo = '';
             var me = { stop: function () { finish(); } };
             curSearch = me;
             function works() {
-                var ws = mergeWorks(groupList(raw), byKey);
+                var ws = mergeWorks(groupList(raw, [word, fixTo]), byKey);
                 byKey = {};
                 TV.each(ws, function (w) { byKey[w.key] = w; });
                 return ws;
@@ -1865,8 +1880,8 @@
             es.onmessage = function (e) { try { add(JSON.parse(e.data)); } catch (x) { } };
             es.addEventListener('done', function () { finish(); });
             es.addEventListener('fix', function (e) {
-                if (done || !opt.onFix) return;
-                try { var f = JSON.parse(e.data); if (f && f.to) opt.onFix({ from: str(f.from || word), to: str(f.to) }); } catch (x) { }
+                if (done) return;
+                try { var f = JSON.parse(e.data); if (f && f.to) { fixTo = str(f.to); if (opt.onFix) opt.onFix({ from: str(f.from || word), to: fixTo }); } } catch (x) { }
             });
             // 没登录:能点的只有一部分资源站(open),别的线路挂「会员」
             es.addEventListener('lite', function (e) {
