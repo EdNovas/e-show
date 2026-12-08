@@ -50,7 +50,7 @@
 // v50: 同地区视频测速 /api/seg-speed(拉 / 交)一律直达不缓存(每 10 分钟拉一次最新的,缓存会回放旧数字)。
 // v51: 跨域图片(策略1b:资源站封面 / 台标)8 秒还没回响应头就回 504 —— 国内连不上的图床 TCP 超时要等 20 秒以上,
 //      早点报错,页面的 error 钩子(DgImgVia / 电视版 TV.imgRetry)就早点换 CORS 代理再拉。
-const CACHE_VERSION = 'v51';   // v51: 跨域图片 8 秒没回响应头 → 504(页面换 CORS 代理再拉)
+const CACHE_VERSION = 'v52';   // v52: ad-filter.js 4.2 开关跟播放器统一样式;v51: 跨域图片 8 秒没回响应头 → 504(页面换 CORS 代理再拉)
 const STATIC_CACHE = 'donggua-static-' + CACHE_VERSION;
 const IMAGE_CACHE = 'donggua-images-' + CACHE_VERSION;
 const LIVE_IMG_CACHE = 'donggua-live-img-' + CACHE_VERSION;   // 📺 直播台标(跨域，多域名)
@@ -73,7 +73,7 @@ const STATIC_URLS = [
     './libs/js/hls.min.js?v=1.1.5-lc1',
     './libs/js/kz-titlematch.js?v=1',   // v29: defer 脚本必须预缓存走 SWR,否则弱网下 Network-First 会拖住其后的 DPlayer/DOMContentLoaded
     './libs/js/ad-clip-core.js?v=8',    // v30: 同上(defer);v31: 判定核心 v2(加时间戳信号);v33: v4(多组插播 + probeTs);v34: v5(播放前剪清单);v35: v6;v49: v8
-    './libs/js/ad-filter.js?v=4.0',     // v33: 与页面引用同一个 ?v=(静态库改为先按完整 URL 匹配)
+    './libs/js/ad-filter.js?v=4.2',     // v33: 与页面引用同一个 ?v=(静态库改为先按完整 URL 匹配)
     './libs/js/qrcode-generator.min.js?v=2.0.4',   // v39: 截帧分享的二维码库(按需加载;?v= 与 index.html 的 _loadQrLib 一致)
     './libs/js/seek-preview.js?v=1',   // v43: 进度条缩略图预览(defer;?v= 与 index.html 一致)
     './libs/js/ucomm-key.js?v=1',      // v44: 评论 / 用户弹幕的剧集键(defer;?v= 与 index.html 一致)

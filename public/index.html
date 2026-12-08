@@ -372,7 +372,7 @@
     <!-- 🧩 hls.js(补丁版)/ DPlayer / ad-clip-core / seek-preview 不在这里引:改成按需加载,见 <body> 开头的 window.dgLoadPlayerLibs -->
     <script data-cfasync="false" src="libs/js/ucomm-key.js?v=1" defer></script>   <!-- 💬 评论 / 用户弹幕的剧集键(window.DgUcomm;服务端 lib/comments 共用同一文件) -->
     <script data-cfasync="false" src="libs/js/kz-titlematch.js?v=1" defer></script>   <!-- 🎌 Kazumi 源片名归一化/并组(服务端 lib/kazumi 共用同一文件) -->
-    <script data-cfasync="false" src="libs/js/ad-filter.js?v=4.0" defer></script>
+    <script data-cfasync="false" src="libs/js/ad-filter.js?v=4.2" defer></script>
     <script data-cfasync="false" src="libs/js/bootstrap.bundle.min.js" defer></script>
 
     <!-- 带 data-dg-ext="名字" 的几段大样式 / 脚本(下面这段主样式,和页面最后的评论区 / 登录 / 短剧 / 主脚本):server.js 出首页时抽成
@@ -8474,6 +8474,749 @@
             .mgs-mast-top { font-size: 11px; letter-spacing: 0.14em; }
             .mgs-mast-h { margin: 6px 0 12px; }
         }
+        /* ═══════════ <dg-player-skin-css> 播放器统一外观:控制栏 · 齿轮菜单 · 弹幕设置 · 选集 · 画面上的按钮和提示(JS 见 <dg-player-skin>) ═══════════
+           只有三条规矩:
+             ① 一套图标:24 格线性图标(播放 / 暂停 / 下一集是实心),DPlayer 自带 SVG、Font Awesome、文字按钮全换掉;
+             ② 悬停一律只是「淡底 + 变亮」——不变色、不放大、不转圈;主色只表示「状态 / 进度」(进度条、开关、选中、当前集);
+             ③ 所有面板一个样子:同一底色、圆角、行高、开关、滑块。
+           每个主题只改下面这组 --pl-* 变量(画面上的东西一律深底,和网页亮 / 暗无关)。 */
+        html #dplayer {
+            --pl-accent: var(--accent, #e50914);
+            --pl-on-accent: var(--on-accent, #fff);
+            --pl-played: var(--pl-accent);
+            --pl-ink: rgba(255, 255, 255, 0.88);
+            --pl-ink-hi: #fff;
+            --pl-ink-2: rgba(255, 255, 255, 0.6);
+            --pl-ink-3: rgba(255, 255, 255, 0.42);
+            --pl-hover: rgba(255, 255, 255, 0.13);
+            --pl-press: rgba(255, 255, 255, 0.22);
+            --pl-hover-ink: #fff;
+            --pl-glow: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.4));
+            --pl-glow-hi: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.4));
+            --pl-scrim: 0, 0, 0;
+            --pl-panel: rgba(24, 24, 28, 0.96);
+            --pl-panel-line: rgba(255, 255, 255, 0.09);
+            --pl-panel-top: 1px solid rgba(255, 255, 255, 0.09);
+            --pl-row-hover: rgba(255, 255, 255, 0.08);
+            --pl-sep: rgba(255, 255, 255, 0.08);
+            --pl-chip: rgba(255, 255, 255, 0.09);
+            --pl-chip-hover: rgba(255, 255, 255, 0.16);
+            --pl-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+            --pl-tip: rgba(18, 18, 22, 0.94);
+            --pl-r-btn: 10px;
+            --pl-r-panel: 14px;
+            --pl-r-row: 8px;
+            --pl-r-chip: 8px;
+            --pl-r-sw: 999px;
+            --pl-r-knob: 50%;
+            --pl-r-bar: 2px;
+            --pl-r-big: 50%;
+            --pl-clip: none;
+            --pl-stroke: 1.8;
+            --pl-cap: round;
+            --pl-join: round;
+            --pl-icon: 22px;
+            --pl-btn: 40px;
+            --pl-font-num: inherit;
+            --pl-font-title: inherit;
+            --pl-title-weight: 600;
+            --pl-track: rgba(255, 255, 255, 0.24);
+            --pl-loaded: rgba(255, 255, 255, 0.4);
+            --pl-sw-off: rgba(255, 255, 255, 0.24);
+            --pl-knob: #fff;
+            --pl-knob-on: #fff;
+            --pl-big-bg: rgba(0, 0, 0, 0.45);
+            --pl-big-ink: #fff;
+            --pl-big-line: rgba(255, 255, 255, 0.22);
+        }
+        /* 黑白:白当主色(选中、开关、进度都是白),开关圆点反黑;全直角、方头线条、不要阴影;面板纯黑 + 白细框 */
+        html[data-style="mono"] #dplayer {
+            --pl-accent: #fff; --pl-on-accent: #000; --pl-knob-on: #000;
+            --pl-hover: rgba(255, 255, 255, 0.16);
+            --pl-glow: none; --pl-glow-hi: none;
+            --pl-panel: rgba(0, 0, 0, 0.96); --pl-panel-line: rgba(255, 255, 255, 0.34); --pl-panel-top: 1px solid rgba(255, 255, 255, 0.34);
+            --pl-row-hover: rgba(255, 255, 255, 0.12); --pl-sep: rgba(255, 255, 255, 0.2);
+            --pl-shadow: none; --pl-tip: #000;
+            --pl-r-btn: 0; --pl-r-panel: 0; --pl-r-row: 0; --pl-r-chip: 0; --pl-r-sw: 0; --pl-r-knob: 0; --pl-r-bar: 0; --pl-r-big: 0;
+            --pl-cap: square; --pl-join: miter; --pl-stroke: 1.7;
+            --pl-big-bg: #fff; --pl-big-ink: #000; --pl-big-line: #fff;
+        }
+        /* 霓虹:洋红主色、进度条洋红→青;悬停是青色发光(每个按钮都一样);面板深紫 + 青细框 + 切角,数字用等宽字 */
+        html[data-style="neon"] #dplayer {
+            --pl-played: linear-gradient(90deg, var(--accent), var(--neon-cyan));
+            --pl-hover: rgba(var(--neon-cyan-rgb), 0.12); --pl-press: rgba(var(--neon-cyan-rgb), 0.24);
+            --pl-hover-ink: var(--neon-cyan);
+            --pl-glow-hi: drop-shadow(0 0 4px rgba(var(--neon-cyan-rgb), 0.9));
+            --pl-scrim: 10, 6, 26;
+            --pl-panel: rgba(13, 9, 30, 0.95); --pl-panel-line: rgba(var(--neon-cyan-rgb), 0.34); --pl-panel-top: 1px solid rgba(var(--neon-cyan-rgb), 0.34);
+            --pl-row-hover: rgba(var(--neon-cyan-rgb), 0.1); --pl-sep: rgba(var(--neon-cyan-rgb), 0.16);
+            --pl-chip: rgba(var(--neon-cyan-rgb), 0.08); --pl-chip-hover: rgba(var(--neon-cyan-rgb), 0.18);
+            --pl-shadow: 0 0 22px rgba(var(--accent-rgb), 0.25), 0 16px 40px rgba(0, 0, 0, 0.55);
+            --pl-tip: rgba(13, 9, 30, 0.96);
+            --pl-r-btn: 0; --pl-r-panel: 0; --pl-r-row: 0; --pl-r-chip: 0; --pl-r-sw: 2px; --pl-r-knob: 1px; --pl-r-bar: 0; --pl-r-big: 0;
+            --pl-clip: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+            --pl-font-num: var(--neon-mono); --pl-font-title: var(--neon-mono);
+            --pl-big-bg: rgba(13, 9, 30, 0.72); --pl-big-line: rgba(var(--neon-cyan-rgb), 0.6);
+        }
+        /* 胶片:琥珀主色、暖黑面板和暖白字、小圆角;时间 / 数字 / 标题用打字机字 */
+        html[data-style="film"] #dplayer {
+            --pl-ink: rgba(252, 241, 222, 0.9); --pl-ink-hi: #fffaf0; --pl-ink-2: rgba(252, 241, 222, 0.6); --pl-ink-3: rgba(252, 241, 222, 0.42);
+            --pl-hover: rgba(255, 233, 200, 0.13); --pl-hover-ink: #fffaf0;
+            --pl-scrim: 22, 14, 5;
+            --pl-panel: rgba(30, 23, 15, 0.96); --pl-panel-line: rgba(var(--accent-rgb), 0.26); --pl-panel-top: 1px solid rgba(var(--accent-rgb), 0.26);
+            --pl-row-hover: rgba(255, 233, 200, 0.08); --pl-sep: rgba(255, 233, 200, 0.1);
+            --pl-chip: rgba(255, 233, 200, 0.08); --pl-chip-hover: rgba(255, 233, 200, 0.15);
+            --pl-tip: rgba(30, 23, 15, 0.96);
+            --pl-r-btn: 4px; --pl-r-panel: 4px; --pl-r-row: 2px; --pl-r-chip: 2px; --pl-r-sw: 3px; --pl-r-knob: 2px; --pl-r-bar: 0;
+            --pl-font-num: var(--font-type); --pl-font-title: var(--font-type);
+            --pl-big-bg: rgba(30, 23, 15, 0.62); --pl-big-line: rgba(var(--accent-rgb), 0.55);
+        }
+        /* 杂志:红主色;几乎直角,面板顶上一道主色粗线(刊头线),标题用衬线 */
+        html[data-style="magazine"] #dplayer {
+            --pl-panel: rgba(16, 16, 16, 0.97); --pl-panel-line: rgba(255, 255, 255, 0.12);
+            --pl-panel-top: 3px solid var(--accent);
+            --pl-r-btn: 2px; --pl-r-panel: 2px; --pl-r-row: 0; --pl-r-chip: 0; --pl-r-bar: 0;
+            --pl-font-title: var(--mag-serif); --pl-title-weight: 700;
+            --pl-stroke: 1.6;
+        }
+        @media (pointer: coarse), (max-width: 768px) {
+            html #dplayer { --pl-icon: 24px; --pl-btn: 52px; }
+        }
+
+        /* ── 图标本身 ── */
+        html #dplayer svg.dgi {
+            display: block;
+            flex: none;
+            width: var(--pl-icon);
+            height: var(--pl-icon);
+            fill: none;
+            stroke: currentColor;
+            stroke-width: var(--pl-stroke);
+            stroke-linecap: var(--pl-cap);
+            stroke-linejoin: var(--pl-join);
+            overflow: visible;
+            filter: none;
+            transform: none !important;
+            transition: none !important;
+        }
+        html #dplayer svg.dgi path, html #dplayer svg.dgi rect, html #dplayer svg.dgi circle { fill: none !important; }
+        html #dplayer svg.dgi .f { fill: currentColor !important; stroke: none; }
+
+        /* ── 控制栏:去掉毛玻璃(糊、还费 GPU),底下一层往上淡出的暗渐变托住按钮和进度条 ── */
+        html #dplayer .dplayer-controller {
+            background: none !important;
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+        }
+        html #dplayer .dplayer-controller-mask {
+            height: 112px;
+            background: linear-gradient(to top, rgba(var(--pl-scrim), 0.72) 0%, rgba(var(--pl-scrim), 0.34) 48%, rgba(var(--pl-scrim), 0) 100%) !important;
+        }
+        /* 两组按钮排成一行 flex:原来 inline-block 之间的空白字符让间距忽大忽小(发弹幕评论模式下 DPlayer 要藏这两组,不碰) */
+        html #dplayer .dplayer-controller:not(.dplayer-controller-comment) .dplayer-icons-left,
+        html #dplayer .dplayer-controller:not(.dplayer-controller-comment) .dplayer-icons-right {
+            display: flex;
+            align-items: center;
+        }
+        html #dplayer .dplayer-controller .dplayer-icons .dplayer-full { display: flex; align-items: center; height: 100%; }
+        html #dplayer .dplayer-controller .dplayer-icons .dplayer-icon {
+            flex: none;
+            width: var(--pl-btn) !important;
+            min-width: 0 !important;
+            padding: 0 !important;
+            margin: 0 1px !important;
+            color: var(--pl-ink);
+            background: transparent !important;
+            border: 0 !important;
+            border-radius: var(--pl-r-btn) !important;
+            box-shadow: none !important;
+            outline: none !important;
+            transform: none !important;
+            vertical-align: middle;
+            transition: background-color 0.15s ease, color 0.15s ease !important;
+        }
+        html #dplayer .dplayer-controller .dplayer-icons .dplayer-icon .dplayer-icon-content {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            height: 100%;
+            opacity: 1 !important;
+        }
+        html #dplayer .dplayer-controller .dplayer-icons .dplayer-play-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        html #dplayer .dplayer-controller .dplayer-icons .dplayer-icon svg.dgi { filter: var(--pl-glow); }
+        @media (hover: hover) {
+            html #dplayer .dplayer-controller .dplayer-icons .dplayer-icon:hover {
+                background: var(--pl-hover) !important;
+                color: var(--pl-hover-ink);
+            }
+            html #dplayer .dplayer-controller .dplayer-icons .dplayer-icon:hover svg.dgi { filter: var(--pl-glow-hi); }
+        }
+        html #dplayer .dplayer-controller .dplayer-icons .dplayer-icon:active { background: var(--pl-press) !important; }
+        /* 打开着的面板,它的按钮保持「按下」的淡底(齿轮 / 弹幕设置 / 选集一样) */
+        html #dplayer .dplayer-setting:has(.dplayer-setting-box-open) .dplayer-setting-icon,
+        html #dplayer:has(.dm-settings-panel[style*="block"]) .dplayer-dmset-icon,
+        html #dplayer.dg-eps-open .dg-eps-icon {
+            background: var(--pl-hover) !important;
+            color: var(--pl-hover-ink);
+        }
+        /* 键盘 / 遥控器才显示焦点框;鼠标点过的按钮不再留一圈白框 */
+        html #dplayer .dplayer-icon:focus { outline: none !important; box-shadow: none !important; }
+        html #dplayer .dplayer-icon:focus-visible {
+            outline: 2px solid var(--pl-ink-hi) !important;
+            outline-offset: -2px !important;
+            background: var(--pl-hover) !important;
+        }
+        html #dplayer .dplayer-icons.dplayer-icons-right .dplayer-icon { margin: 0 1px !important; }
+        /* 时间:等宽数字,当前时间亮、总时长暗一档 */
+        html #dplayer .dplayer-icons .dplayer-time {
+            color: var(--pl-ink-2);
+            font-family: var(--pl-font-num);
+            font-size: 13px;
+            font-variant-numeric: tabular-nums;
+            letter-spacing: 0.01em;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45) !important;
+            margin-left: 4px;
+        }
+        html #dplayer .dplayer-icons .dplayer-time .dplayer-ptime { color: var(--pl-ink-hi); text-shadow: none !important; }
+        html #dplayer .dplayer-icons .dplayer-time .dplayer-dtime { text-shadow: none !important; }
+        html #dplayer .dplayer-icons .dg-line-info { color: var(--pl-ink-2); font-family: var(--pl-font-num); }
+
+        /* ── 进度条:细条、实心主色;悬停变粗、出圆点(触屏一直有圆点) ── */
+        html #dplayer .dplayer-bar-wrap .dplayer-bar {
+            height: 3px !important;
+            background: var(--pl-track) !important;
+            border-radius: var(--pl-r-bar);
+            transition: height 0.12s ease, margin 0.12s ease;
+        }
+        html #dplayer .dplayer-bar-wrap .dplayer-bar .dplayer-loaded,
+        html #dplayer .dplayer-bar-wrap .dplayer-bar .dplayer-played {
+            height: 100% !important;
+            border-radius: var(--pl-r-bar);
+        }
+        html #dplayer .dplayer-bar-wrap .dplayer-bar .dplayer-loaded { background: var(--pl-loaded) !important; }
+        html #dplayer .dplayer-bar-wrap .dplayer-bar .dplayer-played { background: var(--pl-played) !important; box-shadow: none !important; }
+        html #dplayer .dplayer-bar-wrap .dplayer-thumb {
+            top: 50% !important;
+            right: 0 !important;
+            width: 13px !important;
+            height: 13px !important;
+            margin: -6.5px -6.5px 0 0 !important;
+            background: var(--pl-knob) !important;
+            border: 0 !important;
+            border-radius: var(--pl-r-knob) !important;
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45) !important;
+            transform: scale(0) !important;
+            transition: transform 0.12s ease !important;
+        }
+        @media (hover: hover) {
+            html #dplayer .dplayer-bar-wrap:hover .dplayer-bar { height: 5px !important; margin-top: -1px; }
+            html #dplayer .dplayer-bar-wrap:hover .dplayer-thumb { transform: scale(1) !important; }
+        }
+        html #dplayer .dplayer-bar-wrap .dplayer-bar-time {
+            background: var(--pl-tip) !important;
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+            border: 1px solid var(--pl-panel-line) !important;
+            border-radius: var(--pl-r-row) !important;
+            box-shadow: none !important;
+            padding: 4px 8px !important;
+            font-family: var(--pl-font-num);
+            font-size: 12px !important;
+            font-weight: 500 !important;
+            font-variant-numeric: tabular-nums;
+            color: var(--pl-ink-hi) !important;
+        }
+        /* 音量条:和进度条同一套颜色 */
+        html #dplayer .dplayer-volume-bar-wrap .dplayer-volume-bar { background: var(--pl-track) !important; border-radius: var(--pl-r-bar); }
+        html #dplayer .dplayer-volume-bar-wrap .dplayer-volume-bar .dplayer-volume-bar-inner { background: var(--pl-accent) !important; border-radius: var(--pl-r-bar); }
+        html #dplayer .dplayer-volume-bar-wrap .dplayer-thumb {
+            background: var(--pl-knob) !important;
+            border-radius: var(--pl-r-knob) !important;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45) !important;
+        }
+
+        /* ── 所有面板共用:齿轮菜单 / 右键菜单 / 弹幕设置 / 选集 / 弹幕颜色 ── */
+        html #dplayer .dplayer-setting-box,
+        html #dplayer .dplayer-menu,
+        html #dplayer .dm-settings-panel,
+        html #dplayer .dg-eps-panel,
+        html #dplayer .dplayer-comment-setting-box,
+        html #dplayer .dplayer-info-panel {
+            background: var(--pl-panel) !important;
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+            border: 1px solid var(--pl-panel-line) !important;
+            border-top: var(--pl-panel-top) !important;
+            border-radius: var(--pl-r-panel) !important;
+            box-shadow: var(--pl-shadow) !important;
+            clip-path: var(--pl-clip);
+            color: var(--pl-ink);
+        }
+        /* 齿轮菜单:淡入 + 往上浮 6px(原来是从中心「啪」地放大) */
+        html #dplayer .dplayer-controller .dplayer-icons .dplayer-setting .dplayer-setting-box {
+            width: 252px;
+            padding: 6px !important;
+            box-sizing: border-box;
+            transform-origin: 100% 100%;
+            transform: translateY(6px) !important;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.16s ease, transform 0.16s ease, visibility 0s linear 0.16s !important;
+        }
+        html #dplayer .dplayer-controller .dplayer-icons .dplayer-setting .dplayer-setting-box.dplayer-setting-box-open {
+            transform: none !important;
+            opacity: 1;
+            visibility: visible;
+            transition: opacity 0.16s ease, transform 0.16s ease !important;
+        }
+        html #dplayer .dplayer-controller .dplayer-icons .dplayer-setting .dplayer-setting-box.dplayer-setting-box-narrow { width: 168px; text-align: left; }
+        html #dplayer .dplayer-setting-box .dplayer-setting-item,
+        html #dplayer .dplayer-setting-box .dplayer-setting-speed-item {
+            position: relative;
+            height: auto !important;
+            min-height: 40px;
+            margin: 0 !important;
+            padding: 0 10px !important;
+            box-sizing: border-box;
+            align-items: center;
+            gap: 12px;
+            color: var(--pl-ink) !important;
+            font-weight: 400 !important;
+            line-height: 1.3;
+            background: transparent !important;
+            border: 0 !important;
+            border-radius: var(--pl-r-row) !important;
+            transform: none !important;
+            transition: background-color 0.12s ease !important;
+        }
+        html #dplayer .dplayer-setting-origin-panel > .dplayer-setting-item:not(.dg-mob-row),
+        html #dplayer .dplayer-setting-ad-filter > .dplayer-setting-item,
+        html #dplayer .dplayer-setting-speed-panel > .dplayer-setting-speed-item { display: flex; }
+        @media (hover: hover) {
+            html #dplayer .dplayer-setting-box .dplayer-setting-item:hover,
+            html #dplayer .dplayer-setting-box .dplayer-setting-speed-item:hover,
+            html #dplayer .dplayer-menu .dplayer-menu-item:hover {
+                background: var(--pl-row-hover) !important;
+                color: var(--pl-ink-hi) !important;
+            }
+        }
+        html #dplayer .dplayer-setting-box .dplayer-label {
+            flex: 1;
+            min-width: 0;
+            padding: 0 !important;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            color: inherit !important;
+            font-size: 14px !important;
+            text-align: left;
+        }
+        html #dplayer .dplayer-setting-box .dg-ri {
+            width: 18px;
+            height: 18px;
+            color: var(--pl-ink-2);
+        }
+        html #dplayer .dplayer-setting-box .dplayer-setting-item:hover .dg-ri { color: var(--pl-ink); }
+        /* 右边:当前值 + 小箭头,或者开关 */
+        html #dplayer .dplayer-setting-box .dplayer-toggle {
+            position: static !important;
+            flex: none;
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            width: auto !important;
+            height: auto !important;
+            margin-left: auto;
+            font-size: 13px;
+        }
+        html #dplayer .dplayer-setting-box .dg-mob-arrow {
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            flex: none;
+            margin-left: auto;
+            color: var(--pl-ink-2);
+            font-size: 13px !important;
+            opacity: 1 !important;
+        }
+        html #dplayer .dplayer-setting-box .dg-rv {
+            color: var(--pl-ink-2);
+            font-family: var(--pl-font-num);
+            font-size: 13px;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+        html #dplayer .dplayer-setting-box .dg-chev { width: 16px; height: 16px; color: var(--pl-ink-3); }
+        html #dplayer .dplayer-setting-ad-filter { border: 0 !important; margin: 0 !important; padding: 0 !important; }
+        html #dplayer .dplayer-setting-ad-filter > .dplayer-setting-item { opacity: 1 !important; }
+        /* 速度子菜单:当前那档前面一个主色对勾,不再整行红底 */
+        html #dplayer .dplayer-setting-box .dplayer-setting-speed-item { min-height: 36px; padding-left: 36px !important; }
+        html #dplayer .dplayer-setting-speed-item .dg-check {
+            position: absolute;
+            left: 10px;
+            top: 50%;
+            width: 18px;
+            height: 18px;
+            margin-top: -9px;
+            color: var(--pl-accent);
+            visibility: hidden;
+        }
+        html #dplayer .dplayer-setting-speed-item.dplayer-setting-speed-current { color: var(--pl-ink-hi) !important; font-weight: 600 !important; }
+        html #dplayer .dplayer-setting-speed-item.dplayer-setting-speed-current .dg-check { visibility: visible; }
+        html #dplayer .dplayer-setting-speed-item.dg-sx .dplayer-label::after { content: '×'; margin-left: 1px; }
+        html #dplayer .dplayer-setting-speed-item .dplayer-label { font-family: var(--pl-font-num); }
+
+        /* ── 开关:三处(DPlayer 自带的洗脑循环 / 我们的 .dg-mob-toggle / 弹幕面板 .dm-toggle)一个样 ── */
+        html #dplayer .dplayer-toggle input + label,
+        html #dplayer .dg-mob-toggle,
+        html #dplayer .dm-toggle {
+            position: relative;
+            display: block;
+            flex: none;
+            width: 34px !important;
+            height: 20px !important;
+            margin-left: auto;
+            border: 0 !important;
+            border-radius: var(--pl-r-sw) !important;
+            background: var(--pl-sw-off) !important;
+            box-shadow: none !important;
+            box-sizing: border-box;
+            cursor: pointer;
+            transition: background-color 0.2s ease !important;
+        }
+        html #dplayer .dplayer-toggle input + label::before { display: none !important; }
+        html #dplayer .dplayer-toggle input + label::after,
+        html #dplayer .dg-mob-toggle::after,
+        html #dplayer .dm-toggle .dm-knob {
+            content: '';
+            position: absolute;
+            top: 2px !important;
+            left: 2px !important;
+            width: 16px !important;
+            height: 16px !important;
+            border-radius: var(--pl-r-knob) !important;
+            background: var(--pl-knob) !important;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35) !important;
+            transform: none;
+            transition: transform 0.2s ease, background-color 0.2s ease !important;
+        }
+        html #dplayer .dplayer-toggle input:checked + label,
+        html #dplayer .dg-mob-toggle.on,
+        html #dplayer .dm-toggle.dm-on { background: var(--pl-accent) !important; }
+        html #dplayer .dplayer-toggle input:checked + label::after,
+        html #dplayer .dg-mob-toggle.on::after,
+        html #dplayer .dm-toggle.dm-on .dm-knob {
+            transform: translateX(14px);
+            background: var(--pl-knob-on) !important;
+        }
+
+        /* ── 右键菜单 ── */
+        html #dplayer .dplayer-menu { padding: 6px !important; width: 190px; }
+        html #dplayer .dplayer-menu .dplayer-menu-item {
+            height: auto !important;
+            border-radius: var(--pl-r-row) !important;
+            background: transparent !important;
+        }
+        html #dplayer .dplayer-menu .dplayer-menu-item a {
+            line-height: 36px !important;
+            padding: 0 10px !important;
+            color: inherit !important;
+            font-size: 13px !important;
+        }
+
+        /* ── 弹幕设置面板 ── */
+        html #dplayer .dm-settings-panel {
+            width: 288px;
+            padding: 14px 16px 12px;
+            bottom: 52px;
+            scrollbar-width: thin;
+            scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+        }
+        html #dplayer .dm-set-title {
+            margin: 0 0 4px;
+            color: var(--pl-ink-hi);
+            font-family: var(--pl-font-title);
+            font-size: 15px;
+            font-weight: var(--pl-title-weight);
+            letter-spacing: 0.02em;
+            opacity: 1;
+        }
+        html #dplayer .dm-set-row {
+            margin: 0;
+            min-height: 38px;
+            gap: 12px;
+        }
+        html #dplayer .dm-set-label {
+            width: 60px;
+            color: var(--pl-ink);
+            font-size: 13px;
+            opacity: 1;
+        }
+        html #dplayer .dm-set-val {
+            width: 40px;
+            color: var(--pl-ink-2);
+            font-family: var(--pl-font-num);
+            font-size: 12px;
+            opacity: 1;
+        }
+        /* 分组:开关 | 弹幕时间 | 换一个 | 外观(滑块 + 字体),组之间一条细线 */
+        html #dplayer .dm-off-block,
+        html #dplayer .dm-pick-toggle,
+        html #dplayer .dm-pick-list + .dm-set-row {
+            margin-top: 6px;
+            border-top: 1px solid var(--pl-sep);
+        }
+        html #dplayer .dm-off-block { padding: 10px 0 8px; }
+        html #dplayer .dm-off-head { min-height: 26px; gap: 10px; }
+        html #dplayer .dm-off-val { color: var(--pl-ink-2); font-family: var(--pl-font-num); opacity: 1; }
+        html #dplayer .dm-off-reset {
+            padding: 3px 9px;
+            border-radius: var(--pl-r-chip);
+            background: var(--pl-chip);
+            color: var(--pl-ink);
+            font-size: 12px;
+        }
+        html #dplayer .dm-off-btns {
+            gap: 2px;
+            margin-top: 8px;
+            border-radius: var(--pl-r-chip);
+            overflow: hidden;
+        }
+        html #dplayer .dm-off-btn {
+            min-height: 32px;
+            border-radius: 0;
+            background: var(--pl-chip);
+            color: var(--pl-ink);
+            font-size: 12px;
+            transition: background-color 0.12s ease;
+        }
+        html #dplayer .dm-off-btn:active { background: var(--pl-press); }
+        html #dplayer .dm-off-hint { margin-top: 7px; color: var(--pl-ink-3); font-size: 11px; line-height: 1.5; opacity: 1; }
+        html #dplayer .dm-pick-head { color: var(--pl-ink); font-size: 13px; opacity: 1; }
+        html #dplayer .dm-set-arrow {
+            display: flex;
+            align-items: center;
+            margin-left: auto;
+            color: var(--pl-ink-3);
+            opacity: 1;
+            transition: transform 0.2s ease;
+        }
+        html #dplayer .dm-set-arrow svg.dgi { width: 16px; height: 16px; }
+        html #dplayer .dm-pick-toggle:has(+ .dm-pick-list.open) .dm-set-arrow,
+        html #dplayer .dm-font-toggle:has(+ .dm-font-list.open) .dm-set-arrow { transform: rotate(180deg); }
+        html #dplayer .dm-pick-list,
+        html #dplayer .dm-font-list {
+            margin: 2px 0 8px;
+            padding: 4px;
+            border-radius: var(--pl-r-row);
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--pl-sep);
+        }
+        html #dplayer .dm-pick-item,
+        html #dplayer .dm-font-item {
+            position: relative;
+            padding: 8px 30px 8px 10px;
+            border-radius: var(--pl-r-row);
+            color: var(--pl-ink);
+            font-size: 13px;
+        }
+        html #dplayer .dm-pick-meta { color: var(--pl-ink-3); opacity: 1; }
+        html #dplayer .dm-pick-reset { border-top: 0; color: var(--pl-ink-2); }
+        html #dplayer .dm-pick-item.dm-pick-on,
+        html #dplayer .dm-font-item.dm-font-cur { color: var(--pl-ink-hi); font-weight: 600; }
+        html #dplayer .dm-pick-item.dm-pick-on::after,
+        html #dplayer .dm-font-item.dm-font-cur::after {
+            content: '';
+            position: absolute;
+            right: 10px;
+            top: 50%;
+            width: 16px;
+            height: 16px;
+            margin-top: -8px;
+            background: var(--pl-accent);
+            -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat;
+            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat;
+        }
+        @media (hover: hover) {
+            html #dplayer .dm-off-btn:hover,
+            html #dplayer .dm-off-reset:not(.dm-off-na):hover { background: var(--pl-chip-hover); color: var(--pl-ink-hi); }
+            html #dplayer .dm-pick-item:hover,
+            html #dplayer .dm-font-item:hover { background: var(--pl-row-hover); color: var(--pl-ink-hi); }
+        }
+        /* 滑块:细轨 + 主色已走过的那段(--p 由 JS 写)+ 白圆点 */
+        html #dplayer .dm-set-range {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 20px;
+            margin: 0;
+            background: transparent;
+            accent-color: var(--pl-accent);
+        }
+        html #dplayer .dm-set-range::-webkit-slider-runnable-track {
+            height: 4px;
+            border-radius: var(--pl-r-bar);
+            background: linear-gradient(to right, var(--pl-accent) 0, var(--pl-accent) var(--p, 50%), var(--pl-track) var(--p, 50%), var(--pl-track) 100%);
+        }
+        html #dplayer .dm-set-range::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 14px;
+            height: 14px;
+            margin-top: -5px;
+            border: 0;
+            border-radius: var(--pl-r-knob);
+            background: var(--pl-knob);
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+        }
+        html #dplayer .dm-set-range::-moz-range-track { height: 4px; border-radius: var(--pl-r-bar); background: var(--pl-track); }
+        html #dplayer .dm-set-range::-moz-range-progress { height: 4px; border-radius: var(--pl-r-bar); background: var(--pl-accent); }
+        html #dplayer .dm-set-range::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: var(--pl-r-knob); background: var(--pl-knob); }
+
+        /* ── 选集面板 ── */
+        html #dplayer .dg-eps-head { border-bottom: 1px solid var(--pl-sep); }
+        html #dplayer .dg-eps-title { color: var(--pl-ink-hi); font-family: var(--pl-font-title); font-weight: var(--pl-title-weight); }
+        html #dplayer .dg-eps-sub { color: var(--pl-ink-2); font-family: var(--pl-font-num); opacity: 1; }
+        html #dplayer .dg-eps-x {
+            border-radius: var(--pl-r-btn);
+            color: var(--pl-ink);
+            opacity: 1;
+            transition: background-color 0.15s ease;
+        }
+        html #dplayer .dg-eps-x svg.dgi { width: 20px; height: 20px; }
+        html #dplayer .dg-eps-item {
+            border-radius: var(--pl-r-chip);
+            background: var(--pl-chip);
+            color: var(--pl-ink);
+            font-family: var(--pl-font-num);
+            transition: background-color 0.12s ease;
+        }
+        @media (hover: hover) {
+            html #dplayer .dg-eps-x:hover { background: var(--pl-hover); color: var(--pl-ink-hi); }
+            html #dplayer .dg-eps-item:hover { background: var(--pl-chip-hover); color: var(--pl-ink-hi); }
+        }
+        html #dplayer .dg-eps-item.on,
+        html #dplayer .dg-eps-item.on:hover { background: var(--pl-accent); color: var(--pl-on-accent); font-weight: 600; }
+
+        /* ── 画面中间的大按钮(暂停时的播放键 / 点一下闪的图标)和锁屏:同一个深色圆 ── */
+        html #dplayer .desktop-play-overlay,
+        html #dplayer .mobile-play-overlay {
+            width: 76px;
+            height: 76px;
+            background: var(--pl-big-bg) !important;
+            border: 1px solid var(--pl-big-line) !important;
+            border-radius: var(--pl-r-big) !important;
+            box-shadow: 0 8px 28px rgba(0, 0, 0, 0.32) !important;
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+            animation: none !important;
+            transition: opacity 0.2s ease, visibility 0.2s ease, transform 0.2s ease, background-color 0.15s ease !important;
+        }
+        html #dplayer .mobile-play-overlay { width: 64px; height: 64px; }
+        html #dplayer .desktop-play-overlay::before,
+        html #dplayer .mobile-play-overlay::before { display: none !important; }
+        html #dplayer .desktop-play-overlay i,
+        html #dplayer .mobile-play-overlay i { display: none !important; }
+        html #dplayer .desktop-play-overlay::after,
+        html #dplayer .mobile-play-overlay::after {
+            content: '';
+            width: 34px;
+            height: 34px;
+            margin-left: 4px;
+            background: var(--pl-big-ink);
+            -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7.2 4.6v14.8a1 1 0 0 0 1.52.85l11.9-7.4a1 1 0 0 0 0-1.7L8.72 3.75a1 1 0 0 0-1.52.85z'/%3E%3C/svg%3E") center / contain no-repeat;
+            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7.2 4.6v14.8a1 1 0 0 0 1.52.85l11.9-7.4a1 1 0 0 0 0-1.7L8.72 3.75a1 1 0 0 0-1.52.85z'/%3E%3C/svg%3E") center / contain no-repeat;
+        }
+        html #dplayer .mobile-play-overlay::after { width: 28px; height: 28px; margin-left: 3px; }
+        html #dplayer .desktop-play-overlay.pause-state::after,
+        html #dplayer .mobile-play-overlay.pause-state::after {
+            margin-left: 0;
+            -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='6' y='4.5' width='4.2' height='15' rx='1.3'/%3E%3Crect x='13.8' y='4.5' width='4.2' height='15' rx='1.3'/%3E%3C/svg%3E");
+            mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='6' y='4.5' width='4.2' height='15' rx='1.3'/%3E%3Crect x='13.8' y='4.5' width='4.2' height='15' rx='1.3'/%3E%3C/svg%3E");
+        }
+        @media (hover: hover) {
+            html #dplayer .desktop-play-overlay:hover { background: rgba(var(--pl-scrim), 0.62) !important; transform: translate(-50%, -50%) !important; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.32) !important; }
+            html[data-style="mono"] #dplayer .desktop-play-overlay:hover { background: #e6e6e6 !important; }
+        }
+        html #dplayer .dplayer-bezel .dplayer-bezel-icon {
+            width: 60px !important;
+            height: 60px !important;
+            margin: -30px 0 0 -30px !important;
+            padding: 0 !important;
+            background: var(--pl-big-bg) !important;
+            border: 1px solid var(--pl-big-line) !important;
+            border-radius: var(--pl-r-big) !important;
+            box-shadow: none !important;
+            transform: none !important;
+        }
+        html #dplayer .dplayer-bezel .dplayer-bezel-icon svg { width: 28px !important; height: 28px !important; filter: none !important; }
+        html #dplayer .dplayer-bezel .dplayer-bezel-icon svg path { fill: var(--pl-big-ink) !important; }
+        html #dplayer .dg-lock-btn {
+            background: var(--pl-big-bg);
+            border: 1px solid var(--pl-big-line);
+            border-radius: var(--pl-r-big);
+            color: var(--pl-big-ink);
+        }
+        html #dplayer .dg-lock-btn svg.dgi { width: 20px; height: 20px; }
+
+        /* ── 画面上的小提示:按钮说明 / 跳过片头 / 倍速 / 双击快进 / 手势 —— 同一种深色小卡片 ── */
+        html #dplayer [data-balloon]::after {
+            padding: 5px 9px !important;
+            background: var(--pl-tip) !important;
+            border: 1px solid var(--pl-panel-line);
+            border-radius: var(--pl-r-row) !important;
+            box-shadow: none;
+            color: var(--pl-ink-hi) !important;
+            font-size: 12px !important;
+            letter-spacing: 0.02em;
+        }
+        html #dplayer [data-balloon]::before { display: none !important; }
+        html #dplayer .intro-skip-btn {
+            gap: 8px;
+            padding: 9px 16px;
+            background: var(--pl-tip);
+            border: 1px solid var(--pl-big-line);
+            border-radius: var(--pl-r-btn);
+            box-shadow: var(--pl-shadow);
+            clip-path: var(--pl-clip);
+            color: var(--pl-ink-hi);
+            font-weight: 600;
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+            transition: background-color 0.15s ease, border-color 0.15s ease;
+        }
+        html #dplayer .intro-skip-btn svg.dgi { width: 18px; height: 18px; }
+        @media (hover: hover) {
+            html #dplayer .intro-skip-btn:hover { background: var(--pl-panel); border-color: var(--pl-ink-hi); color: var(--pl-ink-hi); }
+        }
+        html #dplayer .dplayer-speed-indicator,
+        html #dplayer .dplayer-seek-hint,
+        html #dplayer .gesture-indicator {
+            background: var(--pl-tip) !important;
+            border: 1px solid var(--pl-panel-line);
+            border-radius: var(--pl-r-panel) !important;
+            color: var(--pl-ink-hi) !important;
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+            font-family: var(--pl-font-num);
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* ── 手机 / 触屏 ── */
+        @media (pointer: coarse), (max-width: 768px) {
+            html #dplayer .dplayer-bar-wrap .dplayer-bar { height: 4px !important; }
+            html #dplayer .dplayer-bar-wrap .dplayer-thumb { transform: scale(1) !important; }
+            html #dplayer .dplayer-controller .dplayer-icons .dplayer-setting .dplayer-setting-box { width: 268px; }
+            html #dplayer .dplayer-setting-box .dplayer-setting-item { min-height: 44px; }
+            html #dplayer .dm-off-btn { min-height: 38px; }
+            html #dplayer .dm-pick-item, html #dplayer .dm-font-item { padding-top: 10px; padding-bottom: 10px; }
+            html #dplayer .dg-eps-panel { border-radius: 0 !important; border-width: 0 0 0 1px !important; clip-path: none; }
+            html #dplayer .dplayer-setting-box .dg-mob-row[data-dg="lineinfo"] .dg-ri { display: inline-block; vertical-align: -3px; margin-right: 12px; }
+            html #dplayer .dplayer-setting-box .dg-mob-row[data-dg="lineinfo"] .dg-line-info-val { padding-left: 40px; color: var(--pl-ink-2); opacity: 1; }
+        }
+        /* ═══════════ </dg-player-skin-css> ═══════════ */
     </style>
 </head>
 
@@ -15066,6 +15809,159 @@
         //      原生 HLS(iOS Safari,没有 hls.js)只写知道的
         //   新建播放器后 install 一次(DPlayer 重建会清空里面的 DOM);#dplayer 容器上的监听只挂一次(容器跨播放器复用,_dpRebuildFresh 才换新容器)。
         //   每个新 hls 实例(换线 / 换集 _dpSwitchHls 都会新建)在 _attachHlsErrorHook 里 hookHls
+        // <dg-player-skin> 播放器统一图标(样式见 <dg-player-skin-css>)
+        //   原来控制栏里 DPlayer 自带 SVG / Font Awesome / 文字「选集」三套混着用,悬停也各变各的 → 全换成同一套 24 格线性图标
+        //   (播放 / 暂停 / 下一集实心),齿轮菜单每行前面一个小图标、右边「当前值 ›」或开关。
+        //   DPlayer 切播放 / 音量时会重写按钮 innerHTML,用 MutationObserver 换回来;后挂进齿轮菜单的行(广告过滤)也跟着补图标。
+        const dgPlayerSkin = (() => {
+            const SPK = '<path d="M11 4.8 6.7 8.4H4a1 1 0 0 0-1 1v5.2a1 1 0 0 0 1 1h2.7l4.3 3.6z"/>';
+            const BUBBLE = '<path d="M20.5 14.5a2 2 0 0 1-2 2H8l-4.5 3.8V5.5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z"/>';
+            const FRAME = '<rect x="2.5" y="4.5" width="19" height="15" rx="2"/>';
+            const LOCKBODY = '<rect x="4.5" y="10.5" width="15" height="10" rx="2"/>';
+            const P = {
+                play: '<path class="f" d="M7.2 4.6v14.8a1 1 0 0 0 1.52.85l11.9-7.4a1 1 0 0 0 0-1.7L8.72 3.75a1 1 0 0 0-1.52.85z"/>',
+                pause: '<rect class="f" x="6" y="4.5" width="4.2" height="15" rx="1.3"/><rect class="f" x="13.8" y="4.5" width="4.2" height="15" rx="1.3"/>',
+                next: '<path class="f" d="M5 5.3v13.4a1 1 0 0 0 1.56.83l9.7-6.7a1 1 0 0 0 0-1.66l-9.7-6.7A1 1 0 0 0 5 5.3z"/><rect class="f" x="17.2" y="4.5" width="2.6" height="15" rx="1.1"/>',
+                skip: '<path class="f" d="M2.5 6.5v11a.8.8 0 0 0 1.25.66l7.75-5.13v4.47a.8.8 0 0 0 1.25.66l8.3-5.5a.8.8 0 0 0 0-1.32l-8.3-5.5a.8.8 0 0 0-1.25.66v4.47L3.75 5.84a.8.8 0 0 0-1.25.66z"/>',
+                volHigh: SPK + '<path d="M15.4 8.8a4.4 4.4 0 0 1 0 6.4"/><path d="M18.3 6a8.3 8.3 0 0 1 0 12"/>',
+                volLow: SPK + '<path d="M15.4 8.8a4.4 4.4 0 0 1 0 6.4"/>',
+                volOff: SPK + '<path d="M16 9.5l5 5M21 9.5l-5 5"/>',
+                eps: '<path d="M3.5 6h15M3.5 11.5h8.5M3.5 17h8.5"/><path d="M15.5 13.2v6.6l5.2-3.3z"/>',
+                cast: '<path d="M6 17.5H4.5a2 2 0 0 1-2-2v-10a2 2 0 0 1 2-2h15a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H18"/><path d="M12 14.5l4.5 6h-9z"/>',
+                comment: BUBBLE + '<path d="M8 8.5h8M8 12h5"/>',
+                send: '<path d="M21 3 10.5 13.5"/><path d="M21 3l-6.5 18-4-7.5L3 9.5z"/>',
+                dmset: '<path d="M4 7h8.5M17.5 7H20M4 17h2.5M11.5 17H20"/><circle cx="15" cy="7" r="2.5"/><circle cx="9" cy="17" r="2.5"/>',
+                type: '<path d="M4.5 7.5V5h15v2.5M12 5v14M9 19h6"/>',
+                camera: '<path d="M3 8.5a2 2 0 0 1 2-2h2.3l1.6-2.2h6.2l1.6 2.2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.6"/>',
+                gear: '<path d="M10.02 5.08L10.33 2.55L13.67 2.55L13.98 5.08L15.49 5.7L17.51 4.14L19.86 6.49L18.3 8.51L18.92 10.02L21.45 10.33L21.45 13.67L18.92 13.98L18.3 15.49L19.86 17.51L17.51 19.86L15.49 18.3L13.98 18.92L13.67 21.45L10.33 21.45L10.02 18.92L8.51 18.3L6.49 19.86L4.14 17.51L5.7 15.49L5.08 13.98L2.55 13.67L2.55 10.33L5.08 10.02L5.7 8.51L4.14 6.49L6.49 4.14L8.51 5.7Z"/><circle cx="12" cy="12" r="3"/>',
+                pip: FRAME + '<rect class="f" x="12" y="11.5" width="7" height="5.5" rx="1"/>',
+                webfull: FRAME + '<path d="M7 11V8.5h2.5M17 13v2.5h-2.5"/>',
+                full: '<path d="M3.5 8.5v-3a2 2 0 0 1 2-2h3M15.5 3.5h3a2 2 0 0 1 2 2v3M20.5 15.5v3a2 2 0 0 1-2 2h-3M8.5 20.5h-3a2 2 0 0 1-2-2v-3"/>',
+                chevR: '<path d="M9.5 6l6 6-6 6"/>',
+                chevD: '<path d="M6 9.5l6 6 6-6"/>',
+                check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+                x: '<path d="M6 6l12 12M18 6 6 18"/>',
+                lock: LOCKBODY + '<path d="M8 10.5v-3a4 4 0 0 1 8 0v3"/>',
+                unlock: LOCKBODY + '<path d="M8 10.5v-3a4 4 0 0 1 7.7-1.5"/>',
+                speed: '<path d="M4.2 18a9 9 0 1 1 15.6 0"/><path d="M12 14l4.5-4.5"/><circle class="f" cx="12" cy="14" r="1.4"/>',
+                loop: '<path d="M17 3.5l3 3-3 3"/><path d="M4 11.5v-1a4 4 0 0 1 4-4h12"/><path d="M7 20.5l-3-3 3-3"/><path d="M20 12.5v1a4 4 0 0 1-4 4H4"/>',
+                sparkle: '<path d="M11 3.5l1.8 4.9 4.9 1.8-4.9 1.8L11 16.9l-1.8-4.9-4.9-1.8 4.9-1.8z"/><path d="M18.5 15v5M16 17.5h5"/>',
+                shield: '<path d="M12 21s7.5-3.4 7.5-9.2V5.6L12 3 4.5 5.6v6.2C4.5 17.6 12 21 12 21z"/><path d="M9 12l2.2 2.2L15.2 10"/>',
+                clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+                info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle class="f" cx="12" cy="7.9" r="1.1"/>',
+            };
+            const svg = (n, cls) => '<svg class="dgi' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false" data-dgi="' + n + '">' + (P[n] || '') + '</svg>';
+            // 只在图标不对时才改(DPlayer 改回自己的图标 / 状态变了),避免观察器自己触发自己
+            const setIcon = (el, n) => {
+                if (!el) return;
+                const s = el.firstElementChild;
+                if (el.childElementCount === 1 && s && s.getAttribute('data-dgi') === n) return;
+                el.innerHTML = svg(n);
+            };
+            // 控制栏按钮:[装图标的元素, 图标名];播放键 / 音量另算(跟着状态变)
+            const BAR = [
+                ['.dplayer-setting-icon .dplayer-icon-content', 'gear'],
+                ['.dplayer-full-in-icon .dplayer-icon-content', 'webfull'],
+                ['.dplayer-full-icon .dplayer-icon-content', 'full'],
+                ['.dplayer-comment-icon .dplayer-icon-content', 'comment'],
+                ['.dplayer-airplay-icon .dplayer-icon-content', 'cast'],
+                ['.dplayer-camera-icon .dplayer-icon-content', 'camera'],
+                ['.dplayer-comment-setting-icon .dplayer-icon-content', 'type'],
+                ['.dplayer-send-icon .dplayer-icon-content', 'send'],
+                ['.dplayer-next-icon .dplayer-icon-content', 'next'],
+                ['.dplayer-dmset-icon .dplayer-icon-content', 'dmset'],
+                ['.dplayer-frame-icon .dplayer-icon-content', 'camera'],
+                ['.dplayer-pip-icon .dplayer-icon-content', 'pip'],
+                ['.dg-eps-icon .dplayer-icon-content', 'eps'],
+            ];
+            // 齿轮菜单每行前面的小图标
+            const ROW = [
+                ['.dplayer-setting-speed', 'speed'], ['.dplayer-setting-loop', 'loop'], ['[data-dg="enhance"]', 'sparkle'], ['#ad-filter-toggle', 'shield'],
+                ['[data-dg="eps"]', 'eps'], ['[data-dg="dmshow"]', 'comment'], ['[data-dg="dmsend"]', 'send'], ['[data-dg="dmstyle"]', 'dmset'],
+                ['[data-dg="dmoffset"]', 'clock'], ['[data-dg="dmlogin"]', 'lock'], ['[data-dg="pip"]', 'pip'], ['[data-dg="webfull"]', 'webfull'],
+                ['[data-dg="frame"]', 'camera'], ['[data-dg="lineinfo"]', 'info'],
+            ];
+            const rateTxt = r => (!r || Math.abs(r - 1) < 0.001) ? '正常' : (Math.round(r * 100) / 100) + '×';
+            const syncPlay = (c, dp) => { const v = dp && dp.video; if (v) setIcon(c.querySelector('.dplayer-play-icon'), v.paused ? 'play' : 'pause'); };
+            const syncVol = (c, dp) => {
+                const v = dp && dp.video; if (!v) return;
+                setIcon(c.querySelector('.dplayer-volume-icon .dplayer-icon-content'), (v.muted || v.volume <= 0) ? 'volOff' : v.volume >= 0.5 ? 'volHigh' : 'volLow');
+            };
+            const syncRate = (c, dp) => {
+                const rv = c.querySelector('.dplayer-setting-speed .dg-rv');
+                if (rv && dp && dp.video) rv.textContent = rateTxt(dp.video.playbackRate);
+            };
+            function skinBar(c, dp) {
+                BAR.forEach(([sel, n]) => c.querySelectorAll(sel).forEach(el => setIcon(el, n)));
+                syncPlay(c, dp);
+                syncVol(c, dp);
+            }
+            function decorateMenu(c, dp) {
+                const box = c.querySelector('.dplayer-setting-box');
+                if (!box) return;
+                ROW.forEach(([sel, n]) => box.querySelectorAll(sel).forEach(row => {
+                    if (row.classList.contains('dplayer-setting-item') && !row.querySelector(':scope > .dg-ri')) row.insertAdjacentHTML('afterbegin', svg(n, 'dg-ri'));
+                }));
+                // 「›」文字 → 小箭头(弹幕时间那行的当前值 .dg-dmoff-val 留着)
+                box.querySelectorAll('.dg-mob-arrow').forEach(a => {
+                    if (a.querySelector('.dg-chev')) return;
+                    Array.from(a.childNodes).forEach(nd => {
+                        if (nd.nodeType === 3 && nd.nodeValue.indexOf('›') >= 0) {
+                            nd.nodeValue = nd.nodeValue.replace('›', '').trim();
+                            if (!nd.nodeValue) a.removeChild(nd);
+                        }
+                    });
+                    a.insertAdjacentHTML('beforeend', svg('chevR', 'dg-chev'));
+                });
+                // 速度:右边写当前倍速;子菜单当前那档前面打勾,数字后面带 ×
+                const sp = box.querySelector('.dplayer-setting-speed .dplayer-toggle');
+                if (sp && !sp.querySelector('.dg-rv')) sp.innerHTML = '<span class="dg-rv"></span>' + svg('chevR', 'dg-chev');
+                syncRate(c, dp);
+                box.querySelectorAll('.dplayer-setting-speed-item').forEach(it => {
+                    if (!it.querySelector(':scope > .dg-check')) it.insertAdjacentHTML('afterbegin', svg('check', 'dg-check'));
+                    const lb = it.querySelector('.dplayer-label');
+                    it.classList.toggle('dg-sx', !!(lb && /^\d+(\.\d+)?$/.test(lb.textContent.trim())));
+                });
+            }
+            // 弹幕设置滑块:主色走过的那段宽度写进 --p
+            function decorateDm(c) {
+                const panel = c.querySelector('.dm-settings-panel');
+                if (!panel) return;
+                panel.querySelectorAll('.dm-set-range').forEach(r => {
+                    const set = () => {
+                        const lo = +r.min || 0, hi = +r.max || 100;
+                        r.style.setProperty('--p', Math.max(0, Math.min(100, (+r.value - lo) / ((hi - lo) || 1) * 100)).toFixed(1) + '%');
+                    };
+                    set();
+                    if (!r._dgSkin) { r._dgSkin = 1; r.addEventListener('input', set); }
+                });
+            }
+            const watch = (el, fn) => {
+                if (!el || el._dgSkinMo) return;
+                try { const mo = new MutationObserver(fn); mo.observe(el, { childList: true }); el._dgSkinMo = mo; } catch (e) { }
+            };
+            function install(dp, c) {
+                if (!dp || !c) return;
+                skinBar(c, dp);
+                decorateMenu(c, dp);
+                decorateDm(c);
+                watch(c.querySelector('.dplayer-play-icon'), () => syncPlay(c, dp));
+                watch(c.querySelector('.dplayer-volume-icon .dplayer-icon-content'), () => syncVol(c, dp));
+                watch(c.querySelector('.dplayer-icons-right'), () => skinBar(c, dp));
+                watch(c.querySelector('.dplayer-setting-origin-panel'), () => decorateMenu(c, dp));
+                try {
+                    dp.on('play', () => syncPlay(c, dp));
+                    dp.on('pause', () => syncPlay(c, dp));
+                    dp.on('volumechange', () => syncVol(c, dp));
+                    dp.on('ratechange', () => syncRate(c, dp));
+                } catch (e) { }
+                const dmBtn = c.querySelector('.dplayer-dmset-icon');
+                if (dmBtn && !dmBtn._dgSkin) { dmBtn._dgSkin = 1; dmBtn.addEventListener('click', () => setTimeout(() => decorateDm(c), 0)); }
+            }
+            return { svg, install };
+        })();
+        // </dg-player-skin>
+
         // <dg-player-ctl>
         const dgPlayerCtl = (() => {
             const WIDE = 900, PEEK_MS = 3000;
@@ -15224,7 +16120,7 @@
                     el.setAttribute('role', 'dialog');
                     el.setAttribute('aria-label', '选集');
                     el.innerHTML = '<div class="dg-eps-head"><span class="dg-eps-title">选集</span><span class="dg-eps-sub"></span>' +
-                        '<span class="dg-eps-x" role="button" aria-label="关闭选集"><i class="fas fa-xmark"></i></span></div><div class="dg-eps-list"></div>';
+                        '<span class="dg-eps-x" role="button" aria-label="关闭选集">' + dgPlayerSkin.svg('x') + '</span></div><div class="dg-eps-list"></div>';
                     // 面板里的点按不往 #dplayer 冒泡:双击快进 / 单击切控制栏 / 电脑中央播放键都不该被它触发;touchstart 不冒泡 = 亮度音量手势不接管,列表照常滚
                     ['touchstart', 'touchend', 'click', 'dblclick', 'mousedown', 'contextmenu'].forEach(t => el.addEventListener(t, (e) => e.stopPropagation()));
                     el.querySelector('.dg-eps-x').addEventListener('click', () => closeEps(S));
@@ -15269,7 +16165,7 @@
                 S.locked = on;
                 S.c.classList.toggle('dg-locked', on);
                 if (S.lock) {
-                    S.lock.innerHTML = '<i class="fas ' + (on ? 'fa-lock' : 'fa-unlock') + '"></i>';
+                    S.lock.innerHTML = dgPlayerSkin.svg(on ? 'lock' : 'unlock');
                     S.lock.setAttribute('aria-label', on ? '解锁屏幕' : '锁定屏幕');
                 }
                 const p = S.player;
@@ -15340,7 +16236,7 @@
                 if (right) {
                     // 选集按钮:下一集右边(只有一集 / 直播 / 未登录预览时由 CSS 按 dg-has-eps 藏掉)
                     if (!right.querySelector('.dg-eps-icon')) {
-                        const html = '<div class="dplayer-icon dg-eps-icon" data-balloon="选集" data-balloon-pos="up" role="button" aria-label="选集"><span class="dg-eps-txt">选集</span></div>';
+                        const html = '<div class="dplayer-icon dg-eps-icon" data-balloon="选集" data-balloon-pos="up" role="button" aria-label="选集"><span class="dplayer-icon-content">' + dgPlayerSkin.svg('eps') + '</span></div>';
                         const nx = right.querySelector('.dplayer-next-icon');
                         if (nx) nx.insertAdjacentHTML('afterend', html); else right.insertAdjacentHTML('afterbegin', html);
                         const btn = right.querySelector('.dg-eps-icon');
@@ -27733,7 +28629,7 @@
                                 c.appendChild(el);
                             }
                             const lb = this.introBtn.label || '跳过片头';
-                            el.innerHTML = '<i class="fas ' + (lb === '下一集' ? 'fa-step-forward' : 'fa-forward') + '"></i> ' + lb;
+                            el.innerHTML = dgPlayerSkin.svg(lb === '下一集' ? 'next' : 'skip') + '<span></span>'; el.lastChild.textContent = lb;
                         } else if (el) { el.remove(); }
                     } catch (e) { }
                 },
@@ -30792,7 +31688,7 @@
                                                     </div>
                                                     <div class="dm-set-row dm-pick-toggle" style="cursor:pointer;">
                                                         <span class="dm-pick-head">弹幕不对?换一个</span>
-                                                        <span class="dm-set-arrow">▼</span>
+                                                        <span class="dm-set-arrow">${dgPlayerSkin.svg('chevD')}</span>
                                                     </div>
                                                     <div class="dm-pick-list"></div>
                                                     ${sl('rows', '行数', 1, 20, 1)}
@@ -30802,10 +31698,10 @@
                                                     <div class="dm-set-row dm-font-toggle" style="cursor:pointer;">
                                                         <span class="dm-set-label">字体</span>
                                                         <span class="dm-set-val dm-font-cur-label" style="width:auto;flex:1;text-align:right;">${(this.FONTS.find(f => f.v === this.cfg.fontfam) || this.FONTS[0]).label}</span>
-                                                        <span class="dm-set-arrow">▼</span>
+                                                        <span class="dm-set-arrow">${dgPlayerSkin.svg('chevD')}</span>
                                                     </div>
                                                     <div class="dm-font-list">
-                                                        ${this.FONTS.map(f => `<div class="dm-font-item ${f.v === this.cfg.fontfam ? 'dm-font-cur' : ''}" data-v="${f.v}" style="font-family:${f.v || 'inherit'};">${f.label}</div>`).join('')}
+                                                        ${this.FONTS.map(f => `<div class="dm-font-item ${f.v === this.cfg.fontfam ? 'dm-font-cur' : ''}" data-v="${f.v.replace(/"/g, '&quot;')}" style="font-family:${(f.v || 'inherit').replace(/"/g, '&quot;')};">${f.label}</div>`).join('')}
                                                     </div>
                                                 </div>`);
                                             const panel = c.querySelector('.dm-settings-panel');
@@ -31152,6 +32048,8 @@
 
                                 // 🎛️ 进度条片头 / 片尾标记、全屏选集、锁屏、线路信息(<dg-player-ctl>;要在上面的 .dg-mob-row 之后挂,选集行插在它们最前面)
                                 try { dgPlayerCtl.install(dp, dplayerContainer, this); } catch (e) { console.warn('[播放器] 选集 / 锁屏 / 线路信息挂载失败:', e && e.message); }
+                                // 🎨 统一图标:控制栏 / 齿轮菜单 / 弹幕面板换成同一套图标(<dg-player-skin>;要在上面所有按钮、菜单行都挂好之后)
+                                try { dgPlayerSkin.install(dp, dplayerContainer); } catch (e) { console.warn('[播放器] 图标换装失败:', e && e.message); }
 
                                 // 再次点击设置按钮时关闭设置菜单
                                 const settingIcon = dplayerContainer.querySelector('.dplayer-setting-icon');
