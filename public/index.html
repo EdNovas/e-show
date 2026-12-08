@@ -360,8 +360,8 @@
     <link href="libs/css/bootstrap.min.css" rel="stylesheet">
     <!-- Font Awesome 只引主站用到的子集(完整版 147KB 字体 + 100KB 样式表太大);页面加了新图标要跑 node scripts/build-fa-subset.mjs,它会一起改这里和 sw.js 的 ?v= -->
     <!-- 图标字体跟 HTML 一起开始下,不用等样式表到了、Vue 挂载后才发现要它;href 要和 fa-sub.css 里 @font-face 的地址一字不差(含 ?v=),不然会下两遍 -->
-    <link rel="preload" href="libs/webfonts/fa-solid-sub.woff2?v=c49cb72f" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="libs/css/fa-sub.css?v=744fb4b6">
+    <link rel="preload" href="libs/webfonts/fa-solid-sub.woff2?v=7836e9e7" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="libs/css/fa-sub.css?v=6d43ce9e">
 
     <!-- 非关键 CSS (延迟加载) -->
     <link href="libs/css/animate.min.css" rel="stylesheet" media="print" onload="this.media='all'">
@@ -1657,7 +1657,7 @@
            · 电视模式不管(遥控器界面有自己的尺寸);不认识 zoom / :is() 的老浏览器整条规则作废 = 原样。 */
         html[data-btn="s"] { --dg-btn-k: 0.88; }
         html[data-btn="l"] { --dg-btn-k: 1.2; }
-        html[data-btn] body:not(.tv-mode) :is(button, .btn, [role="button"], [role="switch"], .source-pill, .ep-btn, .offline-entry-btn, .dg-pt-btn, .close-btn, .settings-switch, .expand-toggle, .history-delete-btn, .dm-off-btn, .btn-app, .tv-mode-toggle, .sort-toggle-icon):not(.rel-card, .theme-opt, .sl-card, .catdir-tile, .cal-day, .aif-item, .set-row, .pl-sheet-row, .voice-orb, .home-skel-card, .dgp, .fav-week-show, .browse-sticky-main):not(:is(button, .btn, [role="button"], .source-pill, .ep-btn, #dplayer) *) {
+        html[data-btn] body:not(.tv-mode) :is(button, .btn, [role="button"], [role="switch"], .source-pill, .ep-btn, .offline-entry-btn, .dg-pt-btn, .close-btn, .settings-switch, .expand-toggle, .history-delete-btn, .dm-off-btn, .btn-app, .tv-mode-toggle, .sort-toggle-icon):not(.rel-card, .theme-opt, .sl-card, .catdir-tile, .cal-day, .aif-item, .set-row, .pl-sheet-row, .voice-orb, .home-skel-card, .dgp, .fav-week-show, .browse-sticky-main, .dg-eps-dock-foot):not(:is(button, .btn, [role="button"], .source-pill, .ep-btn, #dplayer) *) {
             zoom: var(--dg-btn-k);
         }
         html[data-btn] body:not(.tv-mode) #dplayer .dplayer-icons,
@@ -5075,7 +5075,15 @@
                 color: var(--text-8); background: none; border: 1px solid var(--line-3); border-radius: calc(4px * var(--radius-k)); cursor: pointer; transition: all 0.2s;
             }
             html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 .dg-eps-dock:hover { color: var(--text-1); border-color: var(--line-6); }
+            /* 右栏时:标题行只有 262px,再塞一个按钮就折成两行(12-08 用户:太丑)→ 改成吸在栏底的一条「↓ 放到视频下面」 */
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2:not(.dg-eps-below) .dg-eps-dock-foot {
+                display: flex; align-items: center; justify-content: center; gap: 6px; width: calc(100% + 28px);
+                position: sticky; bottom: 0; z-index: 2; margin: 12px -14px 0; padding: 10px 0;
+                background: var(--surface-1); border: 0; border-top: 1px solid var(--line-2); color: var(--text-8); font-size: 12px; cursor: pointer;
+            }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2:not(.dg-eps-below) .dg-eps-dock-foot:hover { color: var(--text-1); }
         }
+        .dg-eps-dock-foot { display: none; }
         /* 💻 电脑:多集的剧右边一栏放选集,高度 = 视频高度(contain:size 让它不撑高这一行),集多了栏里自己滚;小节标题吸在栏顶 */
         @media (min-width: 1000px) {
             html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2:not(.dg-eps-below) {
@@ -5088,7 +5096,7 @@
             html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2:not(.dg-eps-below) > .controls-area > :not([data-sec="eps"]) { grid-column: 1 / -1; }
             html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2:not(.dg-eps-below) [data-sec="eps"] {
                 grid-column: 2; grid-row: 1; align-self: stretch; contain: size; overflow-y: auto; overscroll-behavior: contain;
-                padding: 0 14px 14px; border-radius: 14px; background: var(--surface-1); scrollbar-width: thin;
+                padding: 0 14px; border-radius: 14px; background: var(--surface-1); scrollbar-width: thin;   /* 底边留白由栏底「放到视频下面」那条给 */
             }
             html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2:not(.dg-eps-below) [data-sec="eps"] > .panel-title {
                 position: sticky; top: 0; z-index: 2; margin: 0 -14px 10px; padding: 14px 14px 10px; background: var(--surface-1);
@@ -10626,7 +10634,7 @@
                         <div class="panel-title" style="display: flex; align-items: center;">
                             选集播放
                             <!-- 💻 电脑宽屏:选集放右边一栏还是放到视频下面(其他风格 / 手机上不显示,见 .dg-eps-dock) -->
-                            <button type="button" class="dg-eps-dock" @click="toggleEpsDock" :title="epsBelow ? '选集挪回视频右边' : '选集挪到视频下面'"><i :class="['fas', epsBelow ? 'fa-arrow-right' : 'fa-arrow-down']" aria-hidden="true"></i>{{ epsBelow ? '放到右边' : '放到下面' }}</button>
+                            <button v-if="epsBelow" type="button" class="dg-eps-dock" @click="toggleEpsDock" title="选集挪回视频右边"><i class="fas fa-arrow-right" aria-hidden="true"></i>放到右边</button>
                             <!-- 📱 默认风格手机上选集是一行横滑,点这里展开成整张网格(其他风格 / 电脑上不显示) -->
                             <span v-if="!previewLocked && episodeList.length > 6" class="dg-ep-all" role="button" tabindex="0"
                                 @click="epAllOpen = !epAllOpen" @keydown.enter="epAllOpen = !epAllOpen">{{ epAllOpen ? '收起' : '全部 ' + episodeList.length + ' 集' }}</span>
@@ -10730,6 +10738,8 @@
                                 </div>
                             </div>
                         </template>
+                        <!-- 💻 电脑右栏的底边:「放到视频下面」(只在右栏时显示,见 .dg-eps-dock-foot;放到下面以后标题旁写「放到右边」) -->
+                        <button type="button" class="dg-eps-dock-foot" @click="toggleEpsDock" title="选集挪到视频下面"><i class="fas fa-arrow-down" aria-hidden="true"></i> 放到视频下面</button>
                     </div>
 
                     <!-- 🎯 相关推荐(服务器 /api/related):类似的片,点了直接开播。预览框架 / 分享试看 / 离线缓存 / 深链还没落地时不显示 -->
