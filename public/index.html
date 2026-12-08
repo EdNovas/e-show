@@ -10062,8 +10062,32 @@ try {
             html #dplayer .dm-off-btn { min-height: 38px; }
             html #dplayer .dm-pick-item, html #dplayer .dm-font-item { padding-top: 10px; padding-bottom: 10px; }
             html #dplayer .dg-eps-panel { border-radius: 0 !important; border-width: 0 0 0 1px !important; clip-path: none; }
+            html #dplayer .dplayer-setting-box .dg-mob-row[data-dg="lineinfo"] { padding-top: 9px !important; padding-bottom: 9px !important; }
             html #dplayer .dplayer-setting-box .dg-mob-row[data-dg="lineinfo"] .dg-ri { display: inline-block; vertical-align: -3px; margin-right: 12px; }
-            html #dplayer .dplayer-setting-box .dg-mob-row[data-dg="lineinfo"] .dg-line-info-val { padding-left: 40px; color: var(--pl-ink-2); opacity: 1; }
+            /* 第二行和上面「线路信息」四个字对齐(图标 18 + 间距 12) */
+            html #dplayer .dplayer-setting-box .dg-mob-row[data-dg="lineinfo"] .dg-line-info-val { padding: 4px 0 0 30px; font-size: 12px; color: var(--pl-ink-2); opacity: 1; }
+            /* 按钮点按区还是 52px 宽,按下 / 面板开着的底色只画中间一块(原来整格方块顶到视频底边,很突兀) */
+            html #dplayer .dplayer-controller .dplayer-icons .dplayer-icon {
+                box-sizing: border-box !important;
+                padding: 4px 6px !important;
+                background-clip: content-box !important;
+                border-radius: calc(var(--pl-r-btn) + 5px) !important;
+            }
+        }
+        /* 菜单 / 面板开着时,画面中间的大按钮先藏起来:它在控制栏上面一层,手机上会压住齿轮菜单 */
+        html #dplayer:has(.dplayer-setting-box-open) .mobile-play-overlay,
+        html #dplayer:has(.dplayer-setting-box-open) .desktop-play-overlay,
+        html #dplayer:has(.dm-settings-panel[style*="block"]) .mobile-play-overlay,
+        html #dplayer:has(.dm-settings-panel[style*="block"]) .desktop-play-overlay,
+        html #dplayer.dg-eps-open .mobile-play-overlay,
+        html #dplayer.dg-eps-open .desktop-play-overlay,
+        /* 详情页右上角的关闭键也让开:手机竖屏它正好压在齿轮菜单第一行右边,一误点整页就关了 */
+        html .detail-overlay:has(#dplayer .dplayer-setting-box-open) > .close-btn,
+        html .detail-overlay:has(#dplayer .dm-settings-panel[style*="block"]) > .close-btn,
+        html .detail-overlay:has(#dplayer.dg-eps-open) > .close-btn {
+            opacity: 0 !important;
+            visibility: hidden !important;
+            pointer-events: none !important;
         }
         /* ═══════════ </dg-player-skin-css> ═══════════ */
     </style>
@@ -17694,7 +17718,8 @@ try {
                     if (lv) {
                         const at = lv.attrs || {};
                         codec = lv.videoCodec || at.CODECS || '';
-                        bps = +lv.bitrate || +at['AVERAGE-BANDWIDTH'] || +at.BANDWIDTH || 0;
+                        // 资源站清单常写假的 BANDWIDTH=1000(1080P 显示成「1 Kbps」)→ 低于 100 Kbps 的当不知道,下面按实际分片大小算
+                        bps = [+lv.bitrate, +at['AVERAGE-BANDWIDTH'], +at.BANDWIDTH].find(x => x >= 1e5) || 0;
                     }
                     if (!dgCodecName(codec)) {
                         codec = h._dgVCodec || '';
@@ -34776,6 +34801,27 @@ try {
                         let lastTap = 0;
                         let tapTimeout = null;
                         let controllerHideTimer = null;
+                        // ⏱️ 过几秒自动收控制栏。齿轮菜单 / 弹幕设置 / 选集面板开着时不收:齿轮菜单长在控制栏里,
+                        //    控制栏一收它就跟着没了(手机上点出控制栏、再点齿轮,菜单一两秒就自己消失)→ 开着就过 3 秒再看
+                        const _ctlPanelOpen = () => {
+                            if (container.classList.contains('dg-eps-open')) return true;
+                            if (container.querySelector('.dplayer-setting-box-open')) return true;
+                            const dm = container.querySelector('.dm-settings-panel');
+                            return !!(dm && dm.style.display === 'block');
+                        };
+                        const _ctlAutoHide = (ms) => {
+                            if (controllerHideTimer) clearTimeout(controllerHideTimer);
+                            const tick = () => {
+                                if (_ctlPanelOpen()) { controllerHideTimer = setTimeout(tick, 3000); return; }
+                                controllerHideTimer = null;
+                                const controller = container.querySelector('.dplayer-controller');
+                                if (controller) controller.classList.remove('dplayer-controller-show');
+                                const ov = container.querySelector('.mobile-play-overlay');
+                                if (ov) ov.classList.remove('show');
+                                container.classList.add('dplayer-hide-controller');
+                            };
+                            controllerHideTimer = setTimeout(tick, ms);
+                        };
                         const SEEK_SECONDS = 10;  // 快进/快退秒数
 
                         // 创建提示元素
@@ -34984,13 +35030,7 @@ try {
                             // 点击后更新状态
                             setTimeout(() => updateOverlayState(mobilePlayOverlay), 50);
                             // 交互后重置隐藏计时器
-                            if (controllerHideTimer) clearTimeout(controllerHideTimer);
-                            controllerHideTimer = setTimeout(() => {
-                                const controller = container.querySelector('.dplayer-controller');
-                                if (controller) controller.classList.remove('dplayer-controller-show');
-                                mobilePlayOverlay.classList.remove('show');
-                                container.classList.add('dplayer-hide-controller');
-                            }, 3000);
+                            _ctlAutoHide(3000);
                         });
 
                         // ========== 📱 左/右 1/3 屏幕上下滑：亮度/音量 ==========
@@ -35166,13 +35206,8 @@ try {
 
                                             container.classList.remove('dplayer-hide-controller'); // 移除隐藏类
 
-                                            // 4秒后自动隐藏
-                                            controllerHideTimer = setTimeout(() => {
-                                                controller.classList.remove('dplayer-controller-show');
-                                                if (overlay) overlay.classList.remove('show');
-                                                container.classList.add('dplayer-hide-controller');
-                                                controllerHideTimer = null;
-                                            }, 4000);
+                                            // 4秒后自动隐藏(菜单开着就等它关了再收)
+                                            _ctlAutoHide(4000);
                                         }
                                     }
                                 }, 300);
