@@ -28740,7 +28740,7 @@ try {
                     if (!this.currentGroup || !this.currentGroup.name) return null;
                     const cur = (this.episodeList || []).find(e => e.url === this.currentUrl);
                     const epName = (cur && cur.name) || '';
-                    const id = encodeURIComponent(this.currentGroup.name + '|' + epName + '|v5' + this._danmakuHints());
+                    const id = encodeURIComponent(this.currentGroup.name + '|' + epName + '|v6' + this._danmakuHints());
                     return {
                         // 💬 用户弹幕:DPlayer 的第二个弹幕端点,和平台弹幕合进同一个列表(见 _dmBackend.readUser / lib/comments)。
                         //    id 与平台弹幕相同(_dmBackend 靠它丢晚到的旧弹幕);token 参数可以是空的 —— 带着它 Service Worker 就不缓存这个请求
@@ -28749,7 +28749,8 @@ try {
                         // 改 URL 即让旧的中毒缓存 miss、重新拉取。服务器只取 split('|') 的前两段(剧名|集名)，第三段被忽略、
                         // 不影响匹配与服务器缓存键。将来若再需强制刷新弹幕缓存，把版本号往上 bump 即可。
                         // (v2→v3: 修"带年份期号撞任意年份同月日"串台;v3→v4: 综艺匹配16项对抗审查大修后再冲一次缓存;
-                        //  v4→v5: 带上我方的分类/年份/集数提示,服务器据此排除同名电影↔综艺、不同年份的翻拍、别的季)
+                        //  v4→v5: 带上我方的分类/年份/集数提示,服务器据此排除同名电影↔综艺、不同年份的翻拍、别的季;
+                        //  v5→v6: 福盈弹幕有时只给开头几分钟的,那几天存进浏览器 7 天的半截弹幕作废)
                         id,
                         api: '/api/danmaku/',
                         user: '观众',

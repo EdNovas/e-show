@@ -4189,7 +4189,7 @@ const DANMAKU_CACHE_MAX = 1000;
 // 🗄️ 高贴合非空弹幕的服务器长缓存(见 lib/danmaku-store):SQLite 持久(gzip)+ 内存热层,7 天新鲜、过期先回旧的再后台重抓,
 //    同一集并发只打一次 danmu_api。热剧大家都在看的那几集,一周最多回源一次,重启也不丢。
 //    DANMAKU_STORE_VER:改了弹幕匹配逻辑(哪集配哪份弹幕)就 bump,旧的持久结果整体作废。
-const DANMAKU_STORE_VER = 'm1';
+const DANMAKU_STORE_VER = 'm2';   // m1→m2(2026-12-08):福盈弹幕有时只给开头几分钟的,12-07 晚起存的半截弹幕作废
 const danmakuStore = require('./lib/danmaku-store').createStore({
     db: () => (cacheManager.type === 'sqlite' && cacheManager.db) ? cacheManager.db : null,
     freshMs: (Number(process.env.DANMAKU_CACHE_DAYS) > 0 ? Number(process.env.DANMAKU_CACHE_DAYS) : 7) * 86400e3,
@@ -4947,6 +4947,9 @@ async function danmakuViaFy(url, waitMs) {
     if (!fyDm || !url) return null;
     try { return await fyDm.fetch(url, Math.min(Math.max(waitMs || 0, 3000), 15000)); } catch (e) { return null; }
 }
+// 福盈这份是不是"可能只给了一部分"(见 lib/fy4k/dm thin):是 → 调用方再问 danmu_api 比一比
+function danmakuFyThin(d) { return !!(fyDm && fyDm.thin && fyDm.thin(d)); }
+function danmakuLastMin(d) { let m = 0; for (const e of d || []) if (e[0] > m) m = e[0]; return (m / 60).toFixed(1); }
 // 腾讯选集接口一页。同一页全站共享:并发只打一次、固定 5s 超时(不随调用方剩余时间缩短,慢页照样落进缓存给后来的人用)。
 //   成功缓存 30 分钟;过期或要求更新(maxAge)时重拉,重拉失败继续用旧的(6 小时内;1 分钟内不再重试);没成功过的失败只记 30 秒。
 const danmakuQqPageCache = new Map();
@@ -5148,11 +5151,15 @@ async function fetchDanmakuFromInstance(base, token, title, ep, hints) {
         const _q0 = Date.now();
         try {
             let d = await danmakuViaFy(url, 15000), how = 'fy';
-            if (!d || !d.length) {
+            if (!d || !d.length || danmakuFyThin(d)) {
                 // 只这一条可取(不会退回别的候选),给足时间:danmu_api 冷抓几万条的腾讯弹幕要十几秒(实测 4 万条 >12s);Vercel 函数 10 秒封顶
-                const cr = await axios.get(`${base}${prefix}/api/v2/comment`, { params: { url, chConvert: '0', format: 'json' }, timeout: process.env.VERCEL ? 7000 : 25000 });
-                if (!cr.data || !Array.isArray(cr.data.comments)) throw new Error('bad body');
-                d = dandanToDplayer(cr.data.comments); how = 'url';
+                //   福盈只给了开头几分钟的(danmakuFyThin):再问 danmu_api,取条数多的;danmu_api 这次失败就先用福盈那几条
+                try {
+                    const cr = await axios.get(`${base}${prefix}/api/v2/comment`, { params: { url, chConvert: '0', format: 'json' }, timeout: process.env.VERCEL ? 7000 : 25000 });
+                    if (!cr.data || !Array.isArray(cr.data.comments)) throw new Error('bad body');
+                    const dd = dandanToDplayer(cr.data.comments);
+                    if (!d || dd.length > d.length) { d = dd; how = 'url'; }
+                } catch (e) { if (!d || !d.length) throw e; }
             }
             console.log(`[弹幕诊断] comment(${how}) ${url} (腾讯发布日期) → ${d.length} 条 (${Date.now() - _q0}ms)`);
             if (!d.length) return danmakuVetoed();
@@ -5190,15 +5197,16 @@ async function fetchDanmakuFromInstance(base, token, title, ep, hints) {
         const rawUrl = String(episode.url || '');
         const url = (/^local:/.test(rawUrl) || (/^https?:\/\//i.test(rawUrl) && !/bgm\.tv|bangumi\.tv|ani\.gamer\.com\.tw/i.test(rawUrl))) ? rawUrl : '';
         let d = null, via = '';
-        // 先问福盈(见 danmakuViaFy);取到就不再问 danmu_api
+        // 先问福盈(见 danmakuViaFy);取到够多的就不再问 danmu_api。福盈有时只给这一集开头几分钟的(见 danmakuFyThin)→ 再问 danmu_api,两份取条数多的
         if (url) { const fd = await danmakuViaFy(url, cWait()); if (fd && fd.length) { d = fd; via = 'fy'; } }
         // "这个 danmu_api 不认 ?url="的时间见上面 urlUnsupported;1 小时后再试一次(站长升级了 danmu_api 不用重启本站)
-        if (d === null && url && !urlUnsupported()) {
+        if ((d === null || danmakuFyThin(d)) && url && !urlUnsupported()) {
             try {
                 const cr = await axios.get(`${base}${prefix}/api/v2/comment`, { params: { url, chConvert: '0', format: 'json' }, timeout: cWait() });
                 if (!cr.data || !Array.isArray(cr.data.comments)) throw new Error('bad body');
-                d = dandanToDplayer(cr.data.comments);
-                via = 'url';
+                const dd = dandanToDplayer(cr.data.comments);
+                if (d !== null) console.log(`[弹幕诊断] 福盈只给了 ${d.length} 条(最后一条 ${danmakuLastMin(d)} 分),danmu_api ${dd.length} 条(最后一条 ${danmakuLastMin(dd)} 分)→ 用${dd.length > d.length ? ' danmu_api' : '福盈'}的`);
+                if (d === null || dd.length > d.length) { d = dd; via = 'url'; }
                 danmakuUrlMode.delete(base);
             } catch (e) {
                 const st = e.response && e.response.status;
@@ -5208,7 +5216,9 @@ async function fetchDanmakuFromInstance(base, token, title, ep, hints) {
                 if (st === 404 || (st === 400 && /missing|commentid|url/i.test(JSON.stringify(body || '')))) danmakuUrlMode.set(base, Date.now());
                 if (st === 429) danmakuWarnRateLimited(base);
                 console.warn(`[弹幕诊断] comment?url(${platOf(pool[tries].animeTitle) || '?'}) 失败: ${e.code || ''} ${st ? 'HTTP' + st : e.message} (${Date.now() - _c0}ms)`);
-                if (!urlUnsupported()) { transient = true; continue; }
+                // 福盈那份少但有:danmu_api 这次失败就先用福盈的,只是不长存(transient → 低置信,过会儿重抓)
+                if (d !== null) transient = true;
+                else if (!urlUnsupported()) { transient = true; continue; }
             }
         }
         // 按 id:只在 ①这个 danmu_api 不支持按地址取,或 ②这一集没有可按地址取的地址 且 站长声明 danmu_api 是单实例(DANMU_API_SINGLE_INSTANCE=1)时才用。
