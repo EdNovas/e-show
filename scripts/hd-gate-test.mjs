@@ -110,6 +110,16 @@ console.log('① 网页版:会员闸门 / 选源 / 换源');
     ok(!vmIn.srcHdLocked(S('b', 'direct', 300, 'clean', '1080p')), '登录了:站点不锁');
     const { vm: vmOld } = mk({});
     ok(!vmOld.srcHdLocked(S('b', 'direct', 300, 'clean', '1080p')), '老服务器没给 anon_sites:站点不锁(和以前一样)');
+    // 2026-12-08:标清 / 720P 哪个站都免费;别的站 1080P、不知道分辨率的锁;福盈线路不管分辨率都锁
+    ok(!vm.srcHdLocked(S('b', 'direct', 300, 'clean', 'sd')) && !vm.srcHdLocked(S('b', 'direct', 300, 'clean', '720p')), '别的站的标清 / 720P → 不锁');
+    ok(vm.srcHdLocked(S('b', 'direct', 300, 'clean', '')), '别的站、不知道分辨率 → 锁(照站点算)');
+    ok(vm.srcSiteLocked(S('kz_fyrr', 'kz', 300, 'clean', '720p')), '福盈线路就算 720P 也锁(按次扣解析额度)');
+    const lo = S('b', 'direct', 300, 'clean', '1080p', { vod_id: 7 });
+    vm._srcSetRes(lo, 1280, 720, 'play');
+    ok(!vm.srcHdLocked(lo), '档案写 1080P、实测 1280×720 → 不锁(实测优先)');
+    const calls2 = mk({ anonSites: ['a'] });
+    calls2.vm.pickSourceManual(S('b', 'direct', 300, 'clean', '720p'));
+    ok(!calls2.calls.login.length && calls2.calls.sw[0] === 'b', '点别的站的 720P → 直接换过去,不出登录');
 }
 {
     // _autoPick
@@ -355,6 +365,12 @@ function tvEnv(ls) {
     eq(n.PP.hdLast([ns, nh], [1, 0]).join(), '1,0', '关闭模式 hdLast 不改顺序');
     const t = tvEnv({ tv_open_access: '1', emax_auth_hash: 'x' });
     ok(!t.api.isGuest() && !t.api.hdLocked(L(t.P, 'h4', 'direct', 100, 'clean', '4k')), '开放访问 + 已登录:4K 不拦');
+    // 2026-12-08:anon_sites 以外的站只有标清 / 720P 能点(和网页 srcSiteLocked 同规则);福盈线路都锁
+    g.api.cfg.anon_sites = ['s1'];
+    ok(!g.api.siteLocked(s1) && g.api.siteLocked(L(g.P, 'o1', 'direct', 300, 'clean', '1080p')) && g.api.siteLocked(L(g.P, 'o0', 'direct', 300, 'clean', '')), '电视:能点的站 1080P 不锁;别的站 1080P / 不知道分辨率锁');
+    ok(!g.api.siteLocked(L(g.P, 'o7', 'direct', 300, 'clean', '720p')) && !g.api.siteLocked(L(g.P, 'os', 'direct', 300, 'clean', 'sd')) && !g.api.hdLocked(L(g.P, 'o7', 'direct', 300, 'clean', '720p')), '电视:别的站的 720P / 标清不锁');
+    ok(g.api.siteLocked(L(g.P, 'kz_fyrr', 'direct', 300, 'clean', '720p')), '电视:福盈线路 720P 也锁');
+    g.api.cfg.anon_sites = null;
     // hdCapLevel
     const C = g.PP.hdCapLevel, V = (w, h) => ({ width: w, height: h });
     eq(C([V(854, 480), V(1280, 720), V(1920, 1080), V(3840, 2160)]), 2, 'hdCapLevel:480/720/1080/4K → 第 3 档');

@@ -1290,13 +1290,16 @@
     // 开放访问没登录:2K / 4K 线路是登录福利(站长:只能看 1080P 及以下)。分辨率与角标同一套(实测 > 档案,和网页版 srcHdLocked 一样)。
     //   线路面板 / 播放器换线标「会员」、选了出登录提示(TV.hdAsk);自动选线(bestLine)/ 出错换线(play.js hdLast)有 ≤1080P 的就不选它们;
     //   全是 2K/4K 才照播(多码率由 play.js hdCap 封到 1080P)
-    //   👀 没登录能点的只有站长排在前面那几个资源站(服务器 /api/config anon_sites、搜索 event: lite 的 open):别的站的线路照样列出来,
-    //   同样标「会员」(siteLocked)。和 2K/4K 不同:站点锁着的永远不自动播(play.js hdLast 不排它们、startEp 开头拦,全是锁着的就出登录)
+    //   👀 没登录:服务器 /api/config anon_sites(搜索 event: lite 的 open)里的站(大约一半)整站能点;别的站只有标清 / 720P 的线路能点,
+    //   1080P 和不知道分辨率的照样列出来、标「会员」(siteLocked;福盈线路按次扣额度,不管分辨率都锁)。网页版 srcSiteLocked 同规则。
+    //   和 2K/4K 不同:站点锁着的永远不自动播(play.js hdLast 不排它们、startEp 开头拦,全是锁着的就出登录)
     function siteLocked(l) {
-        var k = l && (l.key || l.site_key), open = cfg.anon_sites;
+        var k = l && (l.key || l.site_key), open = cfg.anon_sites, r;
         if (!k || !isGuest() || !open || typeof open.length !== 'number') return false;
         for (var i = 0; i < open.length; i++) if (String(open[i]) === String(k)) return false;
-        return true;
+        if (isFyKey(k)) return true;
+        r = resOf(l);
+        return !(r && resRankOf(r) <= 1);
     }
     api.siteLocked = siteLocked;
     function hdLocked(l) { return !!(l && isGuest() && (resRankOf(resOf(l)) >= 3 || siteLocked(l))); }

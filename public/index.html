@@ -10867,10 +10867,10 @@ try {
                 <span>没找到「{{ searchFix.from }}」,已按「<b>{{ searchFix.to }}</b>」搜索</span>
                 <button type="button" class="dg-sfix-btn" @click="searchNoFix">只搜「{{ searchFix.from }}」</button>
             </div>
-            <!-- 👑 没登录(服务器 SSE event: lite):全部线路都列出来,能点的只有部分资源站的 1080P 及以下,标「会员」的登录后能看 -->
+            <!-- 👑 没登录(服务器 SSE event: lite):全部线路都列出来,标清 / 720P 都能点、1080P 一半的站能点,标「会员」的登录后能看 -->
             <div v-if="searchLite && !searchFix" class="dg-sfix">
                 <i class="fas fa-crown" aria-hidden="true"></i>
-                <span>标「会员」的线路(更多资源站、2K / 4K)登录后能看,搜索还支持模糊匹配</span>
+                <span>标清、720P 线路免费看;标「会员」的(更多 1080P、2K / 4K)登录后能看,搜索还支持模糊匹配</span>
                 <button type="button" class="dg-sfix-btn" @click="needLogin('search')">登录</button>
             </div>
 
@@ -24084,7 +24084,15 @@ try {
                         } catch (e) { }
                     });
                 },
-                srcSiteLocked(s) { return !!this.dgAnon && !!s && !!s.site_key && Array.isArray(this.anonSites) && this.anonSites.indexOf(String(s.site_key)) < 0; },
+                // 👀 没登录这条线路因为「站」锁着(2026-12-08 用户:「标清和 720p 的完全免费开放,1080p 的大概开放一半」):
+                //   服务器 anon_sites 里的站(大约一半)整站能点;别的站只有标清 / 720P 的线路能点,1080P 和不知道分辨率的标「会员」。
+                //   分辨率和角标同一套(_srcResOf:这部剧实测 > 站点档案)。福盈线路(按次扣解析额度)不管分辨率都锁。2K / 4K 另见 srcHdLocked
+                srcSiteLocked(s) {
+                    if (!this.dgAnon || !s || !s.site_key || !Array.isArray(this.anonSites) || this.anonSites.indexOf(String(s.site_key)) >= 0) return false;
+                    if (this._isFyLine(s)) return true;
+                    const r = this._srcResOf(s);
+                    return !(r && this._srcResRankOf(r) <= 1);
+                },
                 // 自动选源用:剔掉 2K/4K —— 只在剔完还剩能选的 ≤1080P 线路、而且它不比 2K/4K 难连太多时才剔
                 //   (2K/4K 直连 / 代理能通、≤1080P 只有服务器测得通 → 不剔:后者用户端多半播不了,换过去只会再失败换源一轮)
                 _srcHdPrune(list, maxClass) {

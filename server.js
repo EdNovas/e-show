@@ -1232,26 +1232,28 @@ app.use(apiLimiter);
 
 // 对搜索 API 应用更严格的限流
 app.use('/api/search', searchLimiter);
-// 🔍 没登录的搜索降级(站上有账号可登时;没账号可登的站照旧):只搜站长排在前面的一部分资源站(ANON_SEARCH_SITES:数字 = 前几个,默认 16;
-//   也可以写逗号分隔的站 key;all = 不降级),不扩词、不翻译英文片名、不纠错,番剧源(Kazumi 规则站)不搜,每 IP 每分钟最多 30 次。
+// 🔍 没登录的搜索降级(站上有账号可登时;没账号可登的站照旧):整站能点的资源站(ANON_SEARCH_SITES:默认 half = 按站长排序隔一个取一个、大约一半;
+//   数字 = 前几个;也可以写逗号分隔的站 key;all = 不降级),不扩词、不翻译英文片名、不纠错,每 IP 每分钟最多 30 次。
 //   没登录的一次搜索没命中缓存时要打几百个资源站请求,这是省钱的大头;登录后搜全部
 const ANON_SEARCH = (() => {
     const raw = String(process.env.ANON_SEARCH_SITES == null ? '' : process.env.ANON_SEARCH_SITES).trim();
     if (/^(all|off|false|none)$/i.test(raw)) return null;
     if (/^\d+$/.test(raw) && +raw > 0) return { n: Math.min(500, +raw) };
     const keys = raw.split(/[,\s]+/).filter(Boolean);
-    return keys.length && !/^\d+$/.test(raw) ? { keys: new Set(keys) } : { n: 16 };
+    return keys.length && !/^half$/i.test(raw) && !/^\d+$/.test(raw) ? { keys: new Set(keys) } : { half: true };
 })();
 function searchLite(req) { return !!ANON_SEARCH && !memberOrOpen(reqToken(req)); }
-// 👀 没登录也把全部线路搜出来、显示出来(番剧源、福盈 4K 线路也搜),只是能看的只有上面那几个站的 1080P 及以下;
-//   别的站和 2K / 4K 一样挂「会员」锁着,点了出登录 —— 让人看到登录 / 开会员能多看到什么(2026-12-08 用户:
+// 👀 没登录也把全部线路搜出来、显示出来(番剧源、福盈 4K 线路也搜),能看的:哪个站的标清 / 720P 都行,1080P 只有下面 anonOpenSites 那一半站;
+//   别的和 2K / 4K 一样挂「会员」锁着,点了出登录 —— 让人看到登录 / 开会员能多看到什么(2026-12-08 用户:
 //   "让用户知道原来我本来可以看 4K 但是选不了")。能点哪几个站:/api/config 的 anon_sites + SSE event: lite 的 open。
 //   ANON_SEARCH_HIDE_LOCKED=1 退回以前:只搜那几个站(省资源站请求,别的站搜都不搜)
 const ANON_SEARCH_SHOW_ALL = !envFlag('ANON_SEARCH_HIDE_LOCKED');
-// 没登录能点的站(按站长排序取前 N 个 / 指定的 key;番剧源不算)
+// 没登录整站能点的站(默认按站长排序隔一个取一个 = 大约一半,排前排后的站都有;或前 N 个 / 指定的 key;番剧源不算)。
+//   2026-12-08 用户:「标清和 720p 的完全免费开放,1080p 的大概开放一半」—— 不在这里的站,标清 / 720P 的线路照样能点,
+//   1080P 和不知道分辨率的标「会员」(分辨率是前端实测的,判断在网页 srcSiteLocked / 电视 api.siteLocked);2K / 4K 哪个站都要登录
 function anonOpenSites(sites) {
     const pool = (sites || []).filter(s => !(kazumi && kazumi.isKzSite(s)));
-    let out = ANON_SEARCH.keys ? pool.filter(s => ANON_SEARCH.keys.has(s.key)) : pool.slice(0, ANON_SEARCH.n);
+    let out = ANON_SEARCH.keys ? pool.filter(s => ANON_SEARCH.keys.has(s.key)) : ANON_SEARCH.half ? pool.filter((s, i) => i % 2 === 0) : pool.slice(0, ANON_SEARCH.n);
     if (!out.length) out = pool.slice(0, 16);   // key 全写错了:别让没登录的一个站都看不了
     return out;
 }
