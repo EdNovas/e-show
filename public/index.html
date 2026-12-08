@@ -31894,8 +31894,16 @@
                                 {
                                     const iconsRight = dplayerContainer.querySelector('.dplayer-icons-right');
                                     const v0 = dp.video;
-                                    const pipSupported = !!(document.pictureInPictureEnabled ||
-                                        (v0 && typeof v0.webkitSetPresentationMode === 'function'));
+                                    // 只认系统【真的允许】的画中画:标准接口看 pictureInPictureEnabled;苹果老接口要问 webkitSupportsPresentationMode,
+                                    //   不能只看 webkitSetPresentationMode 这个函数在不在 —— iPhone 加到主屏幕的网页 / 不放行画中画的 App 内浏览器里
+                                    //   函数照样在,硬调会卡在系统的全屏过渡层上,整屏白掉(用户 2026-12-08 实报)
+                                    const pipMode = (v) => {
+                                        if (!v) return '';
+                                        if (document.pictureInPictureEnabled && typeof v.requestPictureInPicture === 'function') return 'std';
+                                        try { if (typeof v.webkitSupportsPresentationMode === 'function' && v.webkitSupportsPresentationMode('picture-in-picture')) return 'webkit'; } catch (e) { }
+                                        return '';
+                                    };
+                                    const pipSupported = !!pipMode(v0);
                                     if (pipSupported && iconsRight && !iconsRight.querySelector('.dplayer-pip-icon')) {
                                         const pipHtml = `
                                             <div class="dplayer-icon dplayer-pip-icon" data-balloon="画中画" data-balloon-pos="up">
@@ -31915,11 +31923,14 @@
                                             const v = dp && dp.video;
                                             if (!v) return;
                                             try {
-                                                if (document.pictureInPictureEnabled) {
+                                                const mode = pipMode(v);
+                                                if (mode === 'std') {
                                                     if (document.pictureInPictureElement) await document.exitPictureInPicture();
                                                     else await v.requestPictureInPicture();
-                                                } else if (typeof v.webkitSetPresentationMode === 'function') {
+                                                } else if (mode === 'webkit') {
                                                     v.webkitSetPresentationMode(v.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture');
+                                                } else if (dp && dp.notice) {
+                                                    dp.notice('当前浏览器不支持画中画');
                                                 }
                                             } catch (err) {
                                                 if (dp && dp.notice) dp.notice('画中画不可用' + (err && err.message ? ': ' + err.message : ''));
