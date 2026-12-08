@@ -5248,6 +5248,8 @@ try {
         html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-pill.active .spd-r { color: var(--src-unreach); }
         html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .src-group-head { font-size: 12px; color: var(--text-8); }
         html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .src-group-head:not(:first-child) { border-top: 0; padding-top: 8px; margin-top: 2px; }
+        /* 「N 条」一眼就能数出来,默认风格不显示(12-08 用户:不重要的信息砍掉);mono / neon 风格把它当装饰,照留 */
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .src-group-head .src-group-count { display: none; }
 
         /* 选集:只写集号的小方块,正在播的那一集 = 唯一的实心红块 */
         html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .ep-grid { grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 8px; }
