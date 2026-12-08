@@ -674,7 +674,7 @@ cp /opt/dongguaTV/db.json /root/backup/
 | 线路与搜索 | `source-list-test`、`site-profiles-test`、`src-len-test`、`title-index-test`、`kazumi-test` |
 | 播放器 | `hole-skip-test`、`seek-preview-test`、`watch-meter-test`、`check-hls-lc-patch`（升级 hls.js 必跑） |
 | 片头片尾 | `intro-refine-test`、`intro-mark-migrate-test` |
-| 弹幕 | `danmaku-match-test`、`danmaku-cache-test`、`danmaku-sync-test`、`danmaku-offset-test`、`danmaku-auto-test`、`danmaku-load-test`、`danmaku-flash-test` |
+| 弹幕 | `danmaku-match-test`、`danmaku-cache-test`、`danmaku-sync-test`、`danmaku-offset-test`、`danmaku-auto-test`、`danmaku-load-test`、`danmaku-flash-test`、`danmaku-pick-test` |
 | 账号与同步 | `history-sync-test`、`qr-login-test`、`share-trial-test`、`user-stats-test` |
 | 收藏与推送 | `favorites-test`、`favorites-client-test`、`push-test`、`frame-share-test` |
 | 新功能 | `shorts-feed-test`、`playlists-test`、`comments-test`、`calendar-test`、`catalog-test`、`voice-test`、`ai-models-test` |

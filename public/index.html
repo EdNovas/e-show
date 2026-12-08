@@ -1077,6 +1077,8 @@ try {
             margin: 11px 0;
         }
         #dplayer .dm-off-block.dg-dmoff-off,
+        #dplayer .dm-pick-toggle.dg-dmoff-off,
+        #dplayer .dm-pick-list.dg-dmoff-off,
         #dplayer .dg-mob-row.dg-dmoff-off {
             display: none !important;
         }
@@ -1137,12 +1139,77 @@ try {
             font-size: 11px;
             opacity: 0.6;
         }
+        /* 🔁 弹幕不对?换一个:点开才列候选(见 danmakuStyle.mount 里 .dm-pick-*) */
+        #dplayer .dm-pick-head {
+            flex: 1;
+            min-width: 0;
+            white-space: nowrap;
+            font-size: 12px;
+            opacity: 0.85;
+        }
+        #dplayer .dm-pick-list {
+            display: none;
+            margin: 4px 0 8px;
+            max-height: 210px;
+            overflow-y: auto;
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.06);
+        }
+        #dplayer .dm-pick-list.open {
+            display: block;
+        }
+        #dplayer .dm-pick-item {
+            padding: 7px 12px;
+            cursor: pointer;
+            font-size: 13px;
+            line-height: 1.35;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+        #dplayer .dm-pick-item:hover {
+            background: rgba(255, 255, 255, 0.12);
+        }
+        #dplayer .dm-pick-item.dm-pick-on {
+            color: var(--accent-text);
+        }
+        #dplayer .dm-pick-name {
+            display: block;
+            word-break: break-all;
+        }
+        #dplayer .dm-pick-meta {
+            display: block;
+            margin-top: 1px;
+            font-size: 11px;
+            opacity: 0.6;
+        }
+        #dplayer .dm-pick-reset {
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+            font-size: 12px;
+        }
+        #dplayer .dm-pick-reset.dm-pick-na {
+            opacity: 0.4;
+            cursor: default;
+        }
+        #dplayer .dm-pick-empty {
+            padding: 8px 12px;
+            font-size: 12px;
+            opacity: 0.6;
+        }
         @media (pointer: coarse), (max-width: 768px) {
             #dplayer .dm-off-btn {
                 min-height: 38px;
             }
             #dplayer .dm-off-reset {
                 padding: 6px 10px;
+            }
+            #dplayer .dm-pick-item {
+                padding: 10px 12px;
+            }
+            /* 手机竖屏面板本身就只有 ~120px 高、自己滚:列表不再套一层滚动 */
+            #dplayer .dm-pick-list {
+                max-height: none;
+                overflow: visible;
             }
         }
         /* 弹幕的原生齿轮项(显示弹幕/海量弹幕/弹幕透明度)已移到独立弹幕设置面板 → 齿轮里隐藏 */
@@ -14617,6 +14684,34 @@ try {
         const dmLoginGate = () => {
             try { const a = window.vueApp; return !!(a && a.dgAnon && a.danmakuEnabled); } catch (e) { return false; }
         };
+        // 🔁 「弹幕不对?换一个」:用户给某部剧挑过的弹幕候选(服务器 danmakuCandList 的编号),按剧记在本机,这部剧之后各集都用它
+        //    (弹幕 id 末尾加 |c:编号,见 _buildDanmakuOption)。键 = 剧名|类型(弹幕提示里的 k:);记下当时的年份,
+        //    换线路后年份差 1 年以内照用(各站年份常差一年),差得更多当别的版本(同名翻拍)不用。最多记 300 部,先丢最久没动的。
+        //    scripts/danmaku-pick-test.mjs 按 <dg-dm-pick-core> 这对标记抽出来跑
+        // <dg-dm-pick-core>
+        const dmPick = {
+            K: 'donggua_dm_pick', MAX: 300,
+            read() {
+                try { const o = JSON.parse(localStorage.getItem(dmPick.K) || '{}'); return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; } catch (e) { return {}; }
+            },
+            get(key, year) {
+                if (!key) return null;
+                const o = dmPick.read();
+                const r = Object.prototype.hasOwnProperty.call(o, key) ? o[key] : null;
+                if (!r || typeof r.c !== 'string' || !/^[a-z0-9]{4,12}$/.test(r.c)) return null;
+                if (r.y && year && Math.abs(Number(r.y) - Number(year)) > 1) return null;
+                return r;
+            },
+            set(key, rec) {
+                if (!key) return;
+                const o = dmPick.read();
+                if (rec) o[key] = Object.assign({}, rec, { t: Date.now() }); else delete o[key];
+                const ks = Object.keys(o);
+                if (ks.length > dmPick.MAX) ks.sort((a, b) => ((o[a] && o[a].t) || 0) - ((o[b] && o[b].t) || 0)).slice(0, ks.length - dmPick.MAX).forEach(k => { delete o[k]; });
+                try { localStorage.setItem(dmPick.K, JSON.stringify(o)); } catch (e) { }
+            }
+        };
+        // </dg-dm-pick-core>
         const _dmBackend = {
             want: null,
             seq: 0,       // 每次 read 递增,只有最新的那次可以在等时长
@@ -15142,6 +15237,7 @@ try {
                 const c = document.getElementById('dplayer');
                 if (!c) return;
                 c.querySelectorAll('.dm-off-block, .dg-mob-row[data-dg="dmoffset"]').forEach(el => el.classList.toggle('dg-dmoff-off', !view.visible));
+                c.querySelectorAll('.dm-pick-toggle, .dm-pick-list').forEach(el => el.classList.toggle('dg-dmoff-off', !view.visible));   // 🔁 弹幕不对?换一个:直播没有可换的
                 c.querySelectorAll('.dm-off-val').forEach(el => { el.textContent = view.text; });
                 c.querySelectorAll('.dg-dmoff-val').forEach(el => { el.textContent = view.text.replace('弹幕', ''); });   // 齿轮菜单只有 150px 宽,行名已经写了"弹幕时间"
                 const r = c.querySelector('.dm-off-reset');
@@ -28925,7 +29021,9 @@ try {
                     if (!this.currentGroup || !this.currentGroup.name) return null;
                     const cur = (this.episodeList || []).find(e => e.url === this.currentUrl);
                     const epName = (cur && cur.name) || '';
-                    const id = encodeURIComponent(this.currentGroup.name + '|' + epName + '|v6' + this._danmakuHints());
+                    // 🔁 用户在「弹幕不对?换一个」里给这部剧挑过候选:末尾加 |c:编号(服务器只用那一部;地址变了,浏览器 / CF 缓存也各是各的)
+                    const pick = this._dmPickNow();
+                    const id = encodeURIComponent(this.currentGroup.name + '|' + epName + '|v6' + this._danmakuHints() + (pick ? '|c:' + pick.c : ''));
                     return {
                         // 💬 用户弹幕:DPlayer 的第二个弹幕端点,和平台弹幕合进同一个列表(见 _dmBackend.readUser / lib/comments)。
                         //    id 与平台弹幕相同(_dmBackend 靠它丢晚到的旧弹幕);token 参数可以是空的 —— 带着它 Service Worker 就不缓存这个请求
@@ -28943,6 +29041,60 @@ try {
                         // 不用 DPlayer 的 bottm 选项(% 语义按宽度算、不可靠)。unlimited 由用户"海量弹幕"开关控制。
                         unlimited: false
                     };
+                },
+                // 🔁 「弹幕不对?换一个」(弹幕设置面板里那一行,见 danmakuStyle.mount):自动匹配挑错了剧(同名不同年、第二季配成第一季…),
+                //    用户从候选里挑一部,按剧记在本机(dmPick),之后各集弹幕 id 都带 |c:编号。服务器见 danmakuParseId / danmakuForcedPool / danmakuCandList。
+                //    这部剧在本机的键:剧名|类型(年份另记,见 dmPick.get)
+                _dmPickKey() {
+                    const g = this.currentGroup;
+                    if (!g || !g.name) return null;
+                    const h = this._danmakuHints();
+                    return { key: g.name + '|' + ((/\|k:([a-z]+)/.exec(h) || [])[1] || ''), year: (/\|y:(\d{4})/.exec(h) || [])[1] || '' };
+                },
+                _dmPickNow() {
+                    const p = this._dmPickKey();
+                    return p ? dmPick.get(p.key, p.year) : null;
+                },
+                // 候选列表(GET /api/danmaku/cands,id 与弹幕请求同口径、不带 c:)。同一集 5 分钟内不重问。
+                //    返回 { list, auto, cur, forced, curLabel, showKey, why }:cur = 现在用的那部(挑过的 / 否则服务器估计的自动匹配)
+                async _dmPickList() {
+                    const g = this.currentGroup, p = this._dmPickKey();
+                    if (!g || !g.name || !p || !this.danmakuEnabled || this._liveActive) return { list: [], why: 'none' };
+                    const cur = (this.episodeList || []).find(e => e.url === this.currentUrl);
+                    // 日期式综艺(按腾讯发布日期认集):带上发弹幕请求时的视频时长,服务器才估得出自动用的是哪一部
+                    const s = _dmBackend.sent;
+                    const raw = g.name + '|' + ((cur && cur.name) || '') + '|v6' + this._danmakuHints() + ((s && s.key === _dmBackend.key && s.d) ? '|d:' + s.d : '');
+                    const c = this._dmPickCache;
+                    let r = (c && c.raw === raw && Date.now() - c.at < 300e3) ? c.r : null;
+                    if (!r) {
+                        const t = dmSyncToken();
+                        try {
+                            const x = await fetchT('/api/danmaku/cands?id=' + encodeURIComponent(raw) + (t ? '&token=' + encodeURIComponent(t) : ''), { credentials: 'same-origin' }, 30000);
+                            r = x.ok ? await x.json() : null;
+                        } catch (e) { r = null; }
+                        if (!r || r.code !== 0) return { list: [], why: 'fail', showKey: p.key };
+                        if (Array.isArray(r.list) && r.list.length) this._dmPickCache = { raw, at: Date.now(), r };
+                    }
+                    const pk = dmPick.get(p.key, p.year);
+                    return { list: Array.isArray(r.list) ? r.list : [], auto: r.auto || '', cur: pk ? pk.c : (r.auto || ''), forced: !!pk, curLabel: pk ? (pk.l || '') : '', showKey: p.key, why: r.needLogin ? 'login' : (r.why || '') };
+                },
+                // 挑中一部(c = 候选编号)/ 恢复自动匹配(c = ''):记下来,马上按新 id 重载这一集的弹幕。
+                //    showKey = 打开列表时是哪部剧:列表还没收起就换了剧,不能把上一部的候选记到这一部头上
+                _dmPickSet(c, label, showKey) {
+                    const p = this._dmPickKey();
+                    if (!p || (showKey && showKey !== p.key)) return false;
+                    dmPick.set(p.key, c ? { c: String(c), l: String(label || '').slice(0, 60), y: p.year } : null);
+                    const opt = this._buildDanmakuOption();
+                    if (!opt || typeof dp === 'undefined' || !dp || !dp.danmaku) return false;
+                    if (opt.id === _dmBackend.want) return true;
+                    const key = this._danmakuKey();
+                    this._dmRecheckTok = (this._dmRecheckTok || 0) + 1;   // 还在等时长的同键重查拿的是旧 id,作废(见 _dmRecheckDuration)
+                    _dmBackend.want = opt.id;
+                    _dmBackend.key = key;
+                    this._lastDanmakuKey = key;
+                    try { dp.danmaku.reload({ id: opt.id, address: opt.api, user: opt.user, addition: opt.addition }); } catch (e) { return false; }
+                    this._dmTimeBegin();   // 弹幕可能换了平台:按集自动校正(只芒果)按新弹幕重判;手动调的弹幕时间照旧
+                    return true;
                 },
                 // 📅 同键换源/换集(没重载弹幕)时:日期式集名的弹幕是服务器按"那天腾讯条目里时长对得上"认的(server.js danmakuAirDatePick),
                 //    同名的另一条剪辑(资源站同一天两条同名、或换到别的站)时长不同就该是别的弹幕。拿到新视频时长后与上次请求用的时长比,
@@ -32447,6 +32599,11 @@ try {
                                                         </div>
                                                         <div class="dm-off-hint">单位秒。弹幕比画面晚就点提前,比画面早就点推后</div>
                                                     </div>
+                                                    <div class="dm-set-row dm-pick-toggle" style="cursor:pointer;">
+                                                        <span class="dm-pick-head">弹幕不对?换一个</span>
+                                                        <span class="dm-set-arrow">▼</span>
+                                                    </div>
+                                                    <div class="dm-pick-list"></div>
                                                     ${sl('rows', '行数', 1, 20, 1)}
                                                     ${sl('speed', '速度', 1, 10, 1)}
                                                     ${sl('font', '字号', 12, 44, 1)}
@@ -32496,6 +32653,61 @@ try {
                                             }));
                                             const offReset = panel.querySelector('.dm-off-reset');
                                             if (offReset) offReset.addEventListener('click', (e) => { e.stopPropagation(); dmTime.resetManual(); });
+                                            // 🔁 弹幕不对?换一个:点开才问服务器要这部剧的候选(见 Vue _dmPickList),点一部就记下并重载这一集弹幕(_dmPickSet)。
+                                            //    候选名字来自弹幕源,一律 textContent 写,不拼 HTML
+                                            const pickToggle = panel.querySelector('.dm-pick-toggle');
+                                            const pickList = panel.querySelector('.dm-pick-list');
+                                            if (pickToggle && pickList) {
+                                                const PLAT = { qq: '腾讯', tencent: '腾讯', qiyi: '爱奇艺', iqiyi: '爱奇艺', youku: '优酷', imgo: '芒果', mango: '芒果', mgtv: '芒果', bilibili: 'B站', bilibili1: 'B站', migu: '咪咕', sohu: '搜狐', leshi: '乐视', xigua: '西瓜', renren: '人人', hanjutv: '韩剧TV' };
+                                                const labelOf = it => it.name + (it.year ? ' (' + it.year + ')' : '') + (it.cat ? '【' + it.cat + '】' : '');
+                                                const el = (cls, text) => { const d = document.createElement('div'); d.className = cls; if (text != null) d.textContent = text; return d; };
+                                                const say = (msg) => { try { if (typeof dp !== 'undefined' && dp && typeof dp.notice === 'function') dp.notice(msg, 2500); } catch (err) { } };
+                                                let pickSeq = 0;
+                                                const choose = (r, c, label) => {
+                                                    pickList.classList.remove('open');
+                                                    if (r.forced ? c === r.cur : !c) return;   // 点的就是正在用的(挑过的那部 / 本来就是自动匹配)
+                                                    const app = window.vueApp;
+                                                    if (!app || !app._dmPickSet(c, label, r.showKey)) { say('现在换不了，开播后再试'); return; }
+                                                    say(c ? '弹幕已换成「' + label + '」' : '已恢复自动匹配弹幕');
+                                                };
+                                                const render = (r) => {
+                                                    pickList.textContent = '';
+                                                    const items = r.list.slice();
+                                                    // 挑过的那部这次没搜到(弹幕源变了):照样列在最前面,看得出现在用的是它
+                                                    if (r.forced && r.cur && !items.some(it => it.id === r.cur)) items.unshift({ id: r.cur, name: r.curLabel || '之前选的', year: '', cat: '', eps: 0, plats: [] });
+                                                    if (!items.length) {
+                                                        pickList.appendChild(el('dm-pick-empty', r.why === 'login' ? '登录后可用' : r.why === 'busy' ? '弹幕服务繁忙，稍后再试' : r.why === 'fail' ? '弹幕源暂时没响应，稍后再试' : '没找到这部剧的弹幕候选'));
+                                                    }
+                                                    items.forEach(it => {
+                                                        const on = it.id === r.cur;
+                                                        const row = el('dm-pick-item' + (on ? ' dm-pick-on' : ''));
+                                                        row.appendChild(el('dm-pick-name', (on ? '✓ ' : '') + labelOf(it)));
+                                                        const meta = (it.plats || []).map(p => PLAT[p] || p).filter(Boolean);
+                                                        if (it.eps) meta.push(it.eps + ' 集');
+                                                        if (it.id === r.auto) meta.push('自动匹配');
+                                                        if (on && r.forced) meta.push('你选的');
+                                                        if (meta.length) row.appendChild(el('dm-pick-meta', meta.join(' · ')));
+                                                        row.addEventListener('click', (e) => { e.stopPropagation(); choose(r, it.id, labelOf(it)); });
+                                                        pickList.appendChild(row);
+                                                    });
+                                                    const reset = el('dm-pick-item dm-pick-reset' + (r.forced ? '' : ' dm-pick-na'), r.forced ? '恢复自动匹配' : '现在是自动匹配');
+                                                    reset.addEventListener('click', (e) => { e.stopPropagation(); if (r.forced) choose(r, '', ''); });
+                                                    pickList.appendChild(reset);
+                                                };
+                                                pickToggle.addEventListener('click', async (e) => {
+                                                    e.stopPropagation();
+                                                    if (pickList.classList.contains('open')) { pickList.classList.remove('open'); return; }
+                                                    const seq = ++pickSeq;
+                                                    pickList.textContent = '';
+                                                    pickList.appendChild(el('dm-pick-empty', '正在找这部剧的弹幕候选…'));
+                                                    pickList.classList.add('open');
+                                                    try { panel.scrollTop = Math.max(0, pickToggle.offsetTop - 8); } catch (err) { }   // 手机上面板矮、自己滚:把这一行滚到顶上,列表跟在下面
+                                                    let r = null;
+                                                    try { r = window.vueApp ? await window.vueApp._dmPickList() : null; } catch (err) { r = null; }
+                                                    if (seq !== pickSeq || !pickList.classList.contains('open')) return;
+                                                    render(r || { list: [], why: 'fail' });
+                                                });
+                                            }
                                             // 开关：显示弹幕 / 海量弹幕(直接驱动 DPlayer；原生 danmaku_show/hide 事件负责本地+服务器持久化)
                                             panel.querySelectorAll('.dm-toggle').forEach(t => t.addEventListener('click', (e) => {
                                                 e.stopPropagation();
@@ -32518,7 +32730,10 @@ try {
                                             });
                                             // 点面板/按钮之外关闭
                                             c.addEventListener('click', (e) => {
-                                                if (panel.style.display !== 'none' && !panel.contains(e.target) && !(btn && btn.contains(e.target))) panel.style.display = 'none';
+                                                if (panel.style.display !== 'none' && !panel.contains(e.target) && !(btn && btn.contains(e.target))) {
+                                                    panel.style.display = 'none';
+                                                    if (pickList) pickList.classList.remove('open');   // 候选列表收起:下次打开按当时这一集重新列
+                                                }
                                             });
                                         }
                                     }
