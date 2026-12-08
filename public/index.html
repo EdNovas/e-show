@@ -5057,7 +5057,7 @@
         @media (max-width: 760px) {
             /* 手机改成 flex 竖排(order 照样排顺序):网格里格子的包含块是它自己那一格,sticky 只能在那一格里动 = 吸不住 */
             html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod {
-                display: flex; flex-direction: column; gap: 20px;
+                display: flex; flex-direction: column; gap: 20px; align-items: stretch;   /* 不拉伸的话横滑那一行会按内容宽度把整块撑到上千像素 */
                 padding: var(--dg-sat, env(safe-area-inset-top, 0px)) 0 40px;
             }
             html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod > .player-box {
@@ -15137,7 +15137,9 @@
                 box.innerHTML = list.map((e, i) => {
                     const on = e.url === curUrl; if (on) ci = i;
                     const nm = e.name || ('第' + (i + 1) + '集');
-                    return '<div class="dg-eps-item' + (on ? ' on' : '') + '" data-i="' + i + '" title="' + esc(nm) + '">' + esc(nm) + '</div>';
+                    // 默认风格跟页面选集一样只写集号(「第05集」→ 5);认不出集号的照旧写原名
+                    const show = (document.documentElement.getAttribute('data-style') === 'default' && vue.epShortLabel && vue.epShortLabel(nm)) || nm;
+                    return '<div class="dg-eps-item' + (on ? ' on' : '') + '" data-i="' + i + '" title="' + esc(nm) + '">' + esc(show) + '</div>';
                 }).join('');
                 const sub = S.panel.querySelector('.dg-eps-sub'); if (sub) sub.textContent = '共 ' + list.length + ' 集';
                 S.panelUrl = curUrl; S.panelN = list.length;
