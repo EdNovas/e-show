@@ -4979,7 +4979,6 @@
         html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 [data-sec="eps"] { order: 3; }
         html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 [data-sec="lines"] { order: 4; }
         html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod [data-sec="intro"] { order: 5; margin: 0 !important; }
-        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod [data-sec="intro"] p { max-width: 62em; }
         html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod > .controls-area > .rel-sec { order: 6; margin: 0; }
         html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod > .controls-area > .ucm { order: 7; margin: 0; }
 
@@ -5020,6 +5019,14 @@
         html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .src-group-head:not(:first-child) { border-top: 0; padding-top: 8px; margin-top: 2px; }
         /* 「N 条」一眼就能数出来,默认风格不显示(12-08 用户:不重要的信息砍掉);mono / neon 风格把它当装饰,照留 */
         html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .src-group-head .src-group-count { display: none; }
+        /* 电脑上线路排成整行均分的格子:按内容宽度一个挨一个排时,线路少的组只占左边一截、右边整片空着(12-08 用户:「都挤在左半边」)。
+           每格里站名 + 测速点在左,画质 / 会员 / 可能有广告靠右。手机上照旧一个挨一个排(两列放不下角标) */
+        @media (min-width: 761px) {
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-list > .src-group-head,
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-list > .src-len-note { grid-column: 1 / -1; }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-pill .latency-dot { margin-right: auto; }
+        }
 
         /* 选集:只写集号的小方块,正在播的那一集 = 唯一的实心红块 */
         html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .ep-grid { grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 8px; }
