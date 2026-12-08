@@ -1852,13 +1852,16 @@ try {
            · 电视模式不管(遥控器界面有自己的尺寸);不认识 zoom / :is() 的老浏览器整条规则作废 = 原样。 */
         html[data-btn="s"] { --dg-btn-k: 0.88; }
         html[data-btn="l"] { --dg-btn-k: 1.2; }
-        html[data-btn] body:not(.tv-mode) :is(button, .btn, [role="button"], .source-pill, .ep-btn, .offline-entry-btn, .close-btn, .settings-switch, .expand-toggle, .history-delete-btn, .dm-off-btn):not(.rel-card, .theme-opt, .sl-card, .catdir-tile, .cal-day, .aif-item, .set-row, .pl-sheet-row, .voice-orb, .home-skel-card, .dgp, .fav-week-show, .browse-sticky-main):not(:is(button, .btn, [role="button"], .source-pill, .ep-btn, #dplayer) *) {
+        html[data-btn] body:not(.tv-mode) :is(button, .btn, [role="button"], [role="switch"], .source-pill, .ep-btn, .offline-entry-btn, .dg-pt-btn, .close-btn, .settings-switch, .expand-toggle, .history-delete-btn, .dm-off-btn, .btn-app, .tv-mode-toggle, .sort-toggle-icon):not(.rel-card, .theme-opt, .sl-card, .catdir-tile, .cal-day, .aif-item, .set-row, .pl-sheet-row, .voice-orb, .home-skel-card, .dgp, .fav-week-show, .browse-sticky-main):not(:is(button, .btn, [role="button"], .source-pill, .ep-btn, #dplayer) *) {
             zoom: var(--dg-btn-k);
         }
         html[data-btn] body:not(.tv-mode) #dplayer .dplayer-icons,
         html[data-btn] body:not(.tv-mode) #dplayer .dg-lock-btn { zoom: var(--dg-btn-k); }
         html[data-btn] body:not(.tv-mode) #dplayer .dplayer-controller { height: calc(41px * var(--dg-btn-k)) !important; }
         html[data-btn] body:not(.tv-mode) #dplayer .dplayer-bar-wrap { bottom: calc(33px * var(--dg-btn-k)) !important; }
+        /* 右下角 APP / 齿轮 / 回到顶部三个浮动按钮都在上面的规则里,位置(right / bottom)也被同一个倍数乘,叠在一起照样对齐;
+           手机上推送提醒小卡片右边留了 72px 给这一列,放大后跟着让开 */
+        @media (max-width: 768px) { html[data-btn] body:not(.tv-mode) .pask { right: calc(72px * var(--dg-btn-k)); } }
         @media (pointer: coarse), (max-width: 768px) {
             html[data-btn] body:not(.tv-mode) #dplayer .dplayer-controller { height: calc(52px * var(--dg-btn-k)) !important; }
             html[data-btn] body:not(.tv-mode) #dplayer .dplayer-bar-wrap { bottom: calc(36px * var(--dg-btn-k)) !important; }
@@ -11551,7 +11554,7 @@ try {
                                 style="font-size: 12px; color: var(--text-8); font-weight: normal; margin-left: auto;">
                                 <i class="fas fa-spinner fa-spin"></i> {{ fastestPicking ? '正在找最快的线路...' : '正在测速...' }}
                             </span>
-                            <span v-else-if="!previewLocked" @click="refreshSources"
+                            <span v-else-if="!previewLocked" class="dg-pt-btn" @click="refreshSources"
                                 style="margin-left: auto; font-size: 12px; color: var(--text-8); cursor: pointer; padding: 2px 8px; border-radius: calc(4px * var(--radius-k)); border: 1px solid var(--line-3); transition: all 0.2s;"
                                 :style="{ opacity: refreshingSources ? 0.5 : 1, pointerEvents: refreshingSources ? 'none' : 'auto' }"
                                 @mouseenter="$event.target.style.color='var(--text-1)'; $event.target.style.borderColor='var(--line-6)'"
@@ -11561,7 +11564,7 @@ try {
                                 {{ refreshingSources ? '刷新中...' : '刷新线路' }}
                             </span>
                             <!-- 🚀 自动选最快线路(默认关,登录了随账号记住):开着时起播前先测几条线路的视频速度,挑最快的再播,起播会慢几秒 -->
-                            <span v-if="!previewLocked" @click="toggleAutoFastest" role="switch" :aria-checked="autoFastOn() ? 'true' : 'false'"
+                            <span v-if="!previewLocked" class="dg-pt-btn" @click="toggleAutoFastest" role="switch" :aria-checked="autoFastOn() ? 'true' : 'false'"
                                 :title="(dgAnon || (trial && trial.on)) ? '会员功能：登录后打开剧时自动测各线路的视频速度，挑最快的播' : (autoFastest ? '已开：打开剧时先测几条线路的视频速度，挑最快的再播。点一下关掉' : '打开后：打开剧时先测几条线路的视频速度，挑最快的再播。登录了会随账号记住')"
                                 style="margin-left: 6px; font-size: 12px; font-weight: normal; cursor: pointer; padding: 2px 8px; border-radius: calc(4px * var(--radius-k)); border: 1px solid var(--line-3); transition: all 0.2s;"
                                 :style="{ color: autoFastOn() ? 'var(--success)' : 'var(--text-8)', borderColor: autoFastOn() ? 'var(--success)' : 'var(--line-3)' }">
@@ -11628,7 +11631,7 @@ try {
                                 <i class="fas fa-download" style="margin-right: 4px;"></i>
                                 离线缓存<span v-if="offlineList.length"> ({{ offlineList.length }})</span>
                             </span>
-                            <span v-if="!previewLocked" @click="refreshEpisodes"
+                            <span v-if="!previewLocked" class="dg-pt-btn" @click="refreshEpisodes"
                                 style="margin-left: 10px; font-size: 12px; color: var(--text-8); cursor: pointer; padding: 2px 8px; border-radius: calc(4px * var(--radius-k)); border: 1px solid var(--line-3); transition: all 0.2s;"
                                 :style="{ opacity: refreshingEpisodes ? 0.5 : 1, pointerEvents: refreshingEpisodes ? 'none' : 'auto', marginLeft: trial.on ? 'auto' : null }"
                                 @mouseenter="$event.target.style.color='var(--text-1)'; $event.target.style.borderColor='var(--line-6)'"
