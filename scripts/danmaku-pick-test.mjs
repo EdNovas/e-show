@@ -141,11 +141,11 @@ try {
 } catch (e) { fail++; console.log('  ✗ 端到端出错: ' + e.message); }
 finally { await stop(); upstream.close(); try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { } }
 {
-    // 接线:候选接口在两个后端都先过登录闸门、再占回源配额
+    // 接线:候选接口在两个后端都先占回源配额、再搜(main 的弹幕不要求登录,没有登录闸门)
     const route = (src) => { const i = src.indexOf("app.get('/api/danmaku/cands'"); return i < 0 ? '' : src.slice(i, src.indexOf('\n});', i)); };
     for (const [n, s] of [['server.js', SJ], ['api/index.js', AJ]]) {
         const r = route(s), g = r.indexOf('danmakuLoginOk(req)'), b = r.indexOf('danmakuBudgetOk(req)'), q = r.indexOf('danmakuSearch(');
-        ok(r && g > 0 && b > g && q > b, n + ':/api/danmaku/cands 先过登录闸门、再占配额、再搜');
+        ok(r && g < 0 && b > 0 && q > b, n + ':/api/danmaku/cands 先占配额、再搜(没有登录闸门)');
     }
 }
 
