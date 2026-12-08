@@ -61,7 +61,7 @@ const webEp = new Function('return {' + ['_epMatchKey', '_sourceHasEpisode', 'pa
 const gl = extractMember('groupedList');
 const coreOf = s => /\/\/ <dg-title-core>\n([\s\S]*?)\/\/ <\/dg-title-core>/.exec(s.replace(/\r/g, ''))[1];
 const webTitle = new Function(coreOf(HTML) + '\nreturn DgTitle;')();
-const webGrouped = (raw) => new Function('DgTitle', 'splitSameNameWorks', 'SRC_TIER_RANK', 'rawList', 'return ({ rawList, _kzSnapGroups(x) { return x; }, get groupedList() ' + gl.body + ' }).groupedList;')(webTitle, webSplit, WEB_RANK, raw);
+const webGrouped = (raw) => new Function('DgTitle', 'splitSameNameWorks', 'SRC_TIER_RANK', 'rawList', 'return ({ rawList, _kzSnapGroups(x) { return x; }, _fyLineShown() { return true; }, get groupedList() ' + gl.body + ' }).groupedList;')(webTitle, webSplit, WEB_RANK, raw);
 // getProgressKey:播放器初始化处(this.currentUrl)和换集处(闭包 url)各一份
 const n1 = sliceFrom('const normalizeEpisodeName = (name) => {'), g1 = sliceFrom('const getProgressKey = () => {', n1.at);
 const n2 = sliceFrom('const normalizeEpisodeName = (name) => {', g1.at), g2 = sliceFrom('const getProgressKey = () => {', n2.at);
@@ -307,7 +307,7 @@ console.log('① 移植的纯函数 ↔ index.html 原文');
     objSrc += ',\n' + ['playableSources', 'sourceGroups', 'availableSources'].map(n => '  get ' + n + '() ' + extractMember(n).body).join(',\n') + '\n}';
     const factory = new Function('stubs', 'window', 'localStorage', 'location', CONSTS + '\nlet _navSeq = 1;\nreturn Object.assign(' + objSrc + ', stubs);');
     const webVm = (o) => factory({
-        siteProfiles: o.profiles, corsProxyUrl: 'https://w.example', currentGroup: { sources: o.sources }, _adProxyBad: () => false, _srcHevcOk: () => o.hevc, _srcLenPub: () => null, srcRev: 0
+        siteProfiles: o.profiles, corsProxyUrl: 'https://w.example', currentGroup: { sources: o.sources }, _adProxyBad: () => false, _srcHevcOk: () => o.hevc, _srcLenPub: () => null, srcRev: 0, _isFyLine: () => false, _isFy4k: () => false
     }, { AdFilter: { isEnabled: () => o.filter }, Hls: { isSupported: () => true }, AdClipCore: { probeTs() { } }, adClipSkip: {}, _dgPreferNativeHls: false, fetch: () => null, Uint8Array },
         { getItem: () => null, setItem() { }, removeItem() { } }, { hostname: 'tv.example.com' });
     let pk = 0, ap = 0, od = 0, cases = 0, segCases = 0, planCases = 0;
