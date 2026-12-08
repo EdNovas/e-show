@@ -1290,7 +1290,16 @@
     // 开放访问没登录:2K / 4K 线路是登录福利(站长:只能看 1080P 及以下)。分辨率与角标同一套(实测 > 档案,和网页版 srcHdLocked 一样)。
     //   线路面板 / 播放器换线标「会员」、选了出登录提示(TV.hdAsk);自动选线(bestLine)/ 出错换线(play.js hdLast)有 ≤1080P 的就不选它们;
     //   全是 2K/4K 才照播(多码率由 play.js hdCap 封到 1080P)
-    function hdLocked(l) { return !!(l && isGuest() && resRankOf(resOf(l)) >= 3); }
+    //   👀 没登录能点的只有站长排在前面那几个资源站(服务器 /api/config anon_sites、搜索 event: lite 的 open):别的站的线路照样列出来,
+    //   同样标「会员」(siteLocked)。和 2K/4K 不同:站点锁着的永远不自动播(play.js hdLast 不排它们、startEp 开头拦,全是锁着的就出登录)
+    function siteLocked(l) {
+        var k = l && (l.key || l.site_key), open = cfg.anon_sites;
+        if (!k || !isGuest() || !open || typeof open.length !== 'number') return false;
+        for (var i = 0; i < open.length; i++) if (String(open[i]) === String(k)) return false;
+        return true;
+    }
+    api.siteLocked = siteLocked;
+    function hdLocked(l) { return !!(l && isGuest() && (resRankOf(resOf(l)) >= 3 || siteLocked(l))); }
     api.hdLocked = hdLocked;
     // 自动选线用:剔掉 2K/4K —— 剔完还剩能选的 ≤1080P 线路、而且它不比 2K/4K 难连太多才剔(网页版 _srcHdPrune 同规则)
     function hdPrune(lines, maxClass, env) {
@@ -1859,10 +1868,10 @@
                 if (done || !opt.onFix) return;
                 try { var f = JSON.parse(e.data); if (f && f.to) opt.onFix({ from: str(f.from || word), to: str(f.to) }); } catch (x) { }
             });
-            // 没登录:服务器只搜了一部分资源站
+            // 没登录:能点的只有一部分资源站(open),别的线路挂「会员」
             es.addEventListener('lite', function (e) {
                 if (done || !opt.onLite) return;
-                try { var f = JSON.parse(e.data); opt.onLite({ sites: +f.sites || 0, total: +f.total || 0 }); } catch (x) { }
+                try { var f = JSON.parse(e.data); if (f && f.open && typeof f.open.length === 'number') cfg.anon_sites = f.open; opt.onLite({ sites: +f.sites || 0, total: +f.total || 0 }); } catch (x) { }
             });
             es.onerror = function () {
                 if (done) return;

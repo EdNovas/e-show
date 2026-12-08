@@ -104,10 +104,10 @@
         // ---------- 搜线路 ----------
         // 打错字纠错(服务器 event: fix):片库里没有这个词,也按最像的那部搜了 → 标题下面一行提示 + 「只搜原词」
         var fixInfo = null;
-        // 没登录(服务器 event: lite):只搜了一部分资源站 → 同一个位置一行「登录后搜全部线路」+「去登录」(登好了重搜这个词)
+        // 没登录(服务器 event: lite):能点的只有一部分资源站 → 同一个位置一行「标会员的线路登录后能看」+「去登录」(登好了重搜这个词)
         var liteInfo = null;
         function fixHtml() {
-            if (!fixInfo) return liteInfo ? '<div class="sres-fix">没登录只搜了部分资源站,登录后搜全部线路' +
+            if (!fixInfo) return liteInfo ? '<div class="sres-fix">标「会员」的线路(更多资源站、2K / 4K)登录后能看' +
                 '<span class="sl-i f sres-nofix" data-op="litelogin" data-w="' + TV.esc(liteInfo.word) + '">去登录</span></div>' : '';
             return '<div class="sres-fix">没找到「' + TV.esc(fixInfo.from) + '」,已按「' + TV.esc(fixInfo.to) + '」搜索' +
                 '<span class="sl-i f sres-nofix" data-op="nofix" data-w="' + TV.esc(fixInfo.from) + '">只搜「' + TV.esc(fixInfo.from) + '」</span></div>';

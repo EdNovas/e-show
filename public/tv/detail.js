@@ -196,7 +196,7 @@
                     if (dead || !work || i === lineIdx) return;
                     // 开放访问没登录:2K / 4K 线路是登录福利 —— 问要不要登录,留在现在的线路;登录好了再换过去
                     if (TV.api.hdLocked && TV.api.hdLocked(work.lines[i])) {
-                        if (TV.hdAsk) TV.hdAsk(function () { if (dead || !work) return; if (TV.api.refreshTags) TV.api.refreshTags(work.lines); lineChosenByUser = true; switchLine(i); });
+                        if (TV.hdAsk) TV.hdAsk(function () { if (dead || !work) return; if (TV.api.refreshTags) TV.api.refreshTags(work.lines); lineChosenByUser = true; switchLine(i); }, work.lines[i]);
                         return;
                     }
                     lineChosenByUser = true; switchLine(i);

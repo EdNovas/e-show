@@ -43,7 +43,7 @@ const cStart = HTML.indexOf('const SRC_TIER_RANK = {'), cEnd = HTML.indexOf('con
 const consts = HTML.slice(cStart, cEnd + 'const EARLY_SETTLE_MS = 1200;'.length);
 const methods = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_clipNativeSet', '_srcUnreach', '_kzWorkerOk', 'srcGroupOf', '_srcAdBad', 'srcTierRank', '_srcResRankOf', 'srcResRank', 'srcResLabel', 'srcTierLabel', 'srcTitle', '_resTagOf', '_srcResMemo', '_srcRealRes', '_srcResLieLow', '_srcResOf', '_srcSetRes', '_srcNoteRes',
     '_srcReachClass', '_pickPreferred', '_segSp', '_segRaw', '_segFull', '_srcBetter', '_autoPick', '_autoPickIn', '_earlyPick', '_srcLogTag', '_failoverNext', '_isKzSource', '_srcLenId', '_srcLenPub', '_srcLenDem', 'srcLongSec', 'srcLenNote',
-    'srcHdLocked', '_srcHdPrune', '_hdGuardTick', '_hdMasterChild', 'pickSourceManual', '_prefSiteSet', '_srcResSniffPlay'];
+    'srcHdLocked', 'srcSiteLocked', '_isFyLine', '_isFy4k', '_srcHdPrune', '_hdGuardTick', '_hdMasterChild', 'pickSourceManual', '_prefSiteSet', '_srcResSniffPlay'];
 const computed = ['playableSources', 'sourceGroups', 'availableSources', 'fastSources', 'slowSources'];
 let objSrc = '{\n';
 methods.forEach(n => { const m = extractMember(n); objSrc += '  ' + n + '(' + m.params + ') ' + m.body + ',\n'; });
@@ -68,6 +68,7 @@ function mk(o) {
         _sourceHasEpisode: (s, ep) => ((ep && noEp[s.site_key]) ? false : null),
         _srcHevcOk: () => true,
         dgAnon: o.anon !== false,
+        anonSites: o.anonSites || null,
         srcRev: 0, currentSource: o.cur || null, currentUrl: o.url || '', episodeList: o.eps || [],
         isAutoRetrying: false, loadingDetail: false, _liveActive: false, _isCasting: () => false,
         _dgNeedLogin(k) { calls.login.push(k); return true; },
@@ -95,6 +96,20 @@ console.log('① 网页版:会员闸门 / 选源 / 换源');
     ok(vm.srcHdLocked(real2), '档案没写、实测 2560×1440 → 会员');
     const { vm: vmIn } = mk({ anon: false });
     ok(!vmIn.srcHdLocked(S('a', 'direct', 300, 'clean', '4k')), '登录用户 / 关闭模式(dgAnon=false):4K 不拦');
+}
+{
+    // 👀 没登录能点的只有 anon_sites 里的站:别的站 1080P 也挂「会员」,点了出登录(line),不换线
+    const { vm, calls } = mk({ anonSites: ['a'] });
+    ok(!vm.srcHdLocked(S('a', 'direct', 300, 'clean', '1080p')) && vm.srcHdLocked(S('b', 'direct', 300, 'clean', '1080p')), '没登录:能点的站不拦,别的站 1080P 也锁');
+    ok(vm.srcSiteLocked(S('kz_fy4k', 'kz', 300, 'clean', '4k')) && vm.srcHdLocked(S('a', 'direct', 300, 'clean', '4k')), '福盈 4K 线路锁;能点的站 4K 照样按 2K/4K 锁');
+    vm.pickSourceManual(S('b', 'direct', 300, 'clean', '1080p'));
+    ok(calls.login[0] === 'line' && !calls.sw.length, '点了站点锁着的线路 → 出登录(line),不换线');
+    vm.pickSourceManual(S('a', 'direct', 300, 'clean', '4k'));
+    ok(calls.login[1] === 'hd', '点了能点的站的 4K → 还是 2K/4K 那句(hd)');
+    const { vm: vmIn } = mk({ anon: false, anonSites: ['a'] });
+    ok(!vmIn.srcHdLocked(S('b', 'direct', 300, 'clean', '1080p')), '登录了:站点不锁');
+    const { vm: vmOld } = mk({});
+    ok(!vmOld.srcHdLocked(S('b', 'direct', 300, 'clean', '1080p')), '老服务器没给 anon_sites:站点不锁(和以前一样)');
 }
 {
     // _autoPick
@@ -354,9 +369,11 @@ function tvEnv(ls) {
     const play = TVF('play.js'), det = TVF('detail.js'), ply = TVF('player.js'), app = TVF('app.js'), css = TVF('tv.css');
     ok(/hls\.on\(Hl\.Events\.MANIFEST_PARSED[^\n]*\n\s*if \(guest\(\)\) \{ try \{ hdCap\(hls, Hl\); \} catch \(e\) \{ \} \}/.test(play) && play.indexOf('hdCap(hls, Hl)') < play.indexOf('hls.loadSource(url)'), 'play.js:点播 hls 实例在 loadSource 前、只在没登录时挂 hdCap');
     ok(/order = hdLast\(S\.lines, order\);/.test(play), 'play.js lineFailed:出错换线顺序走 hdLast');
-    ok(/TV\.hdAsk = function \(after\) \{\s*\n\s*TV\.confirm\('登录看 2K \/ 4K 高清线路', [^\n]*'去登录', function \(\) \{ if \(TV\.openLogin\) TV\.openLogin\(after\); \}\);/.test(app), 'app.js:TV.hdAsk = 确认框「登录看 2K / 4K 高清线路」+ 去登录(TV.openLogin)');
-    ok(/if \(i !== lineIdx && TV\.api\.hdLocked && TV\.api\.hdLocked\(work\.lines\[i\]\)\) \{\s*\n\s*if \(TV\.hdAsk\) TV\.hdAsk\([\s\S]{0,200}\);\s*\n\s*return;\s*\n\s*\}\s*\n\s*if \(i !== lineIdx\) \{ lineChosenByUser = true; switchLine\(i\); \}/.test(det), '详情页线路面板:选到 2K/4K → 登录提示,留在现在的线路');
-    ok(/TV\.api\.hdLocked\(l\) \? '<span class="tg vip">会员<\/span>'/.test(det), '详情页线路面板:标「会员」');
+    ok(app.indexOf('TV.hdAsk = function (after, line) {') >= 0 && app.indexOf("TV.confirm(site ? '登录看全部线路(含 4K)' : '登录看 2K / 4K 高清线路'") >= 0 &&
+        app.indexOf("'去登录', function () { if (TV.openLogin) TV.openLogin(after); });") >= 0, 'app.js:TV.hdAsk = 确认框「登录看 2K / 4K 高清线路」(站点锁着的换「登录看全部线路」)+ 去登录(TV.openLogin)');
+    // 详情页线路面板 7f8106a 起改成 TV.ui.linePanel(整屏 4 条一行):选线在 onPick 里拦,「会员」角标在 ui.js
+    ok(det.indexOf('if (TV.api.hdLocked && TV.api.hdLocked(work.lines[i])) {') >= 0 && det.indexOf('lineChosenByUser = true; switchLine(i); }, work.lines[i]);') >= 0, '详情页线路面板(onPick):选到锁着的 → 登录提示(带上那条线路),留在现在的线路');
+    ok(TVF('ui.js').indexOf(`(locked(l) ? '<span class="tg vip">会员</span>'`) >= 0, '线路面板(ui.js linePanel):标「会员」');
     ok(/if \(TV\.api\.hdLocked && TV\.api\.hdLocked\(work\.lines\[lineIdx\]\)\) \{/.test(det) && det.indexOf('TV.api.hdLocked(work.lines[lineIdx])') < det.indexOf('var fromHistory'), '详情页起始线路:落在 2K/4K 上就换成第一条不是 2K/4K 的(在判定 fromHistory 之前)');
     ok(/function switchLine\(i\) \{\s*\n[^\n]*\n\s*if \(hdLocked\(work\.lines\[i\]\)\) \{ if \(TV\.hdAsk\) TV\.hdAsk\(/.test(ply), '播放器换线(控制栏 / 失败框)入口先过 hdLocked');
     ok(/\(hdLocked\(l\) \? '<span class="tg vip">会员<\/span>' : ''\);/.test(ply) && /data-line="' \+ i \+ '">' \+ lineChip\(l\) \+ '<\/div>'/.test(ply) && /hdLocked\(l\) \? '会员' : ''/.test(ply), '播放器控制栏线路 / 失败框标「会员」');

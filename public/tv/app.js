@@ -83,8 +83,10 @@
         });
     };
     // 开放访问没登录:选到 2K / 4K 线路(TV.api.hdLocked)→ 问要不要登录,不换线;登录好了 after()(详情页 / 播放器再换过去)
-    TV.hdAsk = function (after) {
-        TV.confirm('登录看 2K / 4K 高清线路', '没登录也能看 1080P 及以下的线路', '去登录', function () { if (TV.openLogin) TV.openLogin(after); });
+    //   line:选的那条线路 —— 是站点锁着的(TV.api.siteLocked,站长排在前面那几个资源站以外的)换一句话
+    TV.hdAsk = function (after, line) {
+        var site = !!(line && TV.api && TV.api.siteLocked && TV.api.siteLocked(line));
+        TV.confirm(site ? '登录看全部线路(含 4K)' : '登录看 2K / 4K 高清线路', site ? '没登录只能看部分线路的 1080P 及以下' : '没登录也能看 1080P 及以下的线路', '去登录', function () { if (TV.openLogin) TV.openLogin(after); });
         if (window.dgVisit) { try { window.dgVisit.prompt('hd'); } catch (e) { } }   // 访客记录(站长后台「访客」):因为 2K / 4K 问过登录
     };
     // 开放访问下登录失效(复核不过 / 套餐到期):提示一声,接着以未登录身份看

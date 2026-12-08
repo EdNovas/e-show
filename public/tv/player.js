@@ -387,7 +387,7 @@
         function hdLocked(l) { return !!(TV.api && TV.api.hdLocked && TV.api.hdLocked(l)); }
         function switchLine(i) {
             // 2K / 4K 线路:问要不要登录,留在现在的线路;登录好了再换过去
-            if (hdLocked(work.lines[i])) { if (TV.hdAsk) TV.hdAsk(function () { if (!destroyed) switchLine(i); }); return; }
+            if (hdLocked(work.lines[i])) { if (TV.hdAsk) TV.hdAsk(function () { if (!destroyed) switchLine(i); }, work.lines[i]); return; }
             manualLine = true;   // 这一部手动选过线路:换集时不再自动换到更快的(gotoEp)
             if (TV.api.setPrefLine) TV.api.setPrefLine(work.lines[i]);
             var oldName = eps()[epIdx] ? eps()[epIdx].name : '';

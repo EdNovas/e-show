@@ -377,12 +377,12 @@
             setTimeout(function () { try { if (hls.loadLevel > cap) hls.nextLoadLevel = cap; } catch (e) { } }, 0);
         });
     }
-    // 出错换线:≤1080P 的线路先试,2K / 4K 排到最后(都试过了才轮到它们,不拦唯一能播的)
+    // 出错换线:≤1080P 的线路先试,2K / 4K 排到最后(都试过了才轮到它们,不拦唯一能播的);站点锁着的(api.siteLocked)不换过去
     function hdLast(lines, order) {
         var a = api();
         if (!guest() || !has(a, 'hdLocked')) return order;
-        var lo = [], hi = [];
-        TV.each(order, function (i) { (a.hdLocked(lines[i]) ? hi : lo).push(i); });
+        var lo = [], hi = [], site = has(a, 'siteLocked');
+        TV.each(order, function (i) { if (site && a.siteLocked(lines[i])) return; (a.hdLocked(lines[i]) ? hi : lo).push(i); });
         return lo.concat(hi);
     }
     P._pure.hdLast = hdLast;
@@ -1176,6 +1176,17 @@
     // 起播这一集:Kazumi 先问服务器解析成什么
     function startEp(S, o) {
         var line = S.lines[S.lineIdx], ep = line && line.eps && line.eps[S.epIdx];
+        // 👀 没登录:站点锁着的线路不播(自动选线 / 历史线路落到它头上)—— 还有别的没失败过的线路就换过去,一条都没有就停下、出登录
+        var aL = api();
+        if (line && guest() && has(aL, 'siteLocked') && aL.siteLocked(line)) {
+            var others = false;
+            TV.each(S.lines, function (l, i) { if (i !== S.lineIdx && l && !S.failed[i] && !(l.latency >= 9998) && !aL.siteLocked(l)) others = true; });
+            if (others && !S.epStarted) { S.failed[S.lineIdx] = 1; lineFailed(S, o.seekTo || 0, 'dead'); return; }
+            stopMedia(S);
+            halt(S, '这条线路登录后才能看');
+            if (TV.hdAsk) TV.hdAsk(function () { if (!S.dead) { S.halted = false; startEp(S, o); } }, line);
+            return;
+        }
         if (!ep || !ep.url) { lineFailed(S, o.seekTo || 0, 'noep'); return; }
         if (!isKzUrl(ep.url)) { playAttempt(S, { raw: ep.url, seekTo: o.seekTo }); return; }
         stopMedia(S);

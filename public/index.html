@@ -10390,10 +10390,10 @@ try {
                 <span>没找到「{{ searchFix.from }}」,已按「<b>{{ searchFix.to }}</b>」搜索</span>
                 <button type="button" class="dg-sfix-btn" @click="searchNoFix">只搜「{{ searchFix.from }}」</button>
             </div>
-            <!-- 👑 没登录的搜索降级(服务器 SSE event: lite):只搜了一部分资源站,登录后搜全部 -->
+            <!-- 👑 没登录(服务器 SSE event: lite):全部线路都列出来,能点的只有部分资源站的 1080P 及以下,标「会员」的登录后能看 -->
             <div v-if="searchLite && !searchFix" class="dg-sfix">
                 <i class="fas fa-crown" aria-hidden="true"></i>
-                <span>没登录只搜了部分资源站,登录后搜全部线路、可纠错别字</span>
+                <span>标「会员」的线路(更多资源站、2K / 4K)登录后能看,还能纠错别字</span>
                 <button type="button" class="dg-sfix-btn" @click="needLogin('search')">登录</button>
             </div>
 
@@ -11129,7 +11129,7 @@ try {
                                     <!-- 👑 测速数字(延迟 / 视频速度)只给登录的人看;没登录只剩前面那个颜色点 -->
                                     <span v-if="!dgAnon" style="font-size:10px;"><span style="opacity:0.6;">{{ source.latency }}ms</span><template v-if="srcSpeedText(source)"><span style="opacity:0.6;"> · </span><span :class="srcSpeedClass(source)">{{ srcSpeedText(source) }}</span></template><span v-else-if="source._segNa" style="opacity:0.45;"> · 视频测不通</span></span>
                                     <span v-if="srcResLabel(source)" class="src-res" :class="{ hd: srcResRank(source) >= 2, uhd: srcResRank(source) >= 3 }">{{ srcResLabel(source) }}</span>
-                                    <span v-if="srcHdLocked(source)" class="src-vip" title="2K / 4K 线路登录后才能看">会员</span>
+                                    <span v-if="srcHdLocked(source)" class="src-vip" :title="srcSiteLocked(source) ? '这条线路登录后才能看' : '2K / 4K 线路登录后才能看'">会员</span>
                                     <!-- 线路上不再挂分级(无广告 / 有水印 / 未评测)和「海外受限」角标:三个分组标题已经说明了;各条的分级、海外受限说明在悬停提示里(srcTitle)。
                                          「可能有广告」不同:是按本集时长比出来的,照旧标 -->
                                     <span v-if="srcLongSec(source)" class="src-geo">可能有广告</span>
@@ -12808,7 +12808,7 @@ try {
         // 🔗 唤起半透明登录浮层(深链锁定框架里的"立即登录"按钮调用)
         // 🎯 点了会员功能(没登录)→ 直接出这个登录框,「会员专享」里对应那一条高亮(_dgNeedLogin 调;kind 同它的文案表)
         let LOGIN_NO_PWD = false;   // true = 这次是在视频页上打开的(开放访问):不出「访问密码」标签(独立密码一般在首页登)
-        const DG_PERK_OF = { ads: 'ads', adfilter: 'ads', skip: 'ads', hd: 'hd', fastest: 'hd', search: 'hd', danmaku: 'play', speed: 'play', cast: 'play', live: 'play', pip: 'play', shorts: 'play',
+        const DG_PERK_OF = { ads: 'ads', adfilter: 'ads', skip: 'ads', hd: 'hd', line: 'hd', fastest: 'hd', search: 'hd', danmaku: 'play', speed: 'play', cast: 'play', live: 'play', pip: 'play', shorts: 'play',
             ended: 'sync', playlist: 'sync', fav: 'follow', push: 'follow', ai: 'ai', voice: 'ai', offline: 'ai' };
         // 📈 访客记录(dgVisit,<head> 里 dg-visit 那段;只记没登录的访客):登录框 / 登录墙出来一次记一次「为什么出的」。
         //   原因先记在登录框上(dgLoginWhy:dgOpenLoginFor 记功能名 ads / danmaku / speed / fav…,试看到点记 trial),showLoginForDeepLink 用一次就清;
@@ -19700,6 +19700,7 @@ try {
 
                     // 恢复缺失的状态变量
                     keyword: '', loading: false, searched: false, rawList: [], searchFix: null, searchLite: null,
+                    anonSites: null,   // 👀 没登录能点的资源站 key(/api/config anon_sites、搜索 event: lite 的 open);别的线路挂「会员」锁(srcSiteLocked)
                     showDetail: false, currentGroup: null, currentSource: null,
                     episodeList: [], currentUrl: '', loadingDetail: false,
                     imageMap: {}, fallbackMap: {}, heroList: [],   // 轮播当前第几张不放这里(放这里 6 秒一切就整页重渲),在 <dg-hero-dots> 里
@@ -20961,8 +20962,9 @@ try {
                         // 👑 直播只给登录的人:没登录的整块不出(首页直播行 / 直播页),?live= 深链出登录提示(_resolveLiveDeepLink)
                         this._cfgLive = !!config.live_enabled;
                         this.liveEnabled = this._cfgLive && !this.dgAnon;
-                        // ⏳ 开放访问没登录:每天免费看几分钟(服务器 ANON_DAILY_MINUTES,默认 60;会员 / 站长关了 = 0)
+                        // ⏳ 开放访问没登录:每天免费看几分钟(服务器 ANON_DAILY_MINUTES,默认 120;会员 / 站长关了 = 0)
                         this._dailyInit(this.dgAnon ? +config.anon_daily_min || 0 : 0);
+                        this.anonSites = Array.isArray(config.anon_sites) ? config.anon_sites.map(String) : null;
                         // 🧱 站长没开直播 / 没开观看统计(大家都在看靠它):占位立刻收起(这时 loader 还盖着)
                         if (!this.liveEnabled) this._homeDone('live', null);
                         if (!this.watchStatsEnabled) this._homeDone('popular', null);
@@ -23083,7 +23085,10 @@ try {
                 //   自动选源(_earlyPick / _autoPick / _pickPreferred:深链、历史回放、刷新线路都走它们)有 ≤1080P 的线路就不选 2K/4K,失败换源把它们排到最后(_failoverNext);
                 //   全是 2K/4K 才照播 —— 多码率主清单由 dgHdCap 封到 1080P,单码率的只能照原样播(唯一能播的线路不拦)。
                 //   播出来才发现是 2K/4K 的(主清单没写分辨率 / 原生 HLS 封不了)→ _hdGuardTick 记下分辨率、换到 ≤1080P 线路。登录用户 / 关闭模式恒为 false
-                srcHdLocked(s) { return !!this.dgAnon && !!s && this.srcResRank(s) >= 3; },
+                //   👀 没登录能点的只有站长排在前面的那几个资源站(服务器 anon_sites):别的站的线路照样搜出来、显示出来,同样挂「会员」锁(srcSiteLocked),
+//   让人看到登录后能多看到什么(含福盈 4K、番剧源)。和 2K/4K 不同:站点锁着的永远不自动播(全是锁着的也不播,见 switchSource 开头)
+                srcHdLocked(s) { return !!this.dgAnon && !!s && (this.srcResRank(s) >= 3 || this.srcSiteLocked(s)); },
+                srcSiteLocked(s) { return !!this.dgAnon && !!s && !!s.site_key && Array.isArray(this.anonSites) && this.anonSites.indexOf(String(s.site_key)) < 0; },
                 // 自动选源用:剔掉 2K/4K —— 只在剔完还剩能选的 ≤1080P 线路、而且它不比 2K/4K 难连太多时才剔
                 //   (2K/4K 直连 / 代理能通、≤1080P 只有服务器测得通 → 不剔:后者用户端多半播不了,换过去只会再失败换源一轮)
                 _srcHdPrune(list, maxClass) {
@@ -24304,7 +24309,8 @@ try {
                             adfilter: '登录后自动跳过插播广告',
                             danmaku: '登录后看弹幕，和大家一起追剧',
                             fastest: '登录后自动挑最快的线路',
-                            search: '登录后搜全部线路',          // 搜索结果上方「没登录只搜了部分资源站」的登录按钮
+                            search: '登录后全部线路都能看',          // 搜索结果上方「标会员的线路登录后能看」的登录按钮
+                            line: '登录看全部线路(含 4K)',   // 点了标「会员」的线路(站长排在前面那几个资源站以外的 / 福盈 4K / 番剧源)
                             live: '登录后看直播',
                             pip: '登录后可以画中画',
                             skip: '登录后一键跳过片头片尾',
@@ -27568,7 +27574,7 @@ try {
                         try { const f = JSON.parse(e.data); if (f && f.to && this._evtSource === _fixEs) this.searchFix = { from: String(f.from || this.keyword), to: String(f.to) }; } catch (err) { }
                     });
                     this._evtSource.addEventListener('lite', (e) => {
-                        try { const f = JSON.parse(e.data); if (f && this._evtSource === _fixEs) this.searchLite = { sites: +f.sites || 0, total: +f.total || 0 }; } catch (err) { }
+                        try { const f = JSON.parse(e.data); if (f && this._evtSource === _fixEs) { this.searchLite = { sites: +f.sites || 0, total: +f.total || 0 }; if (Array.isArray(f.open)) this.anonSites = f.open.map(String); } } catch (err) { }
                     });
                     if (this._deepLink && !this._deepLink.done) this._deepLink.es = this._evtSource;   // 深链(同名)用的是这条
 
@@ -28169,6 +28175,15 @@ try {
                     this._swReloadIfPending();   // 🌙 播放页开着时就绪的 SW 新版本:用户关掉播放页 → 现在刷
                 },
                 async switchSource(source) {
+                    // 👀 没登录:站点锁着的线路(见 srcSiteLocked)不播 —— 自动选线 / 出错换线 / 历史线路落到它头上时,换一条能点、这次没失败过的;
+                    //    一条都没有 → 停在详情页、出登录提示(不像 2K/4K 那样"全是锁着的就照播")。手动点的在 pickSourceManual 就拦了
+                    if (this.srcSiteLocked(source)) {
+                        const alt = (this.availableSources || []).find(x => x !== source && !this.srcSiteLocked(x) && x._failNav !== _navSeq && !x._kzMismatch && this._srcReachClass(x) >= 0);
+                        if (alt) { console.log('[切换资源] 没登录,「' + (source.site_name || source.site_key) + '」登录后才能看 → 换「' + (alt.site_name || alt.site_key) + '」'); return this.switchSource(alt); }
+                        this.loadingDetail = false;
+                        this._dgNeedLogin('line');
+                        return;
+                    }
                     this._stallEnsure();   // 🐢 卡顿换线的看门狗(一个定时器管全场)
                     this.currentSource = source;
                     this.loadingDetail = true;
@@ -30012,7 +30027,7 @@ try {
                 },
                 // 用户在线路列表里手点/遥控确认的线路:本次导航内自动选源(提前起播/3s/6.5s/测速完成)不再顶掉它
                 pickSourceManual(source) {
-                    if (this.dgAnon && this.srcHdLocked(source)) { this._dgNeedLogin('hd'); return; }   // 🔓 没登录:2K/4K 线路点了出登录,不换线
+                    if (this.dgAnon && this.srcHdLocked(source)) { this._dgNeedLogin(this.srcSiteLocked(source) ? 'line' : 'hd'); return; }   // 🔓 没登录:2K/4K 线路点了出登录,不换线
                     this._manualPickNav = _navSeq;
                     this._prefSiteSet(source && source.site_key);
                     this.switchSource(source);

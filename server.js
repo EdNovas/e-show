@@ -116,10 +116,11 @@ const SHARE_TRIAL_SEC = (() => {
 })();
 
 // ⏳ 开放访问没登录的人每天能免费看多少分钟(只算画面真正往前走的时间,按设备、按浏览器所在时区的自然日;0 / off = 不限)。
-//   默认 60。前端(网页 / 电视版)从 /api/config 的 anon_daily_min 读;站上没账号可登时恒为 0(没人能登录,限了没意义)
+//   默认 120(2026-12-08 从 60 调到 120:一小时太短,还没看出兴趣就被拦)。前端(网页 / 电视版)从 /api/config 的 anon_daily_min 读;
+//   站上没账号可登时恒为 0(没人能登录,限了没意义)
 const ANON_DAILY_MIN = (() => {
     const raw = String(process.env.ANON_DAILY_MINUTES == null ? '' : process.env.ANON_DAILY_MINUTES).trim();
-    if (raw === '') return 60;
+    if (raw === '') return 120;
     if (/^(off|false|no|none)$/i.test(raw)) return 0;
     const m = Number(raw);
     return Number.isFinite(m) && m > 0 ? Math.min(Math.round(m), 24 * 60) : 0;
@@ -1242,13 +1243,23 @@ const ANON_SEARCH = (() => {
     return keys.length && !/^\d+$/.test(raw) ? { keys: new Set(keys) } : { n: 16 };
 })();
 function searchLite(req) { return !!ANON_SEARCH && !memberOrOpen(reqToken(req)); }
-// 这个请求能搜哪些站:{ sites, lite, total }。lite = 没登录降级了
-function searchSitesFor(req, sites) {
-    if (!searchLite(req)) return { sites, lite: false, total: sites.length };
-    const pool = sites.filter(s => !(kazumi && kazumi.isKzSite(s)));
+// 👀 没登录也把全部线路搜出来、显示出来(番剧源、福盈 4K 线路也搜),只是能看的只有上面那几个站的 1080P 及以下;
+//   别的站和 2K / 4K 一样挂「会员」锁着,点了出登录 —— 让人看到登录 / 开会员能多看到什么(2026-12-08 用户:
+//   "让用户知道原来我本来可以看 4K 但是选不了")。能点哪几个站:/api/config 的 anon_sites + SSE event: lite 的 open。
+//   ANON_SEARCH_HIDE_LOCKED=1 退回以前:只搜那几个站(省资源站请求,别的站搜都不搜)
+const ANON_SEARCH_SHOW_ALL = !envFlag('ANON_SEARCH_HIDE_LOCKED');
+// 没登录能点的站(按站长排序取前 N 个 / 指定的 key;番剧源不算)
+function anonOpenSites(sites) {
+    const pool = (sites || []).filter(s => !(kazumi && kazumi.isKzSite(s)));
     let out = ANON_SEARCH.keys ? pool.filter(s => ANON_SEARCH.keys.has(s.key)) : pool.slice(0, ANON_SEARCH.n);
-    if (!out.length) out = pool.slice(0, 16);   // key 全写错了:别让没登录的一个站都搜不到
-    return { sites: out, lite: true, total: sites.length };
+    if (!out.length) out = pool.slice(0, 16);   // key 全写错了:别让没登录的一个站都看不了
+    return out;
+}
+// 这个请求能搜哪些站:{ sites, lite, total, open }。lite = 没登录降级了;open = 没登录能点的站 key(会员 = null)
+function searchSitesFor(req, sites) {
+    if (!searchLite(req)) return { sites, lite: false, total: sites.length, open: null };
+    const out = anonOpenSites(sites);
+    return { sites: ANON_SEARCH_SHOW_ALL ? sites : out, lite: true, total: sites.length, open: out.map(s => s.key) };
 }
 // 🎬 TMDB 代理 / 海报代理:不占通用额度,各自单独按 IP 限流 —— 以前完全不限,一个 IP 换着参数刷 /api/tmdb-proxy(绕过服务器缓存)
 //    就能把全站共用的 TMDB 配额(按本机出口 IP 算)打满,所有人首页一起空。额度按"机场出口 IP 常是很多人共用"放宽:
@@ -2876,6 +2887,8 @@ app.get('/api/config', (req, res) => {
         member,
         // ⏳ 没登录每天免费看几分钟(0 = 不限;会员 / 没账号可登的站 = 0)
         anon_daily_min: member ? 0 : ANON_DAILY_MIN,
+        // 👀 没登录能点的资源站 key(别的线路照样显示、挂「会员」锁;见 searchSitesFor)。会员 / 不降级 = null
+        anon_sites: (member || !ANON_SEARCH) ? null : anonOpenSites(sitesSafe()).map(s => s.key),
         // 🔑 TMDB key 不再下发(以前原样发给任何打开页面的人):前端只拿它当「配没配 TMDB」的开关,真正的请求全走 /api/tmdb-proxy。
         //   tmdb_api_key 留给还开着旧页面的浏览器(只看真假),新页面看 tmdb_enabled
         tmdb_api_key: process.env.TMDB_API_KEY ? 'proxy' : '',
@@ -5411,7 +5424,7 @@ app.get('/api/search', async (req, res) => {
     const sitesAll = sitesSafe();
     if (!sitesAll) return res.status(503).json({ error: 'Sites unavailable' });
     // 🔍 没登录:只搜一部分站、不扩词不翻译不纠错(见 searchSitesFor)
-    const { sites, lite, total: siteTotal } = searchSitesFor(req, sitesAll);
+    const { sites, lite, total: siteTotal, open: openKeys } = searchSitesFor(req, sitesAll);
 
     if (!stream) {
         // 非流式模式：返回聚合的 JSON 结果（用于 refreshEpisodes 查找 vod_id）
@@ -5496,8 +5509,8 @@ app.get('/api/search', async (req, res) => {
     const sseSend = (items) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(items)}\n\n`); };
     const gate = relevance ? relevance.createGate({ K: relK, send: sseSend }) : { push: (k, items) => sseSend(items), end() { } };
     if (fix) res.write(`event: fix\ndata: ${JSON.stringify({ from: keyword, to: fix.to, title: fix.title, how: fix.how })}\n\n`);
-    // 没登录降级了:告诉前端只搜了几个站(搜索结果上方出「登录后搜全部线路」)
-    if (lite) res.write(`event: lite\ndata: ${JSON.stringify({ sites: sites.length, total: siteTotal })}\n\n`);
+    // 没登录降级了:告诉前端能点哪几个站(open,别的线路挂「会员」锁);sites = 这次搜了几个站(全搜 = total)
+    if (lite) res.write(`event: lite\ndata: ${JSON.stringify({ sites: sites.length, total: siteTotal, open: openKeys })}\n\n`);
 
     // 用于跟踪已发送的结果，避免重复
     const sentVodIds = new Map(); // key: site_key_vod_id, value: true
