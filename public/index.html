@@ -4893,6 +4893,140 @@ try {
             vertical-align: middle;
         }
 
+        /* 集号 / 手机「全部 N 集」只有默认风格用(见下面「🎬 播放页 · 默认风格」),其他风格一直藏着 */
+        .ep-btn .ep-num, .dg-ep-all { display: none; }
+
+        /* 🎬 播放页 · 默认风格(2026-12-08 改版,用户嫌原来的「土」):视频放最上面;电脑上多集的剧右边一栏是选集(.dg-pl2),
+           片名 / 线路 / 简介 / 推荐 / 评论在视频下面;手机上视频贴边吸顶,选集一行横滑(「全部 N 集」展开成网格)。
+           · 只认 html[data-style="default"]:黑白 / 霓虹 / 胶片 / 杂志四个风格的播放页各有设计,DOM 没动(只加了 data-sec 和 .ep-num),样子不变;
+             电视遥控模式(body.tv-mode)也不套,焦点顺序跟着 DOM 走,换了视觉顺序遥控器会乱跳
+           · .controls-area 在这里 display:contents:它的几块(简介 / 线路 / 选集 / 推荐 / 评论)直接当 .player-layout 网格的格子排顺序、放右栏;
+             那张大灰卡片(背景 / 边框 / 内边距)随之没了,改靠留白分区
+           · 颜色收敛:红色只留给「正在播的那一集」、选中线路的描边和进度条;线路分组标签只剩彩色字,不再是彩色小块
+           · 播放器 .player-box 和祖先照旧不加 transform / filter / contain(网页全屏的 fixed 会被困住);右栏的 contain:size 在兄弟节点上,不碍事 */
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            align-items: start;
+            row-gap: 28px;
+            max-width: 1240px;
+        }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod > .controls-area { display: contents; }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod > .player-box { order: 1; margin: 0; border: 0; border-radius: 14px; box-shadow: 0 14px 44px rgba(0, 0, 0, 0.32); }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod > .video-header { order: 2; margin: 0; gap: 12px 20px; align-items: center; }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod [data-sec="lines"] { order: 3; margin: 0 !important; }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod [data-sec="eps"] { order: 4; margin: 0; }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 [data-sec="eps"] { order: 3; }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 [data-sec="lines"] { order: 4; }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod [data-sec="intro"] { order: 5; margin: 0 !important; }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod [data-sec="intro"] p { max-width: 62em; }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod > .controls-area > .rel-sec { order: 6; margin: 0; }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod > .controls-area > .ucm { order: 7; margin: 0; }
+
+        /* 片名一行:标题小一号、按钮变成浅色胶囊;每天免费时间去掉金色胶囊框,只留一行字 + 登录按钮(它是转化入口,按钮照旧醒目) */
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .video-title { font-size: 1.6rem; font-weight: 700; margin-bottom: 4px; }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .video-meta { font-size: 13px; }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .video-meta .src-tag,
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .src-group-head .src-tag { background: none; border: 0; padding: 0; font-size: 12px; }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .fav-heart { width: 34px; height: 34px; font-size: 15px; border-color: transparent; background: rgba(var(--fg-rgb), 0.07); }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .fav-heart.on { background: rgba(var(--accent-rgb), 0.12); }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .btn-cast { padding: 8px 15px; font-size: 13px; font-weight: 500; background: rgba(var(--fg-rgb), 0.07); border-color: transparent; }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .btn-cast:hover { transform: none; background: rgba(var(--fg-rgb), 0.13); }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .trial-bar { padding: 0; background: none; border: 0; font-size: 12.5px; margin-top: 8px; }
+
+        /* 小节标题:不再是灰色大写小字,改成正常的小标题;一行放不下时按钮换到下一行,标题本身不折断(原来手机上「切换线\n路」) */
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .panel-title {
+            font-size: 16px; font-weight: 600; color: var(--text-2); letter-spacing: 0; text-transform: none;
+            margin-bottom: 12px; flex-wrap: wrap; row-gap: 8px; white-space: nowrap;
+        }
+
+        /* 线路:浅底圆角块,选中 = 红色描边 + 淡红底(不再整块涂红,角标恢复本色) */
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-list { gap: 8px; margin-bottom: 0; }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-pill {
+            min-height: 40px; padding: 6px 12px; border-radius: 10px; background: rgba(var(--fg-rgb), 0.05);
+            border: 1px solid transparent; color: var(--text-4); box-shadow: none;
+        }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-pill:hover { background: rgba(var(--fg-rgb), 0.1); border-color: transparent; color: var(--text-1); }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-pill.active { background: rgba(var(--accent-rgb), 0.12); border-color: rgba(var(--accent-rgb), 0.75); color: var(--text-1); box-shadow: none; }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-pill.active .src-res { color: var(--src-chip-text); background: none; border-color: var(--src-chip-border); }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-pill.active .src-res.hd { color: var(--text-1); border-color: rgba(var(--fg-rgb), 0.45); }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-pill.active .src-res.uhd { color: #f5c518; border-color: rgba(245, 197, 24, 0.6); }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-pill.active .src-geo { color: var(--src-unknown); background: none; border-color: var(--src-chip-border); }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-pill.active .src-vip { color: var(--gold); background: rgba(var(--gold-rgb), 0.14); border-color: rgba(var(--gold-rgb), 0.55); }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-pill.active .spd-g { color: var(--src-clean); }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-pill.active .spd-y { color: var(--src-insert); }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-pill.active .spd-r { color: var(--src-unreach); }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .src-group-head { font-size: 12px; color: var(--text-8); }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .src-group-head:not(:first-child) { border-top: 0; padding-top: 8px; margin-top: 2px; }
+
+        /* 选集:只写集号的小方块,正在播的那一集 = 唯一的实心红块 */
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .ep-grid { grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 8px; }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .ep-grid.ep-grid-long { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .ep-btn {
+            min-height: 42px; padding: 6px 6px; border-radius: 10px; background: rgba(var(--fg-rgb), 0.055);
+            border: 1px solid transparent; color: var(--text-3); font-size: 14px; font-variant-numeric: tabular-nums;
+        }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .ep-btn:hover { background: rgba(var(--fg-rgb), 0.11); border-color: transparent; color: var(--text-1); }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .ep-btn.active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .ep-btn.has-num .ep-name { display: none; }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .ep-btn .ep-num { display: inline; }
+
+        /* 💻 电脑:多集的剧右边一栏放选集,高度 = 视频高度(contain:size 让它不撑高这一行),集多了栏里自己滚;小节标题吸在栏顶 */
+        @media (min-width: 1000px) {
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 {
+                max-width: 1560px;
+                grid-template-columns: minmax(0, 1fr) clamp(300px, 24vw, 380px);
+                column-gap: 20px;
+            }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 > .player-box { grid-column: 1; grid-row: 1; }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 > .video-header,
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 > .controls-area > :not([data-sec="eps"]) { grid-column: 1 / -1; }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 [data-sec="eps"] {
+                grid-column: 2; grid-row: 1; align-self: stretch; contain: size; overflow-y: auto; overscroll-behavior: contain;
+                padding: 0 14px 14px; border-radius: 14px; background: var(--surface-1); scrollbar-width: thin;
+            }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 [data-sec="eps"] > .panel-title {
+                position: sticky; top: 0; z-index: 2; margin: 0 -14px 10px; padding: 14px 14px 10px; background: var(--surface-1);
+            }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 [data-sec="eps"] .ep-grid { grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-pl2 [data-sec="eps"] .ep-grid.ep-grid-long { grid-template-columns: minmax(0, 1fr); }
+        }
+
+        /* 📱 手机:视频贴边、吸在顶上(让开 iOS 状态栏;上面那条阴影把状态栏那一段也涂成底色,滚上去的内容不会从视频上方露出来);
+           其余内容左右留 16px;关闭钮缩小、半透明黑底,压在视频右上角 */
+        @media (max-width: 760px) {
+            /* 手机改成 flex 竖排(order 照样排顺序):网格里格子的包含块是它自己那一格,sticky 只能在那一格里动 = 吸不住 */
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod {
+                display: flex; flex-direction: column; gap: 20px;
+                padding: var(--dg-sat, env(safe-area-inset-top, 0px)) 0 40px;
+            }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod > .player-box {
+                position: sticky !important; top: var(--dg-sat, env(safe-area-inset-top, 0px)); z-index: 30;   /* 模板上写死了 style="position: relative" */
+                border-radius: 0; box-shadow: 0 -120px 0 0 var(--bg);
+            }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod > .video-header,
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod > .controls-area > * { margin-left: 16px !important; margin-right: 16px !important; }
+            html[data-style="default"] body:not(.tv-mode) .detail-overlay > .close-btn {
+                top: calc(var(--dg-sat, env(safe-area-inset-top, 0px)) + 8px); right: 10px; width: 34px; height: 34px;
+                background: rgba(0, 0, 0, 0.45); color: #fff; border-color: rgba(255, 255, 255, 0.18);
+            }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .video-header { gap: 10px; }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .video-title { font-size: 20px; }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .video-title-row { gap: 8px; }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .btn-cast { font-size: 0; gap: 0; width: 36px; height: 36px; padding: 0; justify-content: center; border-radius: 50%; }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .btn-cast i { font-size: 15px; }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .panel-title { font-size: 15px; }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-pill { padding: 6px 10px; font-size: 13px; }
+            /* 选集一行横滑;点标题右边的「全部 N 集」展开成网格 */
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .dg-ep-all { display: inline-flex; order: 9; margin-left: 12px; font-size: 13px; font-weight: 400; color: var(--text-7); cursor: pointer; }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .ep-grid:not(.dg-ep-open) {
+                display: flex; overflow-x: auto; gap: 8px; scrollbar-width: none; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch;
+            }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .ep-grid:not(.dg-ep-open)::-webkit-scrollbar { display: none; }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .ep-grid:not(.dg-ep-open) .ep-btn { flex: 0 0 auto; min-width: 52px; scroll-snap-align: start; }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .ep-grid.ep-grid-long:not(.dg-ep-open) .ep-btn { min-width: 132px; max-width: 170px; }
+        }
+
         /* 展开/收起按钮 */
         .expand-toggle {
             font-size: 12px;
@@ -10953,7 +11087,9 @@ try {
                 </div>
             </teleport>
 
-            <div class="player-layout" v-if="currentGroup">
+            <!-- 🎬 默认风格的播放页(html[data-style="default"],见「🎬 播放页 · 默认风格」样式):视频在最上面,电脑上多集的剧右边一栏放选集(dg-pl2),
+                 线路 / 简介 / 推荐 / 评论都在视频下面;其他四个风格不认这两个类,样子不变 -->
+            <div class="player-layout" v-if="currentGroup" :class="{ 'dg-vod': !currentGroup._isLive, 'dg-pl2': !currentGroup._isLive && (episodeList || []).length > 1 }">
 
                 <!-- 1. 顶部：标题栏 + 投屏 -->
                 <div class="video-header">
@@ -11003,7 +11139,7 @@ try {
                         <button class="btn-cast" tabindex="2" @click="openSharePanel" aria-label="分享">
                             <i class="fas fa-share-alt"></i> 分享
                         </button>
-                        <button class="btn-cast" tabindex="2" @click="castVideo">
+                        <button class="btn-cast" tabindex="2" @click="castVideo" aria-label="一键投屏">
                             <i class="fas fa-tv"></i> 一键投屏
                         </button>
                     </div>
@@ -11066,7 +11202,7 @@ try {
                 <!-- 3. 底部：控制面板(直播模式隐藏，改用下方直播面板) -->
                 <div class="controls-area" v-if="!(currentGroup && currentGroup._isLive)">
                     <!-- 剧集简介 -->
-                    <div class="mb-4" v-if="currentSource">
+                    <div class="mb-4" data-sec="intro" v-if="currentSource">
                         <div class="panel-title">剧情简介</div>
                         <p
                             style="color: var(--text-7); font-size: 13px; line-height: 1.7; max-height: 80px; overflow-y: auto; margin: 0;">
@@ -11076,7 +11212,7 @@ try {
                     </div>
 
                     <!-- 线路选择 -->
-                    <div class="mb-4">
+                    <div class="mb-4" data-sec="lines">
                         <div class="panel-title" style="display: flex; align-items: center;">
                             切换线路
                             <span v-if="isTestingSources || autoPicking"
@@ -11148,10 +11284,13 @@ try {
                         </div>
                     </div>
 
-                    <!-- 选集列表 (全宽网格) -->
-                    <div>
+                    <!-- 选集列表 (全宽网格);data-sec 不能换成 class:杂志风的小节编号认 .controls-area > div:not([class]) -->
+                    <div data-sec="eps">
                         <div class="panel-title" style="display: flex; align-items: center;">
                             选集播放
+                            <!-- 📱 默认风格手机上选集是一行横滑,点这里展开成整张网格(其他风格 / 电脑上不显示) -->
+                            <span v-if="!previewLocked && episodeList.length > 6" class="dg-ep-all" role="button" tabindex="0"
+                                @click="epAllOpen = !epAllOpen" @keydown.enter="epAllOpen = !epAllOpen">{{ epAllOpen ? '收起' : '全部 ' + episodeList.length + ' 集' }}</span>
                             <span v-if="!previewLocked && !trial.on" @click="toggleOfflinePanel" class="offline-entry-btn"
                                 :class="{ active: showOfflinePanel }" style="margin-left: auto;">
                                 <i class="fas fa-download" style="margin-right: 4px;"></i>
@@ -11243,10 +11382,12 @@ try {
                                 加载中...</div>
                             <!-- 集名普遍很长(综艺"第20260703期上纯享版"这类)时给 ep-grid-long:加宽格子+允许折两行 -->
                             <div v-else class="ep-grid"
-                                :class="{ 'ep-grid-long': episodeList.some(e => String(e.name || '').length > 7) }">
-                                <div v-for="ep in episodeList" class="ep-btn" :class="{ active: currentUrl === ep.url }"
+                                :class="{ 'ep-grid-long': episodeList.some(e => String(e.name || '').length > 7), 'dg-ep-open': epAllOpen }">
+                                <!-- 默认风格只显示集号(.ep-num:「第05集」→ 5);认不出集号的(综艺期名、正片)照旧显示 .ep-name。其他风格 .ep-num 一直藏着 -->
+                                <div v-for="ep in episodeList" class="ep-btn" :class="{ active: currentUrl === ep.url, 'has-num': !!epShortLabel(ep.name) }"
                                     :title="ep.name" @click="playEp(ep.url)">
                                     <span class="ep-name">{{ ep.name }}</span>
+                                    <span v-if="epShortLabel(ep.name)" class="ep-num">{{ epShortLabel(ep.name) }}</span>
                                 </div>
                             </div>
                         </template>
@@ -19703,6 +19844,7 @@ try {
                     anonSites: null,   // 👀 没登录能点的资源站 key(/api/config anon_sites、搜索 event: lite 的 open);别的线路挂「会员」锁(srcSiteLocked)
                     showDetail: false, currentGroup: null, currentSource: null,
                     episodeList: [], currentUrl: '', loadingDetail: false,
+                    epAllOpen: false,   // 📱 默认风格手机上选集一行横滑,true = 展开成整张网格(「全部 N 集」)
                     imageMap: {}, fallbackMap: {}, heroList: [],   // 轮播当前第几张不放这里(放这里 6 秒一切就整页重渲),在 <dg-hero-dots> 里
                     heroState: 'wait',   // 轮播:'wait' 等数据(占住高度,见 .hero-ph)/ 'ok' 有了 / 'none' 拿不到(撤掉占位)
                     infoBgSize: (window.devicePixelRatio || 1) >= 2 ? 'w1280' : 'w780',   // 「更多信息」弹窗顶部背景图(框最宽 800px、半透明),不用原图
@@ -20666,7 +20808,8 @@ try {
                     immediate: true,
                 },
                 // ⭐ 开始播放/换集时清掉这部收藏的"有更新"红点(seen)。currentUrl 只在起播/换集时变,低频
-                currentUrl(v) { if (v) this._favOnPlay(); this._srcLenArm(); },
+                currentUrl(v) { if (v) { this._favOnPlay(); this._epScrollActive(); } this._srcLenArm(); },
+                epAllOpen(v) { if (!v) this._epScrollActive(); },
                 // ⭐ 回到首页(关详情页/退出搜索)时刷新收藏状态,最多每 10 分钟一次
                 showDetail(v) {
                     // 🌙 播放页开/关的页面锁统一在这里(以前 11 处手动 add/remove,goHome 漏了 remove;那些手动的留着,重复无害):
@@ -23088,6 +23231,33 @@ try {
                 //   👀 没登录能点的只有站长排在前面的那几个资源站(服务器 anon_sites):别的站的线路照样搜出来、显示出来,同样挂「会员」锁(srcSiteLocked),
 //   让人看到登录后能多看到什么(含福盈 4K、番剧源)。和 2K/4K 不同:站点锁着的永远不自动播(全是锁着的也不播,见 switchSource 开头)
                 srcHdLocked(s) { return !!this.dgAnon && !!s && (this.srcResRank(s) >= 3 || this.srcSiteLocked(s)); },
+                // 🎬 默认风格的选集格子只写集号:「第05集」「05」「EP5」「5集」→ "5";认不出(综艺期名、正片、第12集上)返回空串,照旧显示原名
+                epShortLabel(name) {
+                    const s = String(name || '').trim();
+                    const m = /^(?:第\s*)?0*(\d{1,4})\s*[集话話]?$/.exec(s) || /^ep?\s*\.?\s*0*(\d{1,4})$/i.exec(s);
+                    return m ? m[1] : '';
+                },
+                // 🎬 换集后把正在播的那一集滚到看得见的地方:电脑右栏(上下滚)、手机横滑那一行(左右滚)。只动这两个小滚动区,不动整页
+                _epScrollActive() {
+                    this.$nextTick(() => {
+                        try {
+                            if (document.documentElement.getAttribute('data-style') !== 'default') return;
+                            const btn = document.querySelector('.player-layout .ep-grid .ep-btn.active');
+                            if (!btn) return;
+                            const r = btn.getBoundingClientRect();
+                            const sec = btn.closest('[data-sec="eps"]');
+                            if (sec && sec.scrollHeight > sec.clientHeight + 4 && getComputedStyle(sec).overflowY === 'auto') {
+                                const sr = sec.getBoundingClientRect();
+                                if (r.top < sr.top + 56 || r.bottom > sr.bottom - 8) sec.scrollTop += (r.top - sr.top) - sec.clientHeight / 3;
+                            }
+                            const grid = btn.parentElement;
+                            if (grid && grid.scrollWidth > grid.clientWidth + 4) {
+                                const gr = grid.getBoundingClientRect();
+                                grid.scrollLeft += (r.left - gr.left) - (grid.clientWidth - r.width) / 2;
+                            }
+                        } catch (e) { }
+                    });
+                },
                 srcSiteLocked(s) { return !!this.dgAnon && !!s && !!s.site_key && Array.isArray(this.anonSites) && this.anonSites.indexOf(String(s.site_key)) < 0; },
                 // 自动选源用:剔掉 2K/4K —— 只在剔完还剩能选的 ≤1080P 线路、而且它不比 2K/4K 难连太多时才剔
                 //   (2K/4K 直连 / 代理能通、≤1080P 只有服务器测得通 → 不剔:后者用户端多半播不了,换过去只会再失败换源一轮)

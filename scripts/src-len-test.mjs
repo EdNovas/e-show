@@ -999,7 +999,7 @@ console.log('[11] 静态守卫');
     const note = /<div v-if="srcLenNote\(\)"[^>]*>([^<]*)</.exec(html);
     ok(note && !/选没标|避开/.test(note[1]) && /没标不代表没有/.test(note[1]), '说明行不建议"选没标的"(没标的线路很多根本没比过),并写明这一点', note && note[1]);
     ok(/this\._srcResSniffPlay\(\);[^\n]*\n\s*this\._srcLenTick\(\);/.test(html), 'timeupdate 里挂 tick');
-    ok(/currentUrl\(v\) \{ if \(v\) this\._favOnPlay\(\); this\._srcLenArm\(\); \}/.test(html), 'watch.currentUrl 里武装 / 失效');
+    ok(/currentUrl\(v\) \{ if \(v\) \{ this\._favOnPlay\(\); this\._epScrollActive\(\); \} this\._srcLenArm\(\); \}/.test(html), 'watch.currentUrl 里武装 / 失效(有地址时还把正在播的那集滚进选集栏可见处)');
     const tpl = html.slice(html.indexOf('class="source-pill"'), html.indexOf('<!-- 全部不可用提示 -->'));
     ok(/srcLongSec\(source\)/.test(tpl) && /srcLenNote\(\)/.test(tpl), '模板挂了角标和说明行');
     ok(!/_srcLen/.test(tpl), '模板不用下划线方法(Vue3 模板读不到)');
