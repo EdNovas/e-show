@@ -540,6 +540,8 @@ try {
             apply();
             if (mq) { var h = function () { if (mode === 'system') apply(); }; if (mq.addEventListener) mq.addEventListener('change', h); else if (mq.addListener) mq.addListener(h); }
         })();
+        // 🔘 按钮大小(偏好设置「按钮大小」):小 / 大 在 <html> 上挂 data-btn="s|l",中 = 不挂 = 原样;也在这里先挂上,刷新不会先闪一下原尺寸
+        (function () { try { var b = localStorage.getItem('donggua_btn_size'); if (b === 's' || b === 'l') document.documentElement.setAttribute('data-btn', b); } catch (e) { } })();
     </script>
 
     <!-- iOS PWA 支持（iOS 不读 manifest，需要这些 meta 才能添加到主屏并全屏） -->
@@ -1840,6 +1842,27 @@ try {
         }
         .scale-seg button:hover { background: rgba(var(--fg-rgb), 0.1); color: var(--text-2); }
         .scale-seg button.active { background: rgba(var(--accent-rgb), 0.2); border-color: rgba(var(--accent-rgb), 0.5); color: var(--text-1); font-weight: 600; }
+
+        /* 🔘 按钮大小(偏好设置「按钮大小」小 / 中 / 大,2026-12-08 用户要的:手机上按钮好点)。
+           <html data-btn="s|l">(head 里一进页面就挂上),中 = 不挂属性 = 一切原样,所以「中」不可能弄坏任何东西。
+           做法:按钮一律用 zoom 等比缩放 —— 字、图标、内边距、圆角一起变,不用给一百多种按钮各写一套尺寸。
+           · 卡片 / 格子形状的 <button>(推荐卡、主题预览、日历日期格、分类大格子、设置里整行的入口……)不算按钮,不缩放;
+           · 按钮里面的按钮不再缩放一次(zoom 会叠乘);
+           · 播放器里另算(见下):控制栏两组图标一起缩放,控制栏高度、进度条离底距离按同一个倍数跟着变,否则图标会压到进度条上;
+           · 电视模式不管(遥控器界面有自己的尺寸);不认识 zoom / :is() 的老浏览器整条规则作废 = 原样。 */
+        html[data-btn="s"] { --dg-btn-k: 0.88; }
+        html[data-btn="l"] { --dg-btn-k: 1.2; }
+        html[data-btn] body:not(.tv-mode) :is(button, .btn, [role="button"], .source-pill, .ep-btn, .offline-entry-btn, .close-btn, .settings-switch, .expand-toggle, .history-delete-btn, .dm-off-btn):not(.rel-card, .theme-opt, .sl-card, .catdir-tile, .cal-day, .aif-item, .set-row, .pl-sheet-row, .voice-orb, .home-skel-card, .dgp, .fav-week-show, .browse-sticky-main):not(:is(button, .btn, [role="button"], .source-pill, .ep-btn, #dplayer) *) {
+            zoom: var(--dg-btn-k);
+        }
+        html[data-btn] body:not(.tv-mode) #dplayer .dplayer-icons,
+        html[data-btn] body:not(.tv-mode) #dplayer .dg-lock-btn { zoom: var(--dg-btn-k); }
+        html[data-btn] body:not(.tv-mode) #dplayer .dplayer-controller { height: calc(41px * var(--dg-btn-k)) !important; }
+        html[data-btn] body:not(.tv-mode) #dplayer .dplayer-bar-wrap { bottom: calc(33px * var(--dg-btn-k)) !important; }
+        @media (pointer: coarse), (max-width: 768px) {
+            html[data-btn] body:not(.tv-mode) #dplayer .dplayer-controller { height: calc(52px * var(--dg-btn-k)) !important; }
+            html[data-btn] body:not(.tv-mode) #dplayer .dplayer-bar-wrap { bottom: calc(36px * var(--dg-btn-k)) !important; }
+        }
 
         /* 3. 进度条拖动点 - 发光效果 */
         .dplayer-bar-wrap .dplayer-thumb {
@@ -11063,6 +11086,16 @@ try {
                         <div class="scale-seg">
                             <button v-for="lv in coverScaleLevels" :key="lv.v"
                                 :class="{ active: Math.abs(coverScale - lv.v) < 0.001 }" @click="setCoverScale(lv.v)">{{ lv.label }}</button>
+                        </div>
+                    </div>
+
+                    <!-- 🔘 按钮大小:全站按钮(含播放器控制栏)等比放大缩小,跨设备同步;样式见 CSS「🔘 按钮大小」 -->
+                    <div class="set-block">
+                        <div class="set-title">按钮大小</div>
+                        <div class="set-desc" style="margin-bottom: 10px;">放大全站的按钮，手机上更好点，跨设备同步</div>
+                        <div class="scale-seg" role="radiogroup" aria-label="按钮大小">
+                            <button v-for="lv in btnSizeLevels" :key="lv.v" type="button" role="radio" :aria-checked="btnSize === lv.v ? 'true' : 'false'"
+                                :class="{ active: btnSize === lv.v }" @click="setBtnSize(lv.v)">{{ lv.label }}</button>
                         </div>
                     </div>
 
@@ -20733,6 +20766,9 @@ try {
                     introBtn: { show: false, label: '跳过片头', to: 0, start: 0, kind: 'op', flag: '_introSkipped' },   // 悬浮按钮状态(由 skipManager.check 驱动)
                     coverScale: (function () { try { return parseFloat(localStorage.getItem('donggua_cover_scale')) || 1; } catch (e) { return 1; } })(),  // 📐 封面+文字等比缩放(几档,跨设备)
                     coverScaleLevels: [{ v: 0.9, label: '小' }, { v: 1.0, label: '标准' }, { v: 1.15, label: '大' }, { v: 1.35, label: '特大' }],
+                    // 🔘 按钮大小:s / m / l(m = 原样);<html data-btn> 由 head 里的脚本一进页面就挂好,这里只记住现在是哪档
+                    btnSize: (function () { try { const b = localStorage.getItem('donggua_btn_size'); return b === 's' || b === 'l' ? b : 'm'; } catch (e) { return 'm'; } })(),
+                    btnSizeLevels: [{ v: 's', label: '小' }, { v: 'm', label: '中' }, { v: 'l', label: '大' }],
 
                     // 📱 原生 App 检测 (Capacitor)
                     isNativeApp: !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()),
@@ -22144,6 +22180,10 @@ try {
                             this.applyCoverScale();
                             console.log('[同步] 已应用封面缩放偏好:', this.coverScale);
                         }
+                        // 🔘 按钮大小跨设备同步(只认 s / m / l)
+                        if (['s', 'm', 'l'].indexOf(data.settings.btnSize) >= 0 && data.settings.btnSize !== this.btnSize) {
+                            this.applyBtnSize(data.settings.btnSize);
+                        }
                         // 🚀 自动选最快线路开关跨设备同步(本机刚点、还没推上去的不被服务器旧值盖掉)
                         if (typeof data.settings.autoFastest === 'boolean' && !this._fastPushT) {
                             this.autoFastest = data.settings.autoFastest;
@@ -22967,6 +23007,22 @@ try {
                     this.coverScale = v;
                     this.applyCoverScale();
                     this.saveSettings('coverScale');
+                },
+                // 🔘 按钮大小:换 <html data-btn>(中 = 去掉属性)+ 记在本机;setBtnSize 是设置里点的,另外推到服务器跨设备同步
+                applyBtnSize(v) {
+                    if (v !== 's' && v !== 'l') v = 'm';
+                    this.btnSize = v;
+                    try { if (v === 'm') document.documentElement.removeAttribute('data-btn'); else document.documentElement.setAttribute('data-btn', v); } catch (e) { }
+                    try { localStorage.setItem('donggua_btn_size', v); } catch (e) { }
+                },
+                setBtnSize(v) {
+                    this.applyBtnSize(v);
+                    if (this.syncEnabled && this.syncToken) {
+                        fetch('/api/settings/push', {
+                            method: 'POST', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ token: this.syncToken, settings: { btnSize: this.btnSize } })
+                        }).catch(() => { });
+                    }
                 },
 
                 // handleFooterClick removed (now using visible logout button)
