@@ -116,11 +116,11 @@ const SHARE_TRIAL_SEC = (() => {
 })();
 
 // ⏳ 开放访问没登录的人每天能免费看多少分钟(只算画面真正往前走的时间,按设备、按浏览器所在时区的自然日;0 / off = 不限)。
-//   默认 120(2026-12-08 从 60 调到 120:一小时太短,还没看出兴趣就被拦)。前端(网页 / 电视版)从 /api/config 的 anon_daily_min 读;
+//   默认 60(2026-12-08 试过 120 又改回:1 小时限制上线后点购买的人从每天 0~5 涨到 13~14,大半是被这个提示带出来的;到点时正在看的那一集照样能看完)。前端(网页 / 电视版)从 /api/config 的 anon_daily_min 读;
 //   站上没账号可登时恒为 0(没人能登录,限了没意义)
 const ANON_DAILY_MIN = (() => {
     const raw = String(process.env.ANON_DAILY_MINUTES == null ? '' : process.env.ANON_DAILY_MINUTES).trim();
-    if (raw === '') return 120;
+    if (raw === '') return 60;
     if (/^(off|false|no|none)$/i.test(raw)) return 0;
     const m = Number(raw);
     return Number.isFinite(m) && m > 0 ? Math.min(Math.round(m), 24 * 60) : 0;

@@ -20962,7 +20962,7 @@ try {
                         // 👑 直播只给登录的人:没登录的整块不出(首页直播行 / 直播页),?live= 深链出登录提示(_resolveLiveDeepLink)
                         this._cfgLive = !!config.live_enabled;
                         this.liveEnabled = this._cfgLive && !this.dgAnon;
-                        // ⏳ 开放访问没登录:每天免费看几分钟(服务器 ANON_DAILY_MINUTES,默认 120;会员 / 站长关了 = 0)
+                        // ⏳ 开放访问没登录:每天免费看几分钟(服务器 ANON_DAILY_MINUTES,默认 60;会员 / 站长关了 = 0)
                         this._dailyInit(this.dgAnon ? +config.anon_daily_min || 0 : 0);
                         this.anonSites = Array.isArray(config.anon_sites) ? config.anon_sites.map(String) : null;
                         // 🧱 站长没开直播 / 没开观看统计(大家都在看靠它):占位立刻收起(这时 loader 还盖着)
