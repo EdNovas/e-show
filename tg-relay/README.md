@@ -30,6 +30,7 @@ cp .env.example .env      # 然后编辑 .env
 | `RELAY_CACHE_GB` | 视频分块的磁盘缓存上限，默认 20 |
 | `RELAY_PREVIEW_GB` | 卡片预览片的磁盘上限，默认 10（一个几百 KB，满了先删最久没用的） |
 | `RELAY_PREVIEW_PAR` | 同时最多做几个预览片，默认 2（每个占 ffmpeg 两个线程；排队的超过 16 个直接回忙，浏览器那边就不预览） |
+| `RELAY_THUMB_PAR` | 同时最多用 ffmpeg 补抓几个黑白/缺失封面，默认 2（排队上限 `RELAY_THUMB_QUEUE` 默认 24） |
 | `RELAY_FFMPEG` | ffmpeg 的路径，默认 `ffmpeg` |
 | `RELAY_PREVIEW_WARM` | 设 `0` 关掉后台预做（成人站同步到新帖子时让中转提前做预览片）；默认开 |
 | `RELAY_PREVIEW_WARM_STREAMS` | 在转的视频流超过这么多就先不做后台预做，让给看片的人，默认 6 |
@@ -98,7 +99,7 @@ curl -H "Authorization: Bearer <RELAY_SECRET>" https://relay.example.com/api/hea
 | 路径 | 鉴权 | 说明 |
 |---|---|---|
 | `GET/HEAD /v/<频道>/<消息id>?e=&s=` | 签名 | 视频，支持 Range |
-| `GET /t/<频道>/<消息id>.jpg?e=&s=` | 签名 | 封面（视频自带的缩略图） |
+| `GET /t/<频道>/<消息id>.jpg?e=&s=` | 签名 | 封面（自带缩略图正常时直接用；纯黑 / 纯白 / 单色 / 缺图时自动按「本地预览片抽帧 → 单视频同组配图 → ffmpeg 片中抽帧」补真实封面） |
 | `GET /p/<频道>/<消息id>?e=&s=` | 签名 | 卡片预览片：从视频里均匀挑 3~5 段、每段 2.5 秒，拼成 360p 静音 MP4（几百 KB）。第一次要时现做（先把各段所在的块并发拉进缓存，再用 ffmpeg 读本机的 `/v/`），存在 `data/previews/`；没装 ffmpeg 回 501、忙回 503、做不了回 422 |
 | `GET /api/list?ch=&after=&limit=&info=1` | `Authorization: Bearer <RELAY_SECRET>` | 频道里 id 大于 `after` 的视频消息（每次最多 100 条消息） |
 | `GET /api/msg?ch=&id=` | 同上 | 单条视频消息 |

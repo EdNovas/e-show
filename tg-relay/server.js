@@ -12,12 +12,13 @@
 // 账号:node login.js 登录(可以登录多个,读频道和下载会分摊到各个账号上)
 const http = require('http');
 const path = require('path');
-const { loadEnv, verify, sameSecret, log, parseRange, CH_RE, sign } = require('./lib/common');
+const { loadEnv, verify, sameSecret, log, parseRange, moovPrefetchPlan, moovEndOf, detectMultiMdatPatch, applyBytePatch, CH_RE, sign } = require('./lib/common');
 
 loadEnv(__dirname);
 const { Pool, videoOf, errName } = require('./lib/pool');
 const { ChunkCache, Media, CHUNK } = require('./lib/media');
 const { Previews } = require('./lib/preview');
+const { ThumbExtractor } = require('./lib/thumb');
 
 const ENV = process.env;
 const SECRET = String(ENV.RELAY_SECRET || '');
@@ -33,24 +34,34 @@ if (!ENV.TG_API_ID || !ENV.TG_API_HASH) { console.error('缺 TG_API_ID / TG_API_
 
 const pool = new Pool({ apiId: ENV.TG_API_ID, apiHash: ENV.TG_API_HASH, dataDir: DATA });
 const cache = new ChunkCache(path.join(DATA, 'cache'), CACHE_BYTES);
-const media = new Media(pool, cache, path.join(DATA, 'thumbs'));
 let streams = 0;
 
 const nowSec = () => Math.floor(Date.now() / 1000);
-// 预览片:ffmpeg 从本机自己的 /v/ 读源视频(走同一套分块缓存)
+// 预览片 / 补抓封面:ffmpeg 从本机自己的 /v/ 读源视频(走同一套分块缓存)
 const LOOP_HOST = /^(0\.0\.0\.0|::|)$/.test(HOST) ? '127.0.0.1' : (HOST.indexOf(':') >= 0 ? '[' + HOST + ']' : HOST);
+const localVideoUrl = (ch, id) => { const e = nowSec() + 3600; return 'http://' + LOOP_HOST + ':' + PORT + '/v/' + ch + '/' + id + '?e=' + e + '&s=' + sign(SECRET, 'v', ch, id, e); };
 const previews = new Previews({
     dir: path.join(DATA, 'previews'),
     capBytes: Math.round(Number(ENV.RELAY_PREVIEW_GB || 10) * 1073741824),
     par: Math.max(1, Number(ENV.RELAY_PREVIEW_PAR || 2)),
     ffmpeg: ENV.RELAY_FFMPEG || 'ffmpeg',
     meta: (ch, id) => pool.videoMeta(ch, id),
-    srcUrl: (ch, id) => { const e = nowSec() + 3600; return 'http://' + LOOP_HOST + ':' + PORT + '/v/' + ch + '/' + id + '?e=' + e + '&s=' + sign(SECRET, 'v', ch, id, e); },
+    srcUrl: localVideoUrl,
     prefetch: (ch, id, meta, clips) => warmClips(ch, id, meta, clips),
     // 后台预做:RELAY_PREVIEW_WARM=0 关;在转的视频流超过 RELAY_PREVIEW_WARM_STREAMS(默认 6)就先不做,让给看片的人
     bg: ENV.RELAY_PREVIEW_WARM !== '0',
     canBg: () => streams <= Math.max(0, Number(ENV.RELAY_PREVIEW_WARM_STREAMS || 6)),
 });
+const thumbs = new ThumbExtractor({
+    ffmpeg: ENV.RELAY_FFMPEG || 'ffmpeg',
+    par: Math.max(1, Number(ENV.RELAY_THUMB_PAR || 2)),
+    queueMax: Math.max(0, Number(ENV.RELAY_THUMB_QUEUE || 24)),
+    meta: (ch, id) => pool.videoMeta(ch, id),
+    srcUrl: localVideoUrl,
+    previewFile: (ch, id) => previews.fileOf(ch, id),
+    prefetch: (ch, id, meta, ss) => warmThumb(ch, id, meta, ss),
+});
+const media = new Media(pool, cache, path.join(DATA, 'thumbs'), { thumbs });
 function cors(res) {
     res.setHeader('Access-Control-Allow-Origin', ALLOW_ORIGIN);
     res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
@@ -83,43 +94,101 @@ function waitWritable(res) {
         res.on('drain', done); res.on('close', done); res.on('error', done);
     });
 }
-// 很多 TG 长视频的 MP4 是 ftyp → mdat(几 GB)→ moov(几 MB~十几 MB)。浏览器先读开头、发现是 mdat 就跳到文件尾读完整个 moov
-//   才能起播;尾巴一块一块顺着拉(只预取 2 块)要十几秒,播放器的起播看门狗先判死。
-//   ① 第 0 块一到手就看顶层 box:先是 mdat → 把 mdat 后面的尾巴(≤ TAIL_MAX 块)后台并发拉进缓存
-//   ② 读到文件尾的短区间(就是浏览器读 moov 那一下)整段并发取,不再 2 块 2 块地等
-const TAIL_MAX = 32, TAIL_PAR = 6;
-const tailDone = new Map();   // ch/id -> 时间(10 分钟内不重复排)
-function tailStartOf(buf, size) {
-    let off = 0;
-    while (off + 8 <= buf.length) {
-        let sz = buf.readUInt32BE(off);
-        const type = buf.toString('latin1', off + 4, off + 8);
-        if (sz === 1) { if (off + 16 > buf.length) return -1; sz = Number(buf.readBigUInt64BE(off + 8)); } else if (sz === 0) sz = size - off;
-        if (sz < 8) return -1;
-        if (type === 'moov') return -1;                       // moov 在前面(faststart)
-        if (type === 'mdat') return off + sz < size ? off + sz : -1;
-        off += sz;
+// 几小时的 TG 长片 MP4 的 moov 动辄 10~20MB,既可能在开头(faststart:ftyp → moov → mdat),也可能在文件尾(ftyp → mdat → moov)。
+//   旧版只预取尾巴(≤32MB)且漏掉了开头大 moov,导致开头 15MB moov 只能 1~2 块顺着等 30 秒以上、触发播放器起播超时。
+//   ① 第 0 块一到手就看顶层 box(moovPrefetchPlan):无论 moov 在开头还是结尾(≤64MB),立刻按可用账号数并发拉进缓存;
+//   ② HEAD 测速时就在后台预热第 0 块 + moov(用户点开详情页到真正起播的那 1~2 秒已经开始并发拉元数据);
+//   ③ 浏览器读文件尾短区间(哪怕 Safari 带明确结束字节)整段并发取;顺着播时往后预取 3 块。
+const MOOV_MAX = 64;
+const moovPar = () => Math.min(8, Math.max(3, pool.usable().length * 2));
+const moovDone = new Map();   // ch/id -> 时间(10 分钟内不重复排)
+const headWarmDone = new Map();
+const mdatPatches = new Map();   // docId -> { off, bytes } | false(多 mdat 流式合并修补缓存)
+const mdatProbing = new Map();
+
+async function readRangeBytes(ch, id, meta, off, len) {
+    if (off < 0 || len <= 0 || off + len > meta.size) return null;
+    const c0 = Math.floor(off / CHUNK), c1 = Math.floor((off + len - 1) / CHUNK);
+    if (c0 === c1) {
+        const b = await media.chunk(ch, id, meta, c0);
+        const rel = off - c0 * CHUNK;
+        return b.subarray(rel, rel + len);
     }
-    return -1;
+    const parts = [];
+    for (let c = c0; c <= c1; c++) parts.push(await media.chunk(ch, id, meta, c));
+    const joined = Buffer.concat(parts);
+    const rel = off - c0 * CHUNK;
+    return joined.subarray(rel, rel + len);
+}
+
+// 探测是否为"片头 moov + 上万个小 mdat"的异常 MP4,返回首个 mdat 头的 4 字节合并补丁(非此类文件记 false,以后 O(1))
+function resolveMdatPatch(ch, id, meta, buf0Opt) {
+    const docId = meta && meta.docId;
+    if (!docId || !(meta.size > 32)) return Promise.resolve(false);
+    if (mdatPatches.has(docId)) return Promise.resolve(mdatPatches.get(docId));
+    let p = mdatProbing.get(docId);
+    if (!p) {
+        p = (async () => {
+            try {
+                const buf0 = buf0Opt || await media.chunk(ch, id, meta, 0);
+                const moovEnd = moovEndOf(buf0, meta.size);
+                if (moovEnd < 0) {
+                    mdatPatches.set(docId, false);
+                    if (mdatPatches.size > 5000) mdatPatches.delete(mdatPatches.keys().next().value);
+                    return false;
+                }
+                const patch = await detectMultiMdatPatch((o, l) => readRangeBytes(ch, id, meta, o, l), moovEnd, meta.size);
+                const val = patch || false;
+                mdatPatches.set(docId, val);
+                if (mdatPatches.size > 5000) mdatPatches.delete(mdatPatches.keys().next().value);
+                if (patch) log('[mp4]', ch + '/' + id, '合并多 mdat @' + patch.off);
+                return val;
+            } catch (_) {
+                return false;   // 临时拉块失败不记死,下次照常重探
+            }
+        })().finally(() => mdatProbing.delete(docId));
+        mdatProbing.set(docId, p);
+    }
+    return p;
+}
+function prefetchChunkList(ch, id, meta, list) {
+    if (!list || !list.length) return;
+    let i = 0;
+    const worker = async () => { while (i < list.length) { const k = list[i++]; try { await media.chunk(ch, id, meta, k); } catch (_) { return; } } };
+    for (let w = 0; w < Math.min(moovPar(), list.length); w++) worker();
 }
 function prefetchChunks(ch, id, meta, a, b) {
-    let next = a;
-    const worker = async () => { while (next <= b) { const k = next++; try { await media.chunk(ch, id, meta, k); } catch (_) { return; } } };
-    for (let i = 0; i < Math.min(TAIL_PAR, b - a + 1); i++) worker();
+    if (a > b) return;
+    const list = [];
+    for (let k = a; k <= b; k++) list.push(k);
+    prefetchChunkList(ch, id, meta, list);
 }
-function prefetchTail(ch, id, meta, buf0) {
-    const key = ch + '/' + id, now = Date.now();
-    if ((tailDone.get(key) || 0) > now - 600e3) return;
-    const at = tailStartOf(buf0, meta.size);
-    if (at < 0) return;
-    const a = Math.floor(at / CHUNK), b = Math.floor((meta.size - 1) / CHUNK);
-    if (b - a + 1 > TAIL_MAX) return;
-    tailDone.set(key, now);
-    if (tailDone.size > 2000) tailDone.delete(tailDone.keys().next().value);
-    prefetchChunks(ch, id, meta, a, b);
+function prefetchMoov(ch, id, meta, buf0, opts) {
+    const key = String(ch).toLowerCase() + '/' + id, now = Date.now();
+    if ((moovDone.get(key) || 0) > now - 600e3) return;
+    const plan = moovPrefetchPlan(buf0, meta.size, CHUNK, MOOV_MAX);
+    if (!plan) return;
+    moovDone.set(key, now);
+    if (moovDone.size > 2000) moovDone.delete(moovDone.keys().next().value);
+    const list = [];
+    for (let k = plan.from; k <= plan.to; k++) list.push(k);
+    // 尾部 moov 播完后浏览器会跳回开头播 mdat:正常播放顺手把第 1 块排在 moov 后面
+    if (plan.pos === 'tail' && !(opts && opts.pv) && plan.from > 1 && Math.floor((meta.size - 1) / CHUNK) >= 1) list.push(1);
+    prefetchChunkList(ch, id, meta, list);
 }
-// 做预览片之前:文件头、文件尾(moov 在尾巴上的那种)、每段按"时间比例 ≈ 字节比例"估的位置前后各一块,一起并发拉进缓存。
-//   估得不准也没关系(只是预热):ffmpeg 真要哪块自己会去要
+// 成人站打开作品页会先发 HEAD /v/ 测速:中转秒回响应头后,顺手在后台把第 0 块和整段 moov 并发预热进缓存
+function warmHead(ch, id, meta) {
+    if (streams >= Math.max(2, Math.floor(MAX_STREAMS / 2))) return;
+    const key = String(ch).toLowerCase() + '/' + id, now = Date.now();
+    if ((headWarmDone.get(key) || 0) > now - 600e3) return;
+    headWarmDone.set(key, now);
+    if (headWarmDone.size > 2000) headWarmDone.delete(headWarmDone.keys().next().value);
+    media.chunk(ch, id, meta, 0).then((buf0) => {
+        prefetchMoov(ch, id, meta, buf0);
+        resolveMdatPatch(ch, id, meta, buf0).catch(() => {});
+    }).catch(() => {});
+}
+// 做预览片之前:文件头(自动触发头/尾 moov 并发预取) + 每段按"时间比例 ≈ 字节比例"估的位置前后各一块,一起并发拉进缓存
 function warmClips(ch, id, meta, clips) {
     const size = Number(meta.size) || 0, dur = Number(meta.dur) || 0;
     if (!(size > 0 && dur > 0)) return;
@@ -133,10 +202,29 @@ function warmClips(ch, id, meta, clips) {
     const worker = async () => {
         while (i < list.length) {
             const k = list[i++];
-            try { const buf = await media.chunk(ch, id, meta, k); if (k === 0) prefetchTail(ch, id, meta, buf); } catch (_) { return; }
+            try { const buf = await media.chunk(ch, id, meta, k); if (k === 0) prefetchMoov(ch, id, meta, buf, { pv: true }); } catch (_) { return; }
         }
     };
-    for (let w = 0; w < Math.min(TAIL_PAR, list.length); w++) worker();
+    for (let w = 0; w < Math.min(moovPar(), list.length); w++) worker();
+}
+// 补抓单帧封面之前:预热第 0 块(触发头/尾 moov 并发拉取)+ 估算的目标时间点所在块
+function warmThumb(ch, id, meta, ss) {
+    const size = Number(meta && meta.size) || 0, dur = Number(meta && meta.dur) || 0;
+    if (!(size > 0)) return;
+    const last = Math.floor((size - 1) / CHUNK), want = new Set([0]);
+    if (dur > 0 && ss > 0) {
+        const n = Math.floor(size * Math.min(0.98, ss / dur) / CHUNK);
+        for (let k = n; k <= Math.min(last, n + 1); k++) if (k >= 0) want.add(k);
+    }
+    const list = [...want].sort((x, y) => x - y);
+    let i = 0;
+    const worker = async () => {
+        while (i < list.length) {
+            const k = list[i++];
+            try { const buf = await media.chunk(ch, id, meta, k); if (k === 0) prefetchMoov(ch, id, meta, buf, { pv: true }); } catch (_) { return; }
+        }
+    };
+    for (let w = 0; w < Math.min(moovPar(), list.length); w++) worker();
 }
 
 async function serveVideo(req, res, ch, id) {
@@ -151,24 +239,48 @@ async function serveVideo(req, res, ch, id) {
         'Content-Type': mime, 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1,
         'Cache-Control': 'private, max-age=3600',
     }, rg ? { 'Content-Range': 'bytes ' + start + '-' + end + '/' + size } : {}));
-    if (req.method === 'HEAD') { res.end(); return; }
+    if (req.method === 'HEAD') { res.end(); warmHead(ch, id, meta); return; }
     let gone = false;
     res.on('close', () => { gone = true; });
     const first = Math.floor(start / CHUNK), last = Math.floor(end / CHUNK);
-    // 本机 ffmpeg 做预览片的读(只从环回地址来才认):每段只读几秒,不顺着往后预取
+    // 本机 ffmpeg 做预览片 / 补抓封面的读(只从环回地址来才认):每段只读几秒或一帧,不顺着往后预取
     const pv = req.headers['x-relay-preview'] === '1' && /^(127\.|::1$|::ffff:127\.)/.test(String(req.socket && req.socket.remoteAddress));
-    if (end === size - 1 && first > 0 && last - first + 1 <= TAIL_MAX) prefetchChunks(ch, id, meta, first, last);   // ② 读 moov 的那一下
+    // 浏览器读文件尾部的 moov 区间(兼容 Safari 带明确闭合 end 的 Range):整段并发预取
+    if (!pv && first > 0 && (size - start) <= MOOV_MAX * CHUNK && (last - first + 1) <= MOOV_MAX) prefetchChunks(ch, id, meta, first, last);
     streams++;
     try {
+        let patch = mdatPatches.has(meta.docId) ? mdatPatches.get(meta.docId) : undefined;
+        let patchWait = null, patchAtChunk = -1;
+        // 冷启动直接从中间块(first > 0)开读且还没探测过:先探一次,保证 Range 恰好落到首 mdat 头时字节一致
+        if (patch === undefined && first > 0) patch = await resolveMdatPatch(ch, id, meta);
         for (let n = first; n <= last && !gone; n++) {
-            // 预取后面两块(播放器是顺着读的,省掉每块之间的等待)
-            if (!pv) for (let k = n + 1; k <= Math.min(n + 2, last); k++) media.chunk(ch, id, meta, k).catch(() => {});
+            // 顺着播时往后预取 3 块(3MB),平滑吸收 Telegram 抖动
+            if (!pv) for (let k = n + 1; k <= Math.min(n + 3, last); k++) media.chunk(ch, id, meta, k).catch(() => {});
             const buf = await media.chunk(ch, id, meta, n);
-            if (n === 0) prefetchTail(ch, id, meta, buf);   // ①
+            if (n === 0) {
+                prefetchMoov(ch, id, meta, buf, { pv });
+                if (patch === undefined) {
+                    const me = moovEndOf(buf, size);
+                    if (me < 0) {
+                        mdatPatches.set(meta.docId, false);
+                        if (mdatPatches.size > 5000) mdatPatches.delete(mdatPatches.keys().next().value);
+                        patch = false;
+                    } else {
+                        patchAtChunk = Math.floor(me / CHUNK);
+                        patchWait = resolveMdatPatch(ch, id, meta, buf);
+                    }
+                }
+            }
+            // 只在真正写到 moovEnd 所在那一块之前才等探测完成(前面几块 moov 边读边发,零额外延迟)
+            if (patchWait && n >= patchAtChunk) {
+                patch = await patchWait;
+                patchWait = null;
+            }
             if (gone) break;
+            const out = patch ? applyBytePatch(buf, n * CHUNK, patch) : buf;
             const s = n === first ? start - n * CHUNK : 0;
-            const e = n === last ? end - n * CHUNK + 1 : buf.length;
-            if (!res.write(buf.subarray(s, e)) && !gone) await waitWritable(res);
+            const e = n === last ? end - n * CHUNK + 1 : out.length;
+            if (!res.write(out.subarray(s, e)) && !gone) await waitWritable(res);
         }
         if (!gone) res.end();
     } finally {
@@ -193,10 +305,18 @@ async function servePreview(req, res, ch, id) {
 }
 
 async function serveThumb(req, res, ch, id) {
-    const buf = await media.thumb(ch, id);
-    if (!buf) { fail(res, 404, 'NO_THUMB'); return; }
-    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': buf.length, 'Cache-Control': 'public, max-age=2592000, immutable' });
-    res.end(req.method === 'HEAD' ? undefined : buf);
+    let r;
+    try { r = await media.thumb(ch, id); } catch (e) {
+        if (e && e.thumbCode === 'busy') { res.setHeader('Retry-After', '10'); fail(res, 503, 'BUSY'); return; }
+        throw e;
+    }
+    if (!r || !r.buf) { fail(res, 404, 'NO_THUMB'); return; }
+    res.writeHead(200, {
+        'Content-Type': 'image/jpeg',
+        'Content-Length': r.buf.length,
+        'Cache-Control': r.noStore ? 'no-store' : 'public, max-age=2592000, immutable',
+    });
+    res.end(req.method === 'HEAD' ? undefined : r.buf);
 }
 
 // 一条视频消息给成人站的样子(配文为空时用同一相册里别的消息的配文)
@@ -306,7 +426,7 @@ const server = http.createServer(async (req, res) => {
                 return;
             }
             if (u.pathname === '/api/health') {
-                json(res, 200, { ok: true, accounts: pool.status(), usable: pool.usable().length, streams, cache: cache.stat(), fromTg: media.bytesFromTg, fromCache: media.bytesFromCache, previews: previews.stat() });
+                json(res, 200, { ok: true, accounts: pool.status(), usable: pool.usable().length, streams, cache: cache.stat(), fromTg: media.bytesFromTg, fromCache: media.bytesFromCache, previews: previews.stat(), thumbs: thumbs.stat() });
                 return;
             }
         }
@@ -324,6 +444,7 @@ server.keepAliveTimeout = 65e3;
 (async () => {
     cache.init();
     previews.init();
+    thumbs.init();
     await pool.start();
     server.listen(PORT, HOST, () => log('[relay] 监听', HOST + ':' + PORT, '账号', pool.usable().length, '个可用'));
 })().catch((e) => { console.error(e); process.exit(1); });

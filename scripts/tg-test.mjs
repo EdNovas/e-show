@@ -39,7 +39,7 @@ const ENV = { ADULT_TG_RELAY: 'https://relay.example.com', ADULT_TG_SECRET: SECR
     ok(chs('JpSub01:日本 中文字幕, ntong_1:女同') === 'JpSub01:日本+中文字幕:180 | ntong_1:女同:180', '多分类:空格(不再把"中文字幕"丢了)', chs('JpSub01:日本 中文字幕, ntong_1:女同'));
     ok(chs('JpSub01:日本 中文字幕 ntong_1:女同') === 'JpSub01:日本+中文字幕:180 | ntong_1:女同:180', '多分类:空格后带冒号的是下一个频道', chs('JpSub01:日本 中文字幕 ntong_1:女同'));
     ok(chs('JpSub01:日本 中文字幕:300,ntong_1') === 'JpSub01:日本+中文字幕:300 | ntong_1::180', '多分类:空格 + 最短秒', chs('JpSub01:日本 中文字幕:300,ntong_1'));
-    ok(chs('TS88158 ntong_1\nAI538')=== 'TS88158::180 | ntong_1::180 | AI538::180', '空格 / 换行隔开的频道表照旧', chs('TS88158 ntong_1\nAI538'));
+    ok(chs('TS88158 ntong_1\nAI538') === 'TS88158::180 | ntong_1::180 | AI538::180', '空格 / 换行隔开的频道表照旧', chs('TS88158 ntong_1\nAI538'));
     ok(chs('TS88158 中文字幕, ntong_1') === 'TS88158::180 | ntong_1::180', '没写分类的频道后面跟的词不当分类(防手滑)', chs('TS88158 中文字幕, ntong_1'));
     ok(!TGL.config({ ADULT_TG_RELAY: 'relay.example.com', ADULT_TG_SECRET: SECRET, ADULT_TG_CHANNELS: 'abcd' }).on, '中转不是 http(s) → 不启用');
     ok(!TGL.config({ ADULT_TG_RELAY: 'https://r.x', ADULT_TG_SECRET: 'short', ADULT_TG_CHANNELS: 'abcd' }).on, '密钥太短 → 不启用');
@@ -72,7 +72,8 @@ const ENV = { ADULT_TG_RELAY: 'https://relay.example.com', ADULT_TG_SECRET: SECR
     ok(RC.verify(SECRET, 'v', 'TS88158', '123', u.searchParams.get('e'), u.searchParams.get('s'), NOW), '中转验得过成人站签的播放地址');
     ok(TGL.playUrl(cfg, 'TS88158', '123', NOW) === TGL.playUrl(cfg, 'TS88158', '123', NOW + 30), '同一小时内地址不变(浏览器缓存得住)');
     const tu = new URL(TGL.thumbUrl(cfg, 'TS88158', '123'));
-    ok(/^\/t\/TS88158\/123\.jpg$/.test(tu.pathname) && RC.verify(SECRET, 't', 'TS88158', '123', tu.searchParams.get('e'), tu.searchParams.get('s'), NOW), '封面地址:长期有效、中转验得过', tu.href);
+    ok(/^\/t\/TS88158\/123\.jpg$/.test(tu.pathname) && tu.searchParams.get('v') === '2' && RC.verify(SECRET, 't', 'TS88158', '123', tu.searchParams.get('e'), tu.searchParams.get('s'), NOW), '封面地址:长期有效、带 v=2 缓存破除、中转验得过', tu.href);
+    ok(TGL.TG_RULES >= 5, 'TG_RULES 已升级到 >=5(刷新旧黑屏封面与无自带缩略图作品)', TGL.TG_RULES);
     ok(TGL.signPlayUrls(cfg, '正片$tg://TS88158/123', NOW) === '正片$' + pu, 'tg:// → 签名地址');
     ok(TGL.signPlayUrls(cfg, '第1集$https://x.com/a.m3u8', NOW) === '第1集$https://x.com/a.m3u8', '别的地址不动');
     // 卡片预览片地址(/p/,签名种类 p:拿播放 / 封面的签名换不来)
@@ -80,10 +81,11 @@ const ENV = { ADULT_TG_RELAY: 'https://relay.example.com', ADULT_TG_SECRET: SECR
     ok(pvu.pathname === '/p/TS88158/123' && RC.verify(SECRET, 'p', 'TS88158', '123', pvu.searchParams.get('e'), pvu.searchParams.get('s'), NOW), '预览片地址:中转验得过', pvu.href);
     ok(!RC.verify(SECRET, 'v', 'TS88158', '123', pvu.searchParams.get('e'), pvu.searchParams.get('s'), NOW), '预览片签名不能拿去取整个视频');
     ok(TGL.previewOf(cfg, '正片$https://x.com/a.m3u8', NOW) === '' && TGL.previewOf({ on: false }, '正片$tg://TS88158/1', NOW) === '', '不是 tg:// / 没启用 → 没有预览片');
-    // 播放器的 _isTgUrl(从 index.html 抽出来)
+    // 播放器的 _isTgUrl 和长片起播看门狗(从 index.html 抽出来)
     const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
     const m = html.match(/_isTgUrl\(u\) \{ return typeof u === 'string' && (\/\^.*?\$\/)\.test\(u\); \}/);
     ok(!!m, 'index.html 里有 _isTgUrl');
+    ok(/startWdMs = isTgPlay \? 45000 : 14000/.test(html) && /isTgPlay && !v\.error && v\.networkState === 2 && tgExtends < 3/.test(html), 'index.html:TG 长片看门狗首轮 45s + 加载中延展');
     if (m) {
         const re = new Function('return ' + m[1])();
         ok(re.test(pu), '_isTgUrl 认得签名地址', pu);
@@ -133,7 +135,9 @@ const ENV = { ADULT_TG_RELAY: 'https://relay.example.com', ADULT_TG_SECRET: SECR
     const a = TGL.toVod(cfg, ch, base, '伪娘');
     ok(a.ok && a.counted, '正常的收', a);
     ok(a.vod.vod_play_url === '正片$tg://TS88158/5' && a.vod.vod_duration === '10:37' && a.vod.type_name === '伪娘' && a.vod.vod_tag === '伪娘', '条目字段', a.vod);
-    ok(/^https:\/\/relay\.example\.com\/t\/TS88158\/5\.jpg\?e=/.test(a.vod.vod_pic), '封面 = 中转封面地址');
+    ok(/^https:\/\/relay\.example\.com\/t\/TS88158\/5\.jpg\?e=.*&v=2$/.test(a.vod.vod_pic), '封面 = 中转封面地址(带 v=2)');
+    const noTh = TGL.toVod(cfg, ch, Object.assign({}, base, { thumb: false }), '伪娘');
+    ok(noTh.ok && /^https:\/\/relay\.example\.com\/t\/TS88158\/5\.jpg\?e=.*&v=2$/.test(noTh.vod.vod_pic), '无自带缩略图(thumb:false)也生成 /t/ 地址供中转抽帧补图', noTh.vod);
     const b = TGL.toVod(cfg, ch, Object.assign({}, base, { dur: 60 }), '伪娘');
     ok(!b.ok && b.counted && b.reason === 'tg:short', '太短不收(但算进比例)', b);
     const c = TGL.toVod(cfg, ch, Object.assign({}, base, { mime: 'video/x-matroska', name: 'a.mkv' }), '伪娘');
@@ -276,7 +280,7 @@ function mkRelay() {
     const db = new Database(':memory:');
     let now = NOW * 1000;
     const logs = [];
-    const cat = createCatalog({ db, getSites: () => tg.sites(), adult, httpGet: async () => { throw new Error('no maccms'); }, log: (m) => logs.push(m), env: {}, now: () => now, sleep: async () => {}, tg, fetch: relay.fetch });
+    const cat = createCatalog({ db, getSites: () => tg.sites(), adult, httpGet: async () => { throw new Error('no maccms'); }, log: (m) => logs.push(m), env: {}, now: () => now, sleep: async () => { }, tg, fetch: relay.fetch });
     await cat.tgKick();
     const rows = (site) => db.prepare('SELECT * FROM adult_items WHERE site=?').all(site);
     const ts = rows('tg_ts88158');
@@ -320,7 +324,7 @@ function mkRelay() {
     const info = await cat.tgInfo();
     ok(info.on === true && !info.problems.length && info.relay === 'https://relay.example.com' && !JSON.stringify(info).includes(SECRET), '后台:配置齐、给中转地址、不带密钥', info);
     ok(info.account && info.account.ok && info.account.usable === 1 && info.account.accounts.length === 2 && info.account.accounts[1].dead === 'SESSION_REVOKED', '后台:中转账号状态', info.account);
-    const offInfo = await createCatalog({ db: new Database(':memory:'), getSites: () => [], adult, httpGet: async () => { throw new Error('x'); }, log: () => {}, env: {}, tg: TGL.createTg({ ADULT_TG_RELAY: 'https://relay.example.com' }), fetch: relay.fetch }).tgInfo();
+    const offInfo = await createCatalog({ db: new Database(':memory:'), getSites: () => [], adult, httpGet: async () => { throw new Error('x'); }, log: () => { }, env: {}, tg: TGL.createTg({ ADULT_TG_RELAY: 'https://relay.example.com' }), fetch: relay.fetch }).tgInfo();
     ok(offInfo.on === false && offInfo.problems.some((p) => /ADULT_TG_CHANNELS/.test(p)) && offInfo.problems.some((p) => /ADULT_TG_SECRET/.test(p)) && offInfo.account === null, '后台:没配齐说缺哪个', offInfo);
     // 用户 2026-11-24:TG 不强制审查级 filter → 干净的帖子能进推荐位(严格站的拦截规则照旧:上面未成年那条照样拦)
     ok(tg.sites().every((s) => s.strict === true && s.strictFloor === false), 'TG 站:strict 拦截照旧、strictFloor:false');
@@ -344,7 +348,7 @@ function mkRelay() {
     }
     // 重启(新的 tg 实例):停用状态从库里读回来
     const tg2 = TGL.createTg(ENV);
-    const cat2 = createCatalog({ db, getSites: () => tg2.sites(), adult, httpGet: async () => { throw new Error('x'); }, log: () => {}, env: {}, now: () => now, sleep: async () => {}, tg: tg2, fetch: relay.fetch });
+    const cat2 = createCatalog({ db, getSites: () => tg2.sites(), adult, httpGet: async () => { throw new Error('x'); }, log: () => { }, env: {}, now: () => now, sleep: async () => { }, tg: tg2, fetch: relay.fetch });
     await cat2.tgKick();
     ok(!tg2.sites().some((s) => s.key === 'tg_ai538'), '重启后停用照旧');
     // 用户 2026-11-24:env 里频道分类标错了,改了重启 → 已收的要按新分类改过来(从头再读一遍,原地更新)
@@ -352,7 +356,7 @@ function mkRelay() {
         const restart = (chs) => {
             const t = TGL.createTg(Object.assign({}, ENV, { ADULT_TG_CHANNELS: chs }));
             const lg = [];
-            return { lg, c: createCatalog({ db, getSites: () => t.sites(), adult, httpGet: async () => { throw new Error('x'); }, log: (m) => lg.push(m), env: {}, now: () => now, sleep: async () => {}, tg: t, fetch: relay.fetch }) };
+            return { lg, c: createCatalog({ db, getSites: () => t.sites(), adult, httpGet: async () => { throw new Error('x'); }, log: (m) => lg.push(m), env: {}, now: () => now, sleep: async () => { }, tg: t, fetch: relay.fetch }) };
         };
         const dropCfg = () => { const s = meta('tg:tg_ts88158'); delete s.cfgCls; db.prepare('UPDATE adult_meta SET v=? WHERE k=?').run(JSON.stringify(s), 'tg:tg_ts88158'); };
         const b0 = rows('tg_ts88158').map((r) => r.bucket);
@@ -415,7 +419,7 @@ function mkRelay() {
     // ---------- 7. 闸门:作品页 / 详情给签名地址 ----------
     const gate = createAdultGate({
         adult, allSites: () => tg2.sites(), tg: tg2, catalog: () => cat2, env: {},
-        cache: { get: () => null, set: () => {} }, authConfigured: () => false, ownToken: () => false, isBanned: () => false,
+        cache: { get: () => null, set: () => { } }, authConfigured: () => false, ownToken: () => false, isBanned: () => false,
     });
     const realFetch = globalThis.fetch;
     globalThis.fetch = relay.fetch;
@@ -455,18 +459,22 @@ function mkRelay() {
 // ---------- 7b. 同一个文件 / 相似片名(用户 2026-11-25:同频道重发的都显示出来了;不同频道片名很像、时长一样的也该并) ----------
 {
     const chans = {
-        ChanAaa: { info: { title: '伪娘频道甲', about: '', members: 10, top: 9 }, msgs: [
-            { id: 1, date: NOW, text: '#伪娘 黑丝伪娘小姐姐在酒店里被大屌猛操 射了好多', dur: 700, mime: 'video/mp4', thumb: true, size: 5e8 + 1 },
-            { id: 2, date: NOW, text: '#伪娘 #人妖', dur: 700, mime: 'video/mp4', thumb: true, size: 0 },   // 重发的同一个文件(先当旧库:没有字节数)
-            { id: 3, date: NOW, gid: 'g1', text: '#伪娘 两个美妖穿着女仆装一起被大屌猛操', dur: 650, mime: 'video/mp4', thumb: true, size: 3e8 + 3 },
-            { id: 4, date: NOW, gid: 'g1', text: '#伪娘 两个美妖穿着女仆装一起被大屌猛操', dur: 660, mime: 'video/mp4', thumb: true, size: 3e8 + 4 },
-            { id: 5, date: NOW, text: '#伪娘 男娘穿着白丝在沙发上被后入 叫得好大声', dur: 800, mime: 'video/mp4', thumb: true, size: 4e8 + 5 },
-        ] },
-        ChanBbb: { info: { title: '伪娘频道乙', about: '', members: 10, top: 13 }, msgs: [
-            { id: 10, date: NOW, text: '#人妖 最新上传 黑丝美妖酒店被干 超爽', dur: 700, mime: 'video/mp4', thumb: true, size: 5e8 + 1 },        // = 甲 1 同一个文件
-            { id: 11, date: NOW, text: '#人妖 男娘穿着白丝在沙发上被后入 叫得好大声 好爽', dur: 801, mime: 'video/mp4', thumb: true, size: 2e8 + 11 },   // ≈ 甲 5(重新上传)
-            { id: 12, date: NOW, text: '#人妖 男娘穿着白丝在沙发上被后入 叫得好大声', dur: 900, mime: 'video/mp4', thumb: true, size: 2e8 + 12 },       // 片名一样、时长差太多
-        ] },
+        ChanAaa: {
+            info: { title: '伪娘频道甲', about: '', members: 10, top: 9 }, msgs: [
+                { id: 1, date: NOW, text: '#伪娘 黑丝伪娘小姐姐在酒店里被大屌猛操 射了好多', dur: 700, mime: 'video/mp4', thumb: true, size: 5e8 + 1 },
+                { id: 2, date: NOW, text: '#伪娘 #人妖', dur: 700, mime: 'video/mp4', thumb: true, size: 0 },   // 重发的同一个文件(先当旧库:没有字节数)
+                { id: 3, date: NOW, gid: 'g1', text: '#伪娘 两个美妖穿着女仆装一起被大屌猛操', dur: 650, mime: 'video/mp4', thumb: true, size: 3e8 + 3 },
+                { id: 4, date: NOW, gid: 'g1', text: '#伪娘 两个美妖穿着女仆装一起被大屌猛操', dur: 660, mime: 'video/mp4', thumb: true, size: 3e8 + 4 },
+                { id: 5, date: NOW, text: '#伪娘 男娘穿着白丝在沙发上被后入 叫得好大声', dur: 800, mime: 'video/mp4', thumb: true, size: 4e8 + 5 },
+            ]
+        },
+        ChanBbb: {
+            info: { title: '伪娘频道乙', about: '', members: 10, top: 13 }, msgs: [
+                { id: 10, date: NOW, text: '#人妖 最新上传 黑丝美妖酒店被干 超爽', dur: 700, mime: 'video/mp4', thumb: true, size: 5e8 + 1 },        // = 甲 1 同一个文件
+                { id: 11, date: NOW, text: '#人妖 男娘穿着白丝在沙发上被后入 叫得好大声 好爽', dur: 801, mime: 'video/mp4', thumb: true, size: 2e8 + 11 },   // ≈ 甲 5(重新上传)
+                { id: 12, date: NOW, text: '#人妖 男娘穿着白丝在沙发上被后入 叫得好大声', dur: 900, mime: 'video/mp4', thumb: true, size: 2e8 + 12 },       // 片名一样、时长差太多
+            ]
+        },
     };
     const fetch = async (url, opts) => {
         const u = new URL(url);
@@ -482,7 +490,7 @@ function mkRelay() {
     const E = Object.assign({}, ENV, { ADULT_TG_CHANNELS: 'ChanAaa:伪娘:120, ChanBbb:伪娘:120' });
     const tg = TGL.createTg(E);
     const db = new Database(':memory:');
-    const cat = createCatalog({ db, getSites: () => tg.sites(), adult, httpGet: async () => { throw new Error('x'); }, log: () => {}, env: {}, now: () => NOW * 1000, sleep: async () => {}, tg, fetch });
+    const cat = createCatalog({ db, getSites: () => tg.sites(), adult, httpGet: async () => { throw new Error('x'); }, log: () => { }, env: {}, now: () => NOW * 1000, sleep: async () => { }, tg, fetch });
     await cat.tgKick();
     const items = (site) => db.prepare('SELECT vod_id, wk, fsz, dur FROM adult_items WHERE site=? ORDER BY CAST(vod_id AS INTEGER)').all(site);
     const ids = (site) => items(site).map((r) => Number(r.vod_id));
@@ -522,36 +530,40 @@ function mkRelay() {
 // ---------- 7c. TG_RULES 4:同频道秒数略差重发 / AI 改写重发 / 单视频图文 gid / 跨频道 2~5s + 双视频相册配对 / v3→v4 升级 ----------
 {
     const chans = {
-        ChanOne: { info: { title: '伪娘频道一', about: '', members: 10, top: 30 }, msgs: [
-            // 1 & 2: 同频道相似片名、重新压制(大小和分辨率都变了)、秒数差 4 秒 → 只留 #1
-            { id: 1, date: NOW, text: '#伪娘 超美的陈雯雯姐妹双调爆操直男老板 完整记录', dur: 769, w: 1080, h: 1440, mime: 'video/mp4', thumb: true, size: 5e8 },
-            { id: 2, date: NOW + 86400, text: '#伪娘 超美的陈雯雯姐妹双调爆操直男老板 完整记录', dur: 773, w: 720, h: 960, mime: 'video/mp4', thumb: true, size: 2.3e8 },
-            // 3 & 4: 同频道裁剪 3 秒 + 同分辨率同码率 + 同标签 + AI 改写文案 + 单视频图文贴 gid(唯一)→ 都不带 #消息号,且 #4 被去重
-            { id: 3, date: NOW, gid: 'solo3', text: '#人妖 #男娘 #药娘\n快来看这个极品骚货!纯情药娘被男娘大姐姐从后面死死顶住,那根大屌直接暴力扩肛,把屁眼和骚穴操得稀烂。看着这只贱狗被调教到雌堕,一边流口水一边求饶。', dur: 631, w: 1280, h: 720, mime: 'video/mp4', thumb: true, size: 340119000 },
-            { id: 4, date: NOW + 172800, gid: 'solo4', text: '#药娘 #人妖 #男娘\n快来看看这个骚到没边的极品!药娘小贱货被男娘大姐姐从后方死死顶住,那根大屌直接暴力撕开屁眼,把骚穴操得稀烂。看着这只贱狗被调教到彻底雌堕,口水顺着嘴角流。', dur: 628, w: 1280, h: 720, mime: 'video/mp4', thumb: true, size: 338644000 },
-            // 5: CBR 同分辨率同码率但内容与标签完全不同(dur 差 2 秒)→ 不能被 #3 误吞
-            { id: 5, date: NOW + 200000, text: '#欧美 #熟女 #皮靴\n这欧美熟女大胸长腿穿着皮靴在客厅里给肌肉男口交深喉,口水流得满地都是,最后在沙发上各种姿势猛干到虚脱。', dur: 629, w: 1280, h: 720, mime: 'video/mp4', thumb: true, size: 339040000 },
-            // 6 & 7: 纯引流套话片名(差 2 秒)→ 不能误并
-            { id: 6, date: NOW, text: '#伪娘 所有完整版已上传会员频道', dur: 203, w: 1080, h: 1920, mime: 'video/mp4', thumb: true, size: 8e7 },
-            { id: 7, date: NOW, text: '#伪娘 全部完整版已上传会员频道', dur: 205, w: 720, h: 1280, mime: 'video/mp4', thumb: true, size: 4e7 },
-            // 8 & 9: 多视频相册(同 gid, 差 5 秒, 共用配文)→ 都保留且各是一部;再加 #10 同相册但差 99B(防 MD5 微调的同一文件)→ #10 被去重
-            { id: 8, date: NOW, gid: 'alb1', text: '#伪娘 可爱猫耳男娘在卧室里穿着白丝展示身材和自慰合集', dur: 280, w: 720, h: 960, mime: 'video/mp4', thumb: true, size: 120000000 },
-            { id: 9, date: NOW, gid: 'alb1', text: '#伪娘 可爱猫耳男娘在卧室里穿着白丝展示身材和自慰合集', dur: 285, w: 720, h: 960, mime: 'video/mp4', thumb: true, size: 121500000 },
-            { id: 10, date: NOW, gid: 'alb1', text: '#伪娘 可爱猫耳男娘在卧室里穿着白丝展示身材和自慰合集', dur: 280, w: 720, h: 960, mime: 'video/mp4', thumb: true, size: 120000099 },
-            // 11 & 12: 多视频相册同秒但差 1723B(不同 CBR 视频)→ 不能误并
-            { id: 11, date: NOW, gid: 'alb2', text: '#fembabyth #伪娘', dur: 279, w: 720, h: 960, mime: 'video/mp4', thumb: true, size: 95000000 },
-            { id: 12, date: NOW, gid: 'alb2', text: '#fembabyth #伪娘', dur: 279, w: 720, h: 960, mime: 'video/mp4', thumb: true, size: 95001723 },
-            // 13 & 14: 双视频相册(用于测跨频道 ±5s 精准配对)
-            { id: 13, date: NOW, gid: 'alb3', text: '#伪娘 #男娘 预览剪辑,伪娘SissySlut小瑜(小柴猫)最新视频完整版(2V,共45min)已更新至 频道. [共67V]', dur: 252, w: 1080, h: 1440, mime: 'video/mp4', thumb: true, size: 166000000 },
-            { id: 14, date: NOW, gid: 'alb3', text: '#伪娘 #男娘 预览剪辑,伪娘SissySlut小瑜(小柴猫)最新视频完整版(2V,共45min)已更新至 频道. [共67V]', dur: 243, w: 1920, h: 1080, mime: 'video/mp4', thumb: true, size: 148000000 },
-        ] },
-        ChanTwo: { info: { title: '伪娘频道二', about: '', members: 10, top: 30 }, msgs: [
-            // 21: 跨频道防 MD5 差 16B 同秒同分辨率 → 并进 ChanOne #11
-            { id: 21, date: NOW, text: '#fembabyth #男娘', dur: 279, w: 720, h: 960, mime: 'video/mp4', thumb: true, size: 95000016 },
-            // 22 & 23: 跨频道双视频相册(分别差 2s 和 1s)→ 精准一对一配对到 #13 和 #14,绝不交叉/全并到同一部
-            { id: 22, date: NOW, gid: 'balb3', text: '#伪娘 #男娘 预览剪辑,SissySlut小瑜(小柴猫)最新视频完整版(2V,共45min)已更新至 频道. [共67V]', dur: 250, w: 1080, h: 1440, mime: 'video/mp4', thumb: true, size: 165000000 },
-            { id: 23, date: NOW, gid: 'balb3', text: '#伪娘 #男娘 预览剪辑,SissySlut小瑜(小柴猫)最新视频完整版(2V,共45min)已更新至 频道. [共67V]', dur: 242, w: 1920, h: 1080, mime: 'video/mp4', thumb: true, size: 147000000 },
-        ] },
+        ChanOne: {
+            info: { title: '伪娘频道一', about: '', members: 10, top: 30 }, msgs: [
+                // 1 & 2: 同频道相似片名、重新压制(大小和分辨率都变了)、秒数差 4 秒 → 只留 #1
+                { id: 1, date: NOW, text: '#伪娘 超美的陈雯雯姐妹双调爆操直男老板 完整记录', dur: 769, w: 1080, h: 1440, mime: 'video/mp4', thumb: true, size: 5e8 },
+                { id: 2, date: NOW + 86400, text: '#伪娘 超美的陈雯雯姐妹双调爆操直男老板 完整记录', dur: 773, w: 720, h: 960, mime: 'video/mp4', thumb: true, size: 2.3e8 },
+                // 3 & 4: 同频道裁剪 3 秒 + 同分辨率同码率 + 同标签 + AI 改写文案 + 单视频图文贴 gid(唯一)→ 都不带 #消息号,且 #4 被去重
+                { id: 3, date: NOW, gid: 'solo3', text: '#人妖 #男娘 #药娘\n快来看这个极品骚货!纯情药娘被男娘大姐姐从后面死死顶住,那根大屌直接暴力扩肛,把屁眼和骚穴操得稀烂。看着这只贱狗被调教到雌堕,一边流口水一边求饶。', dur: 631, w: 1280, h: 720, mime: 'video/mp4', thumb: true, size: 340119000 },
+                { id: 4, date: NOW + 172800, gid: 'solo4', text: '#药娘 #人妖 #男娘\n快来看看这个骚到没边的极品!药娘小贱货被男娘大姐姐从后方死死顶住,那根大屌直接暴力撕开屁眼,把骚穴操得稀烂。看着这只贱狗被调教到彻底雌堕,口水顺着嘴角流。', dur: 628, w: 1280, h: 720, mime: 'video/mp4', thumb: true, size: 338644000 },
+                // 5: CBR 同分辨率同码率但内容与标签完全不同(dur 差 2 秒)→ 不能被 #3 误吞
+                { id: 5, date: NOW + 200000, text: '#欧美 #熟女 #皮靴\n这欧美熟女大胸长腿穿着皮靴在客厅里给肌肉男口交深喉,口水流得满地都是,最后在沙发上各种姿势猛干到虚脱。', dur: 629, w: 1280, h: 720, mime: 'video/mp4', thumb: true, size: 339040000 },
+                // 6 & 7: 纯引流套话片名(差 2 秒)→ 不能误并
+                { id: 6, date: NOW, text: '#伪娘 所有完整版已上传会员频道', dur: 203, w: 1080, h: 1920, mime: 'video/mp4', thumb: true, size: 8e7 },
+                { id: 7, date: NOW, text: '#伪娘 全部完整版已上传会员频道', dur: 205, w: 720, h: 1280, mime: 'video/mp4', thumb: true, size: 4e7 },
+                // 8 & 9: 多视频相册(同 gid, 差 5 秒, 共用配文)→ 都保留且各是一部;再加 #10 同相册但差 99B(防 MD5 微调的同一文件)→ #10 被去重
+                { id: 8, date: NOW, gid: 'alb1', text: '#伪娘 可爱猫耳男娘在卧室里穿着白丝展示身材和自慰合集', dur: 280, w: 720, h: 960, mime: 'video/mp4', thumb: true, size: 120000000 },
+                { id: 9, date: NOW, gid: 'alb1', text: '#伪娘 可爱猫耳男娘在卧室里穿着白丝展示身材和自慰合集', dur: 285, w: 720, h: 960, mime: 'video/mp4', thumb: true, size: 121500000 },
+                { id: 10, date: NOW, gid: 'alb1', text: '#伪娘 可爱猫耳男娘在卧室里穿着白丝展示身材和自慰合集', dur: 280, w: 720, h: 960, mime: 'video/mp4', thumb: true, size: 120000099 },
+                // 11 & 12: 多视频相册同秒但差 1723B(不同 CBR 视频)→ 不能误并
+                { id: 11, date: NOW, gid: 'alb2', text: '#fembabyth #伪娘', dur: 279, w: 720, h: 960, mime: 'video/mp4', thumb: true, size: 95000000 },
+                { id: 12, date: NOW, gid: 'alb2', text: '#fembabyth #伪娘', dur: 279, w: 720, h: 960, mime: 'video/mp4', thumb: true, size: 95001723 },
+                // 13 & 14: 双视频相册(用于测跨频道 ±5s 精准配对)
+                { id: 13, date: NOW, gid: 'alb3', text: '#伪娘 #男娘 预览剪辑,伪娘SissySlut小瑜(小柴猫)最新视频完整版(2V,共45min)已更新至 频道. [共67V]', dur: 252, w: 1080, h: 1440, mime: 'video/mp4', thumb: true, size: 166000000 },
+                { id: 14, date: NOW, gid: 'alb3', text: '#伪娘 #男娘 预览剪辑,伪娘SissySlut小瑜(小柴猫)最新视频完整版(2V,共45min)已更新至 频道. [共67V]', dur: 243, w: 1920, h: 1080, mime: 'video/mp4', thumb: true, size: 148000000 },
+            ]
+        },
+        ChanTwo: {
+            info: { title: '伪娘频道二', about: '', members: 10, top: 30 }, msgs: [
+                // 21: 跨频道防 MD5 差 16B 同秒同分辨率 → 并进 ChanOne #11
+                { id: 21, date: NOW, text: '#fembabyth #男娘', dur: 279, w: 720, h: 960, mime: 'video/mp4', thumb: true, size: 95000016 },
+                // 22 & 23: 跨频道双视频相册(分别差 2s 和 1s)→ 精准一对一配对到 #13 和 #14,绝不交叉/全并到同一部
+                { id: 22, date: NOW, gid: 'balb3', text: '#伪娘 #男娘 预览剪辑,SissySlut小瑜(小柴猫)最新视频完整版(2V,共45min)已更新至 频道. [共67V]', dur: 250, w: 1080, h: 1440, mime: 'video/mp4', thumb: true, size: 165000000 },
+                { id: 23, date: NOW, gid: 'balb3', text: '#伪娘 #男娘 预览剪辑,SissySlut小瑜(小柴猫)最新视频完整版(2V,共45min)已更新至 频道. [共67V]', dur: 242, w: 1920, h: 1080, mime: 'video/mp4', thumb: true, size: 147000000 },
+            ]
+        },
     };
     const fetch = async (url, opts) => {
         const u = new URL(url);
@@ -566,7 +578,7 @@ function mkRelay() {
     const E = Object.assign({}, ENV, { ADULT_TG_CHANNELS: 'ChanOne:伪娘:120, ChanTwo:伪娘:120' });
     const tg = TGL.createTg(E);
     const db = new Database(':memory:');
-    const cat = createCatalog({ db, getSites: () => tg.sites(), adult, httpGet: async () => { throw new Error('x'); }, log: () => {}, env: {}, now: () => NOW * 1000, sleep: async () => {}, tg, fetch });
+    const cat = createCatalog({ db, getSites: () => tg.sites(), adult, httpGet: async () => { throw new Error('x'); }, log: () => { }, env: {}, now: () => NOW * 1000, sleep: async () => { }, tg, fetch });
     await cat.tgKick(true);
     const items = (site) => db.prepare('SELECT vod_id, wk, dur, fsz, res, tg_gid, name FROM adult_items WHERE site=? ORDER BY CAST(vod_id AS INTEGER)').all(site);
     const ids = (site) => items(site).map((r) => Number(r.vod_id));
@@ -597,7 +609,7 @@ function mkRelay() {
         return json(200, { ok: true, info: c.info, next: rows.length ? rows[rows.length - 1].id : after, done: true, items: rows });
     };
     const tgUp = TGL.createTg(Object.assign({}, ENV, { ADULT_TG_CHANNELS: 'ChanOne:伪娘:120' }));
-    const catUp = createCatalog({ db: db2, getSites: () => tgUp.sites(), adult, httpGet: async () => { throw new Error('x'); }, log: () => {}, env: {}, now: () => NOW * 1000, sleep: async () => {}, tg: tgUp, fetch: fetchUp });
+    const catUp = createCatalog({ db: db2, getSites: () => tgUp.sites(), adult, httpGet: async () => { throw new Error('x'); }, log: () => { }, env: {}, now: () => NOW * 1000, sleep: async () => { }, tg: tgUp, fetch: fetchUp });
     await catUp.tgKick(true);
     const dupRow = db2.prepare("SELECT wk FROM adult_items WHERE site='tg_chanone' AND vod_id='4'").get();
     const keepRow = db2.prepare("SELECT wk FROM adult_items WHERE site='tg_chanone' AND vod_id='3'").get();
@@ -766,6 +778,273 @@ if (relayDeps) {
         }
     }
 
+    // 长视频起播优化:moovPrefetchPlan(开头大 moov / 尾部 moov / 64 位 mdat / 超上限不乱预取) + withTimeout + 单片超时自动切健康账号
+    {
+        const MB = 1024 * 1024;
+        const box32 = (type, sz) => { const b = Buffer.alloc(8); b.writeUInt32BE(sz, 0); b.write(type, 4, 'latin1'); return b; };
+        const box64 = (type, sz) => { const b = Buffer.alloc(16); b.writeUInt32BE(1, 0); b.write(type, 4, 'latin1'); b.writeBigUInt64BE(BigInt(sz), 8); return b; };
+        // ① faststart 开头 15.5MB moov(3GB 视频)
+        const bFront = Buffer.concat([box32('ftyp', 32), Buffer.alloc(24), box32('moov', Math.round(15.5 * MB))]);
+        const pFront = RC.moovPrefetchPlan(bFront, 3000 * MB, MB, 64);
+        ok(pFront && pFront.pos === 'front' && pFront.from === 1 && pFront.to === 16, '开头 15.5MB moov → 并发预取第 1..16 块(含 mdat 首块)', pFront);
+        // ② 开头小 moov(500KB,全在第 0 块里)→ 不必额外预取
+        const bSmall = Buffer.concat([box32('ftyp', 32), Buffer.alloc(24), box32('moov', 500 * 1024)]);
+        ok(RC.moovPrefetchPlan(bSmall, 500 * MB, MB, 64) === null, '开头小 moov(<1MB)不额外预取');
+        // ③ 尾部 10MB moov(32 位 mdat)
+        const bTail32 = Buffer.concat([box32('ftyp', 32), Buffer.alloc(24), box32('mdat', 100 * MB - 32)]);
+        const pTail32 = RC.moovPrefetchPlan(bTail32, 110 * MB, MB, 64);
+        ok(pTail32 && pTail32.pos === 'tail' && pTail32.from === 100 && pTail32.to === 109, '尾部 10MB moov → 预取最后 10 块', pTail32);
+        // ④ 尾部 20MB moov(64 位 3.5GB mdat)
+        const mdat64 = 3500 * MB - 32;
+        const bTail64 = Buffer.concat([box32('ftyp', 32), Buffer.alloc(24), box64('mdat', mdat64)]);
+        const pTail64 = RC.moovPrefetchPlan(bTail64, 3520 * MB, MB, 64);
+        ok(pTail64 && pTail64.pos === 'tail' && pTail64.from === 3500 && pTail64.to === 3519, '64 位大 mdat 尾部 20MB moov → 预取最后 20 块', pTail64);
+        // ⑤ 超出 64MB 上限的异常 moov 不失控预取
+        const bHuge = Buffer.concat([box32('ftyp', 32), Buffer.alloc(24), box32('moov', 80 * MB)]);
+        ok(RC.moovPrefetchPlan(bHuge, 3000 * MB, MB, 64) === null, '超过 64MB 上限的 moov 不预取');
+        // ⑥ 片头 moov + 多 mdat 自动 4 字节流式合并修补(防 Chrome/ffmpeg 把几 GB 长片从头扫到尾)
+        ok(RC.moovEndOf(bFront, 3000 * MB) === 32 + Math.round(15.5 * MB), 'moovEndOf:片头大 moov 算出精确结束偏移');
+        ok(RC.moovEndOf(bTail32, 110 * MB) === -1, 'moovEndOf:尾部 moov 返回 -1');
+        // 合成文件:ftyp(24) + moov(40) + free(16) + mdat(120) + mdat(200) + mdat(300) = 700 字节
+        const synthMulti = Buffer.concat([
+            box32('ftyp', 24), Buffer.alloc(16),
+            box32('moov', 40), Buffer.alloc(32),
+            box32('free', 16), Buffer.alloc(8),
+            box32('mdat', 120), Buffer.alloc(112),
+            box32('mdat', 200), Buffer.alloc(192),
+            box32('mdat', 300), Buffer.alloc(292),
+        ]);
+        const readSynth = (buf) => async (off, len) => buf.subarray(off, off + len);
+        const mp = await RC.detectMultiMdatPatch(readSynth(synthMulti), 64, synthMulti.length);
+        ok(mp && mp.off === 80 && mp.bytes.readUInt32BE(0) === 700 - 80, '多 mdat(含 free 间隔)识别首个 mdat 并算出合并大小', mp);
+        // 正常单一 mdat(ftyp + moov + 1 个 mdat 到 EOF)→ 不修补
+        const synthSingle = Buffer.concat([box32('ftyp', 24), Buffer.alloc(16), box32('moov', 40), Buffer.alloc(32), box32('mdat', 500), Buffer.alloc(492)]);
+        ok((await RC.detectMultiMdatPatch(readSynth(synthSingle), 64, synthSingle.length)) === null, '正常单一大 mdat 返回 null');
+        // fMP4(moov → moof → mdat)→ 绝不误修补
+        const synthFmp4 = Buffer.concat([box32('ftyp', 24), Buffer.alloc(16), box32('moov', 40), Buffer.alloc(32), box32('moof', 40), Buffer.alloc(32), box32('mdat', 200), Buffer.alloc(192)]);
+        ok((await RC.detectMultiMdatPatch(readSynth(synthFmp4), 64, synthFmp4.length)) === null, 'fMP4(moov→moof→mdat)返回 null');
+        // 理论 >4GB 多 mdat:32 位装不下时写 0(ISO BMFF 延伸至 EOF)
+        const readHugeMulti = async (off) => (off === 64 ? box32('mdat', 300000) : off === 300064 ? box32('mdat', 80000) : null);
+        const mpBig = await RC.detectMultiMdatPatch(readHugeMulti, 64, 5_000_000_000);
+        ok(mpBig && mpBig.off === 64 && mpBig.bytes.readUInt32BE(0) === 0, '>4GB 多 mdat 用 size=0 兜底', mpBig);
+        // applyBytePatch:未命中零拷贝、块内修补不改原缓冲、跨块边界精确切片
+        const rawA = Buffer.from([1, 2, 3, 4, 5, 6, 7, 8]), rawB = Buffer.from([9, 10, 11, 12, 13, 14, 15, 16]);
+        const pCross = { off: 6, bytes: Buffer.from([0xaa, 0xbb, 0xcc, 0xdd]) };
+        ok(RC.applyBytePatch(rawA, 100, pCross) === rawA, 'applyBytePatch 未重叠区间直接返回原缓冲');
+        const outA = RC.applyBytePatch(rawA, 0, pCross), outB = RC.applyBytePatch(rawB, 8, pCross);
+        ok(outA[6] === 0xaa && outA[7] === 0xbb && rawA[6] === 7 && outB[0] === 0xcc && outB[1] === 0xdd && outB[2] === 11, 'applyBytePatch 跨块边界精确覆盖且不污染原缓冲', { outA: [...outA], outB: [...outB] });
+        // withTimeout:按时完成 / 超时立刻 ETIMEDOUT
+        ok((await RC.withTimeout(Promise.resolve('ok'), 200)) === 'ok', 'withTimeout 正常返回');
+        let te = null;
+        try { await RC.withTimeout(new Promise(() => {}), 30, 'part-timeout'); } catch (e) { te = e; }
+        ok(te && te.code === 'ETIMEDOUT' && te.message === 'part-timeout', 'withTimeout 超时报 ETIMEDOUT', te);
+
+        // 单片下载超时自动故障转移到另一个健康账号,并软冷却卡死账号(单号时照常用不误报 503)
+        const { Pool } = require(path.join(ROOT, 'tg-relay/lib/pool.js'));
+        const { ChunkCache, Media, CHUNK } = require(path.join(ROOT, 'tg-relay/lib/media.js'));
+        const { Api } = require(path.join(ROOT, 'tg-relay/node_modules/telegram'));
+        const bigInt = require(path.join(ROOT, 'tg-relay/node_modules/big-integer'));
+        const tmpF = fs.mkdtempSync(path.join(os.tmpdir(), 'tgfail-'));
+        try {
+            const p = new Pool({ apiId: 1, apiHash: 'x', dataDir: tmpF, rpcTimeoutMs: 120 });
+            const doc = new Api.Document({
+                id: bigInt(777), accessHash: bigInt(1), fileReference: Buffer.from('r'), date: NOW,
+                mimeType: 'video/mp4', size: bigInt(4096), dcId: 2,
+                attributes: [new Api.DocumentAttributeVideo({ duration: 600, w: 1280, h: 720, supportsStreaming: true })],
+            });
+            const fakeMsg = { id: 1, media: { document: doc } };
+            const payload = Buffer.alloc(4096, 0x5a);
+            let a1Calls = 0, a2Calls = 0;
+            const mkAcct = (name, hang) => ({
+                name, ok: true, dead: '', floodUntil: 0, coolUntil: 0, active: 0, served: 0, errors: 0, lastErr: '', readAt: 0,
+                msgs: new Map([['testch/1', { msg: fakeMsg, at: Date.now() }]]), ents: new Map(),
+                client: {
+                    getSender: async () => ({}),
+                    invokeWithSender: async () => {
+                        if (hang) { a1Calls++; return new Promise(() => {}); }
+                        a2Calls++;
+                        return new Api.upload.File({ type: new Api.storage.FileMp4(), mtime: NOW, bytes: payload });
+                    },
+                },
+            });
+            const a1 = mkAcct('a1', true), a2 = mkAcct('a2', false);
+            p.accts.set('a1', a1); p.accts.set('a2', a2);
+            const cc = new ChunkCache(path.join(tmpF, 'c'), 8 * CHUNK);
+            cc.init();
+            const md = new Media(p, cc, path.join(tmpF, 't'), { partTimeoutMs: 60 });
+            const got = await md.chunk('TestCh', '1', { docId: '777', size: 4096 }, 0);
+            ok(got.equals(payload) && a1Calls === 1 && a2Calls === 1 && a1.coolUntil > Date.now(), '卡死账号 60ms 超时立刻切到健康账号,并对卡死账号软冷却', { a1Calls, a2Calls, cool: a1.coolUntil });
+            // 第二次挑账号应优先避开刚超时的 a1
+            const picked = p._pick(new Set());
+            ok(picked && picked.name === 'a2', '软冷却期内优先选健康账号 a2', picked && picked.name);
+            // 仅剩这 1 个被软冷却的账号时照常选用(不误报 no-account)
+            p.accts.delete('a2');
+            ok(p._pick(new Set()) === a1, '单号部署即使在软冷却期内也照常选用(不白报 503)');
+            await new Promise((r) => setTimeout(r, 50));
+        } finally { fs.rmSync(tmpF, { recursive: true, force: true }); }
+    }
+
+    // 封面质量检测 + 三级补抓(tg-relay/lib/thumb.js + media.js):纯黑/纯白/单色识别、本地预览片、单视频同组配图、ffmpeg 跳片中抽帧、旧缓存升级、忙时 no-store
+    {
+        const TH = require(path.join(ROOT, 'tg-relay/lib/thumb.js'));
+        ok(TH.isBlankLuma(TH.analyzeLuma(Buffer.alloc(1024, 2))), '全黑缓冲判为空白封面');
+        ok(TH.isBlankLuma(TH.analyzeLuma(Buffer.alloc(1024, 252))), '全白缓冲判为空白封面');
+        ok(TH.isBlankLuma(TH.analyzeLuma(Buffer.alloc(1024, 128))), '纯灰单色判为空白封面');
+        const logoBlack = Buffer.alloc(1024, 1); logoBlack.fill(200, 0, 40);   // 96% 纯黑 + 角落 4% 小水印
+        ok(TH.isBlankLuma(TH.analyzeLuma(logoBlack)), '96% 纯黑带角落水印判为空白封面');
+        const scene = Buffer.alloc(1024); for (let i = 0; i < 1024; i++) scene[i] = 25 + (i * 37) % 160;
+        ok(!TH.isBlankLuma(TH.analyzeLuma(scene)), '正常场景判为非空白');
+        const dimScene = Buffer.alloc(1024); for (let i = 0; i < 1024; i++) dimScene[i] = 18 + (i * 19) % 75;
+        ok(!TH.isBlankLuma(TH.analyzeLuma(dimScene)), '正常暗景(mean≈55,std≈22)不误杀');
+        ok(TH.thumbTimestamps(10).length === 1 && TH.thumbTimestamps(60).length === 2 && TH.thumbTimestamps(7200)[0] === 420 && TH.thumbTimestamps(7200)[1] === 1200, '抓帧时间点规划', [TH.thumbTimestamps(60), TH.thumbTimestamps(7200)]);
+
+        const { spawnSync } = await import('node:child_process');
+        const hasFf = (() => { try { return spawnSync('ffmpeg', ['-hide_banner', '-version']).status === 0; } catch (_) { return false; } })();
+        if (!hasFf) console.log('  (跳过封面抽帧实测:本机没有 ffmpeg)');
+        else {
+            const http = await import('node:http');
+            const { Pool } = require(path.join(ROOT, 'tg-relay/lib/pool.js'));
+            const { ChunkCache, Media, CHUNK } = require(path.join(ROOT, 'tg-relay/lib/media.js'));
+            const { Api } = require(path.join(ROOT, 'tg-relay/node_modules/telegram'));
+            const bigInt = require(path.join(ROOT, 'tg-relay/node_modules/big-integer'));
+            const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tgth-'));
+            const mkJpg = (name, srcExpr) => {
+                const f = path.join(tmp, name);
+                spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', srcExpr, '-frames:v', '1', '-q:v', '4', f]);
+                return fs.readFileSync(f);
+            };
+            const blackJpg = mkJpg('black.jpg', 'color=c=black:s=320x180:d=1');
+            const whiteJpg = mkJpg('white.jpg', 'color=c=white:s=320x180:d=1');
+            const grayJpg = mkJpg('gray.jpg', 'color=c=gray:s=320x180:d=1');
+            const goodJpg = mkJpg('good.jpg', 'testsrc2=size=320x180:rate=1');
+            // 造一段 24s MP4:前 5 秒纯黑片头 + 后 19 秒彩色 testsrc2(确保必须跳到片中才能抓到真封面)
+            const srcMp4 = path.join(tmp, 'src.mp4');
+            spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y',
+                '-f', 'lavfi', '-i', 'color=c=black:s=480x270:r=25:d=5',
+                '-f', 'lavfi', '-i', 'testsrc2=size=480x270:r=25:d=19',
+                '-filter_complex', '[0:v][1:v]concat=n=2:v=1:a=0[v]', '-map', '[v]',
+                '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '25', '-movflags', '+faststart', srcMp4]);
+            const pvMp4 = path.join(tmp, 'pv.mp4');
+            spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=480x270:r=24:d=5', '-c:v', 'libx264', '-preset', 'ultrafast', pvMp4]);
+            const size = fs.statSync(srcMp4).size;
+            let vidReqs = 0;
+            const srv = http.createServer((req, res) => {
+                vidReqs++;
+                const rg = req.headers.range ? RC.parseRange(req.headers.range, size) : null;
+                const [a, b] = rg || [0, size - 1];
+                res.writeHead(rg ? 206 : 200, Object.assign({ 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': b - a + 1 }, rg ? { 'Content-Range': 'bytes ' + a + '-' + b + '/' + size } : {}));
+                const st = fs.createReadStream(srcMp4, { start: a, end: b }); st.pipe(res); res.on('close', () => st.destroy());
+            });
+            await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+            try {
+                const warmLog = [];
+                const previewMap = new Map();
+                const te = new TH.ThumbExtractor({
+                    par: 2, queueMax: 4,
+                    meta: async () => ({ dur: 24, size }),
+                    srcUrl: () => 'http://127.0.0.1:' + srv.address().port + '/v/TestCh/10',
+                    previewFile: (ch, id) => previewMap.get(String(id)) || '',
+                    prefetch: (ch, id, meta, ss) => warmLog.push({ id, ss }),
+                });
+                te.init();
+                ok(te.ok, 'ThumbExtractor 检测到 ffmpeg');
+                ok((await te.inspectJpeg(blackJpg)).blank === true, 'ffmpeg 判定纯黑 JPEG 为空白');
+                ok((await te.inspectJpeg(whiteJpg)).blank === true, 'ffmpeg 判定纯白 JPEG 为空白');
+                ok((await te.inspectJpeg(grayJpg)).blank === true, 'ffmpeg 判定纯灰 JPEG 为空白');
+                ok((await te.inspectJpeg(goodJpg)).blank === false, 'ffmpeg 判定彩色 testsrc2 JPEG 为真实封面');
+
+                const mkVidMsg = (id, opts) => {
+                    opts = opts || {};
+                    const thumbs = opts.noThumb ? [] : [new Api.PhotoSize({ type: 'm', w: 320, h: 180, size: 800 })];
+                    const doc = new Api.Document({
+                        id: bigInt(1000 + id), accessHash: bigInt(1), fileReference: Buffer.from('r'), date: NOW,
+                        mimeType: 'video/mp4', size: bigInt(size), dcId: 2, thumbs,
+                        attributes: [new Api.DocumentAttributeVideo({ duration: 24, w: 480, h: 270, supportsStreaming: true })],
+                    });
+                    return { id, groupedId: opts.gid ? bigInt(opts.gid) : undefined, media: { document: doc }, _thumbBuf: opts.thumbBuf || blackJpg };
+                };
+                const mkPhotoMsg = (id, gid, buf) => ({
+                    id, groupedId: bigInt(gid),
+                    media: { photo: new Api.Photo({ id: bigInt(2000 + id), accessHash: bigInt(1), fileReference: Buffer.from('p'), date: NOW, dcId: 2, sizes: [new Api.PhotoSizeProgressive({ type: 'x', w: 800, h: 600, sizes: [buf.length] })] }) },
+                    _photoBuf: buf,
+                });
+                const msgs = new Map([
+                    [10, mkVidMsg(10, { thumbBuf: blackJpg })],                                      // 纯黑自带图 → Tier 3 抽帧
+                    [11, mkVidMsg(11, { noThumb: true })],                                           // 无自带图 → Tier 3 抽帧
+                    [12, mkVidMsg(12, { thumbBuf: goodJpg })],                                       // 旧 .jpg 好图升级
+                    [13, mkVidMsg(13, { thumbBuf: whiteJpg })],                                      // 旧 .jpg 白图替换
+                    [14, mkVidMsg(14, { thumbBuf: blackJpg })],                                      // 本地预览片 Tier 1
+                    [20, mkPhotoMsg(20, 555, goodJpg)],                                              // 单视频组(20=图, 21=视频)
+                    [21, mkVidMsg(21, { thumbBuf: blackJpg, gid: 555 })],
+                    [30, mkPhotoMsg(30, 666, goodJpg)],                                              // 多视频相册(30=图, 31=视频1, 32=视频2)
+                    [31, mkVidMsg(31, { thumbBuf: blackJpg, gid: 666 })],
+                    [32, mkVidMsg(32, { thumbBuf: blackJpg, gid: 666 })],
+                    [40, mkVidMsg(40, { thumbBuf: blackJpg })],                                      // 忙时退回 noStore
+                ]);
+
+                const pool = new Pool({ apiId: 1, apiHash: 'x', dataDir: tmp });
+                const seenThumbArg = [];
+                pool.accts.set('a1', {
+                    name: 'a1', ok: true, dead: '', floodUntil: 0, coolUntil: 0, active: 0, served: 0, errors: 0, lastErr: '', readAt: 0,
+                    msgs: new Map(), ents: new Map([['testch', { id: '1', hash: '1', title: 'Test' }]]),
+                    client: {
+                        getMessages: async (_peer, q) => (q.ids || []).map((x) => msgs.get(x) || null),
+                        downloadMedia: async (m, o) => { if (o && o.thumb) seenThumbArg.push(o.thumb); return m._photoBuf || m._thumbBuf || null; },
+                    },
+                });
+                const tDir = path.join(tmp, 'thumbs');
+                const cc = new ChunkCache(path.join(tmp, 'cache'), 8 * CHUNK); cc.init();
+                const media = new Media(pool, cc, tDir, { thumbs: te });
+
+                // A: 纯黑自带图 → 跳片中抽帧(跳过 5s 黑屏片头)并写入 .v2.jpg
+                const r10 = await media.thumb('TestCh', '10');
+                ok(r10 && !r10.noStore && !(await te.inspectJpeg(r10.buf)).blank && fs.existsSync(path.join(tDir, 'testch_10.v2.jpg')), '纯黑自带图自动抽帧补真实封面并落盘 .v2.jpg', te.stat());
+                ok(warmLog.some((w) => w.id === '10'), '抽帧前触发了预热', warmLog);
+                const reqsAfter10 = vidReqs;
+                const r10b = await media.thumb('TestCh', '10');
+                ok(r10b.buf.equals(r10.buf) && vidReqs === reqsAfter10, '二次访问直接读 .v2.jpg(0 视频请求)');
+
+                // B: 无自带缩略图(thumbs:[]) → 同样抽帧补真封面
+                const r11 = await media.thumb('TestCh', '11');
+                ok(r11 && !r11.noStore && !(await te.inspectJpeg(r11.buf)).blank && fs.existsSync(path.join(tDir, 'testch_11.v2.jpg')), '无自带缩略图的视频也能补出真实封面');
+
+                // C: 磁盘旧 .jpg 是好图 → 直接改名升级 .v2.jpg(0 视频请求)
+                fs.mkdirSync(tDir, { recursive: true });
+                fs.writeFileSync(path.join(tDir, 'testch_12.jpg'), goodJpg);
+                const reqsBefore12 = vidReqs;
+                const r12 = await media.thumb('TestCh', '12');
+                ok(r12 && !r12.noStore && r12.buf.equals(goodJpg) && vidReqs === reqsBefore12 && fs.existsSync(path.join(tDir, 'testch_12.v2.jpg')) && !fs.existsSync(path.join(tDir, 'testch_12.jpg')), '旧 .jpg 好图直接改名升级 .v2.jpg(0 视频请求)');
+
+                // D: 磁盘旧 .jpg 是纯白图 → 自动重抽替换并清理旧 .jpg
+                fs.writeFileSync(path.join(tDir, 'testch_13.jpg'), whiteJpg);
+                const r13 = await media.thumb('TestCh', '13');
+                ok(r13 && !r13.noStore && !(await te.inspectJpeg(r13.buf)).blank && fs.existsSync(path.join(tDir, 'testch_13.v2.jpg')) && !fs.existsSync(path.join(tDir, 'testch_13.jpg')), '旧 .jpg 纯白图自动替换并删旧缓存');
+
+                // E: 本地已有预览片(Tier 1)→ 0 视频请求直接从预览片出图
+                previewMap.set('14', pvMp4);
+                const reqsBefore14 = vidReqs;
+                const r14 = await media.thumb('TestCh', '14');
+                ok(r14 && !r14.noStore && !(await te.inspectJpeg(r14.buf)).blank && vidReqs === reqsBefore14 && te.fromPv === 1, 'Tier 1:本地已有预览片时直接抽帧(0 视频请求)', te.stat());
+
+                // F1: 单视频同组配图(Tier 2)→ 借用海报图(0 视频请求;且传字符串 type 兼容 GramJS PhotoSizeProgressive)
+                const reqsBefore21 = vidReqs;
+                const r21 = await media.thumb('TestCh', '21');
+                ok(r21 && !r21.noStore && r21.buf.equals(goodJpg) && vidReqs === reqsBefore21 && te.fromSib === 1 && seenThumbArg.includes('x'), 'Tier 2:单视频图文组直接取同组海报(0 视频请求,传字符串 type 兼容 PhotoSizeProgressive)', { stat: te.stat(), seenThumbArg });
+
+                // F2: 多视频相册(同组有 2 个视频)→ 不借用同组配图,改从自身视频抽帧
+                const sibBefore31 = te.fromSib, reqsBefore31 = vidReqs;
+                const r31 = await media.thumb('TestCh', '31');
+                ok(r31 && !r31.noStore && !(await te.inspectJpeg(r31.buf)).blank && te.fromSib === sibBefore31 && vidReqs > reqsBefore31, '多视频相册不共用同组配图,改从各自视频抽帧', te.stat());
+
+                // G: 并发队列满(transient busy)→ 退回旧图且 noStore:true,不落盘 .v2.jpg
+                te.running = te.par; te.waiting = new Array(te.queueMax).fill(() => {});
+                const r40 = await media.thumb('TestCh', '40');
+                te.running = 0; te.waiting = [];
+                ok(r40 && r40.noStore === true && r40.buf.equals(blackJpg) && !fs.existsSync(path.join(tDir, 'testch_40.v2.jpg')), '忙时退回旧图带 noStore 且不写入 .v2.jpg(下次自动重试)');
+            } finally { srv.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+        }
+    }
+
     const { spawn } = await import('node:child_process');
     const net = await import('node:net');
     const port = await new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
@@ -802,6 +1081,7 @@ if (relayDeps) {
         ok(pvr.status === 503 || pvr.status === 501, '预览片签名对 → 没账号 503(没 ffmpeg 501)', pvr.status);
         const hj2 = await (await fetch(base + '/api/health', { headers: { authorization: 'Bearer ' + SECRET } })).json();
         ok(hj2.previews && typeof hj2.previews.files === 'number' && typeof hj2.previews.ok === 'boolean' && hj2.previews.bg && typeof hj2.previews.bg.queue === 'number', '/api/health 带预览片状态(含后台预做)', hj2.previews);
+        ok(hj2.thumbs && typeof hj2.thumbs.ok === 'boolean' && typeof hj2.thumbs.fromVid === 'number', '/api/health 带封面补抓状态', hj2.thumbs);
         ok((await fetch(base + '/api/warm?ch=TS88158&ids=5')).status === 401, '/api/warm 没密钥 401');
         const aw = await fetch(base + '/api/warm?ch=TS88158&ids=5,6', { headers: { authorization: 'Bearer ' + SECRET } });
         const awj = await aw.json();

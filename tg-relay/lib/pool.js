@@ -6,12 +6,14 @@ const path = require('path');
 const bigInt = require('big-integer');
 const { TelegramClient, Api } = require('telegram');
 const { StringSession } = require('telegram/sessions');
-const { readJson, writeJson, log } = require('./common');
+const { readJson, writeJson, log, withTimeout } = require('./common');
 
 const MSG_TTL = 40 * 60e3;        // 消息对象(里面的 file_reference 会过期)缓存多久
 const MSG_CAP = 4000;
 const META_CAP = 20000;
 const READ_GAP = 1100;            // 同一账号两次读频道请求至少隔多久(下载不受这个限制)
+const RPC_TIMEOUT_MS = 15e3;      // 单次读消息 / 解析频道 RPC 超时:卡死就立刻换别的账号
+const TIMEOUT_COOL_MS = 15e3;     // 刚超时的账号软避让 15 秒(还有别的可用账号时先不用它)
 const DEAD_ERR = /AUTH_KEY_UNREGISTERED|AUTH_KEY_INVALID|AUTH_KEY_DUPLICATED|SESSION_REVOKED|SESSION_EXPIRED|USER_DEACTIVATED|USER_DEACTIVATED_BAN|PHONE_NUMBER_BANNED/;
 const NOT_ACCOUNT_ERR = /CHANNEL_PRIVATE|CHANNEL_INVALID|USERNAME_NOT_OCCUPIED|USERNAME_INVALID|CHAT_FORBIDDEN|MSG_ID_INVALID|not-found|not-video/;
 
@@ -39,10 +41,11 @@ function videoOf(msg) {
 }
 
 class Pool {
-    constructor({ apiId, apiHash, dataDir }) {
+    constructor({ apiId, apiHash, dataDir, rpcTimeoutMs }) {
         this.apiId = Number(apiId);
         this.apiHash = String(apiHash);
         this.dataDir = dataDir;
+        this.rpcTimeoutMs = rpcTimeoutMs || RPC_TIMEOUT_MS;
         this.file = path.join(dataDir, 'sessions.json');
         this.entFile = path.join(dataDir, 'entities.json');
         this.accts = new Map();      // name -> acct
@@ -80,7 +83,7 @@ class Pool {
     async _connect(name, session) {
         const client = new TelegramClient(new StringSession(session), this.apiId, this.apiHash, { connectionRetries: 5, retryDelay: 2000, autoReconnect: true });
         client.setLogLevel('error');
-        const a = { name, session, client, ok: false, dead: '', floodUntil: 0, active: 0, served: 0, errors: 0, lastErr: '', readAt: 0, msgs: new Map(), ents: new Map(Object.entries(this.ents[name] || {})) };
+        const a = { name, session, client, ok: false, dead: '', floodUntil: 0, coolUntil: 0, active: 0, served: 0, errors: 0, lastErr: '', readAt: 0, msgs: new Map(), ents: new Map(Object.entries(this.ents[name] || {})) };
         this.accts.set(name, a);
         try {
             await client.connect();
@@ -101,11 +104,15 @@ class Pool {
     }
 
     _pick(skip, now) {
-        const list = this.usable(now).filter((a) => !skip.has(a.name));
+        const t = now || Date.now();
+        const list = this.usable(t).filter((a) => !skip.has(a.name));
         if (!list.length) return null;
+        // 刚超时的账号先让别的健康账号顶上;如果全是冷却中的(比如只有 1 个号)照常选用,绝不白报 503
+        const fresh = list.filter((a) => (a.coolUntil || 0) <= t);
+        const cands = fresh.length ? fresh : list;
         let min = Infinity;
-        for (const a of list) min = Math.min(min, a.active);
-        const low = list.filter((a) => a.active === min);
+        for (const a of cands) min = Math.min(min, a.active);
+        const low = cands.filter((a) => a.active === min);
         return low[(this._rr++) % low.length];
     }
 
@@ -138,6 +145,7 @@ class Pool {
                     throw e;   // 频道 / 消息本身的问题,换账号也一样
                 } else {
                     a.errors++;
+                    if ((e && e.code === 'ETIMEDOUT') || /timeout/i.test(name)) a.coolUntil = Date.now() + TIMEOUT_COOL_MS;
                 }
                 skip.add(a.name);
             } finally {
@@ -163,7 +171,7 @@ class Pool {
         let e = a.ents.get(key);
         if (!e) {
             await this.readGate(a);
-            const r = await a.client.invoke(new Api.contacts.ResolveUsername({ username: key }));
+            const r = await withTimeout(a.client.invoke(new Api.contacts.ResolveUsername({ username: key })), this.rpcTimeoutMs, 'resolve-timeout');
             const c = (r.chats || []).find((x) => x instanceof Api.Channel && String(x.username || '').toLowerCase() === key)
                 || (r.chats || []).find((x) => x instanceof Api.Channel && (x.usernames || []).some((u) => String(u.username).toLowerCase() === key));
             if (!c) { const err = new Error('not-found'); err.errorMessage = 'USERNAME_NOT_OCCUPIED'; throw err; }
@@ -199,7 +207,7 @@ class Pool {
         const hit = a.msgs.get(k);
         if (hit && !fresh && Date.now() - hit.at < MSG_TTL) return hit.msg;
         const peer = await this.peer(a, ch);
-        const r = await a.client.getMessages(peer, { ids: [Number(id)] });
+        const r = await withTimeout(a.client.getMessages(peer, { ids: [Number(id)] }), this.rpcTimeoutMs, 'msg-timeout');
         const msg = r && r[0];
         if (!msg || !msg.id) { const err = new Error('not-found'); err.errorMessage = 'MSG_ID_INVALID'; throw err; }
         a.msgs.delete(k);

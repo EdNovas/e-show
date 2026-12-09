@@ -19682,14 +19682,17 @@
                     //    根本不触发,hls.js 拿到清单也不会请求任何分片、readyState 恒 0(生产实测:被别的窗口完全遮住的
                     //    Chrome 窗口 visibilityState=hidden,连裸 MediaSource 都打不开)。这不是源坏了,看门狗此时判死刑
                     //    会在用户切回来之前把好线路一个个换掉。隐藏期间只轮询等待,页面重新可见后再给完整的 14s。
-                    // [adult] TG 频道视频:很多长片 moov 在文件尾,起播要先跳到尾巴读完几 MB 的 moov 再回头读画面,冷启动比普通线路慢 → 给 30s
-                    const startWdMs = (this._activeKz && this._activeKz.tg) ? 30000 : 14000;
+                    // [adult] TG 频道视频:几小时的长片 moov 动辄 10~20MB(在开头或文件尾),冷启动下载 moov 期间 readyState=0 且 buffered 为空;
+                    //   首轮给 45s,若浏览器仍在正常拉数据(networkState===2 且无 error)再延展最多 3 次 × 15s(最长 90s),避免还没下完 moov 就被看门狗判死
+                    const isTgPlay = !!(this._activeKz && this._activeKz.tg);
+                    const startWdMs = isTgPlay ? 45000 : 14000;
+                    let tgExtends = 0;
                     const armStartWatchdog = (ms) => {
                         this._startWatchdog = setTimeout(() => {
                             if (this._playToken !== playToken) return;   // 已换源/换集 → 本看门狗作废
                             try {
                                 if (document.hidden) { armStartWatchdog(3000); this._startWdHidden = true; return; }
-                                if (this._startWdHidden) { this._startWdHidden = false; armStartWatchdog(startWdMs); return; }   // 刚从后台回来:重新计满 14s(TG 30s)
+                                if (this._startWdHidden) { this._startWdHidden = false; armStartWatchdog(startWdMs); return; }   // 刚从后台回来:重新计满 14s(TG 45s)
                                 // ✂️ 播放前剪插播的扫描还在跑(清单要等它)→ 不判死;扫完再给 8s 加载
                                 if (window.adCut && window.adCut.busy()) { armStartWatchdog(2000); return; }
                                 if (window.adCut && window.adCut.graceLeft() > 0) { armStartWatchdog(Math.max(500, window.adCut.graceLeft())); return; }
@@ -19697,7 +19700,13 @@
                                 if (!v) return;
                                 const hasContent = !v.error && (v.readyState >= 3 || (v.currentTime || 0) > 0.1 || (v.buffered && v.buffered.length > 0));   // 已进 error 态=死透,缓冲过也不算
                                 if (hasContent) return;
-                                console.warn('[播放器] ⏱️ 起播超时:14s 内无任何分片就绪(该线路可能返回空清单/静默挂起) → 自动换源');
+                                if (isTgPlay && !v.error && v.networkState === 2 && tgExtends < 3) {
+                                    tgExtends++;
+                                    console.log('[播放器] TG 长片仍在加载元数据(第 ' + tgExtends + '/3 次延展 +15s)');
+                                    armStartWatchdog(15000);
+                                    return;
+                                }
+                                console.warn('[播放器] ⏱️ 起播超时:' + Math.round((startWdMs + tgExtends * 15000) / 1000) + 's 内无任何分片就绪(该线路可能返回空清单/静默挂起) → 自动换源');
                                 try { dp.notice('该线路无有效内容，正在换源', 2500); } catch (e) { }
                                 if (typeof window._offHandlePlayError === 'function') window._offHandlePlayError('startTimeout');
                                 else this.handlePlaybackError();
@@ -23375,7 +23384,7 @@
                     source._testType = 'tg';
                     const t0 = Date.now();
                     try {
-                        const r = await fetchT(videoUrl, { method: 'HEAD', cache: 'no-store', credentials: 'omit' }, 12000);
+                        const r = await fetchT(videoUrl, { method: 'HEAD', cache: 'no-store', credentials: 'omit' }, 15000);
                         source.latency = r.ok ? Math.max(400, Date.now() - t0) : 9999;
                     } catch (e) { source.latency = 9999; }
                     return source;

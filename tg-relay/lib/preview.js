@@ -85,6 +85,7 @@ class Previews {
         log('[preview]', this.ok ? 'ffmpeg 可用' : '没找到 ffmpeg(apt install ffmpeg;装好重启):TG 作品没有卡片预览', '已有', this.idx.size, '个,', (this.total / 1048576).toFixed(1), 'MB');
     }
     name(ch, id) { return String(ch).toLowerCase() + '_' + id + '.mp4'; }
+    fileOf(ch, id) { const n = this.name(ch, id); return this.idx.has(n) ? path.join(this.dir, n) : ''; }
     stat() {
         return { ok: this.ok, files: this.idx.size, bytes: this.total, cap: this.cap, running: this.running, waiting: this.waiting.length, made: this.made, fails: this.fails, hits: this.hits,
             bg: { on: this.bgOn, queue: this.bg.length, made: this.bgMade, fails: this.bgFail } };
