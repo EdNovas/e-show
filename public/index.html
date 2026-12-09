@@ -31896,7 +31896,7 @@
                                     const v0 = dp.video;
                                     // 只认系统【真的允许】的画中画:标准接口看 pictureInPictureEnabled;苹果老接口要问 webkitSupportsPresentationMode,
                                     //   不能只看 webkitSetPresentationMode 这个函数在不在 —— iPhone 加到主屏幕的网页 / 不放行画中画的 App 内浏览器里
-                                    //   函数照样在,硬调会卡在系统的全屏过渡层上,整屏白掉(用户 2026-12-08 实报)
+                                    //   函数照样在,硬调没有反应或卡在系统过渡层上
                                     const pipMode = (v) => {
                                         if (!v) return '';
                                         if (document.pictureInPictureEnabled && typeof v.requestPictureInPicture === 'function') return 'std';
@@ -31926,7 +31926,33 @@
                                                 const mode = pipMode(v);
                                                 if (mode === 'std') {
                                                     if (document.pictureInPictureElement) await document.exitPictureInPicture();
-                                                    else await v.requestPictureInPicture();
+                                                    else {
+                                                        // 全屏(含网页全屏)里先退出全屏、等退完再开画中画:安卓 Chrome 在全屏里开画中画,随后全屏一退,
+                                                        //   它自己的画中画页面就卡在整屏白、缩不成小窗(2026-12-08 Pixel 实报;模拟器 Chrome 156 复现,
+                                                        //   顶层是没进画中画模式的 PictureInPictureActivity)。先退全屏再开 → 小窗正常、页面回竖屏
+                                                        const fsNow = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+                                                        let inWeb = false;
+                                                        try { inWeb = !!(dp.fullScreen && dp.fullScreen.isFullScreen('web')); } catch (er) { }
+                                                        const inFs = fsNow();
+                                                        if (inFs || inWeb) {
+                                                            const exited = inFs ? new Promise((res) => {
+                                                                const h = () => { document.removeEventListener('fullscreenchange', h); document.removeEventListener('webkitfullscreenchange', h); res(); };
+                                                                document.addEventListener('fullscreenchange', h);
+                                                                document.addEventListener('webkitfullscreenchange', h);
+                                                                setTimeout(h, 1000);
+                                                            }) : null;
+                                                            try { if (inFs) dp.fullScreen.cancel('browser'); } catch (er) { }
+                                                            try { if (inWeb) dp.fullScreen.cancel('web'); } catch (er) { }
+                                                            try { if (inFs && fsNow()) { const ex = document.exitFullscreen || document.webkitExitFullscreen; if (ex) { const p = ex.call(document); if (p && p.catch) p.catch(() => { }); } } } catch (er) { }
+                                                            if (exited) await exited;
+                                                        }
+                                                        try { await v.requestPictureInPicture(); }
+                                                        catch (er) {
+                                                            // 个别浏览器等完退全屏就不认这次点击了:已经退出全屏,让用户再点一次
+                                                            if (inFs && er && er.name === 'NotAllowedError' && !document.pictureInPictureElement) { if (dp.notice) dp.notice('已退出全屏,请再点一次画中画'); return; }
+                                                            throw er;
+                                                        }
+                                                    }
                                                 } else if (mode === 'webkit') {
                                                     v.webkitSetPresentationMode(v.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture');
                                                 } else if (dp && dp.notice) {
