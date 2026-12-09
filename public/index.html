@@ -4363,6 +4363,30 @@
             .pl-title { font-size: 22px; }
             .pl-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 10px; }
         }
+        /* 🔥 热门片单:首页那排主题标签(同短剧分类页的 .sl-tabs,小一号;要盖在 .hot-row 往上借的留白上面,不然点不到)/「全部片单」卡 / 片单广场 / 投稿 */
+        .hp-tags { position: relative; z-index: 20; margin: -10px 0 0; padding: 0 10px 2px; }
+        .hp-tags button, .hp-sub-tags button { height: 30px; padding: 0 12px; font-size: 13px; }
+        .hp-tags.home-skel button { min-width: 58px; border-color: transparent; background: rgba(var(--fg-rgb), .06); color: transparent; pointer-events: none; }
+        .hp-more-box { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(var(--fg-rgb), .05); color: var(--text-5); font-size: 14px; }
+        .hp-more-box i { color: var(--accent); font-size: 30px; }
+        .hp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 22px 14px; }
+        .hp-grid .pl-card { width: auto; min-width: 0; }
+        .hp-sq-tip { margin-top: 28px; }
+        .hp-sub { max-width: 640px; margin-top: 14px; padding: 12px 14px; border: 1px solid rgba(var(--fg-rgb), .12); border-radius: calc(10px * var(--radius-k)); background: rgba(var(--fg-rgb), .04); }
+        .hp-sub.bare { padding: 0; border: 0; background: none; }
+        .hp-sub-st { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 14px; font-weight: 600; }
+        .hp-sub-st i { color: var(--accent); }
+        .hp-sub-st.st-pending i { color: var(--accent-warm); }
+        .hp-sub-st.st-approved i { color: var(--pl-on); }
+        .hp-sub-st.st-rejected i, .hp-sub-st.st-removed i { color: var(--danger-soft); }
+        .hp-sub-note { margin: 6px 0 10px; color: var(--text-6); font-size: 13px; line-height: 1.6; word-break: break-word; }
+        .hp-sub-t { margin: 12px 0 8px; color: var(--text-5); font-size: 13px; }
+        .hp-sub-tags { flex-wrap: wrap; overflow: visible; }
+        .hp-sub-err { margin: 8px 0; color: var(--danger-soft); font-size: 13px; }
+        .hp-sub .pl-tip { margin: 6px 0 10px; }
+        @media (max-width: 600px) {
+            .hp-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 10px; }
+        }
         /* 加到片单弹窗:桌面居中,手机贴底 */
         .pl-sheet-overlay { position: fixed; inset: 0; z-index: 10010; background: rgba(0, 0, 0, .6); display: flex; align-items: center; justify-content: center; padding: 16px; }
         html[data-tone="light"] .pl-sheet-overlay { background: rgba(20, 20, 30, .45); }
@@ -9859,6 +9883,15 @@
                         </li>
                     </ol>
                 </section>
+                <!-- 热门片单:目录 -->
+                <section v-else-if="b.k === 'hotlists'" :id="'mag-' + b.id" class="mag-sec">
+                    <h3 class="mag-sec-h"><span>热门片单</span><small>站长和网友整理的主题片单</small></h3>
+                    <ol class="mag-list mag-list-wide">
+                        <li v-for="(l, i) in hotPl.lists.slice(0, 10)" :key="'mh-' + l.id" @click="openPlaylist(l.id)">
+                            <span class="mag-list-n">{{ i + 1 }}</span><span class="mag-list-t">{{ l.name }}</span><span class="mag-list-m">{{ l.n }} 部</span>
+                        </li>
+                    </ol>
+                </section>
                 <!-- 追剧日历 → 本周播出表 -->
                 <section v-else-if="b.k === 'calendar'" :id="'mag-' + b.id" class="mag-sec mag-cal">
                     <h3 class="mag-sec-h"><span>本周播出</span><small>每天更新了什么、接下来播什么</small></h3>
@@ -10080,6 +10113,58 @@
                     </div>
                     <button class="scroll-btn right" v-show="plCanScrollRight" @click="scrollRowBy('plRow', 1)"
                         aria-label="向右滚动片单"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
+                </div>
+            </div>
+
+            <!-- 🔥 热门片单:站长整理 + 网友投稿审核过的主题片单(拼图封面同「我的片单」)。上面一排标签按主题筛;最后一张「全部片单」进片单广场 -->
+            <div v-else-if="k === 'hotlists'" class="section-container home-sec animate__animated animate__fadeInUp"
+                :class="{ 'home-first': bi === 0, 'home-wait': !hotPl.lists.length }" :aria-busy="hotPl.lists.length ? null : 'true'">
+                <div class="section-header" style="display: flex; align-items: center;">
+                    <div class="section-line" style="background: linear-gradient(135deg, #ff9966, #ff5e62);"></div>
+                    <div class="section-title"><i class="fas fa-fire"></i> 热门片单</div>
+                    <button type="button" class="expand-toggle row-all" style="margin-left: auto;" @click="openHotSquare(hotPl.tag)"
+                        aria-label="片单广场：全部热门片单">全部 <i class="fas fa-chevron-right" aria-hidden="true"></i></button>
+                </div>
+                <div v-if="hotPlTags.length > 1" class="sl-tabs hp-tags" role="group" aria-label="按主题筛片单">
+                    <button type="button" :class="{ on: !hotPl.tag }" :aria-pressed="hotPl.tag ? 'false' : 'true'" @click="hotPlPick('')">全部</button>
+                    <button v-for="t in hotPlTags" :key="'hpt-' + t.k" type="button" :class="{ on: hotPl.tag === t.k }"
+                        :aria-pressed="hotPl.tag === t.k ? 'true' : 'false'" @click="hotPlPick(t.k)">{{ t.l }}</button>
+                </div>
+                <div v-else-if="!hotPl.lists.length" class="sl-tabs hp-tags home-skel" aria-hidden="true">
+                    <button v-for="i in 6" :key="'hpts' + i" type="button" tabindex="-1">&nbsp;</button>
+                </div>
+                <div class="scroll-container">
+                    <button class="scroll-btn left" v-show="hotPlCanScrollLeft" @click="scrollRowBy('hotPlRow', -1)"
+                        aria-label="向左滚动热门片单"><i class="fas fa-chevron-left" aria-hidden="true"></i></button>
+                    <div class="hot-row" ref="hotPlRow" @scroll="onFavPopRowScroll('hotPlRow', 'hotPl')">
+                        <div class="pl-card" v-for="l in hotPlRow" :key="'hp-' + l.id" :tabindex="isTVMode ? 0 : null"
+                            @click="openPlaylist(l.id)" @keydown.enter.prevent="openPlaylist(l.id)">
+                            <div class="pl-collage" :class="'n' + l.covers.length">
+                                <img v-for="(p, i) in l.covers" :key="i + p" :src="getPosterUrl(p)" alt="" loading="lazy" decoding="async"
+                                    @error="$event.target.style.visibility = 'hidden'">
+                                <div v-if="!l.covers.length" class="pl-collage-empty"><i class="fas fa-fire" aria-hidden="true"></i></div>
+                                <span class="pl-count">{{ l.n }} 部</span>
+                            </div>
+                            <div class="movie-name">{{ l.name }}</div>
+                            <div class="movie-date" style="font-size: 11px;">{{ hotPlSub(l) }}</div>
+                        </div>
+                        <div v-if="hotPl.lists.length" class="pl-card hp-more" :tabindex="isTVMode ? 0 : null"
+                            @click="openHotSquare(hotPl.tag)" @keydown.enter.prevent="openHotSquare(hotPl.tag)">
+                            <div class="pl-collage hp-more-box"><i class="fas fa-grip" aria-hidden="true"></i><span>全部片单</span></div>
+                            <div class="movie-name">片单广场</div>
+                            <div class="movie-date" style="font-size: 11px;">{{ hotPl.lists.length }} 个片单</div>
+                        </div>
+                        <!-- 🧱 还没拉到(见 homeWait):同样大小的空卡占位 -->
+                        <template v-if="!hotPl.lists.length">
+                            <div class="pl-card home-skel-card" v-for="i in 8" :key="'hp-sk' + i" aria-hidden="true">
+                                <div class="pl-collage"></div>
+                                <div class="movie-name">&nbsp;</div>
+                                <div class="movie-date" style="font-size: 11px;">&nbsp;</div>
+                            </div>
+                        </template>
+                    </div>
+                    <button class="scroll-btn right" v-show="hotPlCanScrollRight" @click="scrollRowBy('hotPlRow', 1)"
+                        aria-label="向右滚动热门片单"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
                 </div>
             </div>
 
@@ -10674,6 +10759,50 @@
             </button>
         </div>
 
+        <!-- 🔥 片单广场(整屏;首页「热门片单」的「全部」/ 最后一张卡进来):按主题筛、按 站长推荐 / 最新 / 最多人看 排;
+             点一个 = 片单页(放在片单页前面:同是 9000 层,片单页叠在它上面) -->
+        <div class="pl-page hp-sq" v-if="hotSq.open" v-show="!searched" ref="hotSqEl" role="dialog" aria-modal="true" aria-label="片单广场">
+            <div class="pl-wrap">
+                <div class="pl-top">
+                    <button type="button" ref="hotSqBack" class="btn btn-outline-secondary rounded-pill px-3 px-md-4 py-2 pl-back"
+                        @click="closeHotSquare()" aria-label="返回首页">
+                        <i class="fas fa-arrow-left me-0 me-md-2" aria-hidden="true"></i><span class="d-none d-md-inline">返回首页</span>
+                    </button>
+                    <div class="sl-heading">
+                        <h2 class="sl-title">片单广场</h2>
+                        <div class="sl-sub">站长整理和网友投稿的主题片单 · {{ hotPl.lists.length }} 个</div>
+                    </div>
+                </div>
+                <div class="sl-tabs" role="group" aria-label="按主题筛片单">
+                    <button type="button" :class="{ on: !hotSq.tag }" :aria-pressed="hotSq.tag ? 'false' : 'true'" @click="hotSq.tag = ''">全部<small>{{ hotPl.lists.length }}</small></button>
+                    <button v-for="t in hotPlTags" :key="'hsq-' + t.k" type="button" :class="{ on: hotSq.tag === t.k }"
+                        :aria-pressed="hotSq.tag === t.k ? 'true' : 'false'" @click="hotSq.tag = t.k">{{ t.l }}<small>{{ t.n }}</small></button>
+                </div>
+                <div class="sl-sorts" role="group" aria-label="排序">
+                    <button v-for="s in hotSqSorts" :key="'hss-' + s.k" type="button" :class="{ on: hotSq.sort === s.k }"
+                        :aria-pressed="hotSq.sort === s.k ? 'true' : 'false'" @click="hotSq.sort = s.k">{{ s.l }}</button>
+                </div>
+                <div v-if="hotSqLists.length" class="hp-grid">
+                    <div class="pl-card" v-for="l in hotSqLists" :key="'hsl-' + l.id" :tabindex="isTVMode ? 0 : null"
+                        @click="openPlaylist(l.id)" @keydown.enter.prevent="openPlaylist(l.id)">
+                        <div class="pl-collage" :class="'n' + l.covers.length">
+                            <img v-for="(p, i) in l.covers" :key="i + p" :src="getPosterUrl(p)" alt="" loading="lazy" decoding="async"
+                                @error="$event.target.style.visibility = 'hidden'">
+                            <div v-if="!l.covers.length" class="pl-collage-empty"><i class="fas fa-fire" aria-hidden="true"></i></div>
+                            <span class="pl-count">{{ l.n }} 部</span>
+                        </div>
+                        <div class="movie-name">{{ l.name }}</div>
+                        <div class="movie-date" style="font-size: 11px;">{{ hotPlSub(l) }}</div>
+                    </div>
+                </div>
+                <div v-else class="browse-empty pl-empty">
+                    <i class="fas fa-fire" aria-hidden="true"></i>
+                    <div class="browse-empty-t">{{ hotPl.lists.length ? '这个主题还没有片单' : '还没有片单' }}</div>
+                </div>
+                <div v-if="hotPl.submit && plCanShare" class="pl-tip hp-sq-tip">想把自己的片单放到这里？在首页「我的片单」里打开一个片单，点「投稿到热门片单」，站长审核通过后大家都能看到</div>
+            </div>
+        </div>
+
         <!-- 📚 片单页(整屏盖住首页):首页「我的片单」/ 分享链接 ?list= 进来。点片子 = 按片名搜索,搜索结果页返回回到这里;
              自己的能改名 / 设公开 / 复制链接 / 删;别人分享的只读,能「存到我的片单」 -->
         <div class="pl-page" v-if="plPage.open" v-show="!searched" ref="plPageEl" role="dialog" aria-modal="true" :aria-label="plCur ? plCur.name : '片单'">
@@ -10683,13 +10812,14 @@
                         @click="closePlaylist()" aria-label="返回首页">
                         <i class="fas fa-arrow-left me-0 me-md-2" aria-hidden="true"></i><span class="d-none d-md-inline">返回首页</span>
                     </button>
-                    <span class="pl-top-label"><i class="fas fa-rectangle-list" aria-hidden="true"></i> {{ plCurMine ? '我的片单' : '分享的片单' }}</span>
+                    <span class="pl-top-label"><i :class="['fas', plIsHot ? 'fa-fire' : 'fa-rectangle-list']" aria-hidden="true"></i> {{ plIsHot ? '热门片单' : (plCurMine ? '我的片单' : '分享的片单') }}</span>
                 </div>
                 <div v-if="plCur" class="pl-head">
                     <template v-if="!plPage.editing">
                         <h2 class="pl-title">{{ plCur.name }}</h2>
                         <p v-if="plCur.desc" class="pl-desc">{{ plCur.desc }}</p>
-                        <div class="pl-meta">{{ plCur.items.length }} 部<span v-if="plCurMine"> · {{ plCur.pub ? '公开（有链接的人都能看）' : '仅自己可见' }}</span></div>
+                        <div class="pl-meta">{{ plCur.items.length }} 部<span v-if="plCurMine"> · {{ plCur.pub ? '公开（有链接的人都能看）' : '仅自己可见' }}</span><span
+                            v-if="plPage.hot"> · {{ plPage.hot.by === 'user' ? '网友投稿' : '站长整理' }}{{ hotTagText(plPage.hot.tags) ? ' · ' + hotTagText(plPage.hot.tags) : '' }}</span></div>
                         <div v-if="plCurMine" class="pl-actions">
                             <button type="button" class="pl-btn" @click="plEditStart"><i class="fas fa-pen" aria-hidden="true"></i> 编辑</button>
                             <button v-if="plCanShare" type="button" class="pl-btn" :class="{ on: plCur.pub }" :disabled="plBusy" @click="plTogglePub"
@@ -10699,8 +10829,39 @@
                         </div>
                         <div v-else class="pl-actions">
                             <button type="button" class="pl-btn pri" :disabled="plBusy" @click="plSaveShared"><i class="fas fa-folder-plus" aria-hidden="true"></i> 存到我的片单</button>
+                            <button v-if="plPage.hot" type="button" class="pl-btn" @click="plCopyLink"><i class="fas fa-link" aria-hidden="true"></i> 复制链接</button>
                         </div>
                         <div v-if="plCurMine && !plCanShare" class="pl-tip">{{ plEnabled ? '片单只存在这台设备上，登录同步账号后可以跨设备同步、分享给别人' : '片单只存在这台设备上' }}</div>
+                        <!-- 🔥 投稿到热门片单(自己的片单 + 同步账号 + 站长开了投稿):投的是现在这一版,审核通过后首页「热门片单」大家都能看到 -->
+                        <div v-if="plCurMine && plCanShare && hotPl.submit" class="hp-sub" :class="{ bare: !hotSubCur && !hotSub.open }">
+                            <template v-if="hotSubCur && !hotSub.open">
+                                <div class="hp-sub-st" :class="'st-' + hotSubCur.status">
+                                    <i :class="['fas', hotSubIcon(hotSubCur.status)]" aria-hidden="true"></i> {{ hotSubLabel(hotSubCur.status) }}
+                                </div>
+                                <div class="hp-sub-note">{{ hotSubNote(hotSubCur) }}</div>
+                                <div v-if="hotSub.err" class="hp-sub-err">{{ hotSub.err }}</div>
+                                <div class="pl-actions">
+                                    <button v-if="hotSubCur.status === 'approved'" type="button" class="pl-btn pri" @click="openPlaylist(hotSubCur.id)"><i class="fas fa-fire" aria-hidden="true"></i> 去看看</button>
+                                    <button v-if="hotSubCur.status !== 'pending'" type="button" class="pl-btn" :disabled="hotSub.busy" @click="hotSubStart"><i class="fas fa-paper-plane" aria-hidden="true"></i> {{ hotSubCur.status === 'approved' ? '更新投稿' : '改好了，重新投稿' }}</button>
+                                    <button type="button" class="pl-btn danger" :disabled="hotSub.busy" @click="hotSubWithdraw"><i class="fas fa-rotate-left" aria-hidden="true"></i> {{ hotSub.confirmW ? '再点一次确认' : hotSubWithdrawText(hotSubCur.status) }}</button>
+                                </div>
+                            </template>
+                            <button v-else-if="!hotSub.open" type="button" class="pl-btn" @click="hotSubStart"><i class="fas fa-paper-plane" aria-hidden="true"></i> 投稿到热门片单</button>
+                            <form v-else class="hp-sub-form" @submit.prevent="hotSubSend">
+                                <div class="hp-sub-st"><i class="fas fa-paper-plane" aria-hidden="true"></i> {{ hotSubCur ? '更新投稿' : '投稿到热门片单' }}</div>
+                                <div class="hp-sub-t">选 1~3 个主题（可以不选）</div>
+                                <div class="sl-tabs hp-sub-tags" role="group" aria-label="片单主题">
+                                    <button v-for="t in hotPl.tags" :key="'hst-' + t.k" type="button" :class="{ on: hotSub.tags.includes(t.k) }"
+                                        :aria-pressed="hotSub.tags.includes(t.k) ? 'true' : 'false'" @click="hotSubTag(t.k)">{{ t.l }}</button>
+                                </div>
+                                <div class="pl-tip">至少 5 部才能投稿。投的是片单现在的样子，之后再改要重新投稿才会更新{{ hotSubCur && hotSubCur.status === 'approved' ? '（重新审核期间先从热门片单撤下）' : '' }}。审核通过后，所有人都能在首页「热门片单」看到片单名、介绍和片子，看不到是谁投的。</div>
+                                <div v-if="hotSub.err" class="hp-sub-err">{{ hotSub.err }}</div>
+                                <div class="pl-actions">
+                                    <button type="submit" class="pl-btn pri" :disabled="hotSub.busy || hotSubNeed > 0">{{ hotSubNeed > 0 ? '还差 ' + hotSubNeed + ' 部' : (hotSub.confirm ? '确认提交审核' : '提交审核') }}</button>
+                                    <button type="button" class="pl-btn" @click="hotSubCancel">取消</button>
+                                </div>
+                            </form>
+                        </div>
                     </template>
                     <form v-else class="pl-edit" @submit.prevent="plEditSave">
                         <input ref="plEditName" v-model="plPage.name" maxlength="40" class="pl-input" placeholder="片单名字" aria-label="片单名字">
@@ -19341,6 +19502,7 @@
                 { k: 'history', l: '继续观看', icon: 'fa-history' },
                 { k: 'fav', l: '我的收藏', icon: 'fa-heart' },
                 { k: 'lists', l: '我的片单', icon: 'fa-rectangle-list' },
+                { k: 'hotlists', l: '热门片单', icon: 'fa-fire' },
                 { k: 'calendar', l: '追剧日历', icon: 'fa-calendar-days' },
                 { k: 'recommend', l: '为你推荐', icon: 'fa-magic' },
                 { k: 'popular', l: '大家都在看', icon: 'fa-users' },
@@ -20117,6 +20279,7 @@
             const on = (k, flag) => had[k] !== 0 && (!cfg || !flag || !!cfg[flag]);
             return {
                 calendar: on('calendar'),
+                hotlists: on('hotlists', 'hot_playlists'),
                 recommend: on('recommend') && (get('donggua_watch_history') || '').length > 2,
                 popular: on('popular', 'watch_stats'),
                 live: on('live', 'live_enabled'),
@@ -20217,9 +20380,17 @@
                     plLimits: { lists: 50, items: 500, total: 3000 },
                     plBusy: false,
                     plSheet: { show: false, item: null, creating: false, name: '', desc: '' },
-                    plPage: { open: false, id: '', shared: null, mine: false, loading: false, error: '', editing: false, name: '', desc: '' },
+                    plPage: { open: false, id: '', shared: null, mine: false, hot: null, loading: false, error: '', editing: false, name: '', desc: '' },
                     plCanScrollLeft: false,
                     plCanScrollRight: false,
+                    // 🔥 热门片单(/api/hot-playlists):on = 站长开着板块(/api/config 的 hot_playlists);submit = 开着网友投稿;tag = 首页那一排按哪个标签筛。
+                    //    hotSq = 片单广场(整页);hotSub = 自己片单页上的「投稿到热门片单」(subs = 我投过的,按片单 id 认)
+                    hotPl: { on: false, submit: false, tags: [], lists: [], tag: '' },
+                    hotPlCanScrollLeft: false,
+                    hotPlCanScrollRight: false,
+                    hotSq: { open: false, tag: '', sort: 'pick' },
+                    hotSub: { loaded: false, subs: [], open: false, tags: [], confirm: false, confirmW: false, busy: false, err: '' },
+                    hotSqSorts: [{ k: 'pick', l: '站长推荐' }, { k: 'new', l: '最新' }, { k: 'opens', l: '最多人看' }],
                     // 👥 大家都在看(/api/popular + TMDB 补海报)
                     popularList: [],
                     popularCanScrollLeft: false,
@@ -20552,6 +20723,10 @@
                         self.closePlaylist();
                         return;
                     }
+                    if (!self.isTVMode && (e.key === 'Escape' || e.key === 'Esc') && self.hotSq && self.hotSq.open && !self.plPage.open && !self.searched && !self.showDetail && !self.showSettingsModal) {
+                        self.closeHotSquare();
+                        return;
+                    }
                     // 在输入框里删字的 Backspace 不算返回(TV 模式下用键盘在搜索框 / 弹幕框打字,以前一按退格就退出了这一页)
                     if (e.key === 'Backspace' && e.target && (/^(input|textarea)$/i.test(e.target.tagName || '') || e.target.isContentEditable)) return;
                     // TV 模式全局返回键处理
@@ -20590,6 +20765,13 @@
                         if (self.plPage && self.plPage.open) {
                             e.preventDefault();
                             self.closePlaylist();
+                            return false;
+                        }
+
+                        // 🔥 在片单广场：返回首页(片单页叠在上面时上一步已经先关了片单页)
+                        if (self.hotSq && self.hotSq.open) {
+                            e.preventDefault();
+                            self.closeHotSquare();
                             return false;
                         }
 
@@ -20731,7 +20913,7 @@
                 // 🗂️ 安卓 App 的返回键(MainActivity.onBackPressed 注入的 JS,装好的 App 改不了)只认 showDetail / searched 两种状态:
                 //    分类浏览页 / 分类大全 / 短剧竖屏刷开着时对它说 searched = true → 它调 goHome() 退一层;否则在这几页按返回直接退出 App
                 window.vueApp = new Proxy(this, {
-                    get: (t, k) => (k === 'searched' ? !!(t.searched || (t.browse && t.browse.open) || t.catDirOpen || (t.plPage && t.plPage.open) || t.shortsOpen || t.shortsLibOpen) : Reflect.get(t, k)),
+                    get: (t, k) => (k === 'searched' ? !!(t.searched || (t.browse && t.browse.open) || t.catDirOpen || (t.plPage && t.plPage.open) || t.shortsOpen || t.shortsLibOpen || (t.hotSq && t.hotSq.open)) : Reflect.get(t, k)),
                 });
 
                 // 定义 startApp 函数供密码验证成功后调用
@@ -20766,6 +20948,7 @@
                         history: this.watchHistory.length > 0,
                         fav: this.favoritesEnabled && this.favList.length > 0,
                         lists: this.plLists.length > 0,
+                        hotlists: !!(this.hotPl && this.hotPl.on && this.hotPl.lists.length > 0),
                         recommend: this.recommendList.length > 0,
                         popular: this.popularShown.length >= 4,
                         live: this.liveEnabled && this.liveHomeChannels.length > 0,
@@ -20789,7 +20972,7 @@
                 // 偏好设置里列出的板块 / 榜单 / 自选分类:站长没开的(直播 / 收藏 / 追剧周表)不列
                 homeLayoutView() {
                     return this.homeLayout
-                        .filter(s => !(s.k === 'live' && !this.liveEnabled) && !(s.k === 'fav' && !this.favoritesEnabled) && !(s.k === 'calendar' && this.cal.enabled === false))
+                        .filter(s => !(s.k === 'live' && !this.liveEnabled) && !(s.k === 'fav' && !this.favoritesEnabled) && !(s.k === 'calendar' && this.cal.enabled === false) && !(s.k === 'hotlists' && !(this.hotPl && this.hotPl.on)))
                         .map(s => {
                             if (DgHome.isRow(s.k)) { const c = this.rowConfigs[s.k.slice(4)]; return c ? { k: s.k, l: c.title, icon: c.icon || 'fa-film', on: s.on, row: true } : null; }
                             if (DgHome.isCustom(s.k)) return { k: s.k, l: s.l, icon: 'fa-thumbtack', on: s.on, row: true, custom: true };
@@ -20929,7 +21112,32 @@
                 plCurMine() { return !!this.plPage.open && this.plLists.some(l => l.id === this.plPage.id); },
                 plCanShare() { return !!(this.plEnabled && this.syncEnabled && this.syncToken); },
                 // 片单页盖着整屏(没被搜索结果 / 播放页换掉):锁住后面首页的滚动
-                plCovering() { return this.plPage.open && !this.searched; },
+                plCovering() { return (this.plPage.open || !!(this.hotSq && this.hotSq.open)) && !this.searched; },
+                // 🔥 热门片单:有片单的主题(固定顺序,带个数);首页那一排 = 按选中的主题筛,最多 20 个(后面接「全部片单」)
+                hotPlTags() {
+                    const n = new Map();
+                    for (const l of this.hotPl.lists) for (const k of l.tags) n.set(k, (n.get(k) || 0) + 1);
+                    return this.hotPl.tags.filter(t => n.get(t.k)).map(t => ({ k: t.k, l: t.l, n: n.get(t.k) }));
+                },
+                hotPlRow() {
+                    const t = this.hotPl.tag;
+                    return (t ? this.hotPl.lists.filter(l => l.tags.includes(t)) : this.hotPl.lists).slice(0, 20);
+                },
+                // 片单广场:站长推荐 = 服务器给的顺序(后台排的);最新 = 上架时间;最多人看 = 打开次数
+                hotSqLists() {
+                    const t = this.hotSq.tag, s = this.hotSq.sort;
+                    const a = t ? this.hotPl.lists.filter(l => l.tags.includes(t)) : this.hotPl.lists.slice();
+                    if (s === 'new') a.sort((x, y) => y.at - x.at);
+                    else if (s === 'opens') a.sort((x, y) => y.opens - x.opens);
+                    return a;
+                },
+                plIsHot() { return this.plPage.open && /^hp[a-z0-9]{8}$/.test(this.plPage.id); },
+                // 自己片单页:这个片单投过稿没有(按片单 id 认);还差几部才够投
+                hotSubCur() {
+                    if (!this.plPage.open || !this.hotSub.loaded) return null;
+                    return this.hotSub.subs.find(s => s.src === this.plPage.id) || null;
+                },
+                hotSubNeed() { const l = this.plCur; return l ? Math.max(0, 5 - l.items.length) : 0; },
                 // ⭐ 收藏行顺序:有更新的排前面(最近更新的最前),其余按收藏时间倒序
                 favSorted() {
                     return (this.favList || []).slice().sort((a, b) => {
@@ -21381,6 +21589,11 @@
                         this.aiFindOn = !!config.ai_find;     // ✨ AI 找片
                         this.pushEnabled = !!config.push_enabled;
                         this.plEnabled = !!config.playlists_enabled;   // 📚 片单存服务器 / 能分享(没有 = 只存本机)
+                        // 🔥 热门片单:板块开着才拉(本站自己的接口,不排 TMDB 的队);没开 → 占位立刻收起
+                        this.hotPl.on = !!config.hot_playlists;
+                        this.hotPl.submit = !!config.hot_pl_submit;
+                        if (this.hotPl.on) setTimeout(() => this.loadHotPlaylists(), 600);
+                        else this._homeDone('hotlists', null);
                         this.appDl = config.app_download || null;      // 📱 右下角 APP 按钮(站点开了 /app 下载页才有)
                         // 📺 直播开关（默认开；服务端 LIVE_TV_DISABLED=1 则关，前端隐藏直播区）
                         this.liveEnabled = !!config.live_enabled;
@@ -21630,6 +21843,7 @@
                     // 登录确认前就发出去的账号请求(推送点进来的 ?requests=1、大家都在看)可能吃了 401 → 现在重拉一次
                     if (this.showRequestModal) this.loadMyRequests();
                     if (this._popAuthFailed) { this._popAuthFailed = false; this._popLoaded = false; this.fetchPopular(); }
+                    if (this._hotPlAuthFailed) { this._hotPlAuthFailed = false; this.loadHotPlaylists(true); }
                     // 🔔 推送:同步用户把浏览器里已有的订阅补报给服务器;不是同步用户/服务器关了推送 → 退掉
                     this._pushStartupSync(!!data.push_enabled);
                     if (this.syncEnabled) {
@@ -24475,6 +24689,7 @@
                     }
                     if (this._plOnPop()) return;   // 📚 片单页自己那条历史(见 _plOnPop)
                     if (this._slOnPop()) return;   // 🎞️「短剧」分类页自己那条历史(见 _slOnPop)
+                    if (this._hsOnPop()) return;   // 🔥 片单广场自己那条历史(见 _hsOnPop)
                     if (this._frameShareBack) {
                         this._frameShareBack = 0;
                         if (this.showDetail && !this.frameShare.show) this.syncShareUrl();
@@ -25165,6 +25380,12 @@
                     if (this.plPage.open && !this.showDetail) {
                         if (this.searched) this._plFromSearch();
                         else this.closePlaylist();
+                        return;
+                    }
+                    // 🔥 片单广场开着(叠在上面的片单页上一步已经先关了):广场 → 首页
+                    if (this.hotSq && this.hotSq.open && !this.showDetail) {
+                        if (this.searched) { this._leaveSearch(); this.keyword = ''; }
+                        else this.closeHotSquare();
                         return;
                     }
                     // 🗂️ 分类浏览页开着:一次退一层 —— 搜索结果 → 浏览页(筛选和位置都在),浏览页 → 首页。
@@ -26364,7 +26585,7 @@
                 plCovers(l) { return DgPl.covers(l).map(u => DgImgVia.via(u)); },
                 plItemSub(it) {
                     const ty = { movie: '电影', tv: '剧集', anime: '动漫', variety: '综艺', doc: '纪录片', short: '短剧' }[it && it.ty] || '';
-                    return [it && it.y, ty].filter(Boolean).join(' · ');
+                    return [it && it.y, ty, it && it.s > 0 ? '豆瓣 ' + Number(it.s).toFixed(1) : ''].filter(Boolean).join(' · ');
                 },
 
                 // ---- 「加到片单」弹窗 ----
@@ -26447,18 +26668,20 @@
                     const wasOpen = this.plPage.open;
                     if (!wasOpen) { this._plHomeY = window.scrollY || 0; this._plOpener = document.activeElement; }
                     this.closePlSheet();
-                    this.plPage = { open: true, id, shared: null, mine: false, loading: false, error: '', editing: false, confirmDel: false, name: '', desc: '' };
+                    this.plPage = { open: true, id, shared: null, mine: false, hot: null, loading: false, error: '', editing: false, confirmDel: false, name: '', desc: '' };
+                    Object.assign(this.hotSub, { open: false, confirm: false, confirmW: false, err: '' });
                     if (!wasOpen) this._plPushHist(id, !!o.link);
                     this.$nextTick(() => {
                         const el = this.$refs.plPageEl;
                         if (el) el.scrollTop = 0;
                         if (this.isTVMode && this.$refs.plBack) this._browseFocus(this.$refs.plBack);
                     });
-                    if (this.plLists.some(l => l.id === id)) return;
+                    if (this.plLists.some(l => l.id === id)) { this.loadHotSubs(); return; }   // 自己的:顺便看看投过稿没有(投稿状态)
                     await this._plFetchShared(id);
                 },
                 async _plFetchShared(id) {
                     const pg = this.plPage;
+                    if (/^hp[a-z0-9]{8}$/.test(id)) return this._hotPlFetch(pg, id);   // 🔥 热门片单(不靠片单分享开关)
                     if (!this.plEnabled) { pg.error = '这个片单打不开（本站没有开启片单分享）'; return; }
                     pg.loading = true;
                     let token = this.syncToken || '';
@@ -26502,7 +26725,7 @@
                         if (link) this._plClearLink();
                         const u = new URL(location.href);
                         u.searchParams.delete('play'); u.searchParams.delete('list');
-                        if (this.plEnabled && (link || this._plIsSync())) u.searchParams.set('list', id);
+                        if ((this.plEnabled && (link || this._plIsSync())) || /^hp[a-z0-9]{8}$/.test(id)) u.searchParams.set('list', id);
                         history.pushState(Object.assign({}, history.state || {}, { dgPl: id }), '', u.pathname + u.search + u.hash);
                         this._plHist = true;
                     } catch (e) { this._plHist = false; }
@@ -26629,6 +26852,242 @@
                     }
                     this._plSet(lists);
                     this.showMiniToast('📚 已存到我的片单「' + l.name + '」' + (skipped ? '（' + skipped + ' 部超出上限）' : ''));
+                },
+
+                // ========== 🔥 热门片单(/api/hot-playlists:站长整理 + 网友投稿审核过的;片单 id = hp + 8 位)==========
+                //   首页一排 + 片单广场共用 hotPl.lists;点开 = 片单页(plPage.hot,只读,能存到我的片单 / 复制链接,?list=hp… 能分享)。
+                //   列表先用本机缓存(donggua_hotpl_cache)秒出,10 分钟内不重拉;force = 登录确认后 / 撤下投稿后重拉
+                async loadHotPlaylists(force) {
+                    if (this._hotPlBusy) return;
+                    this._hotPlBusy = true;
+                    const CK = 'donggua_hotpl_cache', TTL = 10 * 60 * 1000;
+                    let had = null;   // 🧱 这次出没出(拉失败 = null,不记;见 _homeDone)
+                    try {
+                        let c = null;
+                        try { c = JSON.parse(localStorage.getItem(CK) || 'null'); } catch (e) { }
+                        if (c && c.d && !this.hotPl.lists.length) this._hotPlApply(c.d);
+                        if (!force && c && c.d && Date.now() - (c.ts || 0) < TTL) { had = this.hotPl.lists.length > 0; return; }
+                        let tok = this.syncToken || '';
+                        try { tok = tok || localStorage.getItem('emax_auth_hash') || ''; } catch (e) { }
+                        const r = await fetchT('/api/hot-playlists' + (tok ? '?token=' + encodeURIComponent(tok) : ''), null, 10000);
+                        this._hotPlAuthFailed = r.status === 401;   // 登录墙开着、登录确认前发出去的:initHistorySync 确认后重拉
+                        let d = null;
+                        try { d = await r.json(); } catch (e) { }
+                        if (!r.ok || !d || !Array.isArray(d.lists)) return;
+                        this._hotPlApply(d);
+                        had = this.hotPl.lists.length > 0;
+                        try { localStorage.setItem(CK, JSON.stringify({ ts: Date.now(), d: { tags: this.hotPl.tags, lists: this.hotPl.lists } })); } catch (e) { }
+                    } catch (e) { console.warn('[热门片单] 获取失败:', e); }
+                    finally {
+                        this._hotPlBusy = false;
+                        this._homeDone('hotlists', had);
+                        this._rowArrowsSoon('hotPlRow', 'hotPl');
+                    }
+                },
+                // 服务器回包 / 缓存 → hotPl(只留认得的字段;封面只收 TMDB 海报路径,走本站图片代理)
+                _hotPlApply(d) {
+                    const tags = (Array.isArray(d.tags) ? d.tags : []).filter(t => t && typeof t.k === 'string' && /^[a-z]{1,12}$/.test(t.k) && t.l)
+                        .map(t => ({ k: t.k, l: String(t.l).slice(0, 8) }));
+                    const known = new Set(tags.map(t => t.k));
+                    const lists = (Array.isArray(d.lists) ? d.lists : []).filter(l => l && typeof l.id === 'string' && /^hp[a-z0-9]{8}$/.test(l.id) && l.name).slice(0, 500).map(l => ({
+                        id: l.id, name: String(l.name).slice(0, 60), desc: String(l.desc || '').slice(0, 300),
+                        tags: (Array.isArray(l.tags) ? l.tags : []).filter(k => known.has(k)).slice(0, 3),
+                        n: Math.max(0, Math.floor(Number(l.n) || 0)),
+                        covers: (Array.isArray(l.covers) ? l.covers : []).filter(p => typeof p === 'string' && /^[/][A-Za-z0-9._-]{4,80}$/.test(p)).slice(0, 4),
+                        by: l.by === 'user' ? 'user' : 'pick', opens: Math.max(0, Number(l.opens) || 0), at: Number(l.at) || 0,
+                    }));
+                    const tag = this.hotPl.tag && lists.some(l => l.tags.includes(this.hotPl.tag)) ? this.hotPl.tag : '';
+                    this.hotPl = Object.assign({}, this.hotPl, { tags, lists, tag }, typeof d.submit === 'boolean' ? { submit: d.submit } : {}, d.enabled === false ? { on: false } : {});
+                },
+                hotPlPick(k) {
+                    if (this.hotPl.tag === k) return;
+                    this.hotPl.tag = k;
+                    this._rowArrowsSoon('hotPlRow', 'hotPl', true);
+                },
+                hotTagText(keys) {
+                    const m = new Map(this.hotPl.tags.map(t => [t.k, t.l]));
+                    return (keys || []).map(k => m.get(k)).filter(Boolean).join(' · ');
+                },
+                // 卡片下面一行:网友投稿的标出来 + 主题(最多两个);都没有就用简介开头
+                hotPlSub(l) {
+                    const s = (l.by === 'user' ? '网友片单' + (l.tags.length ? ' · ' : '') : '') + this.hotTagText(l.tags.slice(0, 2));
+                    return s || (l.desc ? l.desc.slice(0, 24) : '');
+                },
+                async _hotPlFetch(pg, id) {
+                    pg.loading = true;
+                    let token = this.syncToken || '';
+                    if (!token) { try { token = localStorage.getItem('emax_auth_hash') || ''; } catch (e) { } }
+                    try {
+                        const r = await fetchT('/api/hot-playlists/' + encodeURIComponent(id) + (token ? '?token=' + encodeURIComponent(token) : ''), null, 10000);
+                        let d = {};
+                        try { d = (await r.json()) || {}; } catch (e) { }
+                        if (this.plPage !== pg) return;   // 等的时候关了 / 换了别的片单
+                        const x = r.ok && d.ok && d.list;
+                        const items = x && Array.isArray(x.items) ? x.items : [];
+                        const l = x && DgPl.list({
+                            id, name: x.name, desc: x.desc,
+                            items: items.map(it => it && ({ t: it.t, y: it.y, ty: it.ty, ot: it.ot, tm: it.tm, p: typeof it.pp === 'string' && /^[/][A-Za-z0-9._-]{4,80}$/.test(it.pp) ? this.getPosterUrl(it.pp) : '' })),
+                        });
+                        if (l) {
+                            // 豆瓣分(种子片单带的)挂回去:片单页每张卡下面显示
+                            const sc = new Map();
+                            for (const it of items) { const s = Number(it && it.s); if (s > 0 && s <= 10) sc.set(DgPl.keyOf(it.t), s); }
+                            for (const it of l.items) { const s = sc.get(it.k); if (s) it.s = s; }
+                            pg.shared = l;
+                            pg.hot = { by: x.by === 'user' ? 'user' : 'pick', tags: (Array.isArray(x.tags) ? x.tags : []).filter(k => typeof k === 'string').slice(0, 3) };
+                        } else pg.error = r.status === 401 ? '登录后才能查看这个片单' : (r.status === 404 ? '这个片单不在了（可能被站长撤下了）' : '片单加载失败，请稍后再试');
+                    } catch (e) {
+                        if (this.plPage === pg) pg.error = '网络异常，片单加载失败';
+                    } finally {
+                        if (this.plPage === pg) pg.loading = false;
+                    }
+                },
+                // ---- 片单广场(整屏;开关 / 历史同「短剧」分类页)----
+                openHotSquare(tag) {
+                    if (this.hotSq.open) return;
+                    const t = typeof tag === 'string' && this.hotPl.tags.some(x => x.k === tag) ? tag : '';
+                    this._hsOpener = document.activeElement;
+                    this._hsHomeY = window.scrollY || 0;
+                    this.hotSq = { open: true, tag: t, sort: this.hotSq.sort || 'pick' };
+                    this._hsPushHist();
+                    this.$nextTick(() => {
+                        const el = this.$refs.hotSqEl;
+                        if (el) el.scrollTop = 0;
+                        if (this.isTVMode && this.$refs.hotSqBack) this._browseFocus(this.$refs.hotSqBack);
+                    });
+                    this.loadHotPlaylists();   // 缓存过了 10 分钟才真拉
+                },
+                closeHotSquare(fromPop) {
+                    if (!this.hotSq.open) return;
+                    this.hotSq = Object.assign({}, this.hotSq, { open: false });
+                    if (this._hsHist && !fromPop) { this._hsBackAt = Date.now(); try { history.back(); } catch (e) { } }
+                    this._hsHist = false;
+                    const y = this._hsHomeY || 0, op = this._hsOpener;
+                    this._hsOpener = null;
+                    this.$nextTick(() => {
+                        this._jumpTo(y);
+                        this.onFavPopRowScroll('hotPlRow', 'hotPl');
+                        if (this.isTVMode && op && op.isConnected) this._browseFocus(op);
+                    });
+                },
+                _hsPushHist() {
+                    try { history.pushState(Object.assign({}, history.state || {}, { dgHotSq: 1 }), ''); this._hsHist = true; } catch (e) { this._hsHist = false; }
+                },
+                // popstate(_onHistPop 在片单页、短剧分类页之后问这里):返回 true = 这一下是广场的。同 _slOnPop;
+                //   片单页叠在广场上时,退回那一下先被 _plOnPop 认领(关片单页),再退一下才到这里
+                _hsOnPop() {
+                    if (this._hsBackAt) {
+                        const mine = Date.now() - this._hsBackAt < 1500;
+                        this._hsBackAt = 0;
+                        if (mine) return true;
+                    }
+                    if (!this.hotSq.open || !this._hsHist) return false;
+                    const st = history.state;
+                    if (st && st.dgHotSq) return false;
+                    this._hsHist = false;
+                    if (this.showDetail) { this.closeDetail(); this._hsPushHist(); return true; }
+                    this.closeHotSquare(true);
+                    return true;
+                },
+                // ---- 投稿到热门片单(自己的片单页;同步账号才行,站长开了投稿才出)----
+                async loadHotSubs(force) {
+                    if (!this.hotPl.submit || !this.plCanShare) return;
+                    if (!force && this.hotSub.loaded && Date.now() - (this._hotSubAt || 0) < 30000) return;
+                    this._hotSubAt = Date.now();
+                    try {
+                        const r = await fetchT('/api/hot-playlists/mine?token=' + encodeURIComponent(this.syncToken), null, 10000);
+                        const d = await r.json();
+                        if (!r.ok || !d || !d.ok || !Array.isArray(d.subs)) return;
+                        this.hotSub.subs = d.subs.filter(s => s && typeof s.src === 'string' && typeof s.id === 'string');
+                        this.hotSub.loaded = true;
+                        if (d.submit === false) this.hotPl.submit = false;
+                    } catch (e) { }
+                },
+                hotSubStart() {
+                    const cur = this.hotSubCur;
+                    Object.assign(this.hotSub, { open: true, confirm: false, confirmW: false, err: '', tags: cur ? cur.tags.slice(0, 3) : [] });
+                    if (!this.hotPl.tags.length) this.loadHotPlaylists(true);   // 主题表跟着列表一起来(站长关了首页板块也给)
+                },
+                hotSubCancel() { Object.assign(this.hotSub, { open: false, confirm: false, err: '' }); },
+                hotSubTag(k) {
+                    const a = this.hotSub.tags, i = a.indexOf(k);
+                    if (i >= 0) a.splice(i, 1);
+                    else if (a.length < 3) a.push(k);
+                    else this.showMiniToast('最多选 3 个主题');
+                    this.hotSub.confirm = false;
+                },
+                hotSubIcon(st) { return st === 'pending' ? 'fa-hourglass-half' : st === 'approved' ? 'fa-check-circle' : 'fa-circle-xmark'; },
+                hotSubLabel(st) { return { pending: '审核中', approved: '已上热门片单', rejected: '没通过审核', removed: '已被站长撤下' }[st] || '已投稿'; },
+                hotSubNote(s) {
+                    if (s.status === 'pending') return '投的是 ' + s.n + ' 部的那一版。站长审核通过后就会出现在首页「热门片单」';
+                    if (s.status === 'approved') return '首页「热门片单」里大家都能看到了（显示的是投稿时的 ' + s.n + ' 部）';
+                    const why = s.reason ? '：' + s.reason : '';
+                    return s.status === 'rejected' ? '站长没通过' + why + '。改好了可以重新投稿' : '站长把它从热门片单撤下了' + why;
+                },
+                hotSubWithdrawText(st) { return st === 'approved' ? '从热门片单撤下' : st === 'pending' ? '撤回投稿' : '删掉这条记录'; },
+                _hotSubErr(d, st) {
+                    const e = d && d.error;
+                    if (e === 'min') return '至少要有 ' + (d.min || 5) + ' 部片子才能投稿';
+                    if (e === 'pending_limit') return '同时在审核的最多 ' + (d.max || 3) + ' 个，等审核完再投';
+                    if (e === 'daily') return '今天投稿次数用完了，明天再来';
+                    if (e === 'rate' || st === 429) return '操作太频繁，过一会儿再试';
+                    if (e === 'banned') return '账号被限制了，不能投稿';
+                    if (e === 'off') { this.hotPl.submit = false; return '站长暂时关了投稿'; }
+                    if (e === 'not_found') return '这个片单还没同步到服务器，过一会儿再试';
+                    if (st === 401) return '登录状态失效了，重新登录后再试';
+                    return '没提交上，请稍后再试';
+                },
+                async _hotSubPost(op, body) {
+                    try {
+                        const r = await fetchT('/api/hot-playlists/' + op, {
+                            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: this.syncToken }, body))
+                        }, 15000);
+                        let d = {};
+                        try { d = (await r.json()) || {}; } catch (e) { }
+                        return { d, st: r.status };
+                    } catch (e) { return { d: { ok: false, error: 'network' }, st: 0 }; }
+                },
+                // 提交:点两下才交(App 里的 WebView 不一定弹得出 confirm)
+                async hotSubSend() {
+                    const l = this.plCur, s = this.hotSub;
+                    if (!l || !this.plCurMine || s.busy) return;
+                    if (l.items.length < 5) { s.err = '至少要有 5 部片子才能投稿'; return; }
+                    if (!s.confirm) {
+                        s.confirm = true;
+                        clearTimeout(this._hotSubT);
+                        this._hotSubT = setTimeout(() => { this.hotSub.confirm = false; }, 5000);
+                        return;
+                    }
+                    clearTimeout(this._hotSubT);
+                    Object.assign(s, { busy: true, err: '' });
+                    try {
+                        const { d, st } = await this._hotSubPost('submit', { id: l.id, tags: s.tags.slice(0, 3) });
+                        if (d.ok && d.sub) {
+                            Object.assign(s, { subs: [d.sub].concat(s.subs.filter(x => x.src !== l.id)), loaded: true, open: false, confirm: false });
+                            this.showMiniToast('📮 已提交，站长审核通过后会出现在首页「热门片单」');
+                            return;
+                        }
+                        Object.assign(s, { confirm: false, err: d.error === 'network' ? '网络异常，没提交上' : this._hotSubErr(d, st) });
+                    } finally { s.busy = false; }
+                },
+                async hotSubWithdraw() {
+                    const l = this.plCur, s = this.hotSub, cur = this.hotSubCur;
+                    if (!l || !cur || s.busy) return;
+                    if (!s.confirmW) {
+                        s.confirmW = true;
+                        clearTimeout(this._hotSubWT);
+                        this._hotSubWT = setTimeout(() => { this.hotSub.confirmW = false; }, 4000);
+                        return;
+                    }
+                    clearTimeout(this._hotSubWT);
+                    Object.assign(s, { busy: true, err: '', confirmW: false });
+                    try {
+                        const { d, st } = await this._hotSubPost('withdraw', { id: l.id });
+                        if (!d.ok) { s.err = d.error === 'network' ? '网络异常，请稍后再试' : this._hotSubErr(d, st); return; }
+                        s.subs = s.subs.filter(x => x.src !== l.id);
+                        this.showMiniToast(cur.status === 'approved' ? '已从热门片单撤下' : cur.status === 'pending' ? '已撤回投稿' : '已删掉投稿记录');
+                        if (cur.status === 'approved') this.loadHotPlaylists(true);
+                    } finally { s.busy = false; }
                 },
 
                 // ========== 📅 追更日历(TMDB 下一集播出日) ==========
