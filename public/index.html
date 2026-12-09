@@ -14089,6 +14089,269 @@
                     v.style.filter = [base, mine].filter(Boolean).join(' ');
                     v._dgFx = { base, out: v.style.filter };
                 } catch (e) { }
+                videoHdr.sync(v);   // 🌅 HDR 效果跟着同一批时机(建播放器 / 换集 / 元数据 / 亮度手势)检查一遍
+            }
+        };
+        // 🌅 HDR 效果(齿轮菜单开关,和画质增强二选一)。片源都是普通 SDR,这不是真 HDR,是手机相机「HDR 照片」那种处理:
+        //    用显卡逐帧局部提亮暗部、压回高光、加强局部对比,再轻微锐化 + 自然饱和度。
+        //    做法:<video> 后面插一块同大小的 WebGL 画布盖在画面上(弹幕层在它上面,不受影响),每出一帧
+        //    (requestVideoFrameCallback,没有就 requestAnimationFrame)把这一帧交给显卡处理后画上去。
+        //    · 画不了就退回原画面(画布藏起来,<video> 一直在下面):没有 WebGL / 跨域画面浏览器不让读(原生 HLS、MP4 直链)/ 显卡上下文丢了。
+        //    · 画中画、iOS 系统全屏、截帧分享用的都是原始 <video>,没有这个效果。
+        //    · 掉帧保护:每 3 秒看一次播放器丢帧,连续两次丢帧超过 15% → 这次打开页面期间先关掉并提示(本机开关不动,再点一次开关重试)。
+        //    · 全屏亮度手势写的是 <video> 的 CSS 亮度,被画布盖住了 → 亮度当参数传进着色器。
+        const videoHdr = {
+            KEY: 'donggua_video_hdr',
+            // 调色参数:锐化 / 局部对比 / 暗部提亮 / 高光压回 / 自然饱和度
+            P: { sharp: 0.35, clarity: 0.45, shadow: 0.55, highlight: 0.3, vib: 0.22 },
+            _s: null, _off: '', _badSrc: '', _said: Object.create(null),
+            on() { try { return localStorage.getItem(this.KEY) === '1'; } catch (e) { return false; } },
+            set(on) {
+                try { if (on) localStorage.setItem(this.KEY, '1'); else localStorage.removeItem(this.KEY); } catch (e) { }
+                this._off = ''; this._badSrc = ''; this._said = Object.create(null);   // 手动开关 = 重新给一次机会
+                this.sync();
+            },
+            active() { return !!(this._s && this._s.shown); },
+            effOn() { return this.on() && !this._off; },   // 菜单开关显示的状态:本机开着、这次也没被自动关掉
+            EV: ['seeked', 'loadeddata', 'resize', 'play', 'enterpictureinpicture', 'leavepictureinpicture'],
+            _src(v) { return (v && (v.currentSrc || v.src)) || ''; },
+            sync(v) {
+                try {
+                    v = v || (typeof dp !== 'undefined' && dp && dp.video);
+                    const want = !!(v && v.isConnected && this.on() && !this._off && !(this._badSrc && this._badSrc === this._src(v)));
+                    if (!want) { this._stop(); return; }
+                    if (this._s && this._s.v !== v) this._stop();   // 播放器重建过,<video> 换了
+                    if (!this._s) this._start(v);
+                    else this._kick();
+                } catch (e) { this._stop(); }
+            },
+            _say(why) {
+                if (this._said[why]) return;
+                this._said[why] = 1;
+                const msg = { nogl: '这个浏览器不支持 HDR 效果', taint: '这条线路的画面不让网页处理，HDR 效果在这条线路上用不了',
+                    slow: '播放有点卡，已先关掉 HDR 效果', lost: '显卡出错，已先关掉 HDR 效果' }[why];
+                try { if (msg && typeof dp !== 'undefined' && dp && dp.notice) dp.notice(msg, 3500); } catch (e) { }
+            },
+            _fail(why) {
+                const s = this._s;
+                if (why === 'taint') this._badSrc = s ? this._src(s.v) : '';   // 只记这一个地址:换线路 / 换集自动再试
+                else {
+                    this._off = why;
+                    // 自动关掉了 → 齿轮菜单里的开关也跟着显示关(本机记的开关不动,下次打开页面再试)
+                    try { document.querySelectorAll('#dplayer [data-dg="hdr"] .dg-mob-toggle').forEach(k => k.classList.remove('on')); } catch (e) { }
+                }
+                this._stop();
+                this._say(why);
+            },
+            _VS: 'attribute vec2 p;varying vec2 uv;void main(){uv=p*0.5+0.5;gl_Position=vec4(p,0.0,1.0);}',
+            _HEAD: '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nvarying vec2 uv;const vec3 W=vec3(0.2126,0.7152,0.0722);',
+            // ① 缩小成 1/12 左右的亮度图(每个格子 4×4 采样平均)
+            _FS_DOWN: 'uniform sampler2D V;uniform vec2 cell;void main(){float s=0.0;for(int i=0;i<4;i++){for(int j=0;j<4;j++){vec2 o=(vec2(float(i),float(j))+0.5)/4.0-0.5;s+=dot(texture2D(V,vec2(uv.x,1.0-uv.y)+o*cell).rgb,W);}}gl_FragColor=vec4(vec3(s/16.0),1.0);}',
+            // ②③ 亮度图横竖两遍高斯模糊 → 每处的"周围平均亮度"
+            _FS_BLUR: 'uniform sampler2D S;uniform vec2 d;void main(){float w0=0.2270270,w1=0.1945946,w2=0.1216216,w3=0.0540541,w4=0.0162162;float s=texture2D(S,uv).r*w0;s+=(texture2D(S,uv+d).r+texture2D(S,uv-d).r)*w1;s+=(texture2D(S,uv+2.0*d).r+texture2D(S,uv-2.0*d).r)*w2;s+=(texture2D(S,uv+3.0*d).r+texture2D(S,uv-3.0*d).r)*w3;s+=(texture2D(S,uv+4.0*d).r+texture2D(S,uv-4.0*d).r)*w4;gl_FragColor=vec4(vec3(s),1.0);}',
+            // ④ 合成:锐化 → 按周围亮度做局部色调(暗处提、亮处压)+ 局部对比 → 保色相缩放 → 防溢出 → 自然饱和度 → 亮度手势
+            _FS_FINAL: 'uniform sampler2D V;uniform sampler2D S;uniform vec2 tx;uniform float sharp,clarity,shadow,hl,vib,bright;' +
+                'vec3 at(vec2 o){return texture2D(V,vec2(uv.x,1.0-uv.y)+o).rgb;}' +
+                'void main(){vec3 c=at(vec2(0.0));vec3 n=(at(vec2(tx.x,0.0))+at(vec2(-tx.x,0.0))+at(vec2(0.0,tx.y))+at(vec2(0.0,-tx.y)))*0.25;' +
+                'c=clamp(c+sharp*(c-n),0.0,1.0);float L=dot(c,W);float b=texture2D(S,uv).r;' +
+                // 防光晕:自己和周围平均差得多 = 在明暗交界上 → 周围亮度往自己靠(不然暗衣服旁边的亮背景会多出一圈亮边)
+                'b=mix(b,L,0.75*smoothstep(0.06,0.3,abs(L-b)));' +
+                // 暗部提亮避开接近纯黑的地方(不然黑底发灰)
+                'float b2=b+shadow*2.0*b*(1.0-b)*(1.0-b)*smoothstep(0.02,0.15,b)-hl*2.0*b*b*(1.0-b);' +
+                'float L2=clamp(b2+clamp(L-b,-0.25,0.25)*(1.0+clarity),0.0,1.0);' +
+                'vec3 o=c*clamp(L2/max(L,0.02),0.6,2.2);float mx=max(o.r,max(o.g,o.b));' +
+                'if(mx>1.0){o=mix(vec3(L2),o,clamp((1.0-L2)/max(mx-L2,0.001),0.0,1.0));}' +
+                'float Lo=dot(o,W);float sat=max(o.r,max(o.g,o.b))-min(o.r,min(o.g,o.b));o=mix(vec3(Lo),o,1.0+vib*(1.0-sat));' +
+                'gl_FragColor=vec4(clamp(o*bright,0.0,1.0),1.0);}',
+            _prog(gl, fs) {
+                const sh = (t, src) => { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x) || 'shader'); return x; };
+                const p = gl.createProgram();
+                gl.attachShader(p, sh(gl.VERTEX_SHADER, this._VS));
+                gl.attachShader(p, sh(gl.FRAGMENT_SHADER, this._HEAD + fs));
+                gl.bindAttribLocation(p, 0, 'p');
+                gl.linkProgram(p);
+                if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'link');
+                const u = {}; ['V', 'S', 'cell', 'd', 'tx', 'sharp', 'clarity', 'shadow', 'hl', 'vib', 'bright'].forEach(k => { u[k] = gl.getUniformLocation(p, k); });
+                return { p, u };
+            },
+            _tex(gl) {
+                const t = gl.createTexture();
+                gl.bindTexture(gl.TEXTURE_2D, t);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+                return t;
+            },
+            _start(v) {
+                const wrap = v.parentNode;
+                if (!wrap) return;
+                const cv = document.createElement('canvas');
+                cv.className = 'dg-hdr-canvas';
+                cv.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;display:none';
+                const opt = { alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false };
+                let gl = null;
+                try { gl = cv.getContext('webgl', opt) || cv.getContext('experimental-webgl', opt); } catch (e) { }
+                if (!gl) { this._say('nogl'); this._off = 'nogl'; return; }
+                const s = { v, cv, gl, shown: false, pending: 0, pType: '', slow: 0, q: null, sw: 0, sh: 0, vw: 0, vh: 0 };
+                try {
+                    s.pDown = this._prog(gl, this._FS_DOWN); s.pBlur = this._prog(gl, this._FS_BLUR); s.pFin = this._prog(gl, this._FS_FINAL);
+                    s.buf = gl.createBuffer();
+                    gl.bindBuffer(gl.ARRAY_BUFFER, s.buf);
+                    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+                    gl.enableVertexAttribArray(0);
+                    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+                    s.tV = this._tex(gl); s.tA = this._tex(gl); s.tB = this._tex(gl);
+                    s.fA = gl.createFramebuffer(); s.fB = gl.createFramebuffer();
+                } catch (e) {
+                    console.warn('[HDR 效果] 着色器初始化失败', e && e.message);
+                    this._say('nogl'); this._off = 'nogl'; return;
+                }
+                v.insertAdjacentElement('afterend', cv);
+                this._s = s;
+                s.onLost = (e) => { try { e.preventDefault(); } catch (er) { } if (this._s === s) this._fail('lost'); };
+                cv.addEventListener('webglcontextlost', s.onLost);
+                s.onKick = () => this._kick();
+                this.EV.forEach(ev => v.addEventListener(ev, s.onKick));
+                // 换线路 / 换集:MSE 的 blob 地址每次都变,原生 / MP4 是新地址 → 跨域被拒的标记按地址判断,这里重新检查一遍
+                s.onSrc = () => { setTimeout(() => this.sync(), 0); };
+                v.addEventListener('loadstart', s.onSrc);
+                try { s.ro = new ResizeObserver(s.onKick); s.ro.observe(wrap); } catch (e) { window.addEventListener('resize', s.onKick); s.winResize = true; }
+                s.onVis = () => { if (!document.hidden) this._kick(); };
+                document.addEventListener('visibilitychange', s.onVis);
+                s.qTimer = setInterval(() => this._perf(), 3000);
+                this._kick();
+                this._loop();
+            },
+            _stop() {
+                const s = this._s;
+                this._s = null;
+                if (!s) return;
+                const v = s.v;
+                try {
+                    if (s.pending) {
+                        if (s.pType === 'v' && v.cancelVideoFrameCallback) v.cancelVideoFrameCallback(s.pending);
+                        else cancelAnimationFrame(s.pending);
+                    }
+                    if (s.kickRaf) cancelAnimationFrame(s.kickRaf);
+                } catch (e) { }
+                clearInterval(s.qTimer);
+                try { this.EV.forEach(ev => v.removeEventListener(ev, s.onKick)); v.removeEventListener('loadstart', s.onSrc); } catch (e) { }
+                try { if (s.ro) s.ro.disconnect(); if (s.winResize) window.removeEventListener('resize', s.onKick); } catch (e) { }
+                try { document.removeEventListener('visibilitychange', s.onVis); } catch (e) { }
+                try { s.cv.removeEventListener('webglcontextlost', s.onLost); } catch (e) { }
+                try { const ext = s.gl.getExtension('WEBGL_lose_context'); if (ext) ext.loseContext(); } catch (e) { }
+                try { s.cv.remove(); } catch (e) { }
+            },
+            // 每出一帧画一次(暂停时不跑);没有 requestVideoFrameCallback 的浏览器用 rAF,画面时间没变就跳过
+            _loop() {
+                const s = this._s;
+                if (!s || s.pending) return;
+                const step = () => {
+                    s.pending = 0;
+                    if (this._s !== s) return;
+                    this._draw(s);
+                    this._loop();
+                };
+                if (s.v.requestVideoFrameCallback) { s.pType = 'v'; s.pending = s.v.requestVideoFrameCallback(step); }
+                else { s.pType = 'r'; s.pending = requestAnimationFrame(step); }
+            },
+            // 暂停时也要重画的时机(拖动 / 改窗口大小 / 亮度手势 / 切回标签页):下一帧画一次
+            _kick() {
+                const s = this._s;
+                if (!s || s.kickRaf) return;
+                s.force = true;
+                s.kickRaf = requestAnimationFrame(() => { s.kickRaf = 0; if (this._s === s) this._draw(s); });
+            },
+            _perf() {
+                const s = this._s;
+                if (!s) return;
+                const v = s.v;
+                if (!v.isConnected) { this._stop(); return; }
+                if (v.paused || document.hidden || v.playbackRate > 1.25 || !v.getVideoPlaybackQuality) { s.q = null; s.slow = 0; return; }
+                const q = v.getVideoPlaybackQuality();
+                if (s.q) {
+                    const tot = q.totalVideoFrames - s.q.t, drop = q.droppedVideoFrames - s.q.d;
+                    if (tot > 30 && drop / tot > 0.15) { if (++s.slow >= 2) { console.warn('[HDR 效果] 丢帧 ' + drop + '/' + tot + ',先关掉'); this._fail('slow'); return; } }
+                    else s.slow = 0;
+                }
+                s.q = { t: q.totalVideoFrames, d: q.droppedVideoFrames };
+            },
+            _draw(s) {
+                const v = s.v, gl = s.gl, cv = s.cv;
+                if (document.hidden || gl.isContextLost()) return;
+                if (document.pictureInPictureElement === v) { if (s.shown) { cv.style.display = 'none'; s.shown = false; } return; }
+                const vw = v.videoWidth, vh = v.videoHeight;
+                if (!vw || !vh || v.readyState < 2) return;
+                if (!s.force && s.pType === 'r' && v.currentTime === s.lastT) return;
+                s.force = false; s.lastT = v.currentTime;
+                const wrap = v.parentNode;
+                const cw = wrap ? wrap.clientWidth : 0, ch = wrap ? wrap.clientHeight : 0;
+                if (!cw || !ch) return;
+                // 画布像素:跟屏幕走,但不超过视频本身像素的 1.5 倍、也不超过 4K(多了看不出,只费电)
+                let dpr = Math.min(window.devicePixelRatio || 1, 2);
+                const maxPx = Math.min(3840 * 2160, Math.max(vw * vh * 1.5, 1280 * 720));
+                if (cw * ch * dpr * dpr > maxPx) dpr = Math.sqrt(maxPx / (cw * ch));
+                const W = Math.max(1, Math.round(cw * dpr)), H = Math.max(1, Math.round(ch * dpr));
+                if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+                // 小亮度图:宽 128(竖屏视频按高 128),跟着视频比例
+                if (s.vw !== vw || s.vh !== vh) {
+                    s.vw = vw; s.vh = vh;
+                    const k = 128 / Math.max(vw, vh);
+                    s.sw = Math.max(8, Math.round(vw * k)); s.sh = Math.max(8, Math.round(vh * k));
+                    [[s.tA, s.fA], [s.tB, s.fB]].forEach(([t, f]) => {
+                        gl.bindTexture(gl.TEXTURE_2D, t);
+                        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, s.sw, s.sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+                        gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+                        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+                    });
+                }
+                gl.activeTexture(gl.TEXTURE0);
+                gl.bindTexture(gl.TEXTURE_2D, s.tV);
+                try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, v); }
+                catch (e) { this._fail(e && e.name === 'SecurityError' ? 'taint' : 'lost'); return; }
+                const P = this.P;
+                // ① 亮度图
+                gl.bindFramebuffer(gl.FRAMEBUFFER, s.fA);
+                gl.viewport(0, 0, s.sw, s.sh);
+                gl.useProgram(s.pDown.p);
+                gl.uniform1i(s.pDown.u.V, 0);
+                gl.uniform2f(s.pDown.u.cell, 1 / s.sw, 1 / s.sh);
+                gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+                // ②③ 横、竖模糊(A → B → A)
+                gl.useProgram(s.pBlur.p);
+                gl.uniform1i(s.pBlur.u.S, 1);
+                gl.activeTexture(gl.TEXTURE1);
+                gl.bindFramebuffer(gl.FRAMEBUFFER, s.fB);
+                gl.bindTexture(gl.TEXTURE_2D, s.tA);
+                gl.uniform2f(s.pBlur.u.d, 1 / s.sw, 0);
+                gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+                gl.bindFramebuffer(gl.FRAMEBUFFER, s.fA);
+                gl.bindTexture(gl.TEXTURE_2D, s.tB);
+                gl.uniform2f(s.pBlur.u.d, 0, 1 / s.sh);
+                gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+                // ④ 合成到画布:视频按 contain 摆在中间,其余黑边
+                gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+                gl.viewport(0, 0, W, H);
+                gl.clearColor(0, 0, 0, 1);
+                gl.clear(gl.COLOR_BUFFER_BIT);
+                const sc = Math.min(W / vw, H / vh), dw = Math.round(vw * sc), dh = Math.round(vh * sc);
+                const dx = Math.floor((W - dw) / 2), dy = Math.floor((H - dh) / 2);
+                gl.viewport(dx, H - dy - dh, dw, dh);
+                gl.useProgram(s.pFin.p);
+                gl.bindTexture(gl.TEXTURE_2D, s.tA);   // TEXTURE1 = 模糊后的亮度图
+                gl.uniform1i(s.pFin.u.S, 1);
+                gl.uniform1i(s.pFin.u.V, 0);
+                gl.uniform2f(s.pFin.u.tx, 1 / vw, 1 / vh);
+                gl.uniform1f(s.pFin.u.sharp, dw >= vw * 0.75 ? P.sharp : P.sharp * 0.4);   // 缩得很小时锐化会闪,减弱
+                gl.uniform1f(s.pFin.u.clarity, P.clarity);
+                gl.uniform1f(s.pFin.u.shadow, P.shadow);
+                gl.uniform1f(s.pFin.u.hl, P.highlight);
+                gl.uniform1f(s.pFin.u.vib, P.vib);
+                gl.uniform1f(s.pFin.u.bright, Math.min(2, Math.max(0.2, +window._videoBrightness || 1)));
+                gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+                gl.activeTexture(gl.TEXTURE0);
+                if (!s.shown) { cv.style.display = 'block'; s.shown = true; }
             }
         };
         // 🗨️ 弹幕读写后端(替换 DPlayer 自带的 axios 版,请求/响应格式完全一致),多一道"这份弹幕还要不要"的闸:
@@ -15871,6 +16134,7 @@
                 loop: '<path d="M17 3.5l3 3-3 3"/><path d="M4 11.5v-1a4 4 0 0 1 4-4h12"/><path d="M7 20.5l-3-3 3-3"/><path d="M20 12.5v1a4 4 0 0 1-4 4H4"/>',
                 sparkle: '<path d="M11 3.5l1.8 4.9 4.9 1.8-4.9 1.8L11 16.9l-1.8-4.9-4.9-1.8 4.9-1.8z"/><path d="M18.5 15v5M16 17.5h5"/>',
                 shield: '<path d="M12 21s7.5-3.4 7.5-9.2V5.6L12 3 4.5 5.6v6.2C4.5 17.6 12 21 12 21z"/><path d="M9 12l2.2 2.2L15.2 10"/>',
+                hdr: '<circle cx="12" cy="12" r="8.5"/><path class="f" d="M12 3.5a8.5 8.5 0 0 1 0 17z"/>',
                 clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
                 info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle class="f" cx="12" cy="7.9" r="1.1"/>',
             };
@@ -15900,7 +16164,7 @@
             ];
             // 齿轮菜单每行前面的小图标
             const ROW = [
-                ['.dplayer-setting-speed', 'speed'], ['.dplayer-setting-loop', 'loop'], ['[data-dg="enhance"]', 'sparkle'], ['#ad-filter-toggle', 'shield'],
+                ['.dplayer-setting-speed', 'speed'], ['.dplayer-setting-loop', 'loop'], ['[data-dg="enhance"]', 'sparkle'], ['[data-dg="hdr"]', 'hdr'], ['#ad-filter-toggle', 'shield'],
                 ['[data-dg="eps"]', 'eps'], ['[data-dg="dmshow"]', 'comment'], ['[data-dg="dmsend"]', 'send'], ['[data-dg="dmstyle"]', 'dmset'],
                 ['[data-dg="dmoffset"]', 'clock'], ['[data-dg="dmlogin"]', 'lock'], ['[data-dg="pip"]', 'pip'], ['[data-dg="webfull"]', 'webfull'],
                 ['[data-dg="frame"]', 'camera'], ['[data-dg="lineinfo"]', 'info'],
@@ -31997,11 +32261,23 @@
                                         if (anchor) anchor.insertAdjacentHTML('afterend', html);
                                         else settingPanel.insertAdjacentHTML('beforeend', html);
                                         const fxRow = settingPanel.querySelector('.dg-fx-row');
+                                        // 🌅 HDR 效果:紧跟画质增强一行;两个二选一(开一个就把另一个关掉)
+                                        if (fxRow) fxRow.insertAdjacentHTML('afterend', `<div class="dplayer-setting-item dg-fx-row dg-hdr-row" data-dg="hdr"><span class="dplayer-label">HDR 效果</span><span class="dg-mob-toggle ${videoHdr.effOn() ? 'on' : ''}"></span></div>`);
+                                        const hdrRow = settingPanel.querySelector('.dg-hdr-row');
+                                        const mark = (row, on) => { const k = row && row.querySelector('.dg-mob-toggle'); if (k) k.classList.toggle('on', on); };
                                         if (fxRow) fxRow.addEventListener('click', (e) => {
                                             e.stopPropagation();   // 开关行不关菜单,也别冒泡到 #dplayer 的点击监听
                                             const on = !videoFx.on();
+                                            if (on && videoHdr.on()) { videoHdr.set(false); mark(hdrRow, false); }
                                             videoFx.set(on);
-                                            const k = fxRow.querySelector('.dg-mob-toggle'); if (k) k.classList.toggle('on', on);
+                                            mark(fxRow, on);
+                                        });
+                                        if (hdrRow) hdrRow.addEventListener('click', (e) => {
+                                            e.stopPropagation();
+                                            const on = !videoHdr.effOn();
+                                            if (on && videoFx.on()) { videoFx.set(false); mark(fxRow, false); }
+                                            videoHdr.set(on);
+                                            mark(hdrRow, on);
                                         });
                                     }
                                     videoFx.apply();
