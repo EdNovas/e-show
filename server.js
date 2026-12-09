@@ -1441,6 +1441,39 @@ try {
     });
     playlists.registerRoutes(app);
 } catch (e) { console.warn('[Playlists] 模块加载失败,片单只存本机:', e.message); playlists = null; }
+// 🔥 热门片单(见 lib/hot-playlists):首页「热门片单」一排 + 片单广场。内置种子(从豆瓣榜单 / 豆列整理好存在 seeds.json,线上不抓豆瓣)
+//    + 站长后台「片单」页从豆瓣链接 / 粘贴片名导入 + 用户把自己的片单投稿上来(同步账号,站长审核通过才上首页)。
+//    每部片对一遍站内片库(title-index),对不上的首页不显示;海报只用 TMDB 的。需 sqlite;HOT_PLAYLISTS_DISABLE=1 关。
+//    板块 / 投稿开关在后台改(存 cache.db);没改过 = 下面两个默认值(这个分支都开;main 投稿默认关:自部署一般自用)
+const HOT_PL_BOARD_DEFAULT = true;
+const HOT_PL_SUBMIT_DEFAULT = true;
+let hotPlaylists = null;
+if (!envFlag('HOT_PLAYLISTS_DISABLE')) {
+    try {
+        hotPlaylists = require('./lib/hot-playlists').createHotPlaylists({
+            db: () => REQ_DB_OK() ? cacheManager.db : null,
+            boardDefault: HOT_PL_BOARD_DEFAULT,
+            submitDefault: HOT_PL_SUBMIT_DEFAULT,
+            submitPossible: () => !!(playlists && playlists.enabled()),
+            authRequired: () => wallOn(),
+            tokenOk: ownToken,
+            isBanned: (token) => isBanned(token),
+            adminOk: (req) => adminTokenMatch(req.headers['x-admin-token'] || (req.body && req.body.admin)),
+            identity: (token) => userIdentity(token),
+            // 投稿:只认自己的片单(lib/playlists 按令牌查)
+            userList: (token, id) => { const r = playlists && playlists._ops.publicView(id, token); return r && r.status === 200 && r.body.mine ? r.body.list : null; },
+            titleNames: (b) => (titleIndex ? titleIndex.names(b, 30) : null),
+            tmdbGet: process.env.TMDB_API_KEY ? tmdbGetServer : null,
+            httpGet: (url, o) => axios.get(url, { headers: o.headers, timeout: o.timeout, maxRedirects: 0, maxContentLength: 2 * 1024 * 1024, validateStatus: () => true }),
+            ipHash: (req) => crypto.createHash('sha256').update('hpip|' + (process.env.ADMIN_TOKEN || '') + '|' + (getClientIP(req) || req.ip || '')).digest('hex').slice(0, 16),
+            writeLimiter: rateLimit({ windowMs: 60 * 1000, max: 20, keyGenerator: ipKey, message: { ok: false, error: 'rate' } }),
+            readLimiter: rateLimit({ windowMs: 60 * 1000, max: 120, keyGenerator: ipKey, message: { ok: false, error: 'rate' } }),
+            log: (...a) => console.warn('[HotPl]', ...a)
+        });
+        hotPlaylists.registerRoutes(app);
+        hotPlaylists.start();
+    } catch (e) { console.warn('[HotPl] 模块加载失败,首页没有热门片单:', e.message); hotPlaylists = null; }
+}
 
 // 💬 评论 + 用户弹幕(见 lib/comments):登录的同步账号能发评论 / 回复 / 点赞 / 举报,播放器发的弹幕存下来给同一集的所有人
 //    (播放器经 danmaku.addition 取 /api/udanmaku/v3/,和平台弹幕合进一个列表);站长后台「评论」页隐藏 / 删除 / 封作者 / 改屏蔽词。
@@ -2940,6 +2973,9 @@ app.get('/api/config', (req, res) => {
         ai_find: !!aiFind,
         // 📚 片单存服务器 / 分享可用(需 sqlite;没开就只存本机、不能分享)
         playlists_enabled: !!(playlists && playlists.enabled()),
+        // 🔥 首页热门片单 / 片单广场(站长后台能关)、能不能投稿(要同步账号,站长后台能关)
+        hot_playlists: !!(hotPlaylists && hotPlaylists.boardOn()),
+        hot_pl_submit: !!(hotPlaylists && hotPlaylists.submitOn()),
         // 📱 安卓 App 下载({ page:'/app', version, size, minAndroid } 或 null;前端右下角的 APP 按钮看它)
         app_download: appDownload ? appDownload.configField(req) : null,
         // 💬 评论 + 用户弹幕(需 sqlite;COMMENTS_DISABLE=1 关)

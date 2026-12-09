@@ -231,25 +231,30 @@
         @media (max-width: 820px) {
             .top-in { flex-wrap: wrap; gap: 8px 10px; padding: 8px 12px; }
             .brand { flex: 1; }
-            .tabs { order: 3; flex: 1 1 100%; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }   /* 10 个分区:5 × 2 两行(一行 10 个在 800px 左右会挤出去) */
+            .tabs { order: 3; flex: 1 1 100%; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }   /* 12 个分区:6 × 2 两行(一行 12 个在 800px 左右会挤出去) */
             .tabs button { justify-content: center; padding: 7px 2px; font-size: 13px; gap: 4px; }
             .hide-narrow { display: none; }
         }
-        /* 手机：还是 5 × 2,图标放到字上面、字缩小(「开放 / SEO」最长,320px 宽时折成两行);待处理数改成右上角小角标 */
+        /* 手机：还是 6 × 2,图标放到字上面、字缩小(「开放 / SEO」最长,320px 宽时折成两行);待处理数改成右上角小角标 */
         @media (max-width: 520px) {
             .tabs { gap: 3px; }
             .tabs button { flex-direction: column; gap: 1px; padding: 5px 1px; font-size: 11.5px; line-height: 1.2; white-space: normal; text-align: center; word-break: keep-all; }
             .tabs .t-ic { font-size: 15px; line-height: 1.1; }
             .tabs .tab-count { position: absolute; top: 1px; right: 1px; min-width: 16px; height: 16px; line-height: 16px; font-size: 10px; padding: 0 4px; }
         }
-        /* 821~1320px：10 个分区和品牌、按钮挤一行会溢出 → 分区单独占第二行(还是一行排开) */
-        @media (min-width: 821px) and (max-width: 1320px) {
+        /* ≥821px：12 个分区一行要 ~1090px，和品牌、按钮挤一行放不下(.top-in 最宽 1280) → 分区一律单独占第二行;万一还放不下就折行 */
+        @media (min-width: 821px) {
             .top-in { flex-wrap: wrap; gap: 8px 16px; }
             .brand { flex: 1; }
-            .tabs { order: 3; flex: 1 1 100%; }
+            .tabs { order: 3; flex: 1 1 100%; flex-wrap: wrap; }
+        }
+        /* 821~1180px：一行排不开 12 个 → 和手机一样 6 × 2 整齐两行(图标和字还是左右排) */
+        @media (min-width: 821px) and (max-width: 1180px) {
+            .tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+            .tabs button { justify-content: center; }
         }
         @media (min-width: 961px) and (max-width: 1100px) { .tabs button { padding: 7px 10px; gap: 5px; } }
-        @media (min-width: 1321px) { .tabs button { padding: 7px 11px; gap: 5px; } }   /* 和品牌、按钮同一行时分区只剩 ~935px */
+        @media (min-width: 1101px) { .tabs button { padding: 7px 11px; gap: 5px; } }   /* 1181px 起一行排 12 个要收一点内边距 */
         @media (min-width: 821px) and (max-width: 960px) { .tabs button { padding: 7px 7px; font-size: 13px; gap: 4px; } }
 
         .wrap { max-width: 1280px; margin: 0 auto; padding: 16px 16px 90px; }
@@ -491,6 +496,52 @@
             .bulkbar .bb-acts .btn { padding: 4px 9px; }
         }
 
+        /* 📚 片单(热门片单审核):卡片外壳沿用 .rcard / .rc-title / .rc-meta / .rc-panel,这里只补片单自己的;颜色一律用 :root 变量 */
+        .hp-sws { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 10px; }
+        .hp-sws .fb-sw { margin: 0; }
+        .hp-sws .gr-seg button { padding: 6px 11px; }
+        .hp-ti { display: flex; align-items: baseline; gap: 7px; font-size: 13px; color: var(--text-2); }
+        .hp-ti::before { content: "●"; color: var(--warn); font-size: 10px; }
+        .hp-ti.ok::before { color: var(--good); }
+        .hp-imp-f { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 10px 12px; align-items: end; }
+        .hp-imp-f .hp-full { grid-column: 1 / -1; }
+        @media (max-width: 640px) { .hp-imp-f { grid-template-columns: minmax(0, 1fr); } }
+        .hp-imp-mode { margin-bottom: 12px; }
+        .hp-imp-mode button:disabled { opacity: .45; cursor: not-allowed; }
+        .hp-imp-tip { font-size: 12.5px; color: var(--text-2); background: var(--panel-2); border-radius: 8px; padding: 7px 10px; line-height: 1.55; }
+        .hp-imp-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+        .hp-imp-acts .btn .spin { width: 14px; height: 14px; border-color: var(--line-2); border-top-color: var(--text); }
+        .chip.hp-tag.on { background: var(--accent-soft); border-color: var(--accent); color: var(--text); font-weight: 600; }
+        .chip.hp-tag:disabled { opacity: .4; cursor: not-allowed; }
+        .hp-tagn { color: var(--muted); }
+        .sec > .hp-gh { margin-bottom: 0; }
+        .hp-card .hp-main { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; padding: 12px 12px 8px; align-items: start; }
+        .hp-covers { display: grid; grid-template-columns: repeat(2, 30px); grid-auto-rows: 45px; gap: 2px; border-radius: 8px; overflow: hidden; }
+        .hp-covers img, .hp-it-p img, .hp-ph { width: 100%; height: 100%; object-fit: cover; display: block; background: var(--panel-3); }
+        .hp-rank { font-variant-numeric: tabular-nums; font-weight: 800; color: var(--accent); }
+        .hp-who { font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }
+        .hp-tags { margin-top: 6px; gap: 4px; }
+        .hp-desc { margin-top: 6px; font-size: 13px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+        .hp-bad { color: var(--bad); font-weight: 600; }
+        .badge.hp-st-wait { background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--muted); }
+        .rc-note.hp-reason { border-left: 3px solid var(--line-2); }
+        .hp-acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 0 12px 12px; }
+        .hp-acts .push { margin-left: auto; }
+        .hp-items-wrap { border-top: 1px solid var(--line); max-height: 440px; overflow-y: auto; overscroll-behavior: contain; padding: 2px 12px 6px; }
+        .hp-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0 16px; }
+        .hp-it { display: grid; grid-template-columns: 1.8em 36px minmax(0, 1fr); gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; min-width: 0; }
+        .hp-it-n { color: var(--muted); font-size: 11.5px; text-align: right; font-variant-numeric: tabular-nums; }
+        .hp-it-p { width: 36px; height: 54px; border-radius: 5px; overflow: hidden; }
+        .hp-it-t { font-weight: 600; overflow-wrap: anywhere; }
+        .hp-it.bad .hp-it-t { color: var(--bad); }
+        .hp-it-m { display: flex; flex-wrap: wrap; gap: 3px 8px; align-items: center; font-size: 12px; color: var(--muted); margin-top: 3px; }
+        @media (max-width: 560px) {
+            .hp-card .hp-main { gap: 10px; padding: 10px 10px 8px; }
+            .hp-covers { grid-template-columns: repeat(2, 24px); grid-auto-rows: 36px; }
+            .hp-acts { padding: 0 10px 10px; }
+            .hp-acts .push { margin-left: 0; }
+        }
+
         /* 🗂 用户详情抽屉 */
         .dw-mask { position: fixed; inset: 0; background: rgba(0, 0, 0, .58); z-index: 60; animation: fade .15s; }
         .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(780px, 100%); background: #111115; border-left: 1px solid var(--line-2); z-index: 61; display: flex; flex-direction: column; box-shadow: -20px 0 50px rgba(0, 0, 0, .5); animation: slidein .2s ease-out; }
@@ -692,7 +743,7 @@
                         <div class="brand"><span aria-hidden="true">🛡️</span>站长后台<span v-if="mock" class="badge b-mock">MOCK</span></div>
                         <nav class="tabs" aria-label="后台分区">
                             <button v-for="t in K.TABS" :key="t.id" type="button" :class="{ on: tab === t.id }" :aria-current="tab === t.id ? 'page' : null" @click="setTab(t.id)">
-                                <span class="t-ic" aria-hidden="true">{{ t.icon }}</span>{{ t.label }}<span v-if="t.id === 'requests' && pendingCount" class="tab-count" :aria-label="pendingCount + ' 条新反馈'">{{ pendingCount > 99 ? '99+' : pendingCount }}</span>
+                                <span class="t-ic" aria-hidden="true">{{ t.icon }}</span>{{ t.label }}<span v-if="t.id === 'requests' && pendingCount" class="tab-count" :aria-label="pendingCount + ' 条新反馈'">{{ pendingCount > 99 ? '99+' : pendingCount }}</span><span v-else-if="t.id === 'hotpl' && hpCounts.pending" class="tab-count" :aria-label="hpCounts.pending + ' 个片单待审核'">{{ hpCounts.pending > 99 ? '99+' : hpCounts.pending }}</span>
                             </button>
                         </nav>
                         <div class="top-acts">
@@ -1025,6 +1076,178 @@
                                 <button type="button" class="btn btn-sm btn-danger-ghost" :disabled="rq.bulkBusy" @click="bulk('delete')">删除</button>
                             </div>
                         </div>
+                    </section>
+
+                    <!-- ======================= 📚 片单(热门片单审核) ======================= -->
+                    <!-- 片单里的东西(名字 / 简介 / 片名 / 投稿人)都是用户或豆瓣来的:只做文本插值;海报只认 TMDB 路径 pp,走本站 /api/tmdb-image 代理,别的外链一律不显示 -->
+                    <section v-show="tab === 'hotpl'" class="sec" aria-label="片单">
+                        <load-state :st="hp" :has="!!hp.data" @retry="loadHotpl"></load-state>
+                        <template v-if="hp.data">
+                            <!-- 两个开关:首页「热门片单」板块 / 用户投稿,各自 开 / 关 / 跟默认 -->
+                            <div class="hp-sws">
+                                <div v-for="sw in hpSwitches" :key="sw.key" class="fb-sw" :class="sw.on ? 'on' : 'off'">
+                                    <div class="fb-sw-t">
+                                        <b>{{ sw.title }}：{{ sw.on ? '开' : '关' }}</b><span class="muted">（{{ sw.saved === null ? '跟默认' : '后台设的' }}，默认{{ sw.def ? '开' : '关' }}）</span>
+                                        <div class="muted">{{ sw.on ? sw.onText : sw.offText }}</div>
+                                    </div>
+                                    <div class="seg gr-seg" role="group" :aria-label="sw.title">
+                                        <button v-for="o in sw.opts" :key="o.id" type="button" :class="{ on: o.on }" :aria-pressed="o.on" :disabled="!!hp.swBusy" @click="hpSetSwitch(sw.key, o.v)">{{ o.label }}</button>
+                                    </div>
+                                </div>
+                            </div>
+                            <p class="hp-ti" :class="{ ok: hp.data.titleIndex === true }">{{ hp.data.titleIndex === true ? '片库可用：对不上站内的片子首页不显示' : '片库还没爬完，暂时不检查，片子全显示' }}</p>
+
+                            <!-- 导入片单:① 豆瓣豆列 / 榜单链接 ② 粘贴片名(一行一部);都进「待审核」 -->
+                            <div class="panel">
+                                <div class="panel-h"><h2>导入片单</h2><span class="muted">一次最多 100 部，导入后进「待审核」</span></div>
+                                <div class="seg hp-imp-mode" role="group" aria-label="导入方式">
+                                    <button type="button" :class="{ on: hp.imp.mode === 'douban' }" :aria-pressed="hp.imp.mode === 'douban'" :disabled="hp.imp.busy" @click="hpImpMode('douban')">豆瓣链接</button>
+                                    <button type="button" :class="{ on: hp.imp.mode === 'paste' }" :aria-pressed="hp.imp.mode === 'paste'" :disabled="hp.imp.busy" @click="hpImpMode('paste')">粘贴片名</button>
+                                </div>
+                                <form class="hp-imp-f" @submit.prevent="hpImport">
+                                    <label v-if="hp.imp.mode === 'douban'" class="fld">豆列 / 榜单链接
+                                        <input type="text" v-model="hp.imp.url" :disabled="hp.imp.busy" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://www.douban.com/doulist/123456/ 或 https://m.douban.com/subject_collection/…">
+                                    </label>
+                                    <template v-else>
+                                        <p class="hp-full hp-imp-tip">从小红书 / 抖音看到的片单，复制片名粘进来就行；会先对站内片库，对不上的首页不显示</p>
+                                        <label class="fld hp-full">片名（一行一部）
+                                            <textarea v-model="hp.imp.text" :disabled="hp.imp.busy" rows="7" spellcheck="false" placeholder="一行一部，比如：霸王别姬 1993 / 《无间道》/ 3. 花样年华(2000)"></textarea>
+                                        </label>
+                                    </template>
+                                    <label class="fld">{{ hp.imp.mode === 'paste' ? '片单名（必填）' : '片单名（可留空，用豆瓣上的名字）' }}
+                                        <input type="text" v-model="hp.imp.name" :disabled="hp.imp.busy" maxlength="60" autocomplete="off" :placeholder="hp.imp.mode === 'paste' ? '比如：小红书高赞悬疑片' : '比如：豆瓣高分悬疑'">
+                                    </label>
+                                    <label v-if="hp.imp.mode === 'paste'" class="fld">简介（可留空）
+                                        <input type="text" v-model="hp.imp.desc" :disabled="hp.imp.busy" maxlength="500" autocomplete="off" placeholder="一句话说说这个片单">
+                                    </label>
+                                    <div class="fld hp-full">
+                                        <span>标签（最多 3 个，可以不选）<span v-if="hp.imp.tags.length" class="hp-tagn"> · 已选 {{ hp.imp.tags.length }} / 3</span></span>
+                                        <div class="chips" role="group" aria-label="导入片单的标签">
+                                            <button v-for="t in hpTags" :key="t.k" type="button" class="chip hp-tag" :class="{ on: hp.imp.tags.indexOf(t.k) >= 0 }" :aria-pressed="hp.imp.tags.indexOf(t.k) >= 0" :disabled="hp.imp.busy || (hp.imp.tags.indexOf(t.k) < 0 && hp.imp.tags.length >= 3)" @click="hpToggleTag(hp.imp.tags, t.k)">{{ t.l }}</button>
+                                        </div>
+                                    </div>
+                                    <div class="hp-imp-acts hp-full">
+                                        <button type="submit" class="btn btn-primary" :disabled="hp.imp.busy || (hp.imp.mode === 'paste' ? !hp.imp.text.trim() || !hp.imp.name.trim() : !hp.imp.url.trim())"><span v-if="hp.imp.busy" class="spin" aria-hidden="true"></span>{{ hp.imp.busy ? (hp.imp.mode === 'paste' ? '正在对片库…' : '正在从豆瓣拉…') : '导入' }}</button>
+                                        <span v-if="hp.imp.busy" class="muted" role="status">{{ hp.imp.mode === 'paste' ? '在逐部对片库' : '要翻好几页，大概 10~30 秒' }}，别关页面{{ hp.imp.secs >= 3 ? '（已等 ' + hp.imp.secs + ' 秒）' : '' }}</span>
+                                        <span v-else-if="hp.imp.err" class="ti-err" role="alert">{{ hp.imp.err }}</span>
+                                        <span v-else-if="hp.imp.mode === 'paste' && hpPasteCount" class="muted">{{ hpPasteCount }} 行{{ hpPasteCount > 100 ? '（一次最多 100 部）' : '' }}</span>
+                                    </div>
+                                </form>
+                            </div>
+
+                            <!-- 分组筛选(全在本地分,接口一次给全部) -->
+                            <div class="seg" role="group" aria-label="按状态筛选片单">
+                                <button v-for="g in K.HP_GROUPS" :key="g.id" type="button" :class="{ on: hp.group === g.id }" :aria-pressed="hp.group === g.id" @click="hp.group = g.id">
+                                    {{ g.label }}<span class="seg-n">{{ fmtNum(hpCounts[g.id]) }}</span>
+                                </button>
+                            </div>
+                            <div class="panel-h hp-gh">
+                                <h2>{{ hpGroup.label }}</h2>
+                                <span class="muted">{{ hpGroup.hint }}</span>
+                            </div>
+
+                            <div v-if="!hpShown.length" class="empty">{{ hpGroup.empty }}</div>
+                            <div v-else class="rlist" :class="{ dim: hp.loading }">
+                                <article v-for="l in hpShown" :key="l.id" class="rcard hp-card">
+                                    <div class="hp-main">
+                                        <div class="hp-covers" aria-hidden="true">
+                                            <template v-for="(pp, j) in hpCovers(l)" :key="j"><img v-if="pp" :src="hpImg(pp)" alt="" loading="lazy" referrerpolicy="no-referrer" @error="hpImgErr(pp)"><span v-else class="hp-ph"></span></template>
+                                        </div>
+                                        <div class="hp-body">
+                                            <div class="rc-title">
+                                                <span v-if="l.status === 'approved' && hpRank[l.id]" class="hp-rank" :title="'首页第 ' + hpRank[l.id] + ' 个'">#{{ hpRank[l.id] }}</span>
+                                                <h3>{{ l.name || '（没有名字）' }}</h3>
+                                                <span class="badge" :class="hpStatus(l.status)[1]">{{ hpStatus(l.status)[0] }}</span>
+                                                <span class="badge" :class="hpKind(l)[1]">{{ hpKind(l)[0] }}</span>
+                                                <span v-if="l.kind === 'user' && l.identity" class="hp-who">{{ l.identity }}</span>
+                                                <span v-if="hpWeak(l)" class="badge b-est" title="首页只放能显示 4 部以上的片单(没对上站内的不算)">能显示的不到 4 部，首页不出</span>
+                                            </div>
+                                            <div v-if="l.tags.length" class="chips hp-tags"><span v-for="k in l.tags" :key="k" class="chip-s">{{ hpTagLabel(k) }}</span></div>
+                                            <p v-if="l.desc" class="hp-desc">{{ l.desc }}</p>
+                                            <div class="rc-meta">
+                                                <span>共 {{ fmtNum(l.n) }} 部 · 站内有 {{ fmtNum(l.matched) }}<template v-if="l.unmatched"> · <b class="hp-bad">没对上 {{ fmtNum(l.unmatched) }}</b>（首页不显示）</template><template v-if="l.unchecked"> · 还没查 {{ fmtNum(l.unchecked) }}</template></span>
+                                                <span>打开 {{ fmtNum(l.opens) }} 次</span>
+                                                <span :title="fmtAbs(l.created_at)">{{ hpKind(l)[2] }} {{ fmtRel(l.created_at) }}</span>
+                                                <span v-if="l.reviewed_at" :title="fmtAbs(l.reviewed_at)">审核 {{ fmtRel(l.reviewed_at) }}</span>
+                                            </div>
+                                            <p v-if="l.status === 'rejected'" class="rc-note hp-reason">驳回原因：{{ l.reason || '（没写）' }}</p>
+                                        </div>
+                                    </div>
+
+                                    <div class="hp-acts">
+                                        <template v-if="l.status === 'pending'">
+                                            <button type="button" class="btn btn-sm btn-ok" :disabled="!!hp.busy[l.id]" @click="hpAct(l, 'approve')">✓ 通过</button>
+                                            <button type="button" class="btn btn-sm" :aria-expanded="hp.rej[l.id] ? 'true' : 'false'" :disabled="!!hp.busy[l.id]" @click="hpToggleReject(l)">✕ 驳回</button>
+                                        </template>
+                                        <template v-else-if="l.status === 'approved'">
+                                            <button type="button" class="btn btn-sm" :disabled="!!hp.busy[l.id] || hp.orderBusy || hpRank[l.id] <= 1" :aria-label="'上移：在首页往前挪一位(现在第 ' + hpRank[l.id] + ' 个)'" @click="hpMove(l, -1)">↑ 上移</button>
+                                            <button type="button" class="btn btn-sm" :disabled="!!hp.busy[l.id] || hp.orderBusy || hpRank[l.id] >= hpCounts.approved" :aria-label="'下移：在首页往后挪一位(现在第 ' + hpRank[l.id] + ' 个)'" @click="hpMove(l, 1)">↓ 下移</button>
+                                            <button type="button" class="btn btn-sm" :disabled="!!hp.busy[l.id]" @click="hpAct(l, 'remove')">下架</button>
+                                        </template>
+                                        <button v-else-if="l.status === 'removed'" type="button" class="btn btn-sm btn-ok" :disabled="!!hp.busy[l.id]" @click="hpAct(l, 'approve')">↺ 重新上架</button>
+                                        <button v-else-if="l.status === 'rejected'" type="button" class="btn btn-sm btn-ok" :disabled="!!hp.busy[l.id]" @click="hpAct(l, 'approve')">✓ 改成通过</button>
+                                        <button type="button" class="btn btn-sm btn-ghost" :aria-expanded="hp.edit[l.id] ? 'true' : 'false'" :disabled="!!hp.busy[l.id]" @click="hpToggleEdit(l)">✎ 编辑</button>
+                                        <button type="button" class="btn btn-sm btn-ghost" :disabled="!!hp.busy[l.id]" title="清掉这个片单对片库 / 海报的结果，重新查一遍" @click="hpAct(l, 'rematch')">↻ 重新对片库</button>
+                                        <button type="button" class="btn btn-sm btn-ghost" :aria-expanded="hp.open[l.id] ? 'true' : 'false'" @click="hpToggleOpen(l)">{{ hp.open[l.id] ? '收起片子' : '看全部 ' + l.items.length + ' 部' }}</button>
+                                        <button v-if="l.status !== 'approved'" type="button" class="btn btn-sm push" :class="hp.del[l.id] ? 'btn-danger' : 'btn-danger-ghost'" :disabled="!!hp.busy[l.id]" :title="l.kind === 'seed' ? '种子删了不会再自动加回来' : null" @click="hpDelete(l)">{{ hp.del[l.id] ? '再点一次删除' : '删除' }}</button>
+                                    </div>
+
+                                    <!-- 驳回:写原因(投稿人能看到) -->
+                                    <div v-if="hp.rej[l.id]" class="rc-panel">
+                                        <label class="fld">驳回原因（投稿人能看到，最多 200 字）
+                                            <textarea v-model="hp.rej[l.id].reason" rows="2" maxlength="200" placeholder="点下面的常用原因，或者自己写"></textarea>
+                                        </label>
+                                        <div class="chips" aria-label="常用驳回原因">
+                                            <button v-for="t in K.HP_REJECT" :key="t" type="button" class="chip" @click="hpRejPreset(l, t)">{{ t }}</button>
+                                        </div>
+                                        <div class="rc-acts">
+                                            <button type="button" class="btn btn-sm btn-warn" :disabled="!!hp.busy[l.id] || !hp.rej[l.id].reason.trim()" @click="hpReject(l)">确认驳回</button>
+                                            <button type="button" class="btn btn-sm btn-ghost" @click="hpToggleReject(l)">取消</button>
+                                        </div>
+                                    </div>
+
+                                    <!-- 编辑:名字 / 简介 / 标签 -->
+                                    <div v-if="hp.edit[l.id]" class="rc-panel">
+                                        <label class="fld">片单名
+                                            <input type="text" v-model="hp.edit[l.id].name" maxlength="60" autocomplete="off">
+                                        </label>
+                                        <label class="fld">简介
+                                            <textarea v-model="hp.edit[l.id].desc" rows="3" maxlength="500"></textarea>
+                                        </label>
+                                        <div class="fld">
+                                            <span>标签（最多 3 个）<span class="hp-tagn"> · 已选 {{ hp.edit[l.id].tags.length }} / 3</span></span>
+                                            <div class="chips" role="group" aria-label="片单标签">
+                                                <button v-for="t in hpTags" :key="t.k" type="button" class="chip hp-tag" :class="{ on: hp.edit[l.id].tags.indexOf(t.k) >= 0 }" :aria-pressed="hp.edit[l.id].tags.indexOf(t.k) >= 0" :disabled="hp.edit[l.id].tags.indexOf(t.k) < 0 && hp.edit[l.id].tags.length >= 3" @click="hpToggleTag(hp.edit[l.id].tags, t.k)">{{ t.l }}</button>
+                                            </div>
+                                        </div>
+                                        <div class="rc-acts">
+                                            <button type="button" class="btn btn-sm btn-primary" :disabled="!!hp.busy[l.id] || !hp.edit[l.id].name.trim()" @click="hpSaveEdit(l)">保存</button>
+                                            <button type="button" class="btn btn-sm btn-ghost" @click="hpToggleEdit(l)">取消</button>
+                                        </div>
+                                    </div>
+
+                                    <!-- 全部片子:st 1 站内有 / 2 没对上(首页不显示)/ 0 片库不知道 / -1 还没查 -->
+                                    <div v-if="hp.open[l.id]" class="hp-items-wrap">
+                                        <p v-if="!l.items.length" class="empty-s">服务器没给片子明细</p>
+                                        <ol v-else class="hp-items">
+                                            <li v-for="(it, j) in l.items" :key="j" class="hp-it" :class="{ bad: it.st === 2 }">
+                                                <span class="hp-it-n">{{ j + 1 }}</span>
+                                                <span class="hp-it-p" aria-hidden="true"><img v-if="hpImg(it.pp)" :src="hpImg(it.pp)" alt="" loading="lazy" referrerpolicy="no-referrer" @error="hpImgErr(it.pp)"><span v-else class="hp-ph"></span></span>
+                                                <div class="hp-it-b">
+                                                    <div class="hp-it-t">{{ it.t || '（没片名）' }}<span v-if="it.y" class="muted"> ({{ it.y }})</span></div>
+                                                    <div class="hp-it-m">
+                                                        <span class="badge vb" :class="hpSt(it).cls" :title="hpSt(it).tip">{{ hpSt(it).label }}</span>
+                                                        <span v-if="it.s">豆瓣 {{ it.s }}</span>
+                                                        <span v-if="hpTy(it.ty)">{{ hpTy(it.ty) }}</span>
+                                                        <a v-if="hpDbHref(it.db)" :href="hpDbHref(it.db)" target="_blank" rel="noopener noreferrer">豆瓣页 ↗</a>
+                                                    </div>
+                                                </div>
+                                            </li>
+                                        </ol>
+                                    </div>
+                                </article>
+                            </div>
+                        </template>
                     </section>
 
                     <!-- ======================= 🔗 分享 ======================= -->
@@ -2172,7 +2395,7 @@
             const CH_LABEL = Object.fromEntries(CHANNELS);
             const SOURCE_PRESET = ['微信', '企业微信', 'QQ', 'QQ浏览器', '微博', '钉钉', '飞书', '抖音/TikTok', '小红书', '百度App', 'Telegram', 'Facebook', 'Instagram', 'LINE', 'X', 'Google', '百度', 'Bing', '直接打开'];
             const K = Object.freeze({
-                TABS: [{ id: 'overview', label: '概览', icon: '📊' }, { id: 'users', label: '用户', icon: '👥' }, { id: 'requests', label: '反馈', icon: '📮' }, { id: 'shares', label: '分享', icon: '🔗' }, { id: 'library', label: '片库', icon: '🗂️' }, { id: 'growth', label: '开放 / SEO', icon: '🌐' }, { id: 'visitors', label: '访客', icon: '👣' }, { id: 'ucomm', label: '评论', icon: '💬' }, { id: 'ai', label: 'AI 模型', icon: '🤖' }, { id: 'fyrelay', label: '4K 中转', icon: '🛰️' }, { id: 'app', label: 'App', icon: '📱' }],
+                TABS: [{ id: 'overview', label: '概览', icon: '📊' }, { id: 'users', label: '用户', icon: '👥' }, { id: 'requests', label: '反馈', icon: '📮' }, { id: 'hotpl', label: '片单', icon: '📚' }, { id: 'shares', label: '分享', icon: '🔗' }, { id: 'library', label: '片库', icon: '🗂️' }, { id: 'growth', label: '开放 / SEO', icon: '🌐' }, { id: 'visitors', label: '访客', icon: '👣' }, { id: 'ucomm', label: '评论', icon: '💬' }, { id: 'ai', label: 'AI 模型', icon: '🤖' }, { id: 'fyrelay', label: '4K 中转', icon: '🛰️' }, { id: 'app', label: 'App', icon: '📱' }],
                 AI_ROLES: [
                     { id: 'text', label: '文字找片', hint: '最多 4 个 · 用户描述剧情/台词找片', max: 4 },
                     { id: 'image', label: '截图找片', hint: '最多 3 个 · 只能选能看图的', max: 3 },
@@ -2228,8 +2451,75 @@
                 VI_RANGES: [['1', '24 小时'], ['7', '7 天'], ['30', '30 天']],
                 VI_FILTERS: [{ id: 'watched', label: '看了剧' }, { id: 'buy', label: '点了开通' }, { id: 'login', label: '登录了' }, { id: 'prompt', label: '弹过登录框' }],
                 VI_DAYS: [7, 30, 90, 180],
+                // 📚 片单:分组(在本地按 status 分)+ 常用驳回原因
+                HP_GROUPS: [{ id: 'pending', label: '待审核' }, { id: 'approved', label: '首页在用' }, { id: 'removed', label: '已下架' }, { id: 'rejected', label: '已驳回' }, { id: 'all', label: '全部' }],
+                HP_REJECT: ['片子太少或大多对不上站内', '和已有片单重复', '名字或简介不合适', '含广告 / 引流'],
                 CHANNELS
             });
+
+            // ========== 📚 热门片单:常量 + 回包归一(缺字段 / 老服务器也不报错) ==========
+            // 固定标签(服务器回包里带 tags:[{k,l}] 时以回包为准,这份只是兜底)
+            const HP_TAGS = [['classic', '高分经典'], ['suspense', '悬疑'], ['crime', '犯罪'], ['scifi', '科幻'], ['romance', '爱情'], ['comedy', '喜剧'], ['action', '动作'], ['anime', '动画'], ['doc', '纪录片'],
+                ['horror', '恐怖惊悚'], ['healing', '治愈'], ['hidden', '冷门佳作'], ['cn', '国产'], ['hk', '港片'], ['jp', '日本'], ['kr', '韩国'], ['west', '欧美']].map(x => ({ k: x[0], l: x[1] }));
+            // 海报只用 TMDB 路径 pp,经本站代理(代理白名单最小 w185,没有 w92)
+            const HP_IMG = '/api/tmdb-image/w185';
+            const HP_PP_RE = /^\/[A-Za-z0-9]+\.(?:jpe?g|png|webp)$/i;   // 和 /api/tmdb-image 的文件名校验一致
+            const HP_STATUS = { pending: ['待审核', 's-pending'], approved: ['首页在用', 's-fulfilled'], removed: ['已下架', 'b-unk'], rejected: ['已驳回', 's-rejected'] };
+            const HP_KIND = { seed: ['豆瓣种子', 'b-ok', '加入'], import: ['豆瓣导入', 'b-ch', '导入'], paste: ['粘贴导入', 'b-ch', '导入'], user: ['网友投稿', 'b-new', '投稿'] };   // paste = kind 'import' 且 src 以 'paste:' 开头
+            const HP_TY = { movie: '电影', tv: '剧集', anime: '动画', variety: '综艺', doc: '纪录片' };
+            const HP_ERR = {
+                not_found: '这个片单已经不在了(可能刚被删了)',
+                url: '链接认不出：只认 douban.com/doulist/数字 和 m.douban.com/subject_collection/…',
+                douban: '豆瓣那边没拉下来(可能被限流)，过一会儿再试',
+                empty: '没读到片子(豆列 / 榜单是空的，或粘贴的内容里认不出片名)',
+                name: '粘贴片名导入要填片单名',
+                busy: '上一个导入还没完，等它结束再试',
+                tags: '标签不对：最多 3 个，只能选固定的那些',
+                reason: '驳回原因太长(最多 200 字)'
+            };
+            // 有对应中文的错误码:服务器给了像样的 message 就用 message,否则用这里的;没对应的直接显示 message / 错误码
+            function hpErrText(code, msg) {
+                code = code ? String(code) : ''; msg = msg ? String(msg) : '';
+                if (HP_ERR[code]) return msg && msg !== code ? msg : HP_ERR[code];
+                return msg || code || '操作失败';
+            }
+            function hpSwitch(x) {
+                x = x && typeof x === 'object' ? x : {};
+                const def = !!x.default, saved = x.saved === true || x.saved === false ? x.saved : null;
+                return { on: typeof x.on === 'boolean' ? x.on : (saved === null ? def : saved), saved, default: def };
+            }
+            function hpList(x) {
+                if (!x || typeof x !== 'object' || x.id == null || x.id === '') return null;
+                const items = (Array.isArray(x.items) ? x.items : []).filter(it => it && typeof it === 'object').map(it => {
+                    const st = it.st == null || it.st === '' ? -1 : Number(it.st);
+                    return { t: String(it.t || ''), q: String(it.q || ''), y: it.y || '', ty: String(it.ty || ''), pp: String(it.pp || ''), s: it.s || '', db: it.db == null ? '' : String(it.db), st: st === 1 || st === 2 || st === 0 ? st : -1 };
+                });
+                const cnt = v => items.filter(it => it.st === v).length;
+                const num = (v, dflt) => (v != null && v !== '' && isFinite(+v) ? Math.max(0, Math.floor(+v)) : dflt);
+                return Object.assign({}, x, {
+                    id: String(x.id), kind: x.kind === 'seed' || x.kind === 'user' ? x.kind : 'import', src: x.src == null ? '' : String(x.src), status: HP_STATUS[x.status] ? x.status : 'pending',
+                    name: String(x.name || ''), desc: String(x.desc || ''), reason: String(x.reason || ''), identity: x.identity ? String(x.identity) : '',
+                    tags: (Array.isArray(x.tags) ? x.tags : []).map(String).slice(0, 3),
+                    sort: x.sort != null && x.sort !== '' && isFinite(+x.sort) ? +x.sort : null,
+                    opens: num(x.opens, 0), n: num(x.n, items.length),
+                    matched: num(x.matched, cnt(1)), unmatched: num(x.unmatched, cnt(2)), unchecked: num(x.unchecked, cnt(-1)),
+                    items
+                });
+            }
+            function hpNorm(d) {
+                if (!d || typeof d !== 'object') throw new ApiError('服务器返回了无法解析的数据', 'parse');
+                const s = d.settings && typeof d.settings === 'object' ? d.settings : {};
+                const tags = (Array.isArray(d.tags) ? d.tags : []).filter(t => t && t.k).map(t => ({ k: String(t.k), l: String(t.l || t.k) }));
+                return {
+                    settings: { board: hpSwitch(s.board), submit: hpSwitch(s.submit) },
+                    tags: tags.length ? tags : HP_TAGS,
+                    titleIndex: d.titleIndex === true ? true : d.titleIndex === false ? false : null,
+                    lists: (Array.isArray(d.lists) ? d.lists : []).map(hpList).filter(Boolean)
+                };
+            }
+            const hp0 = () => ({ group: '', busy: {}, open: {}, edit: {}, rej: {}, del: {}, badImg: {}, swBusy: '', orderBusy: false, imp: { mode: 'douban', url: '', text: '', name: '', desc: '', tags: [], busy: false, err: '', secs: 0 } });
+            const hpDelTm = {};   // 删除「再点一次」的 4 秒复原计时(不放进响应式数据)
+            let hpImpTm = null;   // 导入时「已等 N 秒」的计时
 
             // ========== 🧮 纯函数：格式化 ==========
             // 时间戳统一成毫秒(兼容秒级/ISO 字符串)，0 = 没有
@@ -2353,7 +2643,8 @@
                 if (method === 'GET') path += (path.indexOf('?') >= 0 ? '&' : '?') + 'nocache=1';
                 const ctrl = new AbortController();
                 let timedOut = false;
-                const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, API_TIMEOUT);
+                const limit = opts.timeout > 0 ? opts.timeout : API_TIMEOUT;   // 个别慢接口(豆瓣导入)单独放宽
+                const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, limit);
                 const ext = opts.signal;
                 const onExt = () => ctrl.abort();
                 if (ext) { if (ext.aborted) ctrl.abort(); else ext.addEventListener('abort', onExt, { once: true }); }
@@ -2375,17 +2666,18 @@
                         if (!opts.noAuthRedirect) onAuthFail();
                         throw new ApiError('令牌无效或已失效', 'auth', 403);
                     }
-                    if (status === 404) throw new ApiError('接口不存在（404）：服务器可能还没升级到新版后台', 'http', 404);
+                    // 出错时把回包挂在 e.data 上(如 { ok:false, error:'not_found' }),需要按错误码给中文提示的地方自己看
+                    if (status === 404) throw Object.assign(new ApiError('接口不存在（404）：服务器可能还没升级到新版后台', 'http', 404), { data });
                     if (status < 200 || status >= 300) {
                         const msg = data && (data.error || data.message);
-                        throw new ApiError('服务器出错（' + status + '）' + (msg ? '：' + msg : ''), 'http', status);
+                        throw Object.assign(new ApiError('服务器出错（' + status + '）' + (msg ? '：' + msg : ''), 'http', status), { data });
                     }
                     if (data === undefined || data === null) throw new ApiError('服务器返回了无法解析的数据', 'parse', status);
                     return data;
                 } catch (e) {
                     if (e instanceof ApiError) throw e;
                     if (e && e.name === 'AbortError') {
-                        if (timedOut) throw new ApiError('请求超时（15 秒无响应），服务器可能正忙', 'timeout');
+                        if (timedOut) throw new ApiError('请求超时（' + Math.round(limit / 1000) + ' 秒无响应），服务器可能正忙', 'timeout');
                         throw new ApiError('已取消', 'abort');
                     }
                     throw new ApiError('网络连接失败，请检查网络后重试', 'network');
@@ -2774,6 +3066,7 @@
                         us: Object.assign(st0(), { qInput: '', q: '', type: 'all', status: 'all', sort: 'last_active', order: 'desc', page: 1 }),
                         fbSw: { data: null, busy: false },
                         rq: Object.assign(st0(), { status: 'pending', kind: 'all', qInput: '', q: '', sort: 'new', sel: {}, open: null, drafts: {}, busy: {}, badPoster: {}, bulkNote: '', bulkLink: '', bulkBusy: false, bulkExtra: false }),
+                        hp: Object.assign(st0(), hp0()),   // 📚 片单;编辑 / 驳回草稿按 id 单独存,重新拉列表不会冲掉正在打的字
                         sh: Object.assign(st0(), { channel: '', source: '', page: 1 }),
                         ti: Object.assign(st0(), { busy: {}, showAll: false, trySite: '', tryQ: '', tryRes: null, tryBusy: false }),
                         ai: Object.assign(st0(), aiState0()),
@@ -2916,7 +3209,58 @@
                         if (!d.saved) return d.defaultSource === 'env' ? '默认:环境变量' : '默认:官方清单';
                         return /\.json(\?|#|$)/i.test(d.source) ? '清单(自动读版本)' : '直接安装包';
                     },
-                    curLoading() { const m = { overview: this.ov, users: this.us, requests: this.rq, shares: this.sh, library: this.ti, growth: this.gr, visitors: this.vi, ucomm: this.uc, ai: this.ai }; return !!(m[this.tab] && m[this.tab].loading); },
+                    // ---- 📚 片单 ----
+                    hpTags() { return (this.hp.data && this.hp.data.tags) || HP_TAGS; },
+                    hpTagMap() { const o = Object.create(null); this.hpTags.forEach(t => { o[t.k] = t.l; }); return o; },
+                    hpLists() { return (this.hp.data && this.hp.data.lists) || []; },
+                    hpPasteCount() { return this.hp.imp.text.split('\n').filter(s => s.trim()).length; },
+                    // 首页在用:按站长排的 sort 从小到大(没排过的在最后),同 sort 保持接口给的顺序
+                    hpApproved() {
+                        return this.hpLists.map((l, i) => ({ l, i })).filter(x => x.l.status === 'approved')
+                            .sort((a, b) => { const sa = a.l.sort == null ? Infinity : a.l.sort, sb = b.l.sort == null ? Infinity : b.l.sort; return sa !== sb ? (sa < sb ? -1 : 1) : a.i - b.i; })
+                            .map(x => x.l);
+                    },
+                    hpRank() { const o = Object.create(null); this.hpApproved.forEach((l, i) => { o[l.id] = i + 1; }); return o; },
+                    hpCounts() {
+                        const c = { pending: 0, approved: 0, removed: 0, rejected: 0, all: this.hpLists.length };
+                        this.hpLists.forEach(l => { c[l.status]++; });
+                        return c;
+                    },
+                    hpShown() {
+                        const g = this.hp.group, L = this.hpLists;
+                        const at = l => normTs(l.created_at), upd = l => normTs(l.reviewed_at) || normTs(l.updated_at) || at(l);
+                        const of = (s, key) => L.filter(l => l.status === s).sort((a, b) => key(b) - key(a));
+                        if (g === 'approved') return this.hpApproved;
+                        if (g === 'pending') return of('pending', at);
+                        if (g === 'removed' || g === 'rejected') return of(g, upd);
+                        if (g === 'all') return of('pending', at).concat(this.hpApproved, of('removed', upd), of('rejected', upd));
+                        return [];
+                    },
+                    hpGroup() {
+                        const ti = this.hp.data && this.hp.data.titleIndex === true;
+                        return ({
+                            pending: { label: '待审核', hint: '网友投稿和导入的片单先进这里，通过了才上首页(排到最后)', empty: '没有待审核的片单 🎉' },
+                            approved: { label: '首页在用', hint: '这里的顺序就是首页显示的顺序(最上面的排第一)，用「上移 / 下移」调整' + (ti ? '；能显示的不到 4 部的首页不出' : ''), empty: '首页还没有片单：去「待审核」通过几个，或者上面从豆瓣导入' },
+                            removed: { label: '已下架', hint: '首页不显示，可以重新上架(排到最后)', empty: '没有下架的片单' },
+                            rejected: { label: '已驳回', hint: '驳回原因投稿人能看到；投稿人改了再投会回到「待审核」', empty: '没有驳回的片单' },
+                            all: { label: '全部片单', hint: '待审核 → 首页在用(按首页顺序) → 已下架 → 已驳回', empty: '还没有任何片单' }
+                        })[this.hp.group] || { label: '', hint: '', empty: '' };
+                    },
+                    hpSwitches() {
+                        const s = this.hp.data && this.hp.data.settings; if (!s) return [];
+                        const mk = (key, title, onText, offText) => {
+                            const x = s[key];
+                            return {
+                                key, title, onText, offText, on: x.on, saved: x.saved, def: x.default,
+                                opts: [{ id: 'on', v: true, label: '开', on: x.saved === true }, { id: 'off', v: false, label: '关', on: x.saved === false }, { id: 'def', v: null, label: '跟默认(' + (x.default ? '开' : '关') + ')', on: x.saved === null }]
+                            };
+                        };
+                        return [
+                            mk('board', '首页「热门片单」', '首页「我的片单」下面显示热门片单，最后一张「全部片单」进片单广场。', '首页不显示热门片单(片单广场也是空的)。这里照常能审核、导入、排顺序。'),
+                            mk('submit', '用户投稿', '登录同步账号的用户能把自己的片单投稿过来，进这里「待审核」。', '用户那边不能投稿。已经投来的照常在这里审核。')
+                        ];
+                    },
+                    curLoading() { const m = { overview: this.ov, users: this.us, requests: this.rq, hotpl: this.hp, shares: this.sh, library: this.ti, growth: this.gr, visitors: this.vi, ucomm: this.uc, ai: this.ai }; return !!(m[this.tab] && m[this.tab].loading); },
                     bodyLock() { return !!(this.dw.open || this.vd.open || this.cf.open); },
                     // ---- 👣 访客 ----
                     viDays() { return (this.vi.data && this.vi.data.days) || 30; },
@@ -3375,6 +3719,9 @@
                         this.ov = Object.assign(st0(), { stale: false });
                         Object.assign(this.us, st0(), { page: 1 });
                         Object.assign(this.rq, st0(), { sel: {}, open: null, drafts: {}, busy: {} });
+                        clearInterval(hpImpTm); hpImpTm = null;
+                        Object.keys(hpDelTm).forEach(k => { clearTimeout(hpDelTm[k]); delete hpDelTm[k]; });
+                        Object.assign(this.hp, st0(), hp0());
                         Object.assign(this.sh, st0(), { page: 1 });
                         clearTimeout(this._tiTimer);
                         Object.assign(this.ti, st0(), { busy: {}, tryRes: null, tryBusy: false });
@@ -3414,6 +3761,7 @@
                         if (id === 'overview' && (!this.ov.data || this.ov.stale) && !this.ov.loading) this.loadOverview();
                         else if (id === 'users' && !this.us.data && !this.us.loading) this.loadUsers();
                         else if (id === 'requests' && !this.rq.data && !this.rq.loading) this.loadRequests();
+                        else if (id === 'hotpl' && !this.hp.data && !this.hp.loading) this.loadHotpl();
                         else if (id === 'shares' && !this.sh.data && !this.sh.loading) this.loadShares();
                         else if (id === 'library' && !this.ti.loading) this.loadTitleIndex();
                         else if (id === 'ai' && !this.ai.loading) this.loadAi();
@@ -3424,7 +3772,7 @@
                     },
                     refresh() {
                         if (this.tab === 'overview') { this.loadOverview(); this.loadGrowth(); }
-                        else { this.ov.stale = true; ({ users: this.loadUsers, requests: this.loadRequests, shares: this.loadShares, library: this.loadTitleIndex, ucomm: this.loadUcomm, ai: this.loadAi, fyrelay: this.loadFyRelay, app: this.loadApp, growth: this.loadGrowth, visitors: this.loadVisitors })[this.tab].call(this); }
+                        else { this.ov.stale = true; ({ users: this.loadUsers, requests: this.loadRequests, hotpl: this.loadHotpl, shares: this.loadShares, library: this.loadTitleIndex, ucomm: this.loadUcomm, ai: this.loadAi, fyrelay: this.loadFyRelay, app: this.loadApp, growth: this.loadGrowth, visitors: this.loadVisitors })[this.tab].call(this); }
                     },
                     goKpi(go) {
                         if (go.tab === 'users') {
@@ -3527,6 +3875,216 @@
                         });
                     },
                     goSharesPage(p) { this.sh.page = p; this.loadShares(); window.scrollTo(0, 0); },
+                    // ---------- 📚 片单(热门片单审核) ----------
+                    loadHotpl() {
+                        const h = this.hp;
+                        return runLoad('hp', h, signal => api('/api/admin/hot-playlists', { signal }).then(hpNorm)).then(d => {
+                            if (!d) return;
+                            if (!h.group) h.group = d.lists.some(l => l.status === 'pending') ? 'pending' : 'approved';   // 第一次打开:有待审核就先看待审核
+                            // 已经不在的片单:丢掉它的展开 / 草稿 / 删除确认(还在的草稿原样留着)
+                            const ids = new Set(d.lists.map(l => l.id));
+                            ['busy', 'open', 'edit', 'rej', 'del'].forEach(k => { Object.keys(h[k]).forEach(id => { if (!ids.has(id)) delete h[k][id]; }); });
+                        });
+                    },
+                    hpStatus(s) { return HP_STATUS[s] || [s, 'b-unk']; },
+                    hpKind(l) { return HP_KIND[l.kind === 'import' && /^paste:/.test(l.src) ? 'paste' : l.kind] || [l.kind || '?', 'b-unk', '加入']; },
+                    // 切导入方式:各自的输入(链接 / 粘贴的片名)都留着,切回来还在
+                    hpImpMode(m) { const im = this.hp.imp; if (im.busy || im.mode === m) return; im.mode = m; im.err = ''; },
+                    hpTagLabel(k) { return this.hpTagMap[k] || k; },
+                    hpTy(t) { return HP_TY[t] || ''; },
+                    hpDbHref(db) { return /^\d{1,12}$/.test(String(db || '')) ? 'https://movie.douban.com/subject/' + db + '/' : ''; },
+                    // 海报:只认 TMDB 路径 '/xxx.jpg',走本站代理;别的(含任何外链)一律不显示,加载失败的也换占位块
+                    hpImg(pp) { pp = String(pp || ''); return HP_PP_RE.test(pp) && !this.hp.badImg[pp] ? HP_IMG + pp : ''; },
+                    hpImgErr(pp) { if (pp) this.hp.badImg[pp] = true; },
+                    hpCovers(l) {
+                        const out = [];
+                        for (const it of l.items) { if (out.length >= 4) break; if (this.hpImg(it.pp)) out.push(it.pp); }
+                        while (out.length < 4) out.push('');
+                        return out;
+                    },
+                    // 片库认得的部数 < 4 → 首页不出(片库不能用时全算能显示)
+                    hpWeak(l) {
+                        if (l.status !== 'approved' && l.status !== 'pending') return false;
+                        const ti = this.hp.data && this.hp.data.titleIndex === true;
+                        return (ti ? l.n - l.unmatched : l.n) < 4;
+                    },
+                    hpSt(it) {
+                        if (it.st === 1) return it.q && it.q !== it.t ? { label: '站内叫「' + it.q + '」', cls: 'b-ok', tip: '站内对上了，首页显示站内的片名' } : { label: '站内有', cls: 'b-ok', tip: '' };
+                        if (it.st === 2) return { label: '没对上', cls: 'b-ban', tip: '站内片库里找不到，首页不显示这部' };
+                        if (it.st === 0) return { label: '不知道', cls: 'b-unk', tip: '片库不能用，没法核对，首页照常显示' };
+                        return { label: '还没查', cls: 'hp-st-wait', tip: '还没对片库，查完会更新' };
+                    },
+                    hpToggleTag(arr, k) {
+                        const i = arr.indexOf(k);
+                        if (i >= 0) arr.splice(i, 1);
+                        else if (arr.length < 3) arr.push(k);
+                    },
+                    hpToggleOpen(l) { if (this.hp.open[l.id]) delete this.hp.open[l.id]; else this.hp.open[l.id] = true; },
+                    hpToggleEdit(l) {
+                        if (this.hp.edit[l.id]) { delete this.hp.edit[l.id]; return; }
+                        this.hp.edit[l.id] = { name: l.name, desc: l.desc, tags: l.tags.filter(k => this.hpTagMap[k]).slice(0, 3) };
+                    },
+                    hpToggleReject(l) {
+                        if (this.hp.rej[l.id]) { delete this.hp.rej[l.id]; return; }
+                        this.hp.rej[l.id] = { reason: '' };
+                    },
+                    hpRejPreset(l, t) {
+                        const r = this.hp.rej[l.id]; if (!r) return;
+                        const cur = r.reason.trim();
+                        if (cur.indexOf(t) >= 0) return;
+                        r.reason = (cur ? cur + '；' + t : t).slice(0, 200);
+                    },
+                    // 出错提示:回包里有错误码 / message 就翻成中文,没有就用请求本身的错(超时 / 404 / 断网);片单已不在 → 重新拉一次
+                    hpErrOf(e) {
+                        const d = e && e.data && typeof e.data === 'object' ? e.data : null;
+                        // 404 只有回包明说 not_found / 带了 message 才是业务错误,否则 = 接口不存在(服务器还没升级),用 api() 自己的提示
+                        if (d && (d.error || d.message) && (e.status !== 404 || d.error === 'not_found' || d.message)) return hpErrText(d.error, d.message);
+                        return (e && e.message) || '操作失败';
+                    },
+                    hpFail(e, what) {
+                        if (!e || e.code === 'auth' || e.code === 'abort') return;
+                        this.toast(what + '：' + this.hpErrOf(e), 'err');
+                        if (e.data && e.data.error === 'not_found') this.loadHotpl();
+                    },
+                    // 回包 { ok:false } 也当失败(有的服务器出错照样回 200)
+                    hpCheck(res) {
+                        if (res && typeof res === 'object' && res.ok !== false) return res;
+                        throw Object.assign(new ApiError(hpErrText(res && res.error, res && res.message), 'fail'), { data: res });
+                    },
+                    async hpAct(l, action, extra) {
+                        const h = this.hp, id = l.id, name = '「' + (l.name || id) + '」', was = l.status;
+                        if (h.busy[id]) return false;
+                        h.busy[id] = true;
+                        try {
+                            const res = this.hpCheck(await api('/api/admin/hot-playlists', { method: 'POST', body: Object.assign({ action, id }, extra || {}) }));
+                            if (!this.authed || !h.data) return false;
+                            const arr = h.data.lists, i = arr.findIndex(x => x.id === id);
+                            if (action === 'delete') {
+                                if (i >= 0) arr.splice(i, 1);
+                                ['open', 'edit', 'rej', 'del'].forEach(k => { delete h[k][id]; });
+                            } else {
+                                const fresh = hpList(res.list);
+                                if (fresh && fresh.id === id && i >= 0) arr.splice(i, 1, fresh);   // 服务器给了新的那条 → 原地换掉
+                                else {
+                                    // 没给 → 先在本地改好状态(卡片马上换组),再悄悄拉一次全量对齐
+                                    const now = Date.now();
+                                    if (action === 'approve') Object.assign(l, { status: 'approved', reason: '', reviewed_at: now, sort: was === 'approved' ? l.sort : null });
+                                    else if (action === 'reject') Object.assign(l, { status: 'rejected', reason: extra.reason, reviewed_at: now, sort: null });
+                                    else if (action === 'remove') Object.assign(l, { status: 'removed', reviewed_at: now, sort: null });
+                                    else if (action === 'edit') Object.assign(l, { name: extra.name, desc: extra.desc, tags: extra.tags.slice() });
+                                    else if (action === 'rematch') { l.items.forEach(it => { it.st = -1; }); Object.assign(l, { matched: 0, unmatched: 0, unchecked: l.items.length }); }
+                                    this.loadHotpl();
+                                }
+                            }
+                            const MSG = {
+                                approve: was === 'removed' ? '已重新上架' + name + '，排在首页最后' : was === 'rejected' ? name + '已改成通过，排在首页最后' : '已通过' + name + '，排在首页最后',
+                                reject: '已驳回' + name, remove: '已下架' + name + '，首页不再显示',
+                                delete: '已删除' + name + (l.kind === 'seed' ? '(种子删了不会再自动加回来)' : ''),
+                                edit: '已保存「' + ((extra && extra.name) || l.name || id) + '」', rematch: name + '在重新对片库，查完刷新就能看到'
+                            };
+                            this.toast(MSG[action] || '已完成', 'ok');
+                            return true;
+                        } catch (e) {
+                            this.hpFail(e, ({ approve: '通过', reject: '驳回', remove: '下架', delete: '删除', edit: '保存', rematch: '重新对片库' })[action] + '失败');
+                            return false;
+                        } finally { if (h.busy[id]) delete h.busy[id]; }
+                    },
+                    async hpSaveEdit(l) {
+                        const d = this.hp.edit[l.id]; if (!d) return;
+                        const name = d.name.trim();
+                        if (!name) { this.toast('片单名不能空着', 'err'); return; }
+                        const ok = await this.hpAct(l, 'edit', { name, desc: d.desc.trim(), tags: d.tags.slice(0, 3) });
+                        if (ok) delete this.hp.edit[l.id];   // 失败时草稿留着,打的字不丢
+                    },
+                    async hpReject(l) {
+                        const r = this.hp.rej[l.id]; if (!r) return;
+                        const reason = r.reason.trim().slice(0, 200);
+                        if (!reason) { this.toast('写一下驳回原因(可以点常用原因)', 'err'); return; }
+                        const ok = await this.hpAct(l, 'reject', { reason });
+                        if (ok) delete this.hp.rej[l.id];
+                    },
+                    // 删除要点两次:第一次按钮变「再点一次删除」,4 秒内没再点就复原
+                    hpDelete(l) {
+                        const id = l.id, h = this.hp;
+                        clearTimeout(hpDelTm[id]); delete hpDelTm[id];
+                        if (!h.del[id]) {
+                            h.del[id] = true;
+                            hpDelTm[id] = setTimeout(() => { delete hpDelTm[id]; delete this.hp.del[id]; }, 4000);
+                            return;
+                        }
+                        delete h.del[id];
+                        this.hpAct(l, 'delete');
+                    },
+                    // 首页顺序:把全部 approved 按新顺序整串交上去
+                    async hpMove(l, dir) {
+                        const h = this.hp;
+                        const arr = this.hpApproved.slice(), i = arr.indexOf(l), j = i + dir;
+                        if (h.orderBusy || i < 0 || j < 0 || j >= arr.length) return;
+                        arr.splice(i, 1); arr.splice(j, 0, l);
+                        h.orderBusy = true;
+                        try {
+                            this.hpCheck(await api('/api/admin/hot-playlists', { method: 'POST', body: { action: 'order', ids: arr.map(x => x.id) } }));
+                            if (this.authed) arr.forEach((x, k) => { x.sort = k + 1; });
+                        } catch (e) {
+                            this.hpFail(e, '调整顺序失败');
+                            if (e && e.code !== 'auth') this.loadHotpl();
+                        } finally { h.orderBusy = false; }
+                    },
+                    async hpSetSwitch(key, v) {
+                        const h = this.hp;
+                        if (!h.data || h.swBusy || h.data.settings[key].saved === v) return;
+                        h.swBusy = key;
+                        try {
+                            const d = await api('/api/admin/hot-playlists/settings', { method: 'POST', body: { [key]: v } });
+                            if (!this.authed || !h.data) return;
+                            if (d && d.settings && typeof d.settings === 'object') h.data.settings = { board: hpSwitch(d.settings.board), submit: hpSwitch(d.settings.submit) };
+                            else { const x = h.data.settings[key]; x.saved = v; x.on = v === null ? x.default : v; }   // 服务器没回设置 → 按刚存的推算
+                            const x = h.data.settings[key], what = key === 'board' ? '首页热门片单' : '用户投稿';
+                            this.toast(what + (v === null ? '改成跟默认，现在' : '已') + (x.on ? '打开' : '关闭'), 'ok');
+                        } catch (e) { if (e.code !== 'auth') this.toast('保存失败：' + e.message, 'err'); }
+                        finally { h.swBusy = ''; }
+                    },
+                    async hpImport() {
+                        const h = this.hp, im = h.imp;
+                        if (im.busy) return;
+                        const paste = im.mode === 'paste', body = {};
+                        if (paste) {
+                            // 粘贴片名:同一个接口,带 text 不带 url;片单名必填
+                            if (!im.text.trim()) { im.err = '先把片名粘进来(一行一部)'; return; }
+                            if (!im.name.trim()) { im.err = HP_ERR.name; return; }
+                            body.text = im.text;
+                            if (im.desc.trim()) body.desc = im.desc.trim();
+                        } else {
+                            const url = im.url.trim();
+                            if (!url) { im.err = '先贴一个豆瓣豆列或榜单链接'; return; }
+                            if (!/douban\.com\//i.test(url)) { im.err = HP_ERR.url; return; }
+                            body.url = url;
+                        }
+                        if (im.name.trim()) body.name = im.name.trim();
+                        if (im.tags.length) body.tags = im.tags.slice(0, 3);
+                        im.busy = true; im.err = ''; im.secs = 0;
+                        const t0 = Date.now();
+                        clearInterval(hpImpTm);
+                        hpImpTm = setInterval(() => { im.secs = Math.floor((Date.now() - t0) / 1000); }, 1000);
+                        try {
+                            // 豆瓣要翻好几页(10~30 秒)、粘贴的要逐部对片库,超时都放宽到 90 秒
+                            const res = this.hpCheck(await api('/api/admin/hot-playlists/import', { method: 'POST', body, timeout: 90000 }));
+                            if (!this.authed || h.imp !== im) return;
+                            const l = hpList(res.list);
+                            this.toast('已导入' + (l ? '「' + (l.name || l.id) + '」，共 ' + l.n + ' 部' : '') + '，在「待审核」里', 'ok');
+                            if (paste) { im.text = ''; im.desc = ''; } else im.url = '';   // 只清这次用掉的那种输入
+                            im.name = ''; im.tags = [];
+                            if (l && h.data && !h.data.lists.some(x => x.id === l.id)) h.data.lists.push(l);
+                            h.group = 'pending';
+                            this.loadHotpl();
+                        } catch (e) {
+                            if (e.code === 'auth' || h.imp !== im) return;
+                            im.err = '导入失败：' + this.hpErrOf(e);
+                        } finally {
+                            if (h.imp === im) { clearInterval(hpImpTm); hpImpTm = null; }
+                            im.busy = false;
+                        }
+                    },
                     // ---------- 💬 评论 / 用户弹幕 ----------
                     ucCount(kind, f) { const c = this.uc.data && this.uc.data.counts && this.uc.data.counts[kind]; return c && c[f] != null ? fmtNum(c[f]) : ''; },
                     ucSet(patch) { Object.assign(this.uc, patch); this.uc.page = 1; this.loadUcomm(); },
@@ -5367,6 +5925,79 @@
                         stats: { day: '', bytes: 4.2e9, segs: 260, opened: 5, busy: 1, errs: 0 }, lastErr: null, lastTest: FR.lastTest, mbps: 24.3 };
                 }
 
+                // 📚 热门片单示例(形状 = GET /api/admin/hot-playlists);&noti=1 模拟片库没爬完(titleIndex:null)
+                const HP_SW = { board: null, submit: null };
+                const HP_NAMES = ['肖申克的救赎', '霸王别姬', '阿甘正传', '这个杀手不太冷', '千与千寻', '盗梦空间', '星际穿越', '楚门的世界', '海上钢琴师', '无间道', '让子弹飞', '大话西游之大圣娶亲',
+                    '寻梦环游记', '触不可及', '活着', '熔炉', '杀人回忆', '花样年华', '重庆森林', '请回答1988', '漫长的季节', '隐秘的角落', '沉默的真相', '琅琊榜', '父母爱情', '一个很长很长的片名用来看换行会不会把卡片撑坏'];
+                let hpSeq = 0;
+                function hpMk(kind, status, name, n, o) {
+                    hpSeq++;
+                    const items = [];
+                    for (let i = 0; i < n; i++) {
+                        const t = HP_NAMES[(hpSeq * 5 + i) % HP_NAMES.length], r = rnd(), st = r < .64 ? 1 : r < .8 ? 2 : r < .9 ? -1 : 0;
+                        items.push({ t, q: st === 1 ? (rnd() < .15 ? t + ' 4K修复版' : t) : '', y: 1988 + Math.floor(rnd() * 37), ty: pick(['movie', 'movie', 'tv', 'anime', 'doc']), pp: rnd() < .3 ? '/mockPoster' + i + '.jpg' : '', s: (6.8 + rnd() * 2.9).toFixed(1), db: String(1291000 + hpSeq * 100 + i), st });
+                    }
+                    const at = NOW - Math.floor(rnd() * 40) * DAY - Math.floor(rnd() * 20) * HOUR;
+                    return Object.assign({
+                        id: 'hp' + ('0000000' + ((hpSeq * 2654435761) >>> 0).toString(36)).slice(-8), kind, src: kind === 'user' ? 'pl' + hpSeq : kind === 'import' ? 'https://www.douban.com/doulist/' + (100000 + hpSeq) + '/' : '',
+                        name, desc: '', tags: [], status, reason: '', sort: null, opens: status === 'approved' || status === 'removed' ? Math.floor(rnd() * 3000) : 0,
+                        created_at: at, updated_at: at, reviewed_at: status === 'pending' ? null : at + 3 * HOUR, identity: kind === 'user' ? 'user' + hpSeq + '@example.com' : undefined, items
+                    }, o || {});
+                }
+                const HP_LISTS = [
+                    hpMk('seed', 'approved', '豆瓣高分 · 一生必看', 30, { sort: 1, tags: ['classic'], desc: '豆瓣 Top 250 里挑的，没看过的都补上。' }),
+                    hpMk('seed', 'approved', '烧脑悬疑：看到最后才反转', 24, { sort: 2, tags: ['suspense', 'crime'], desc: '别快进，每个细节都有用。\n第二行简介，看看换行。' }),
+                    hpMk('import', 'approved', '治愈系 · 下饭', 12, { sort: 3, tags: ['healing'] }),
+                    hpMk('seed', 'approved', '港片黄金年代', 3, { sort: 4, tags: ['hk', 'crime'] }),
+                    hpMk('user', 'pending', '我心中的十佳国产剧', 10, { tags: ['cn'], desc: '个人口味，欢迎补充' }),
+                    hpMk('import', 'pending', '冷门佳作 100 部', 40, { tags: ['hidden'] }),
+                    hpMk('import', 'pending', '小红书高赞悬疑片', 8, { src: 'paste:' + 'admin', tags: ['suspense'] }),
+                    hpMk('user', 'pending', '周末宅家', 6),
+                    hpMk('import', 'removed', '年度高分(去年的)', 20, { tags: ['classic'] }),
+                    hpMk('user', 'rejected', '加群看更多好片', 5, { reason: '含广告 / 引流' })
+                ];
+                function hpOne(l) { const c = v => l.items.filter(it => it.st === v).length; return Object.assign(clone(l), { n: l.items.length, matched: c(1), unmatched: c(2), unchecked: c(-1) }); }
+                function hpSettingsOut() { const sw = k => ({ on: HP_SW[k] === null ? true : HP_SW[k], saved: HP_SW[k], default: true }); return { board: sw('board'), submit: sw('submit') }; }
+                function hpOut() { return { settings: hpSettingsOut(), tags: HP_TAGS, titleIndex: QS.get('noti') === '1' ? null : true, lists: HP_LISTS.map(hpOne) }; }
+                function hpAction(b) {
+                    if (b.action === 'order') { (Array.isArray(b.ids) ? b.ids : []).forEach((id, i) => { const l = HP_LISTS.find(x => x.id === id && x.status === 'approved'); if (l) l.sort = i + 1; }); return ok({ ok: true }); }
+                    const l = HP_LISTS.find(x => x.id === b.id);
+                    if (!l) return { status: 404, data: { ok: false, error: 'not_found' } };
+                    const now = Date.now();
+                    if (b.action === 'approve') { if (l.status !== 'approved') l.sort = HP_LISTS.reduce((m, x) => x.status === 'approved' ? Math.max(m, x.sort || 0) : m, 0) + 1; Object.assign(l, { status: 'approved', reason: '', reviewed_at: now }); }
+                    else if (b.action === 'reject') { const r = String(b.reason || '').trim(); if (r.length > 200) return { status: 400, data: { ok: false, error: 'reason' } }; Object.assign(l, { status: 'rejected', reason: r, reviewed_at: now, sort: null }); }
+                    else if (b.action === 'remove') { if (l.status !== 'approved') return { status: 400, data: { ok: false, error: 'state', message: '只有首页在用的能下架' } }; Object.assign(l, { status: 'removed', reviewed_at: now, sort: null }); }
+                    else if (b.action === 'delete') { HP_LISTS.splice(HP_LISTS.indexOf(l), 1); return ok({ ok: true }); }
+                    else if (b.action === 'edit') { if (Array.isArray(b.tags) && b.tags.length > 3) return { status: 400, data: { ok: false, error: 'tags' } }; if (b.name != null) l.name = String(b.name); if (b.desc != null) l.desc = String(b.desc); if (Array.isArray(b.tags)) l.tags = b.tags.slice(); }
+                    else if (b.action === 'rematch') { l.items.forEach(it => { it.st = -1; it.q = ''; }); setTimeout(() => l.items.forEach(it => { it.st = rnd() < .8 ? 1 : 2; it.q = it.st === 1 ? it.t : ''; }), 4000); }
+                    else return { status: 400, data: { ok: false, error: 'action' } };
+                    l.updated_at = now;
+                    return ok({ ok: true, list: hpOne(l) });
+                }
+                async function hpImportMock(b, signal) {
+                    await sleep(QS.get('mockslow') === '1' ? 0 : 3500, signal);
+                    let items, name = String(b.name || '').trim();
+                    if (b.text != null && !b.url) {
+                        if (!name) return { status: 400, data: { ok: false, error: 'name', message: '粘贴片名要填片单名' } };
+                        const lines = String(b.text).split('\n').map(s => s.replace(/^\s*\d+[.、)]\s*/, '').replace(/[《》]/g, '').trim()).filter(Boolean).slice(0, 100);
+                        if (!lines.length) return { status: 400, data: { ok: false, error: 'empty', message: '粘贴的内容里没认出片名' } };
+                        items = lines.map((t, i) => ({ t, q: '', y: '', ty: '', pp: '', s: '', db: '', st: i % 4 === 3 ? 2 : 1 }));
+                        items.forEach(it => { if (it.st === 1) it.q = it.t; });
+                    } else {
+                        const u = String(b.url || '');
+                        if (/busy/.test(u)) return { status: 429, data: { ok: false, error: 'busy', message: '上一个导入还没完' } };
+                        if (!/douban\.com\/(doulist\/\d+|subject_collection\/[\w-]+)/.test(u)) return { status: 400, data: { ok: false, error: 'url', message: '' } };
+                        if (/empty/.test(u)) return { status: 400, data: { ok: false, error: 'empty', message: '' } };
+                        items = hpMk('import', 'pending', '', 25 + Math.floor(rnd() * 30)).items;
+                        hpSeq--;
+                        if (!name) name = '豆列 ' + (u.match(/\d+/) || ['新'])[0];
+                    }
+                    const l = hpMk('import', 'pending', name, 0, { items, tags: Array.isArray(b.tags) ? b.tags.slice(0, 3) : [], desc: String(b.desc || ''), created_at: Date.now(), updated_at: Date.now() });
+                    if (b.text != null && !b.url) l.src = 'paste:' + l.id;
+                    HP_LISTS.push(l);
+                    return ok({ ok: true, list: hpOne(l) });
+                }
+
                 async function handle(path, method, body, signal) {
                     await sleep(SLOW ? 20000 : 120 + Math.random() * 380, signal);
                     const url = new URL(path, location.origin), p = url.searchParams, route = url.pathname;
@@ -5381,6 +6012,7 @@
                         if (route === '/api/admin/shares') return ok(sharesList(p));
                         if (route === '/api/admin/requests') return ok(requestsList(p));
                         if (route === '/api/admin/feedback') return ok({ enabled: FB_SW === null ? true : FB_SW, saved: FB_SW, default: true, dbOk: true });
+                        if (route === '/api/admin/hot-playlists') return ok(hpOut());
                         if (route === '/api/admin/title-index') return ok(tiMock());
                         if (route === '/api/admin/growth') return ok(grOut());
                         if (route === '/api/admin/visitors') return ok(viList(p));
@@ -5398,6 +6030,12 @@
                         body = body || {};
                         if (route === '/api/admin/growth/settings') return grSettings(body);
                         if (route === '/api/admin/feedback') { if (body.enabled !== true && body.enabled !== false && body.enabled !== null) return { status: 400, data: { error: 'enabled 只能是 true / false / null' } }; FB_SW = body.enabled; return ok({ enabled: FB_SW === null ? true : FB_SW, saved: FB_SW, default: true, dbOk: true }); }
+                        if (route === '/api/admin/hot-playlists') return hpAction(body);
+                        if (route === '/api/admin/hot-playlists/import') return hpImportMock(body, signal);
+                        if (route === '/api/admin/hot-playlists/settings') {
+                            for (const k of ['board', 'submit']) if (k in body) { if (body[k] !== true && body[k] !== false && body[k] !== null) return { status: 400, data: { error: k + ' 只能是 true / false / null' } }; HP_SW[k] = body[k]; }
+                            return ok({ settings: hpSettingsOut() });
+                        }
                         if (route === '/api/admin/visitors/settings') return viSettings(body);
                         if (route === '/api/admin/visitors/clear') { const n = VI_NODB ? 0 : VI_ROWS.length; VI_ROWS.length = 0; return ok({ ok: true, deleted: n }); }
                         if (route === '/api/admin/seo/block') return gbSet(body);
