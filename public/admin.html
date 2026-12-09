@@ -2459,8 +2459,9 @@
 
             // ========== 📚 热门片单:常量 + 回包归一(缺字段 / 老服务器也不报错) ==========
             // 固定标签(服务器回包里带 tags:[{k,l}] 时以回包为准,这份只是兜底)
-            const HP_TAGS = [['classic', '高分经典'], ['suspense', '悬疑'], ['crime', '犯罪'], ['scifi', '科幻'], ['romance', '爱情'], ['comedy', '喜剧'], ['action', '动作'], ['anime', '动画'], ['doc', '纪录片'],
-                ['horror', '恐怖惊悚'], ['healing', '治愈'], ['hidden', '冷门佳作'], ['cn', '国产'], ['hk', '港片'], ['jp', '日本'], ['kr', '韩国'], ['west', '欧美']].map(x => ({ k: x[0], l: x[1] }));
+            const HP_TAGS = [['cn', '国产'], ['comedy', '喜剧'], ['suspense', '悬疑'], ['crime', '犯罪'], ['romance', '爱情'], ['action', '动作'], ['scifi', '科幻'], ['anime', '动画'],
+                ['costume', '古装武侠'], ['family', '家庭'], ['war', '战争'], ['horror', '恐怖惊悚'], ['healing', '治愈'], ['doc', '纪录片'], ['variety', '综艺'],
+                ['hk', '香港'], ['tw', '台湾'], ['jp', '日本'], ['kr', '韩国'], ['west', '欧美'], ['classic', '高分经典'], ['hidden', '冷门佳作']].map(x => ({ k: x[0], l: x[1] }));
             // 海报只用 TMDB 路径 pp,经本站代理(代理白名单最小 w185,没有 w92)
             const HP_IMG = '/api/tmdb-image/w185';
             const HP_PP_RE = /^\/[A-Za-z0-9]+\.(?:jpe?g|png|webp)$/i;   // 和 /api/tmdb-image 的文件名校验一致
