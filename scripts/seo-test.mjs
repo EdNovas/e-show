@@ -243,6 +243,8 @@ const DETAIL = {
     // 404 页写片名用(资源站没有;搜索引擎留着的老地址)
     '/movie/705': { id: 705, title: '零女特警2', original_title: 'Zero WOMAN II', overview: '0 课女刑警。', release_date: '1995-09-05', production_countries: [{ iso_3166_1: 'JP' }], recommendations: { results: [{ id: 201, media_type: 'movie' }] } },
     '/movie/707': { id: 707, title: '某某艳情录', original_title: 'X', overview: '情色片。', release_date: '1984-01-01' },
+    '/movie/44980': { id: 44980, title: '零女特警2', original_title: 'Zero WOMAN II', overview: '0 课女刑警。', release_date: '1995-09-05', production_countries: [{ iso_3166_1: 'JP' }] },
+    '/movie/118285': { id: 118285, title: '零女特警之欲望的代价', original_title: 'ゼロ・ウーマンＲ', overview: '0 课女刑警。', release_date: '2007-05-26', production_countries: [{ iso_3166_1: 'JP' }] },
     '/tv/300': { id: 300, name: '红楼梦', original_name: '红楼梦', overview: '87 版红楼梦。', first_air_date: '1987-01-01', number_of_seasons: 1, number_of_episodes: 36, seasons: [{ season_number: 1, episode_count: 36 }] },
     '/tv/701': { id: 701, name: '寻找', original_name: '寻找', overview: '一部叫寻找的剧。', first_air_date: '2010-01-01', number_of_seasons: 1, number_of_episodes: 20, seasons: [{ season_number: 1, episode_count: 20 }] },
     '/movie/702': { id: 702, title: '寻找', original_title: '寻找', overview: '一部叫寻找的电影。', release_date: '2015-01-01', runtime: 90 },
@@ -612,8 +614,24 @@ try {
         ok(r2.status === 404 && r2.body.includes('暂时没有片源') && r2.body.includes('href="/movie/706"') && T.calls.length === 0, '再来(记进 seo_miss 了):同样的页面,0 次 TMDB', T.calls);
         const n = await get('/movie/707');
         ok(n.status === 404 && titleOf(n.body) === '页面不存在 | E视界' && !n.body.includes('艳情'), '情色片名 → 普通 404,不写片名', titleOf(n.body));
+        // 人工核对的系列表(lib/seo/series):第 2 部没有 → 列同系列本站能看的(资源站片名不一样的写出来),在站内搜按钮前面,不放海报
+        const s1 = await get('/movie/44980');
+        const iSer = s1.body.indexOf('同系列本站能看'), iSearch = s1.body.indexOf('在站内搜「');
+        ok(s1.status === 404 && robotsOf(s1.body) === 'noindex,follow' && titleOf(s1.body) === '《零女特警2》暂无片源 | E视界'
+            && s1.body.includes('href="/?play=' + enc('赤裸特工女之欲望的代价') + '" rel="nofollow">▶ 《零女特警之欲望的代价》</a><small>2007 · 资源站叫「赤裸特工女之欲望的代价」</small>')
+            && s1.body.includes('href="/?play=' + enc('零女特警') + '" rel="nofollow">▶ 《零女特警：最后的命令》</a>')
+            && s1.body.includes('href="/?play=' + enc('零女特警：消失的记忆') + '" rel="nofollow">▶ 《零女特警：消失的记忆》</a><small>1997</small>')
+            && iSer > 0 && iSearch > iSer && !s1.body.slice(iSer, iSearch).includes('<img'),
+            '系列表里的片没片源:404 + noindex,同系列本站能看的列在站内搜前面', [s1.status, titleOf(s1.body), iSer, iSearch]);
+        // 这部本站其实有(资源站叫别的名字):不说「暂时没有片源」,直接给播放,再列同系列别的
+        const s2 = await get('/movie/118285');
+        ok(s2.status === 404 && robotsOf(s2.body) === 'noindex,follow' && titleOf(s2.body) === '《零女特警之欲望的代价》 | E视界'
+            && s2.body.includes('<h1>《零女特警之欲望的代价》<small>（2007）</small></h1>') && !s2.body.includes('暂时没有片源')
+            && s2.body.includes('href="/?play=' + enc('赤裸特工女之欲望的代价') + '" rel="nofollow">▶ 立即播放</a>')
+            && s2.body.includes('同系列本站还能看') && !s2.body.includes('▶ 《零女特警之欲望的代价》'),
+            '系列表里本站其实有的:直接给播放,同系列只列别的', [s2.status, titleOf(s2.body)]);
         db.prepare("DELETE FROM seo_title WHERE type = 'movie' AND id = 706").run();
-        db.prepare("DELETE FROM seo_miss WHERE k IN ('movie:705', 'movie:707')").run();
+        db.prepare("DELETE FROM seo_miss WHERE k IN ('movie:705', 'movie:707', 'movie:44980', 'movie:118285')").run();
         seo._clearCaches();
     }
     {
