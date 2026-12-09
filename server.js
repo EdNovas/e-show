@@ -937,14 +937,21 @@ class CacheManager {
                         fulfill_link TEXT,
                         fulfill_note TEXT,
                         created_at INTEGER NOT NULL,
-                        updated_at INTEGER NOT NULL
+                        updated_at INTEGER NOT NULL,
+                        kind TEXT,
+                        category TEXT,
+                        ctx TEXT,
+                        ip_hash TEXT
                     )
                 `);
                 // 求片：为帮站长准确找片新增的可选字段(年份/外文名又名/导演主演)。
+                // 📣 反馈中心(同一张表):kind 类型(request 求片 / playback 播放问题 / other 其他建议;老行为空 = 求片)、
+                //   category 播放问题的具体问题、ctx 自动带上的播放信息(JSON)、ip_hash 访客限流用(IP 加盐哈希,不存原 IP)。
                 // 用幂等 ALTER 给【已存在】的旧表补列(SQLite 列已存在会抛错→吞掉即可)，免破坏旧数据。
-                for (const col of ['year', 'aka', 'cast_info']) {
+                for (const col of ['year', 'aka', 'cast_info', 'kind', 'category', 'ctx', 'ip_hash']) {
                     try { this.db.exec(`ALTER TABLE content_requests ADD COLUMN ${col} TEXT`); } catch (e) { /* 列已存在 */ }
                 }
+                this.db.exec(`CREATE INDEX IF NOT EXISTS idx_req_ip ON content_requests(ip_hash, created_at)`);
 
                 // 用户统计/封禁：站长后台据此看每个用户的活跃/封禁。观看数据另从 user_history 现算。
                 this.db.exec(`
@@ -1337,13 +1344,19 @@ try {
     webPush.registerRoutes(app);
 } catch (e) { console.warn('[WebPush] 模块加载失败,推送已禁用:', e.message); webPush = null; }
 // 求片状态变为 已履行/需补充/已拒绝 → 推送给提交人(单条:POST /api/requests/admin;批量:lib/user-stats 回调)。发完不等,失败只记日志
+//   📣 播放问题 / 其他建议(kind)用另一套字;访客(anon:… 令牌)没有推送订阅,sendToUser 找不到人就是空操作
 const REQ_PUSH_BODY = { fulfilled: '有结果了,点开查看', need_info: '站长需要你补充一些信息', rejected: '暂时没能找到,点开查看说明' };
+const FB_PUSH_BODY = { fulfilled: '已经处理好了,点开查看', need_info: '站长需要你补充一些信息', rejected: '站长回复了你的反馈,点开查看' };
 function notifyRequestStatus(list) {
     if (!webPush) return;
     for (const r of (Array.isArray(list) ? list : [list])) {
         if (!r || !r.user_token || r.from === r.to || !Object.prototype.hasOwnProperty.call(REQ_PUSH_BODY, r.to)) continue;
+        if (String(r.user_token).startsWith('anon:')) continue;
+        const name = String(r.name || '').slice(0, 40);
+        const kind = r.kind || 'request';
         webPush.sendToUser(r.user_token, {
-            title: '《' + String(r.name || '').slice(0, 40) + '》求片有结果了', body: REQ_PUSH_BODY[r.to],
+            title: kind === 'request' ? '《' + name + '》求片有结果了' : kind === 'playback' ? '《' + name + '》的播放问题有回复了' : '你的反馈有回复了',
+            body: (kind === 'request' ? REQ_PUSH_BODY : FB_PUSH_BODY)[r.to],
             url: '/?requests=1', tag: 'req:' + r.id
         });
     }
@@ -2909,6 +2922,9 @@ app.get('/api/config', (req, res) => {
         danmaku_enabled: !!process.env.DANMU_API_URL,
         // 📮 求片：必须配置 ADMIN_TOKEN(站长才能履行)才开启;否则前端整个隐藏入口、后端拒收
         requests_enabled: !!process.env.ADMIN_TOKEN,
+        // 📣 反馈中心(求片 / 播放问题 / 其他建议)跟着求片开关;没登录也能交(整站登录墙开着时不行,反正访客进不来)
+        feedback_enabled: feedbackOn(),   // 📣 反馈中心开关(后台「反馈」页):关 = 只有原来的求片
+        feedback_anon: feedbackOn() && !wallOn(),
         // 📺 直播(IPTV)：默认开启，设 LIVE_TV_DISABLED=1 关闭 → 前端隐藏直播区
         live_enabled: LIVE_TV_ENABLED,
         // ✂️ 剪掉插播后的清单托管可用(Safari 原生 HLS 播放前去插播要它;Vercel 无状态 → false)
@@ -3431,55 +3447,188 @@ function tmdbPosterPath(p) {
     return m ? '/' + m[1] : '';
 }
 
-// 提交求片（需登录账号）
-app.post('/api/requests', (req, res) => {
+// 📣 反馈中心:求片 / 播放问题 / 其他建议,同一张 content_requests 表(kind 区分,老行为空 = 求片),接口还是这几个。
+//   · 登录用户按令牌;没登录的访客按本机随机生成的 anon 键(只存它的哈希 'anon:…',回复只在同一台设备「我的反馈」里看得到)。
+//     整站登录墙开着(配了访问密码、没开开放访问)时访客进不来,接口也不收访客的。
+//   · 限流:每 IP 每分钟 6 次(express-rate-limit);访客按 IP(加盐哈希)每小时 3 条、每天 10 条,全站访客每天合计 300 条;
+//     登录用户每人每天 20 条;没处理完的求片每人 3 条(老规矩)、播放问题 + 其他建议合计 5 条。
+const FB_KINDS = ['request', 'playback', 'other'];
+const FB_CATS = ['stall', 'fail', 'audio', 'ad', 'danmaku', 'wrong', 'other'];   // 卡顿 / 播不了 / 声音 / 广告 / 弹幕错位 / 内容集数不对 / 其他
+const FB_STATUSES = ['pending', 'processing', 'need_info', 'fulfilled', 'rejected'];
+const FB_ANON_RE = /^[A-Za-z0-9_-]{16,64}$/;
+const FB_ANON_DAILY_CAP = 300;
+// 📣 反馈中心总开关(站长后台「反馈」页顶上那一行,改了立刻生效):
+//   开 = 首页右下角「反馈」按钮、播放页「反馈」按钮 / 齿轮「反馈问题」、能报播放问题 / 提建议、没登录也能提交(整站登录墙开着时除外)
+//   关 = 只剩原来的求片(要登录);已经收到的反馈后台照常能看能回。
+//   存 cache.db 的 feedback_settings(k='on','1' / '0');没设过 = FEEDBACK_DEFAULT_ON(这个分支默认开;main 默认关:自部署一般是自用)
+const FEEDBACK_DEFAULT_ON = true;
+let _fbOn = null, _fbOnAt = 0, _fbTable = null;
+function fbSettingsDb() {
+    const d = REQ_DB_OK() ? cacheManager.db : null;
+    if (d && _fbTable !== d) { d.exec('CREATE TABLE IF NOT EXISTS feedback_settings (k TEXT PRIMARY KEY, v TEXT)'); _fbTable = d; }
+    return d;
+}
+function feedbackSaved() {
+    try { const d = fbSettingsDb(); const r = d && d.prepare("SELECT v FROM feedback_settings WHERE k = 'on'").get(); return r ? r.v : null; } catch (e) { return null; }
+}
+function feedbackOn() {
+    if (!ADMIN_TOKEN || !REQ_DB_OK()) return false;   // 没 ADMIN_TOKEN = 求片 / 反馈整个关;没 sqlite 存不了
+    const t = Date.now();
+    if (_fbOn === null || t - _fbOnAt > 30e3) {
+        const v = feedbackSaved();
+        _fbOn = v === '1' ? true : v === '0' ? false : FEEDBACK_DEFAULT_ON;
+        _fbOnAt = t;
+    }
+    return _fbOn;
+}
+const fbAnonToken = (k) => 'anon:' + crypto.createHash('sha256').update('fb|' + k).digest('hex').slice(0, 32);
+const fbIpHash = (req) => crypto.createHash('sha256').update('fbip|' + ADMIN_TOKEN + '|' + (getClientIP(req) || req.ip || '')).digest('hex').slice(0, 16);
+// 自动带上的播放信息:只收白名单里的键、只收字符串 / 数字 / 布尔,字符串按键截断(数字给 0 = 不收字符串)
+const FB_CTX_KEYS = {
+    title: 200, ep: 100, epIdx: 0, epTotal: 0, line: 100, site: 80, res: 20, w: 0, h: 0, t: 0, dur: 0, url: 1000, chan: 30, info: 120,
+    err: 200, rs: 0, ns: 0, buf: 0, paused: 0, muted: 0, vol: 0, dm: 0, dmOff: 0, adcut: 60, ua: 400, dev: 40, scr: 40, net: 20,
+    lang: 20, tz: 60, theme: 40, sw: 40, page: 300, app: 40, logged: 0, at: 0, live: 0
+};
+function fbCleanCtx(c) {
+    if (!c || typeof c !== 'object' || Array.isArray(c)) return '';
+    const o = {};
+    for (const k of Object.keys(FB_CTX_KEYS)) {
+        if (!Object.prototype.hasOwnProperty.call(c, k)) continue;
+        const v = c[k], max = FB_CTX_KEYS[k];
+        if (typeof v === 'boolean') o[k] = v;
+        else if (typeof v === 'number' && Number.isFinite(v)) o[k] = Math.round(v * 100) / 100;
+        else if (typeof v === 'string' && max > 0) { const s = v.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max); if (s) o[k] = s; }
+    }
+    const s = JSON.stringify(o);
+    return s === '{}' ? '' : s;
+}
+// 这次请求是谁的:{ owners: [令牌…], err } —— 带了 token 就必须有效(无效 401,不悄悄退成访客,免得记到别人名下);
+//   mine / cancel 可以同时带 token + anon(登录前在这台设备交过的反馈,登录后也看得到)
+function fbOwners(src, allowBoth) {
+    const token = src && src.token, anon = src && src.anon;
+    const owners = [];
+    if (token) {
+        if (!ownToken(token)) return { err: [401, { error: 'Invalid token' }] };
+        if (isBanned(token)) return { err: [403, { error: 'banned', banned: true }] };
+        owners.push(token);
+    }
+    if ((allowBoth || !owners.length) && typeof anon === 'string' && FB_ANON_RE.test(anon)) owners.push(fbAnonToken(anon));
+    if (!owners.length) return { err: [401, { error: 'Missing token' }] };
+    return { owners };
+}
+//   每分钟 6 次只管没带有效令牌的(访客 / 乱发的);登录用户有每天 20 条兜着
+const feedbackBurst = rateLimit({
+    windowMs: 60 * 1000, max: 6, legacyHeaders: false, keyGenerator: ipKey,
+    skip: (req) => ownToken(req.body && req.body.token),
+    handler: rateLimitedNoStore({ error: '提交太频繁了，歇一会儿再试' })
+});
+
+// 提交求片 / 反馈
+app.post('/api/requests', feedbackBurst, (req, res) => {
     if (!ADMIN_TOKEN) return res.status(403).json({ error: '求片功能未开启' });  // 未配 ADMIN_TOKEN = 功能关闭
-    const { token, name, tmdb_id, poster, note, label, year, aka, cast } = req.body || {};
-    if (!token || !name || !String(name).trim()) return res.status(400).json({ error: 'Missing token or name' });
-    if (!PASSWORD_HASH_MAP[token]) return res.status(401).json({ error: 'Invalid token' });
-    if (isBanned(token)) return res.status(403).json({ error: 'banned', banned: true });
+    const b = req.body || {};
+    const kind = FB_KINDS.includes(b.kind) ? b.kind : 'request';
+    const { name, tmdb_id, poster, note, label, year, aka, cast } = b;
+    const who = fbOwners(b, false);
+    if (who.err) return res.status(who.err[0]).json(who.err[1]);
+    const owner = who.owners[0], isAnon = owner.startsWith('anon:');
+    if (kind !== 'request' && !feedbackOn()) return res.status(403).json({ error: '站长没有开启问题反馈' });
+    if (isAnon && (wallOn() || !feedbackOn())) return res.status(401).json({ error: '请先登录', need_login: true });
+    const ctx = kind !== 'request' ? fbCleanCtx(b.ctx) : '';   // 其他建议也带(只有设备 / 浏览器 / 页面这些),界面问题好复现
+    let title = String(name || '').trim();
+    const noteS = String(note || '').trim().slice(0, 500);
+    if (kind === 'playback' && !title) { try { title = String((JSON.parse(ctx || '{}').title) || '').trim(); } catch (e) { } }
+    if (kind === 'other' && !title) title = noteS.split('\n')[0].slice(0, 40);
+    if (kind === 'other' && noteS.length < 2) return res.status(400).json({ error: '写一句你的建议吧' });
+    if (!title) return res.status(400).json({ error: kind === 'request' ? 'Missing token or name' : '缺少片名' });
     if (!REQ_DB_OK()) return res.json({ ok: false, message: 'SQLite not available' });
-    touchUser(token, { label });  // 记录活跃 + 身份标签(email)
+    if (!isAnon) touchUser(owner, { label });  // 记录活跃 + 身份标签(email)
     try {
-        // 防刷：单用户待处理(pending)上限 3
-        const pending = cacheManager.db.prepare("SELECT COUNT(*) c FROM content_requests WHERE user_token = ? AND status = 'pending'").get(token).c;
-        if (pending >= 3) return res.status(429).json({ error: '最多同时有 3 条待处理的求片，请等已有的处理完或先撤销' });
-        const now = Date.now();
-        const info = cacheManager.db.prepare(`INSERT INTO content_requests (user_token, user_label, name, tmdb_id, poster, note, year, aka, cast_info, status, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`).run(
-            token, v2bLabelOf(token, label).slice(0, 120), String(name).trim().slice(0, 200),
-            String(tmdb_id || '').slice(0, 40), tmdbPosterPath(poster), String(note || '').slice(0, 500),
-            String(year || '').slice(0, 20), String(aka || '').slice(0, 200), String(cast || '').slice(0, 200), now, now);
+        const db = cacheManager.db, now = Date.now(), ipH = fbIpHash(req);
+        if (isAnon) {
+            // 只数同一 IP 上访客交的(登录用户在同一个网络里交的不算进访客的份)
+            const c = db.prepare("SELECT COALESCE(SUM(created_at > ?), 0) h, COUNT(*) d FROM content_requests WHERE ip_hash = ? AND created_at > ? AND user_token >= 'anon:' AND user_token < 'anon;'").get(now - 3600e3, ipH, now - 86400e3);
+            if (c.h >= 3) return res.status(429).json({ error: '没登录每小时最多提交 3 条，登录后不受这个限制' });
+            if (c.d >= 10) return res.status(429).json({ error: '没登录每天最多提交 10 条，登录后不受这个限制' });
+            const g = db.prepare("SELECT COUNT(*) n FROM content_requests WHERE user_token >= 'anon:' AND user_token < 'anon;' AND created_at > ?").get(now - 86400e3).n;
+            if (g >= FB_ANON_DAILY_CAP) return res.status(429).json({ error: '今天没登录的反馈太多了，登录后再提交吧' });
+        } else {
+            const d = db.prepare('SELECT COUNT(*) n FROM content_requests WHERE user_token = ? AND created_at > ?').get(owner, now - 86400e3).n;
+            if (d >= 20) return res.status(429).json({ error: '今天提交得太多了，明天再来吧' });
+        }
+        if (kind === 'request') {
+            // 防刷：单用户待处理(pending)上限 3
+            const pending = db.prepare("SELECT COUNT(*) c FROM content_requests WHERE user_token = ? AND COALESCE(kind, 'request') = 'request' AND status = 'pending'").get(owner).c;
+            if (pending >= 3) return res.status(429).json({ error: '最多同时有 3 条待处理的求片，请等已有的处理完或先撤销' });
+        } else {
+            const open = db.prepare("SELECT COUNT(*) c FROM content_requests WHERE user_token = ? AND COALESCE(kind, 'request') != 'request' AND status IN ('pending', 'processing')").get(owner).c;
+            if (open >= 5) return res.status(429).json({ error: '最多同时有 5 条没处理完的反馈，等处理完或先撤销几条' });
+        }
+        const info = db.prepare(`INSERT INTO content_requests (user_token, user_label, name, tmdb_id, poster, note, year, aka, cast_info, status, created_at, updated_at, kind, category, ctx, ip_hash)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`).run(
+            owner, isAnon ? '' : v2bLabelOf(owner, label).slice(0, 120), title.slice(0, 200),
+            kind === 'request' ? String(tmdb_id || '').slice(0, 40) : '', kind === 'request' ? tmdbPosterPath(poster) : '', noteS,
+            kind === 'request' ? String(year || '').slice(0, 20) : '', kind === 'request' ? String(aka || '').slice(0, 200) : '',
+            kind === 'request' ? String(cast || '').slice(0, 200) : '', now, now,
+            kind, kind === 'playback' ? (FB_CATS.includes(b.category) ? b.category : 'other') : '', ctx, ipH);
         if (userStats) userStats.invalidate();   // 📊 后台概览/用户列表的求片数有 20s 缓存
         res.json({ ok: true, id: info.lastInsertRowid });
     } catch (e) { console.error('[求片提交]', e.message); res.status(500).json({ error: 'Database error' }); }
 });
 
-// 撤销自己的求片（仅限本人；pending 或 need_info 可撤销）→ 让"上限 3"不至于把人卡死，
-// 也用于 need_info 补充重提时清掉旧的那条（避免同片堆积孤儿记录）。已履行/已拒绝的不可删。
+// 撤销自己的求片 / 反馈（仅限本人；pending 或 need_info 可撤销）→ 让"上限 3"不至于把人卡死，
+// 也用于 need_info 补充重提时清掉旧的那条（避免同片堆积孤儿记录）。已履行/已拒绝/处理中的不可删。
 app.post('/api/requests/cancel', (req, res) => {
-    const { token, id } = req.body || {};
-    if (!token || !PASSWORD_HASH_MAP[token]) return res.status(401).json({ error: 'Invalid token' });
-    if (isBanned(token)) return res.status(403).json({ error: 'banned', banned: true });
+    const b = req.body || {};
+    const who = fbOwners(b, true);
+    if (who.err) return res.status(who.err[0]).json(who.err[1]);
+    const id = b.id;
     if (!REQ_DB_OK() || !id) return res.status(400).json({ error: 'Bad request' });
     try {
-        const info = cacheManager.db.prepare("DELETE FROM content_requests WHERE id = ? AND user_token = ? AND status IN ('pending', 'need_info')").run(id, token);
+        const o = who.owners;
+        const info = cacheManager.db.prepare(`DELETE FROM content_requests WHERE id = ? AND user_token IN (?, ?) AND status IN ('pending', 'need_info')`).run(id, o[0], o[1] || o[0]);
         if (info.changes && userStats) userStats.invalidate();
         res.json({ ok: true, deleted: info.changes });
     } catch (e) { res.status(500).json({ error: 'Database error' }); }
 });
 
-// 我的求片
+// 我的求片 / 反馈(登录了也带上这台设备登录前用访客身份交的)
 app.get('/api/requests/mine', (req, res) => {
-    const token = req.query.token;
-    if (!token || !PASSWORD_HASH_MAP[token]) return res.status(401).json({ error: 'Invalid token' });
-    if (isBanned(token)) return res.status(403).json({ error: 'banned', banned: true });
+    const who = fbOwners(req.query || {}, true);
+    if (who.err) return res.status(who.err[0]).json(who.err[1]);
     if (!REQ_DB_OK()) return res.json({ requests: [] });
     try {
-        const rows = cacheManager.db.prepare(`SELECT id, name, tmdb_id, poster, note, year, aka, cast_info, status, fulfill_link, fulfill_note, created_at, updated_at
-            FROM content_requests WHERE user_token = ? ORDER BY created_at DESC LIMIT 100`).all(token);
+        const o = who.owners;
+        const rows = cacheManager.db.prepare(`SELECT id, name, tmdb_id, poster, note, year, aka, cast_info, status, fulfill_link, fulfill_note, created_at, updated_at,
+            COALESCE(kind, 'request') kind, category, ctx
+            FROM content_requests WHERE user_token IN (?, ?) ORDER BY created_at DESC LIMIT 100`).all(o[0], o[1] || o[0]);
         res.json({ requests: rows });
     } catch (e) { res.status(500).json({ error: 'Database error' }); }
+});
+
+// 📣 站长:反馈中心开关 —— GET 看现状;POST { enabled: true | false | null }(null = 回到默认)
+function feedbackState() {
+    const v = feedbackSaved();
+    return { enabled: feedbackOn(), saved: v === '1' ? true : v === '0' ? false : null, default: FEEDBACK_DEFAULT_ON, dbOk: !!REQ_DB_OK() };
+}
+app.get('/api/admin/feedback', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!adminTokenMatch(req.headers['x-admin-token'])) return res.status(403).json({ error: 'Forbidden' });
+    res.json(feedbackState());
+});
+app.post('/api/admin/feedback', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!adminTokenMatch(req.headers['x-admin-token'] || (req.body && req.body.admin))) return res.status(403).json({ error: 'Forbidden' });
+    const e = req.body && req.body.enabled;
+    if (e !== true && e !== false && e !== null) return res.status(400).json({ error: 'enabled 只能是 true / false / null' });
+    try {
+        const d = fbSettingsDb();
+        if (!d) return res.status(503).json({ error: '没有 sqlite,存不了这个开关' });
+        if (e === null) d.prepare("DELETE FROM feedback_settings WHERE k = 'on'").run();
+        else d.prepare("INSERT INTO feedback_settings (k, v) VALUES ('on', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").run(e ? '1' : '0');
+        _fbOn = null;   // 立刻生效
+        res.json(feedbackState());
+    } catch (err) { console.error('[反馈开关]', err.message); res.status(500).json({ error: 'Database error' }); }
 });
 
 // 站长：列出全部求片（用 ADMIN_TOKEN 鉴权）
@@ -3511,13 +3660,13 @@ app.post('/api/requests/admin', (req, res) => {
             if (userStats) userStats.invalidate();
             return res.json({ ok: true, deleted: true });
         }
-        const st = ['pending', 'fulfilled', 'rejected', 'need_info'].includes(status) ? status : 'fulfilled';
-        const prev = cacheManager.db.prepare('SELECT user_token, name, status FROM content_requests WHERE id = ?').get(id);
+        const st = FB_STATUSES.includes(status) ? status : 'fulfilled';   // processing = 处理中(反馈中心加的)
+        const prev = cacheManager.db.prepare('SELECT user_token, name, status, kind FROM content_requests WHERE id = ?').get(id);
         cacheManager.db.prepare(`UPDATE content_requests SET status = ?, fulfill_link = ?, fulfill_note = ?, updated_at = ? WHERE id = ?`)
             .run(st, String(fulfill_link || '').slice(0, 2000), String(fulfill_note || '').slice(0, 500), Date.now(), id);
         if (userStats) userStats.invalidate();
         // 🔔 状态真的变了才推送(只改链接/说明不打扰)
-        if (prev && prev.status !== st) notifyRequestStatus({ id, user_token: prev.user_token, name: prev.name, from: prev.status, to: st });
+        if (prev && prev.status !== st) notifyRequestStatus({ id, user_token: prev.user_token, name: prev.name, kind: prev.kind, from: prev.status, to: st });
         res.json({ ok: true });
     } catch (e) { console.error('[求片履行]', e.message); res.status(500).json({ error: 'Database error' }); }
 });

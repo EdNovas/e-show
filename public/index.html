@@ -1797,6 +1797,73 @@ try {
         .req-dl { color: var(--success); font-size: 13px; text-decoration: none; }
         .req-dl:hover { text-decoration: underline; }
         .req-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+        /* 📣 反馈中心(求片弹窗扩出来的):类型大按钮 / 类型标签 / 播放问题的几种 / 自动带上的播放信息 / 「我的反馈」里的类型小标 */
+        .rb-processing { background: rgba(var(--accent-rgb), 0.18); color: var(--accent); }
+        /* 播放页(.detail-overlay 也是 9999、在后面)上也能打开:和「加到片单」弹窗同一层 */
+        .info-modal-overlay.fb-overlay { z-index: 10010; }
+        .req-empty { color: var(--text-8); font-size: 13px; padding: 6px 0 2px; }
+        .fb-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+        .fb-pick-btn {
+            display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left;
+            padding: 14px 12px; border-radius: calc(12px * var(--radius-k)); cursor: pointer;
+            background: rgba(var(--fg-rgb), 0.05); border: 1px solid rgba(var(--fg-rgb), 0.1); color: var(--text-2);
+            transition: background .15s, border-color .15s;
+        }
+        .fb-pick-btn:hover, .fb-pick-btn:focus-visible { background: rgba(var(--accent-rgb), 0.12); border-color: rgba(var(--accent-rgb), 0.5); }
+        .fb-pick-btn i { font-size: 20px; color: var(--accent); margin-bottom: 2px; }
+        .fb-pick-btn b { font-size: 15px; color: var(--text-1); }
+        .fb-pick-btn span { font-size: 12px; color: var(--text-7); line-height: 1.45; }
+        @media (max-width: 480px) {
+            .fb-pick { grid-template-columns: 1fr; gap: 8px; }
+            .fb-pick-btn { display: grid; grid-template-columns: 28px 1fr; column-gap: 10px; row-gap: 2px; padding: 12px; }
+            .fb-pick-btn i { grid-row: span 2; align-self: center; margin: 0; }
+        }
+        .fb-kinds { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+        .fb-kinds button {
+            flex: 1 1 0; min-width: 0; white-space: nowrap; padding: 8px 6px; font-size: 13px; cursor: pointer;
+            border-radius: calc(20px * var(--radius-k)); background: rgba(var(--fg-rgb), 0.05); border: 1px solid rgba(var(--fg-rgb), 0.1); color: var(--text-5);
+        }
+        .fb-kinds button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+        .fb-cats { display: flex; flex-wrap: wrap; gap: 8px; }
+        .fb-cats button {
+            padding: 7px 12px; font-size: 13px; cursor: pointer; border-radius: calc(16px * var(--radius-k));
+            background: rgba(var(--fg-rgb), 0.05); border: 1px solid rgba(var(--fg-rgb), 0.12); color: var(--text-3);
+        }
+        .fb-cats button.on { background: rgba(var(--accent-rgb), 0.16); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+        .fb-ctx { background: rgba(var(--fg-rgb), 0.04); border: 1px dashed rgba(var(--fg-rgb), 0.16); border-radius: calc(10px * var(--radius-k)); padding: 10px 12px; }
+        .fb-ctx-t { color: var(--text-2); font-size: 14px; font-weight: 600; }
+        .fb-ctx-t i { color: var(--accent); margin-right: 4px; }
+        .fb-ctx-m { color: var(--text-6); font-size: 12px; margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+        .fb-ctx-n { color: var(--text-8); font-size: 11.5px; margin-top: 6px; line-height: 1.5; }
+        .fb-anon-hint { margin: -4px 0 12px; }
+        .fb-anon-hint i { color: var(--text-8); margin-right: 4px; }
+        .fb-tag { flex: none; font-size: 11px; padding: 1px 7px; border-radius: calc(6px * var(--radius-k)); background: rgba(var(--fg-rgb), 0.08); color: var(--text-6); }
+        .fb-tag.fk-playback { background: rgba(var(--accent-rgb), 0.14); color: var(--accent); }
+        .fb-tag.fk-other { background: rgba(var(--warn-rgb), 0.15); color: var(--warn-soft); }
+        .req-row .req-badge { margin-left: auto; flex: none; }
+        .req-row .req-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .fb-note { white-space: pre-wrap; word-break: break-word; }
+        .fb-reply { color: var(--text-4); }
+        /* 📣 首页右下角「反馈」:在⚙️左边、同一条水平线上(返回顶部 / 下载 App 叠在⚙️上面,不挤它们) */
+        .btn-feedback {
+            position: fixed; right: 102px; bottom: 43px; height: 44px; padding: 0 16px 0 14px; z-index: 1000;
+            display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; cursor: pointer;
+            border-radius: 22px; border: 1px solid rgba(var(--accent-rgb), 0.45);
+            background: rgba(var(--glass-2-rgb), 0.92); color: var(--text-1);
+            box-shadow: 0 10px 20px rgba(var(--shadow-rgb), 0.35);
+            transition: transform .25s cubic-bezier(0.25, 0.8, 0.25, 1), background .2s, color .2s;
+        }
+        .btn-feedback i { color: var(--accent); font-size: 16px; }
+        .btn-feedback:hover { transform: translateY(-2px); background: var(--accent); color: var(--on-accent); }
+        .btn-feedback:hover i { color: var(--on-accent); }
+        .btn-feedback:focus-visible { outline: 3px solid rgba(var(--fg-rgb), 0.6); outline-offset: 2px; }
+        @media (max-width: 768px) {
+            .btn-feedback { right: 70px; bottom: 22px; height: 40px; padding: 0 13px 0 11px; font-size: 13px; gap: 6px; }
+            .btn-feedback i { font-size: 15px; }
+        }
+        html[data-style="magazine"] .btn-feedback, html[data-style="mono"] .btn-feedback { border-radius: 0; box-shadow: none; background: var(--bg); border-color: var(--text-1); }
+        html[data-style="magazine"] .btn-feedback:hover, html[data-style="mono"] .btn-feedback:hover { transform: none; background: var(--text-1); color: var(--bg); }
+        html[data-style="magazine"] .btn-feedback:hover i, html[data-style="mono"] .btn-feedback:hover i { color: var(--bg); }
 
         /* 被封禁锁屏 */
         .ban-lock {
@@ -4583,6 +4650,7 @@ try {
         body.detail-covered #app > .navbar-custom,
         body.detail-covered #app > .btn-top,
         body.detail-covered #app > .btn-settings,
+        body.detail-covered #app > .btn-feedback,
         body.detail-covered #app > .btn-app,
         body.detail-covered #app > #heroCarousel,
         body.detail-covered #app > .search-section,
@@ -10557,6 +10625,10 @@ try {
         <button class="btn-settings" @click="showSettingsModal = true" title="偏好设置" aria-label="偏好设置">
             <i class="fas fa-cog"></i>
         </button>
+        <!-- 📣 反馈(右下角常驻,在⚙️左边):求片 / 播放问题 / 其他建议,没登录也能点;站长没配 ADMIN_TOKEN(requestsEnabled 假)、旧 TV 模式不显示 -->
+        <button v-if="requestsEnabled && feedbackOn && !isTVMode" type="button" class="btn-feedback" @click="openFeedback('')" title="问题反馈 / 求片" aria-label="问题反馈或求片">
+            <i class="fas fa-comment-dots" aria-hidden="true"></i><span>反馈</span>
+        </button>
 
         <!-- 1. Hero Carousel -->
         <div id="heroCarousel" class="carousel slide carousel-fade" data-bs-ride="carousel" data-bs-interval="6000"
@@ -11888,12 +11960,13 @@ try {
                         </div>
                     </div>
 
-                    <!-- 求片入口（站长配了 ADMIN_TOKEN 才显示）-->
+                    <!-- 反馈 / 求片入口（站长配了 ADMIN_TOKEN 才显示）-->
                     <button v-if="requestsEnabled" type="button" class="set-row is-link"
-                        @click="showSettingsModal = false; openRequestModal('')">
+                        @click="showSettingsModal = false; openFeedback('')">
                         <span>
-                            <span class="set-title"><i class="fas fa-paper-plane" aria-hidden="true"></i>求片 / 我的求片</span>
-                            <span class="set-desc">站内没有想看的剧？提交求片，站长会贴链接</span>
+                            <span v-if="feedbackOn" class="set-title"><i class="fas fa-comment-dots" aria-hidden="true"></i>反馈 / 求片 / 我的反馈</span>
+                            <span v-else class="set-title"><i class="fas fa-paper-plane" aria-hidden="true"></i>求片 / 我的求片</span>
+                            <span class="set-desc">{{ feedbackOn ? '播放有问题、站内没有想看的片、有什么建议都可以告诉我们' : '站内没有想看的剧？提交求片，站长会贴链接' }}</span>
                         </span>
                         <i class="fas fa-chevron-right" style="color: var(--text-10);" aria-hidden="true"></i>
                     </button>
@@ -11964,21 +12037,48 @@ try {
         </div>
 
         <!-- ★★★ TMDb 电影详情弹窗 ★★★ -->
-        <!-- 📮 求片弹窗 -->
-        <div class="info-modal-overlay" v-if="showRequestModal" @click.self="showRequestModal = false">
-            <div class="info-modal req-modal">
-                <button class="info-modal-close" @click="showRequestModal = false"><i class="fas fa-times"></i></button>
+        <!-- 📣 反馈中心(求片 / 播放问题 / 其他建议,原来的求片弹窗;showRequestModal 这些名字照旧,别处的返回键 / Esc 处理都认它)。
+             先选类型;播放问题自动带上打开时那一刻的播放信息(fbCtx,见 _fbSnapshot),用户只要点一下是什么问题、补一句话。
+             没登录也能交(feedbackAnon:整站登录墙没开):按本机随机键记,回复只在这台设备「我的反馈」里看得到 -->
+        <div class="info-modal-overlay fb-overlay" v-if="showRequestModal" @click.self="showRequestModal = false">
+            <div class="info-modal req-modal" role="dialog" aria-modal="true" aria-labelledby="fb-title">
+                <button class="info-modal-close" @click="showRequestModal = false" aria-label="关闭"><i class="fas fa-times"></i></button>
                 <div class="req-body">
-                    <h3 class="req-h"><i class="fas fa-paper-plane"></i> 求片</h3>
-                    <p class="req-sub">站内没有想看的剧？提交求片，站长处理后会在「我的求片」给出观看 / 下载链接（站内播放、网盘下载或外站均可）。</p>
+                    <template v-if="feedbackOn">
+                        <h3 class="req-h" id="fb-title"><i class="fas fa-comment-dots" aria-hidden="true"></i> 反馈 / 求片</h3>
+                        <p class="req-sub">遇到播放问题、想看的片站内没有、或者有什么建议，都可以在这里告诉我们，处理结果会显示在下面「我的反馈」里。</p>
+                    </template>
+                    <template v-else>
+                        <!-- 站长后台关了反馈中心:跟原来的求片弹窗一样 -->
+                        <h3 class="req-h" id="fb-title"><i class="fas fa-paper-plane" aria-hidden="true"></i> 求片</h3>
+                        <p class="req-sub">站内没有想看的剧？提交求片，站长处理后会在「我的求片」给出观看 / 下载链接（站内播放、网盘下载或外站均可）。</p>
+                    </template>
 
-                    <div v-if="!syncToken" class="req-need-login">
-                        <p>求片需要登录账号。</p>
+                    <div v-if="!syncToken && !feedbackAnon" class="req-need-login">
+                        <p>{{ feedbackOn ? '反馈需要先登录。' : '求片需要登录账号。' }}</p>
                         <button class="btn btn-danger btn-sm" @click="showRequestModal = false; promptLogin && promptLogin()">去登录</button>
                     </div>
 
                     <template v-else>
-                        <div class="req-form">
+                        <!-- 类型:还没选时三个大按钮,选了以后变成一排小标签(随时能换) -->
+                        <div v-if="feedbackOn && !reqKind" class="fb-pick" role="group" aria-label="选择反馈类型">
+                            <button type="button" class="fb-pick-btn" @click="fbSetKind('playback')">
+                                <i class="fas fa-play-circle" aria-hidden="true"></i><b>播放问题</b><span>卡顿、播不了、没声音、广告、弹幕对不上…</span>
+                            </button>
+                            <button type="button" class="fb-pick-btn" @click="fbSetKind('request')">
+                                <i class="fas fa-paper-plane" aria-hidden="true"></i><b>求片</b><span>想看的片站内没有</span>
+                            </button>
+                            <button type="button" class="fb-pick-btn" @click="fbSetKind('other')">
+                                <i class="fas fa-lightbulb" aria-hidden="true"></i><b>其他建议</b><span>功能、界面、别的问题</span>
+                            </button>
+                        </div>
+                        <div v-else-if="feedbackOn" class="fb-kinds" role="tablist" aria-label="反馈类型">
+                            <button v-for="k in fbKinds" :key="k.v" type="button" role="tab" :aria-selected="reqKind === k.v ? 'true' : 'false'"
+                                :class="{ on: reqKind === k.v }" @click="fbSetKind(k.v)"><i :class="k.icon" aria-hidden="true"></i> {{ k.label }}</button>
+                        </div>
+
+                        <!-- 求片 -->
+                        <div v-if="reqKind === 'request'" class="req-form">
                             <input class="req-input" v-model="reqForm.name" placeholder="片名（必填）" maxlength="200">
                             <p class="req-hint"><i class="fas fa-lightbulb"></i> 信息越全，站长越容易准确找到这部片（同名作品很多，建议尽量填写）</p>
                             <input class="req-input" v-model="reqForm.aka" placeholder="外文名 / 又名 / 中英文译名（可选，如 Men at Work / 打工狂想曲）" maxlength="200">
@@ -11993,31 +12093,72 @@ try {
                             </button>
                         </div>
 
-                        <div class="req-sec-title">我的求片</div>
-                        <div v-if="!myRequests.length" class="req-empty">还没有求片记录</div>
+                        <!-- 播放问题 -->
+                        <div v-else-if="reqKind === 'playback'" class="req-form">
+                            <div v-if="fbCtx && fbCtx.title" class="fb-ctx">
+                                <div class="fb-ctx-t"><i class="fas fa-film" aria-hidden="true"></i> {{ fbCtx.title }}<template v-if="fbCtx.ep"> · {{ fbCtx.ep }}</template></div>
+                                <div class="fb-ctx-m">
+                                    <span v-if="fbCtx.line">线路：{{ fbCtx.line }}</span>
+                                    <span v-if="fbCtx.t > 0">看到 {{ fbClock(fbCtx.t) }}</span>
+                                    <span v-if="fbCtx.res">{{ fbCtx.res }}</span>
+                                </div>
+                                <div class="fb-ctx-n">提交时会自动带上这些，还有播放方式、画面和网络情况、浏览器和设备，方便我们复现</div>
+                            </div>
+                            <input v-else class="req-input" v-model="reqForm.name" placeholder="哪部片？（片名，必填）" maxlength="200">
+                            <div class="fb-cats" role="radiogroup" aria-label="遇到了什么问题">
+                                <button v-for="c in fbCats" :key="c.v" type="button" role="radio" :aria-checked="fbCat === c.v ? 'true' : 'false'"
+                                    :class="{ on: fbCat === c.v }" @click="fbCat = c.v">{{ c.label }}</button>
+                            </div>
+                            <textarea class="req-input" v-model="reqForm.note" rows="2" maxlength="500"
+                                placeholder="简单说两句（可选）：比如从第几分钟开始、换了线路有没有用"></textarea>
+                            <button class="btn btn-danger" :disabled="reqSubmitting || !fbCat || !((fbCtx && fbCtx.title) || reqForm.name.trim())" @click="submitRequest">
+                                {{ reqSubmitting ? '提交中…' : (fbCat ? '提交反馈' : '先选一下遇到了什么问题') }}
+                            </button>
+                        </div>
+
+                        <!-- 其他建议 -->
+                        <div v-else-if="reqKind === 'other'" class="req-form">
+                            <textarea class="req-input" v-model="reqForm.note" rows="4" maxlength="500"
+                                placeholder="想说的都可以写在这里：功能建议、界面问题、别的地方不好用…"></textarea>
+                            <button class="btn btn-danger" :disabled="reqSubmitting || reqForm.note.trim().length < 2" @click="submitRequest">
+                                {{ reqSubmitting ? '提交中…' : '提交建议' }}
+                            </button>
+                        </div>
+
+                        <p v-if="!syncToken" class="req-hint fb-anon-hint"><i class="fas fa-circle-exclamation" aria-hidden="true"></i> 没登录也能提交，处理结果只在这台设备上看得到；登录后换手机、电脑也能看。</p>
+
+                        <div class="req-sec-title">{{ feedbackOn ? '我的反馈' : '我的求片' }}</div>
+                        <div v-if="!myRequests.length" class="req-empty">{{ feedbackOn ? '还没有反馈记录' : '还没有求片记录' }}</div>
                         <div v-else class="req-list">
                             <div v-for="r in myRequests" :key="r.id" class="req-item">
                                 <div class="req-row">
-                                    <span class="req-name">{{ r.name }}</span>
-                                    <span class="req-badge" :class="'rb-' + r.status">{{ reqStatusText(r.status) }}</span>
+                                    <span class="fb-tag" :class="'fk-' + (r.kind || 'request')">{{ fbKindText(r.kind) }}</span>
+                                    <span class="req-name">{{ r.kind === 'other' ? '建议' : r.name }}</span>
+                                    <span class="req-badge" :class="'rb-' + r.status">{{ reqStatusText(r.status, r.kind) }}</span>
                                 </div>
-                                <div v-if="r.aka || r.year || r.cast_info" class="req-meta">
+                                <div v-if="r.kind === 'playback' && (r.category || fbEpOf(r))" class="req-meta">
+                                    <span v-if="r.category">{{ fbCatText(r.category) }}</span><span v-if="fbEpOf(r)">{{ fbEpOf(r) }}</span>
+                                </div>
+                                <div v-if="(r.kind || 'request') === 'request' && (r.aka || r.year || r.cast_info)" class="req-meta">
                                     <span v-if="r.year">{{ r.year }}</span><span v-if="r.aka">《{{ r.aka }}》</span><span v-if="r.cast_info">{{ r.cast_info }}</span>
                                 </div>
-                                <div v-if="r.note" class="req-note">{{ r.note }}</div>
+                                <div v-if="r.note" class="req-note fb-note">{{ r.note }}</div>
                                 <div v-if="r.status === 'fulfilled' && r.fulfill_link" class="req-fulfill">
-                                    <a :href="safeLink(r.fulfill_link)" target="_blank" rel="noopener" class="req-dl"><i class="fas fa-play-circle"></i> 前往观看 / 下载（点此自取）</a>
-                                    <div v-if="r.fulfill_note" class="req-note">{{ r.fulfill_note }}</div>
+                                    <a :href="safeLink(r.fulfill_link)" target="_blank" rel="noopener" class="req-dl"><i class="fas fa-play-circle"></i> {{ (r.kind || 'request') === 'request' ? '前往观看 / 下载（点此自取）' : '打开站长给的链接' }}</a>
+                                    <div v-if="r.fulfill_note" class="req-note fb-reply">站长：{{ r.fulfill_note }}</div>
                                 </div>
-                                <div v-else-if="r.status === 'fulfilled'" class="req-note" style="color:var(--success);"><i class="fas fa-circle-check"></i> {{ r.fulfill_note || '站长已标记为已提供' }}</div>
-                                <div v-else-if="r.status === 'rejected'" class="req-note" style="color:var(--danger-soft);"><i class="fas fa-circle-xmark"></i> {{ r.fulfill_note || '暂时无法提供（可能暂无资源）' }}</div>
+                                <div v-else-if="r.status === 'fulfilled'" class="req-note" style="color:var(--success);"><i class="fas fa-circle-check"></i> {{ r.fulfill_note || ((r.kind || 'request') === 'request' ? '站长已标记为已提供' : '已经处理好了') }}</div>
+                                <div v-else-if="r.status === 'rejected'" class="req-note" style="color:var(--danger-soft);"><i class="fas fa-circle-xmark"></i> {{ r.fulfill_note || ((r.kind || 'request') === 'request' ? '暂时无法提供（可能暂无资源）' : '这个暂时没法处理') }}</div>
                                 <div v-else-if="r.status === 'need_info'" class="req-needinfo">
-                                    <div class="req-note" style="color:var(--warn);"><i class="fas fa-circle-info"></i> {{ r.fulfill_note || '信息不足，无法确定是哪部，请补充更多信息（年份/外文名/导演主演）' }}</div>
+                                    <div class="req-note" style="color:var(--warn);"><i class="fas fa-circle-info"></i> {{ r.fulfill_note || ((r.kind || 'request') === 'request' ? '信息不足，无法确定是哪部，请补充更多信息（年份/外文名/导演主演）' : '站长需要你补充一些信息') }}</div>
                                     <button class="btn btn-outline-warning btn-sm" @click="refillRequest(r)"><i class="fas fa-pen"></i> 补充信息重新提交</button>
                                 </div>
-                                <div v-else-if="r.status === 'pending'" class="req-actions">
-                                    <button class="btn btn-outline-secondary btn-sm" @click="cancelRequest(r)"><i class="fas fa-xmark"></i> 撤销</button>
-                                </div>
+                                <template v-else>
+                                    <div v-if="r.fulfill_note" class="req-note fb-reply">站长：{{ r.fulfill_note }}</div>
+                                    <div v-if="r.status === 'pending'" class="req-actions">
+                                        <button class="btn btn-outline-secondary btn-sm" @click="cancelRequest(r)"><i class="fas fa-xmark"></i> 撤销</button>
+                                    </div>
+                                </template>
                             </div>
                         </div>
 
@@ -12251,17 +12392,22 @@ try {
                             <button type="button" class="trial-login" @click="dailyLogin">登录不限时</button>
                         </div>
                     </div>
-                    <!-- 分享 / 投屏:未登录预览与试看时不显示(投屏到电视上播不计试看时长) -->
-                    <div v-if="!previewLocked && !trial.on" style="display: flex; gap: 10px; align-items: center;">
-                        <!-- 📱 从竖屏刷「完整播放」进来的这一部:一键回到刚才那一集接着刷 -->
-                        <button v-if="shortsReturn && currentGroup.name === shortsReturn" class="btn-cast btn-back-shorts" tabindex="2" @click="backToShorts" aria-label="返回刷短剧">
-                            <i class="fas fa-mobile-screen-button"></i> 返回刷短剧
-                        </button>
-                        <button class="btn-cast" tabindex="2" @click="openSharePanel" aria-label="分享">
-                            <i class="fas fa-share-alt"></i> 分享
-                        </button>
-                        <button class="btn-cast" tabindex="2" @click="castVideo" aria-label="一键投屏">
-                            <i class="fas fa-tv"></i> 一键投屏
+                    <!-- 分享 / 投屏:未登录预览与试看时不显示(投屏到电视上播不计试看时长);📣 反馈一直有(站长开了求片 / 反馈才显示) -->
+                    <div v-if="(requestsEnabled && feedbackOn) || (!previewLocked && !trial.on)" style="display: flex; gap: 10px; align-items: center;">
+                        <template v-if="!previewLocked && !trial.on">
+                            <!-- 📱 从竖屏刷「完整播放」进来的这一部:一键回到刚才那一集接着刷 -->
+                            <button v-if="shortsReturn && currentGroup.name === shortsReturn" class="btn-cast btn-back-shorts" tabindex="2" @click="backToShorts" aria-label="返回刷短剧">
+                                <i class="fas fa-mobile-screen-button"></i> 返回刷短剧
+                            </button>
+                            <button class="btn-cast" tabindex="2" @click="openSharePanel" aria-label="分享">
+                                <i class="fas fa-share-alt"></i> 分享
+                            </button>
+                            <button class="btn-cast" tabindex="2" @click="castVideo" aria-label="一键投屏">
+                                <i class="fas fa-tv"></i> 一键投屏
+                            </button>
+                        </template>
+                        <button v-if="requestsEnabled && feedbackOn" class="btn-cast btn-fb" tabindex="2" @click="openFeedback('playback')" title="播放有问题？告诉我们" aria-label="反馈播放问题">
+                            <i class="fas fa-comment-dots"></i> 反馈
                         </button>
                     </div>
                 </div>
@@ -17784,6 +17930,7 @@ try {
                 hdr: '<circle cx="12" cy="12" r="8.5"/><path class="f" d="M12 3.5a8.5 8.5 0 0 1 0 17z"/>',
                 clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
                 info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle class="f" cx="12" cy="7.9" r="1.1"/>',
+                flag: '<path d="M5.5 21V3.5"/><path d="M5.5 4.5h12l-2.6 4.5 2.6 4.5h-12"/>',
             };
             const svg = (n, cls) => '<svg class="dgi' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false" data-dgi="' + n + '">' + (P[n] || '') + '</svg>';
             // 只在图标不对时才改(DPlayer 改回自己的图标 / 状态变了),避免观察器自己触发自己
@@ -17814,7 +17961,7 @@ try {
                 ['.dplayer-setting-speed', 'speed'], ['.dplayer-setting-loop', 'loop'], ['[data-dg="enhance"]', 'sparkle'], ['[data-dg="hdr"]', 'hdr'], ['#ad-filter-toggle', 'shield'],
                 ['[data-dg="eps"]', 'eps'], ['[data-dg="dmshow"]', 'comment'], ['[data-dg="dmsend"]', 'send'], ['[data-dg="dmstyle"]', 'dmset'],
                 ['[data-dg="dmoffset"]', 'clock'], ['[data-dg="dmlogin"]', 'lock'], ['[data-dg="pip"]', 'pip'], ['[data-dg="webfull"]', 'webfull'],
-                ['[data-dg="frame"]', 'camera'], ['[data-dg="lineinfo"]', 'info'],
+                ['[data-dg="frame"]', 'camera'], ['[data-dg="feedback"]', 'flag'], ['[data-dg="lineinfo"]', 'info'],
             ];
             const rateTxt = r => (!r || Math.abs(r - 1) < 0.001) ? '正常' : (Math.round(r * 100) / 100) + '×';
             const syncPlay = (c, dp) => { const v = dp && dp.video; if (v) setIcon(c.querySelector('.dplayer-play-icon'), v.paused ? 'play' : 'pause'); };
@@ -21955,6 +22102,22 @@ try {
                     reqRefillFromId: null,  // need_info 补充重提时来源记录 id（提交成功后删掉它，避免堆积孤儿）
                     reqSubmitting: false,
                     myRequests: [],
+                    // 📣 反馈中心:当前表单类型('' = 还没选 / request 求片 / playback 播放问题 / other 其他建议)、播放问题选的哪一种、
+                    //   打开反馈那一刻抓的播放信息快照(_fbSnapshot;不能以 _ 开头,模板要读)、没登录能不能交(/api/config feedback_anon)
+                    reqKind: '',
+                    fbCat: '',
+                    fbCtx: null,
+                    feedbackAnon: false,
+                    feedbackOn: false,   // 📣 站长后台开了反馈中心(/api/config feedback_enabled);关 = 只有原来的求片,不显示各处「反馈」入口
+                    fbKinds: [
+                        { v: 'playback', label: '播放问题', icon: 'fas fa-play-circle' },
+                        { v: 'request', label: '求片', icon: 'fas fa-paper-plane' },
+                        { v: 'other', label: '其他建议', icon: 'fas fa-lightbulb' }
+                    ],
+                    fbCats: [
+                        { v: 'stall', label: '卡顿 / 一直转圈' }, { v: 'fail', label: '播不了 / 黑屏' }, { v: 'audio', label: '没声音 / 声音不对' },
+                        { v: 'ad', label: '有广告' }, { v: 'danmaku', label: '弹幕对不上' }, { v: 'wrong', label: '集数 / 内容不对' }, { v: 'other', label: '其他' }
+                    ],
                     // 站长后台已独立成 /admin(public/admin.html);首页只留 #admin → /admin 的跳转(_syncAdminHash)
                     userBanned: false,      // 被站长封禁 → 锁屏
                     showOfflinePanel: false,  // ⬇️ 离线缓存面板开关
@@ -23077,6 +23240,8 @@ try {
                         if (this.dgAnon) this.hlsCutEnabled = false;   // 🔓 开放访问没登录:同样不交(去插播是登录后的功能)
                         // 📮 求片开关（服务端配置了 ADMIN_TOKEN 才开启；否则整个功能隐藏）
                         this.requestsEnabled = !!config.requests_enabled;
+                        this.feedbackOn = !!config.feedback_enabled;
+                        this.feedbackAnon = !!config.feedback_anon;   // 📣 没登录也能交反馈(整站登录墙开着时服务器给 false)
                         // ⏱️ 实测观看时长 + 分享统计(服务器 sqlite 且没设 STATS_DISABLE 才开;离线用缓存配置时照常累计,联网补发)
                         this.watchStatsEnabled = !!config.watch_stats;
                         if (this.watchStatsEnabled) {
@@ -26665,7 +26830,7 @@ try {
                 _openRequestsDeepLink() {
                     // 参数用完就从地址栏去掉:刷新页面不该再弹一次
                     try { const u = new URL(location.href); u.searchParams.delete('requests'); history.replaceState(history.state, '', u.pathname + u.search + u.hash); } catch (e) { }
-                    if (this.requestsEnabled) this.openRequestModal('');
+                    if (this.requestsEnabled) this.openFeedback('');   // 📣 打开反馈中心(先不选类型),「我的反馈」里看结果
                 },
                 // 📱 扫码登录(手机这一侧;电视那一侧见登录门的 qrLoginStart,服务器见 lib/qr-login):
                 //   打开 /?tvlogin=<code> → /scan 拿到是哪台设备在请求 → 用户核对、确认 → /approve 交出本机登录凭据(电视拿去核实后登录)
@@ -29565,8 +29730,27 @@ try {
                     if (inBox) { try { if (f && f.focus && f.isConnected !== false) f.focus({ preventScroll: true }); } catch (e) { } }
                 },
 
-                // 📮 求片
-                reqStatusText(s) { return ({ pending: '待处理', fulfilled: '已提供', rejected: '无法提供', need_info: '需补充信息' })[s] || s; },
+                // 📮 求片 / 📣 反馈中心(求片 + 播放问题 + 其他建议;服务器同一套 /api/requests 接口,kind 区分)
+                //   状态:pending 新 / processing 处理中 / need_info 需补充 / fulfilled 已提供(求片)·已解决 / rejected 无法提供(求片)·不处理
+                reqStatusText(s, kind) {
+                    const req = !kind || kind === 'request';
+                    return ({
+                        pending: req ? '待处理' : '已收到', processing: '处理中', need_info: '需补充信息',
+                        fulfilled: req ? '已提供' : '已解决', rejected: req ? '无法提供' : '暂不处理'
+                    })[s] || s;
+                },
+                fbKindText(k) { return ({ playback: '播放问题', other: '建议' })[k] || '求片'; },
+                fbCatText(c) { const x = this.fbCats.find(o => o.v === c); return x ? x.label : ''; },
+                fbClock(t) {
+                    t = Math.max(0, Math.floor(+t || 0));
+                    const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60;
+                    return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0');
+                },
+                // 「我的反馈」里播放问题那一行的集数(服务器给的 ctx 是 JSON 字符串)
+                fbEpOf(r) {
+                    if (!r || !r.ctx) return '';
+                    try { const c = typeof r.ctx === 'string' ? JSON.parse(r.ctx) : r.ctx; return (c && c.ep) ? String(c.ep) : ''; } catch (e) { return ''; }
+                },
                 // 链接安全：只允许常见可点协议，挡掉 javascript:/data: 等(站长误粘或令牌泄露时的兜底)
                 safeLink(u) {
                     const s = String(u || '').trim();
@@ -29574,27 +29758,155 @@ try {
                 },
                 openRequestModal(prefill) {
                     if (!this.requestsEnabled) return;  // 站长未配 ADMIN_TOKEN → 求片功能关闭
-                    this.reqForm = { name: (prefill || '').trim(), aka: '', year: '', cast: '', note: '' };
-                    this.reqRefillFromId = null;
-                    this.showRequestModal = true;
-                    if (this.syncToken) this.loadMyRequests();
+                    this.openFeedback('request');
+                    this.reqForm.name = (prefill || '').trim();
                 },
-                // need_info：从被退回的求片预填表单，让用户补充信息后重新提交(提交成功会删掉这条旧的)
+                // 打开反馈:kind 是预先选好的类型('' = 让用户自己选);ctx = 调用方先抓好的播放信息(齿轮菜单里点的:要先抓再退全屏),不给就现抓
+                openFeedback(kind, ctx) {
+                    if (!this.requestsEnabled) return;
+                    this.reqForm = { name: '', aka: '', year: '', cast: '', note: '' };
+                    this.reqRefillFromId = null;
+                    this.fbCat = '';
+                    this.fbCtx = (ctx && typeof ctx === 'object') ? ctx : this._fbSnapshot();
+                    this.reqKind = !this.feedbackOn ? 'request' : ['request', 'playback', 'other'].includes(kind) ? kind : '';   // 反馈中心关着 = 只有求片
+                    this.showRequestModal = true;
+                    this.loadMyRequests();
+                },
+                fbSetKind(k) { this.reqKind = k; },
+                // 没登录时的本机反馈键(随机 32 位;服务器只存它的哈希)。create=false 时没有就返回 ''(只是看「我的反馈」不用生成)
+                _fbAnonKey(create) {
+                    try {
+                        let k = localStorage.getItem('donggua_fb_anon') || '';
+                        if (/^[A-Za-z0-9_-]{16,64}$/.test(k)) return k;
+                        if (!create) return '';
+                        const a = new Uint8Array(16);
+                        (window.crypto || window.msCrypto).getRandomValues(a);
+                        k = Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
+                        localStorage.setItem('donggua_fb_anon', k);
+                        return k;
+                    } catch (e) { return ''; }
+                },
+                // 这台设备是什么(给站长复现用):「手机 · iOS Safari」这种
+                _fbDevice() {
+                    const ua = navigator.userAgent || '';
+                    const touch = (navigator.maxTouchPoints || 0) > 1;
+                    let os = /iPad/.test(ua) || (/Macintosh/.test(ua) && touch) ? 'iPad' : /iPhone|iPod/.test(ua) ? 'iPhone'
+                        : /Android/.test(ua) ? (/Mobile/.test(ua) ? '安卓手机' : '安卓平板 / 电视') : /Windows/.test(ua) ? 'Windows'
+                        : /Macintosh|Mac OS X/.test(ua) ? 'Mac' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : '其他';
+                    const br = /MicroMessenger/i.test(ua) ? '微信' : /QQ\//.test(ua) ? 'QQ' : /EdgA?\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera'
+                        : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '';
+                    return (this.isNativeApp ? 'App · ' : '') + os + (br ? ' · ' + br : '');
+                },
+                // 打开反馈那一刻的播放信息(只读,不碰播放;读不到的项就不写)。不在播放页时只带设备 / 浏览器这些
+                _fbSnapshot() {
+                    const o = {};
+                    try {
+                        const g = this.currentGroup, s = this.currentSource;
+                        if (this.showDetail && g && g.name) {
+                            o.title = String(g.name);
+                            if (g._isLive) o.live = true;
+                            const eps = this.episodeList || [];
+                            const i = eps.findIndex(e => e && e.url === this.currentUrl);
+                            if (i >= 0) { o.ep = String(eps[i].name || ''); o.epIdx = i + 1; }
+                            if (eps.length) o.epTotal = eps.length;
+                            if (s) {
+                                o.line = String(s.site_name || '');
+                                o.site = String(s.site_key || s.key || '');
+                                try { o.res = this.srcResLabel(s) || ''; } catch (e) { }
+                            }
+                            if (this.currentUrl) o.url = String(this.currentUrl);
+                            const P = (typeof dp !== 'undefined' && dp) ? dp : null, v = P && P.video;
+                            if (v) {
+                                o.t = Math.round((+v.currentTime || 0) * 10) / 10;
+                                if (Number.isFinite(v.duration) && v.duration > 0) o.dur = Math.round(v.duration);
+                                if (v.videoWidth) { o.w = v.videoWidth; o.h = v.videoHeight; }
+                                o.rs = v.readyState; o.ns = v.networkState; o.paused = !!v.paused; o.muted = !!v.muted; o.vol = Math.round((+v.volume || 0) * 100) / 100;
+                                if (v.error) o.err = String((v.error.code || '') + ' ' + (v.error.message || '')).trim();
+                                try {
+                                    const b = v.buffered, ct = v.currentTime;
+                                    for (let k = 0; k < b.length; k++) if (b.start(k) <= ct + 0.5 && b.end(k) >= ct) { o.buf = Math.round((b.end(k) - ct) * 10) / 10; break; }
+                                } catch (e) { }
+                                const h = P.plugins && P.plugins.hls;
+                                if (h) {
+                                    o.chan = 'hls.js';
+                                    try {
+                                        const lv = h.levels && h.levels[h.currentLevel >= 0 ? h.currentLevel : h.loadLevel];
+                                        const cd = (lv && (lv.videoCodec || (lv.attrs && lv.attrs.CODECS))) || h._dgVCodec || '';
+                                        if (cd) o.info = ((typeof dgCodecName === 'function' && dgCodecName(cd)) || String(cd)).slice(0, 60);
+                                    } catch (e) { }
+                                } else {
+                                    const src = String(v.currentSrc || v.src || '');
+                                    o.chan = /\.mp4(\?|$)/i.test(src) ? 'MP4' : src ? '原生 HLS' : '';
+                                }
+                                try { if (P.danmaku) o.dm = (P.danmaku.dan || []).length; } catch (e) { }
+                            }
+                            try { if (typeof dmTime !== 'undefined' && dmTime && dmTime.offset) o.dmOff = +dmTime.offset; } catch (e) { }
+                            try {
+                                const a = window.adClipSkip && window.adClipSkip.status && window.adClipSkip.status();
+                                if (a && typeof a === 'object') o.adcut = String(a.channel || '') + (a.enabled === false ? ' · 跳广告关' : '') + (a.actions ? ' · 跳过 ' + (Array.isArray(a.actions) ? a.actions.length : a.actions) + ' 次' : '');
+                            } catch (e) { }
+                        }
+                    } catch (e) { }
+                    try {
+                        o.ua = navigator.userAgent || '';
+                        o.dev = this._fbDevice();
+                        o.scr = (screen.width || 0) + '×' + (screen.height || 0) + '@' + (Math.round((window.devicePixelRatio || 1) * 10) / 10) + 'x';
+                        const c = navigator.connection; if (c && c.effectiveType) o.net = String(c.effectiveType) + (c.saveData ? ' 省流量' : '');
+                        o.lang = navigator.language || '';
+                        try { o.tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { }
+                        const de = document.documentElement;
+                        o.theme = [de.getAttribute('data-style'), de.getAttribute('data-tone')].filter(Boolean).join(' / ');
+                        o.page = (location.pathname + location.search).slice(0, 300);
+                        o.logged = !!this.syncToken;
+                        o.at = Date.now();
+                    } catch (e) { }
+                    return o;
+                },
+                // 「需补充」:把那一条预填回表单,用户补充后重新提交(提交成功会删掉这条旧的);播放问题沿用当时的播放信息
                 refillRequest(r) {
+                    const k = r.kind || 'request';
+                    this.reqKind = k;
                     this.reqForm = { name: r.name || '', aka: r.aka || '', year: r.year || '', cast: r.cast_info || '', note: r.note || '' };
+                    if (k !== 'request') {
+                        this.fbCat = r.category || '';
+                        let c = null;
+                        try { c = typeof r.ctx === 'string' ? JSON.parse(r.ctx) : r.ctx; } catch (e) { }
+                        this.fbCtx = (c && typeof c === 'object') ? c : this._fbSnapshot();
+                    }
                     this.reqRefillFromId = r.id || null;
-                    const panel = document.querySelector('.req-modal .req-form');
-                    if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    this.$nextTick(() => {
+                        const panel = document.querySelector('.req-modal .req-form');
+                        if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    });
+                },
+                // 登录了用令牌;没登录用本机反馈键(没有就生成)。返回 null = 交不了(整站登录墙)
+                _fbAuth(create) {
+                    if (this.syncToken) return { token: this.syncToken };
+                    const anon = this._fbAnonKey(create);
+                    return anon ? { anon } : null;
                 },
                 async submitRequest() {
-                    if (!this.syncToken || !this.reqForm.name.trim() || this.reqSubmitting) return;
+                    const kind = this.reqKind || 'request';
+                    const f = this.reqForm;
+                    if (this.reqSubmitting) return;
+                    if (kind === 'request' && !f.name.trim()) return;
+                    if (kind === 'playback' && (!this.fbCat || !((this.fbCtx && this.fbCtx.title) || f.name.trim()))) return;
+                    if (kind === 'other' && f.note.trim().length < 2) return;
+                    const auth = (this.syncToken || this.feedbackAnon) ? this._fbAuth(true) : null;
+                    if (!auth) { this.showRequestModal = false; if (this.promptLogin) this.promptLogin(); return; }
                     this.reqSubmitting = true;
                     try {
                         const label = localStorage.getItem('emax_auth_type') === 'v2board' ? (localStorage.getItem('emax_v2board_email') || '') : '';
-                        const f = this.reqForm;
+                        const body = Object.assign({ kind, note: f.note, label }, auth);
+                        if (kind === 'request') Object.assign(body, { name: f.name.trim(), aka: f.aka, year: f.year, cast: f.cast });
+                        else {
+                            const ctx = Object.assign({}, this.fbCtx || {});
+                            if (kind === 'playback') { body.name = (ctx.title || f.name || '').trim(); body.category = this.fbCat; }
+                            body.ctx = ctx;
+                        }
                         const r = await fetch('/api/requests', {
                             method: 'POST', headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ token: this.syncToken, name: f.name.trim(), aka: f.aka, year: f.year, cast: f.cast, note: f.note, label })
+                            body: JSON.stringify(body)
                         }).then(r => r.json());
                         if (r.ok) {
                             // need_info 补充重提：删掉来源的那条旧记录，避免同片堆积
@@ -29602,37 +29914,49 @@ try {
                                 try {
                                     await fetch('/api/requests/cancel', {
                                         method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                        body: JSON.stringify({ token: this.syncToken, id: this.reqRefillFromId })
+                                        body: JSON.stringify(Object.assign({ id: this.reqRefillFromId }, auth))
                                     });
                                 } catch (e) { }
                                 this.reqRefillFromId = null;
                             }
                             this.reqForm = { name: '', aka: '', year: '', cast: '', note: '' };
+                            this.fbCat = '';
                             await this.loadMyRequests();
-                            if (this.showMiniToast) this.showMiniToast('✅ 求片已提交，处理后会在「我的求片」给出结果');
-                            // 🔔 「求片有结果时通知你？」:等求片弹窗关掉、toast 消失后再弹(不叠在弹窗上)
-                            try { this._pushAskQueue('req'); } catch (e) { }
+                            if (this.showMiniToast) this.showMiniToast(kind === 'request' ? '✅ 求片已提交，处理后会在「我的求片」给出结果' : '✅ 收到了，谢谢！处理结果会显示在「我的反馈」里');
+                            // 🔔 「有结果时通知你？」:等弹窗关掉、toast 消失后再弹(不叠在弹窗上);没登录没有推送
+                            if (this.syncToken) { try { this._pushAskQueue('req'); } catch (e) { } }
                         } else { alert('提交失败: ' + (r.error || '')); }
                     } catch (e) { alert('提交失败，请重试'); }
                     this.reqSubmitting = false;
                 },
                 async cancelRequest(r) {
-                    if (!this.syncToken || !r || !r.id) return;
-                    if (!confirm('撤销这条求片？')) return;
+                    const auth = this._fbAuthBoth();
+                    if (!auth || !r || !r.id) return;
+                    if (!confirm('撤销这条' + ((r.kind || 'request') === 'request' ? '求片' : '反馈') + '？')) return;
                     try {
                         const res = await fetch('/api/requests/cancel', {
                             method: 'POST', headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ token: this.syncToken, id: r.id })
+                            body: JSON.stringify(Object.assign({ id: r.id }, auth))
                         }).then(r => r.json());
                         if (res.ok) await this.loadMyRequests();
                     } catch (e) { alert('撤销失败，请重试'); }
                 },
+                // 看「我的反馈」/ 撤销:登录了带令牌,这台设备以前没登录时交过的(本机反馈键)也一起带上
+                _fbAuthBoth() {
+                    const o = {};
+                    if (this.syncToken) o.token = this.syncToken;
+                    const anon = this._fbAnonKey(false);
+                    if (anon) o.anon = anon;
+                    return (o.token || o.anon) ? o : null;
+                },
                 // 401 不清空列表:服务器重启后 v2board token 要等 initHistorySync 补做套餐验证才重新登记,
                 //   点「求片有结果了」推送进来的那次加载常常先打开求片(?requests=1)—— 以前直接显示「还没有求片记录」。确认后 initHistorySync 会重拉
                 async loadMyRequests() {
-                    if (!this.syncToken) return;
+                    const auth = this._fbAuthBoth();
+                    if (!auth) return;
                     try {
-                        const res = await fetch(`/api/requests/mine?token=${encodeURIComponent(this.syncToken)}`);
+                        const qs = new URLSearchParams(auth).toString();
+                        const res = await fetch('/api/requests/mine?' + qs);
                         if (!res.ok) return;
                         const r = await res.json();
                         this.myRequests = (r && r.requests) || [];
@@ -34940,6 +35264,30 @@ try {
                                                 }
                                             } catch (err) { console.warn('[播放器] 手机设置项执行失败:', key, err && err.message); }
                                         }));
+                                    }
+                                }
+
+                                // 📣 反馈问题:齿轮菜单一行(电脑、手机都有;站长开了求片 / 反馈才有)。点了先抓这一刻的播放信息,收起菜单、
+                                //    退出全屏(反馈弹窗在页面上,全屏里看不见),再打开反馈(播放问题)。放在线路信息那一行前面(dgPlayerCtl 把它挂在最后)
+                                {
+                                    const sp = dplayerContainer.querySelector('.dplayer-setting-origin-panel');
+                                    if (sp && this.requestsEnabled && this.feedbackOn && !sp.querySelector('.dg-fb-row')) {
+                                        sp.insertAdjacentHTML('beforeend', '<div class="dplayer-setting-item dg-fx-row dg-fb-row" data-dg="feedback"><span class="dplayer-label">反馈问题</span><span class="dg-mob-arrow">›</span></div>');
+                                        const fbRow = sp.querySelector('.dg-fb-row');
+                                        if (fbRow) fbRow.addEventListener('click', (e) => {
+                                            e.stopPropagation();
+                                            const ctx = this._fbSnapshot();
+                                            try {
+                                                const sb = dplayerContainer.querySelector('.dplayer-setting-box');
+                                                if (sb) sb.classList.remove('dplayer-setting-box-open');
+                                                const mask = dplayerContainer.querySelector('.dplayer-mask');
+                                                if (mask) mask.classList.remove('dplayer-mask-show');
+                                                if (dp && dp.controller) dp.controller.disableAutoHide = false;
+                                            } catch (er) { }
+                                            try { if (dp && dp.fullScreen && dp.fullScreen.isFullScreen('web')) dp.fullScreen.cancel('web'); } catch (er) { }
+                                            try { if (dp && dp.fullScreen && dp.fullScreen.isFullScreen('browser')) dp.fullScreen.cancel('browser'); } catch (er) { }
+                                            this.openFeedback('playback', ctx);
+                                        });
                                     }
                                 }
 

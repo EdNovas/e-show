@@ -74,7 +74,9 @@ const FAV_METHODS = ['_favIdOf', '_favWorkSig', '_favIsSync', '_favFind', 'favHa
     // 🔔 推送默认打开 + 软提示
     '_pushAcct', '_pushOffList', '_pushOptedOut', '_pushSetOptOut', '_pushMigrate', '_pushAskLoad', '_pushAskSave', '_pushAskAcct', '_pushAutoOn', '_pushAskEligible',
     '_pushAskCoveredNow', '_pushAskBlocked', '_pushAskQueue', '_pushAskShow', '_pushAskFocusBtn', '_pushAskArm', '_pushAskKey', 'pushAskEnable', 'pushAskLater',
-    'closePushAsk', 'pushUnsubscribe', '_pushUnsubscribeAll', 'togglePush', 'submitRequest', 'loadMyRequests', '_onHistPop', '_pushAskScrollBack', '_histBoot'];
+    'closePushAsk', 'pushUnsubscribe', '_pushUnsubscribeAll', 'togglePush', 'submitRequest', 'loadMyRequests', '_onHistPop', '_pushAskScrollBack', '_histBoot',
+    // 📮 反馈中心(求片 / 播放问题 / 建议):提交和「我的反馈」用到的小工具
+    'openFeedback', 'fbSetKind', '_fbAnonKey', '_fbDevice', '_fbSnapshot', '_fbAuth', '_fbAuthBoth'];
 
 // 历史同步 / 设置拉取的真实方法(opts.realSync:端到端用例里不用桩)
 const SYNC_METHODS = ['syncHistory', 'pullAndMergeHistory', '_doPushHistory', '_histPending', '_histSyncLoad', '_histSyncSave', '_slimHistoryItem',
