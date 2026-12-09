@@ -9119,17 +9119,18 @@
         html #dplayer .mobile-play-overlay::before { display: none !important; }
         html #dplayer .desktop-play-overlay i,
         html #dplayer .mobile-play-overlay i { display: none !important; }
+        /* 三角形的光学居中:几何上居中会显得偏左,所以要往右挪一点,但挪到重心居中又显得偏右(圆角尖头更轻)。
+           取两者中间:三角形外框中心比圆心靠右 1/12 宽 —— 直接画在图标里(比 24 格中心靠右 1.1 格),不再另加 margin-left。 */
         html #dplayer .desktop-play-overlay::after,
         html #dplayer .mobile-play-overlay::after {
             content: '';
             width: 34px;
             height: 34px;
-            margin-left: 4px;
             background: var(--pl-big-ink);
-            -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7.2 4.6v14.8a1 1 0 0 0 1.52.85l11.9-7.4a1 1 0 0 0 0-1.7L8.72 3.75a1 1 0 0 0-1.52.85z'/%3E%3C/svg%3E") center / contain no-repeat;
-            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7.2 4.6v14.8a1 1 0 0 0 1.52.85l11.9-7.4a1 1 0 0 0 0-1.7L8.72 3.75a1 1 0 0 0-1.52.85z'/%3E%3C/svg%3E") center / contain no-repeat;
+            -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6.4 4.6v14.8a1 1 0 0 0 1.52.85l11.9-7.4a1 1 0 0 0 0-1.7L7.92 3.75a1 1 0 0 0-1.52.85z'/%3E%3C/svg%3E") center / contain no-repeat;
+            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6.4 4.6v14.8a1 1 0 0 0 1.52.85l11.9-7.4a1 1 0 0 0 0-1.7L7.92 3.75a1 1 0 0 0-1.52.85z'/%3E%3C/svg%3E") center / contain no-repeat;
         }
-        html #dplayer .mobile-play-overlay::after { width: 28px; height: 28px; margin-left: 3px; }
+        html #dplayer .mobile-play-overlay::after { width: 28px; height: 28px; }
         html #dplayer .desktop-play-overlay.pause-state::after,
         html #dplayer .mobile-play-overlay.pause-state::after {
             margin-left: 0;
