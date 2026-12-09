@@ -14098,6 +14098,8 @@
         //    (requestVideoFrameCallback,没有就 requestAnimationFrame)把这一帧交给显卡处理后画上去。
         //    · 画不了就退回原画面(画布藏起来,<video> 一直在下面):没有 WebGL / 跨域画面浏览器不让读(原生 HLS、MP4 直链)/ 显卡上下文丢了。
         //    · 画中画、iOS 系统全屏、截帧分享用的都是原始 <video>,没有这个效果。
+        //    · iPhone / iPad / Mac Safari 一律走系统原生 HLS(_dgPreferNativeHls),视频来自别的域名(cors worker / 资源站),
+        //      Safari 不让网页读这种画面 → 这些设备上整个选项不显示,也不去试。
         //    · 掉帧保护:每 3 秒看一次播放器丢帧,连续两次丢帧超过 15% → 这次打开页面期间先关掉并提示(本机开关不动,再点一次开关重试)。
         //    · 全屏亮度手势写的是 <video> 的 CSS 亮度,被画布盖住了 → 亮度当参数传进着色器。
         const videoHdr = {
@@ -14112,13 +14114,14 @@
                 this.sync();
             },
             active() { return !!(this._s && this._s.shown); },
-            effOn() { return this.on() && !this._off; },   // 菜单开关显示的状态:本机开着、这次也没被自动关掉
+            can() { return !window._dgPreferNativeHls && !!window.WebGLRenderingContext; },   // 齿轮菜单里显不显示这一行
+            effOn() { return this.can() && this.on() && !this._off; },   // 菜单开关显示的状态:本机开着、这次也没被自动关掉
             EV: ['seeked', 'loadeddata', 'resize', 'play', 'enterpictureinpicture', 'leavepictureinpicture'],
             _src(v) { return (v && (v.currentSrc || v.src)) || ''; },
             sync(v) {
                 try {
                     v = v || (typeof dp !== 'undefined' && dp && dp.video);
-                    const want = !!(v && v.isConnected && this.on() && !this._off && !(this._badSrc && this._badSrc === this._src(v)));
+                    const want = !!(v && v.isConnected && this.can() && this.on() && !this._off && !(this._badSrc && this._badSrc === this._src(v)));
                     if (!want) { this._stop(); return; }
                     if (this._s && this._s.v !== v) this._stop();   // 播放器重建过,<video> 换了
                     if (!this._s) this._start(v);
@@ -32261,8 +32264,8 @@
                                         if (anchor) anchor.insertAdjacentHTML('afterend', html);
                                         else settingPanel.insertAdjacentHTML('beforeend', html);
                                         const fxRow = settingPanel.querySelector('.dg-fx-row');
-                                        // 🌅 HDR 效果:紧跟画质增强一行;两个二选一(开一个就把另一个关掉)
-                                        if (fxRow) fxRow.insertAdjacentHTML('afterend', `<div class="dplayer-setting-item dg-fx-row dg-hdr-row" data-dg="hdr"><span class="dplayer-label">HDR 效果</span><span class="dg-mob-toggle ${videoHdr.effOn() ? 'on' : ''}"></span></div>`);
+                                        // 🌅 HDR 效果:紧跟画质增强一行;两个二选一(开一个就把另一个关掉);iPhone / iPad / Safari 不显示(见 videoHdr.can)
+                                        if (fxRow && videoHdr.can()) fxRow.insertAdjacentHTML('afterend', `<div class="dplayer-setting-item dg-fx-row dg-hdr-row" data-dg="hdr"><span class="dplayer-label">HDR 效果</span><span class="dg-mob-toggle ${videoHdr.effOn() ? 'on' : ''}"></span></div>`);
                                         const hdrRow = settingPanel.querySelector('.dg-hdr-row');
                                         const mark = (row, on) => { const k = row && row.querySelector('.dg-mob-toggle'); if (k) k.classList.toggle('on', on); };
                                         if (fxRow) fxRow.addEventListener('click', (e) => {
