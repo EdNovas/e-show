@@ -45,7 +45,7 @@ async function call(app, method, p, o) {
 console.log('① 纯函数');
 {
     ok(JSON.stringify(H.normTags(['hk', 'zzz', 'hk', 'jp', 'kr', 'classic'])) === '["hk","jp","kr"]' && H.normTags('suspense,__proto__,crime').join() === 'suspense,crime', 'normTags:只认白名单、去重、最多 3 个、逗号串也认');
-    ok(H.TAGS.length === 17 && H.TAGS[0][0] === 'classic', '固定 17 个标签');
+    ok(H.TAGS.length === 22 && H.TAGS[0][0] === 'cn' && H.TAGS.some((t) => t[0] === 'variety'), '固定 22 个标签(国产在最前)');
     ok(H.tmdbPath('/abc123.jpg') === '/abc123.jpg' && H.tmdbPath('https://image.tmdb.org/t/p/w342/abc.jpg') === '/abc.jpg' && H.tmdbPath('/api/tmdb-image/w185/xyz.png') === '/xyz.png'
         && H.tmdbPath('https://evil.example/a.jpg') === '' && H.tmdbPath('//image.tmdb.org/t/p/w342/a.jpg') === '' && H.tmdbPath('/a/../b.jpg') === '', 'tmdbPath:只认 TMDB 的海报,外链 / 协议相对 / 怪路径一律空');
     const it = H.snapItem({ t: '  霸王别姬\n ', y: 1993, ty: 'movie', p: 'https://img.someresource.com/x.jpg', tm: 10997, s: 9.66, db: '1291546', ot: '霸王别姬', k: 'x', evil: 1 });
@@ -109,7 +109,7 @@ const adm = (body) => call(app, 'POST', '/api/admin/hot-playlists', { body, head
 const admList = async () => (await call(app, 'GET', '/api/admin/hot-playlists', { headers: { 'x-admin-token': 'adm' } })).body;
 {
     let r = await call(app, 'GET', '/api/hot-playlists');
-    ok(r.body.enabled === true && r.body.submit === true && r.body.tags.length === 17, '首页接口:开着、能投稿、带标签表', r.body);
+    ok(r.body.enabled === true && r.body.submit === true && r.body.tags.length === 22, '首页接口:开着、能投稿、带标签表', r.body);
     let a = await admList();
     ok(a.lists.length === 2 && a.lists.every(l => l.kind === 'seed' && l.status === 'approved') && a.lists[0].tags.join() === 'hk' && a.lists[0].unchecked === 6, '种子加进来了(标签过滤、还没查)', a.lists.map(l => [l.name, l.tags, l.unchecked]));
     ok(r.body.lists.length === 1 && r.body.lists[0].n === 6, '还没对片库时照常显示(不知道 ≠ 没有);太少的种子(3 部)不上首页', r.body.lists);
@@ -177,7 +177,7 @@ const admList = async () => (await call(app, 'GET', '/api/admin/hot-playlists', 
     r = await adm({ action: 'approve', id: u1.id, name: '网友的港片', tags: ['hk', 'kr'] });
     await runTicks(2);
     let bl = (await call(app, 'GET', '/api/hot-playlists')).body.lists;
-    ok(r.body.ok && bl.length === 2 && bl[1].by === 'user' && bl[1].name === '网友的港片' && bl[1].tags.join() === 'hk,kr', '通过:排到最后、站长改的名字 / 标签生效', bl);
+    ok(r.body.ok && bl.length === 2 && bl[0].by === 'user' && bl[0].name === '网友的港片' && bl[0].tags.join() === 'hk,kr', '通过:排到最前(首页那排看得见)、站长改的名字 / 标签生效', bl);
     // 限制
     const L2 = await mk('tokA', '二', 5), L3 = await mk('tokA', '三', 5), L4 = await mk('tokA', '四', 5), L5 = await mk('tokA', '五', 5);
     ok((await sub('tokA', L2)).body.ok && (await sub('tokA', L3)).body.ok && (await sub('tokA', L4)).body.ok, '再投三个(同时 3 个审核中)');
@@ -216,6 +216,69 @@ const admList = async () => (await call(app, 'GET', '/api/admin/hot-playlists', 
     const hp3 = H.createHotPlaylists({ db: () => db, seeds: seeds2, now, firstDelayMs: 1e9, adminOk: () => true });
     await new Promise(r => setImmediate(r));
     ok(hp3._ops.adminList().lists.filter(l => l.kind === 'seed').map(l => l.name).sort().join() === '太少,新种子', 'seeds.json 新加的 key 会补进来,删过的不回来');
+    {
+        // 种子顺序 / 种子自带海报 / 先补封面
+        const dbS = new Database(':memory:');
+        const mkL = (key, name, n, pp) => ({ key, name, tags: ['cn'], items: Array.from({ length: n }, (_, i) => Object.assign({ t: name + '子丑寅卯辰巳'[i], ty: 'movie' }, pp && i === 0 ? { pp: '/seedpp.jpg' } : {})) });
+        const nameOrder = (h) => h._ops.adminList().lists.filter(l => l.status === 'approved').sort((a, b) => a.sort - b.sort).map(l => l.name).join();
+        const titlesNames = async (b) => [b];   // 片库里什么都有
+        const mkH = (sd, extra) => H.createHotPlaylists(Object.assign({ db: () => dbS, seeds: sd, now, sleep: async () => { }, firstDelayMs: 1e9, adminOk: () => true, titleNames: titlesNames }, extra || {}));
+        let h = mkH({ built: 'a', lists: [mkL('a', '甲', 6), mkL('b', '乙', 6)] });
+        await new Promise(r => setImmediate(r));
+        ok(nameOrder(h) === '甲,乙', '种子按文件顺序加');
+        h = mkH({ built: 'b', lists: [mkL('c', '丙', 6), mkL('a', '甲', 6, true), mkL('b', '乙', 6)] });
+        await new Promise(r => setImmediate(r));
+        ok(nameOrder(h) === '丙,甲,乙', '新种子按文件顺序插到前面(站长没排过序)');
+        const board = h._ops.boardView();
+        const jia = board.find(l => l.name === '甲');
+        ok(jia && jia.covers[0] === '/seedpp.jpg', '老种子片单也用上新版 seeds.json 自带的海报', jia);
+        const ids = h._ops.adminList().lists.filter(l => l.status === 'approved').sort((a, b) => a.sort - b.sort).map(l => l.id);
+        h._ops.adminAct({ action: 'order', ids: [ids[2], ids[1], ids[0]] });
+        h = mkH({ built: 'c', lists: [mkL('d', '丁', 6), mkL('c', '丙', 6), mkL('a', '甲', 6), mkL('b', '乙', 6)] });
+        await new Promise(r => setImmediate(r));
+        ok(nameOrder(h) === '乙,甲,丙,丁', '站长排过序:不再按文件重排,新种子排最后');
+        const calls = [];
+        h = mkH({ built: 'c', lists: [] }, { opts: { posterPerTick: 8 }, tmdbGet: async (p, q) => { calls.push(q.query); return { results: [] }; } });
+        await new Promise(r => setImmediate(r));
+        await h.tick();
+        const firstOf = (nm) => calls.filter(c => c.startsWith(nm)).length;
+        ok(calls.length === 8 && firstOf('乙') === 4 && firstOf('甲') === 3 && firstOf('丙') === 1, '海报先补每个片单的前 4 部(甲子有种子海报不用补)', calls);
+        // 🔄 每天自动更新的片单(B站热播榜 / Bangumi 本季新番)
+        const F = require(path.join(ROOT, 'lib/hot-playlists/feeds.js'));
+        const bi = F.biliItems({ code: 0, data: { list: [{ title: '名侦探柯南（中配）' }, { title: '凡人修仙传' }, { title: '凡人修仙传' }, { title: '' }] } }, 4);
+        ok(bi.map(x => x.t).join() === '名侦探柯南,凡人修仙传' && bi[0].ty === 'tv' && F.biliItems({ data: { list: [{ title: '某电影' }] } }, 2)[0].ty === 'movie', 'B站榜:去掉「(中配)」、去重、电影榜算电影');
+        const bc = F.bgmCalendarItems([{ items: [{ type: 2, name: 'x', name_cn: '冷门', air_date: '2026-10-01', collection: { doing: 10 } }, { type: 2, name_cn: '热门', air_date: '2026-10-02', collection: { doing: 900 } }] },
+            { items: [{ type: 2, name: 'Middle', name_cn: '', air_date: '2026-10-03', collection: { doing: 300 } }, { type: 1, name_cn: '书', collection: { doing: 9999 } }] }]);
+        ok(bc.map(x => x.t).join() === '热门,Middle' && bc[0].y === '2026', 'Bangumi 本季新番:按在看人数排、冷门的和不是动画的不要');
+        ok(F.parseSrc('bili:4').type === 4 && F.parseSrc('bgm:calendar').kind === 'bgm-calendar' && F.parseSrc('bili:9') === null && F.parseSrc('http://x') === null, '自动来源只认 bili:1~7 / bgm:calendar');
+        const dbA = new Database(':memory:');
+        const feedSeeds = { built: 'f', lists: [{ key: 'bili-x', name: 'B站榜', tags: ['cn', 'anime'], auto: 'bili:4', items: Array.from({ length: 12 }, (_, i) => ({ t: '旧' + '子丑寅卯辰巳午未申酉戌亥'[i], ty: 'tv' })) }] };
+        let feedResp = { status: 200, data: { code: 0, data: { list: Array.from({ length: 10 }, (_, i) => ({ title: '新' + '子丑寅卯辰巳午未申酉'[i] })) } } };
+        const feedCalls = [];
+        const hA = H.createHotPlaylists({ db: () => dbA, seeds: feedSeeds, now, sleep: async () => { }, firstDelayMs: 1e9, adminOk: () => true,
+            httpGet: async (url) => { feedCalls.push(url); return feedResp; } });
+        await new Promise(r => setImmediate(r));
+        const itemsA = () => hA._ops.adminList().lists[0].items.map(x => x.t);
+        await hA.tick();
+        ok(feedCalls.length === 1 && /season_type=4/.test(feedCalls[0]) && itemsA()[0] === '新子' && itemsA().length === 10, '自动片单:拿到 B站榜就换成最新的', feedCalls);
+        await hA.tick();
+        ok(feedCalls.length === 1, '一天只问一次');
+        t0 += 25 * 3600e3;
+        feedResp = { status: 500, data: {} };
+        await hA.tick();
+        ok(feedCalls.length === 2 && itemsA()[0] === '新子', '拿不到:沿用上次的内容');
+        t0 += 30 * 60e3;
+        await hA.tick();
+        ok(feedCalls.length === 2, '失败后一小时内不再问');
+        t0 += 31 * 60e3;
+        feedResp = { status: 200, data: { code: 0, data: { list: [{ title: '太少' }] } } };
+        await hA.tick();
+        ok(feedCalls.length === 3 && itemsA()[0] === '新子', '拿到的太少(少于 8 部):不覆盖');
+        hA._ops.adminAct({ action: 'remove', id: hA._ops.adminList().lists[0].id });
+        t0 += 25 * 3600e3;
+        await hA.tick();
+        ok(feedCalls.length === 3, '站长下架的自动片单不再刷新');
+    }
     // 开关
     let s = (await call(app, 'POST', '/api/admin/hot-playlists/settings', { body: { submit: false }, headers: { 'x-admin-token': 'adm' } })).body;
     ok(s.ok && s.settings.submit.on === false && s.settings.submit.saved === false && s.settings.board.on === true, '关投稿');
