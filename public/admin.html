@@ -4642,7 +4642,7 @@
                     hpMk('user', 'rejected', '加群看更多好片', 5, { reason: '含广告 / 引流' })
                 ];
                 function hpOne(l) { const c = v => l.items.filter(it => it.st === v).length; return Object.assign(clone(l), { n: l.items.length, matched: c(1), unmatched: c(2), unchecked: c(-1) }); }
-                function hpSettingsOut() { const sw = k => ({ on: HP_SW[k] === null ? k === 'board' : HP_SW[k], saved: HP_SW[k], default: k === 'board' });   // main:投稿默认关 return { board: sw('board'), submit: sw('submit') }; }
+                function hpSettingsOut() { const sw = k => ({ on: HP_SW[k] === null ? k === 'board' : HP_SW[k], saved: HP_SW[k], default: k === 'board' }); return { board: sw('board'), submit: sw('submit') }; }   // main:投稿默认关
                 function hpOut() { return { settings: hpSettingsOut(), tags: HP_TAGS, titleIndex: QS.get('noti') === '1' ? null : true, lists: HP_LISTS.map(hpOne) }; }
                 function hpAction(b) {
                     if (b.action === 'order') { (Array.isArray(b.ids) ? b.ids : []).forEach((id, i) => { const l = HP_LISTS.find(x => x.id === id && x.status === 'approved'); if (l) l.sort = i + 1; }); return ok({ ok: true }); }
