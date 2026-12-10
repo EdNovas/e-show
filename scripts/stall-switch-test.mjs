@@ -154,8 +154,8 @@ console.log('②\'\' 线路上显示的视频速度');
     }
     ok(!/视频慢<\/span>|srcSpeedLabel/.test(HTML), '网页:不再单独挂「视频慢」徽章');
     ok(/视频下载速度 ' \+ sp/.test(HTML), '网页:悬停提示里说明速度是什么、慢了会怎样');
-    const DET = fs.readFileSync(path.join(ROOT, 'public/tv/detail.js'), 'utf8'), PLY = fs.readFileSync(path.join(ROOT, 'public/tv/player.js'), 'utf8');
-    ok(/TV\.api\.speedText\(l\)/.test(DET) && /TV\.api\.speedText\(l\)/.test(PLY), '电视详情页线路面板、播放器线路选项都显示');
+    const DET = fs.readFileSync(path.join(ROOT, 'public/tv/ui.js'), 'utf8'), PLY = fs.readFileSync(path.join(ROOT, 'public/tv/player.js'), 'utf8');
+    ok(/api\.speedText\(l\)/.test(DET) && /TV\.api\.speedText\(l\)/.test(PLY), '电视详情页线路面板(ui.js 线路卡)、播放器线路选项都显示');
 }
 
 console.log('④ 接线');
