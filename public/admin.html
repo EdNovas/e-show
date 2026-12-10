@@ -3613,7 +3613,7 @@
                         const st = [];
                         const buf = num(c.buf); if (buf != null) st.push('往后缓冲了 ' + (Math.round(buf * 10) / 10) + ' 秒');
                         if (c.paused === true) st.push('暂停着');
-                        if (c.muted === true) st.push('静音');
+                        if (c.muted === true) st.push(c.amute === true ? '静音(浏览器拦了有声自动播放,网页自动加的)' : '静音');
                         const vol = num(c.vol); if (vol != null && !c.muted) st.push('音量 ' + Math.round(vol <= 1 ? vol * 100 : vol) + '%');
                         if (st.length || c.rs != null || c.ns != null) rows.push({ k: '播放器', v: st.join(' · ') || '—', code: (c.rs != null ? 'rs=' + s(c.rs) : '') + (c.rs != null && c.ns != null ? ' ' : '') + (c.ns != null ? 'ns=' + s(c.ns) : '') });
                         add('设备', [s(c.dev), s(c.scr)].filter(Boolean).join(' · '));

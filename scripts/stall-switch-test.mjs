@@ -272,7 +272,11 @@ console.log('⑥ 打开剧一律自动开播');
 {
     const apFn = m('_dgAutoPlay');
     ok(/if \(isFreshPlayer\) this\._dgAutoPlay\(\);/.test(HTML) && /this\._dgAutoPlay\(\);   \/\/ ▶ 被浏览器拦了/.test(HTML), '网页:新建播放器 / 换集换线都走 _dgAutoPlay');
-    ok(/NotAllowedError/.test(apFn) && /v\.muted = true/.test(apFn) && /setTimeout\(\(\) => \{[\s\S]*dp\.play\(\)[\s\S]*\}, 200\)/.test(apFn), '网页:有声自动播放被拦 → 静音再播(等 DPlayer 自己的 pause 跑完再播)');
+    ok(/NotAllowedError/.test(apFn) && /dgAutoMute\.mark\(v\)/.test(apFn) && /setTimeout\(\(\) => \{[\s\S]*dp\.play\(\)[\s\S]*\}, 200\)/.test(apFn), '网页:有声自动播放被拦 → 静音再播(等 DPlayer 自己的 pause 跑完再播)');
+    ok(/dgAutoMute\.retry\(v\);[\s\S]*dp\.play\(\)/.test(apFn), '网页:换集 / 换线路起播前先摘掉自动加的静音再试有声播');
+    const am = (HTML.match(/<dg-auto-mute>[\s\S]*?<\/dg-auto-mute>/) || [''])[0];
+    ok(/点一下打开声音/.test(am) && /addEventListener\('touchend', onAct/.test(am) && /addEventListener\('click', onAct/.test(am) && /userActivation/.test(am) && /\.dplayer-volume/.test(am),
+        '网页:静音开播常驻「点一下打开声音」,第一次点 / 碰就在手势里开声音(音量键交给 DPlayer)');
     const APP = fs.readFileSync(path.join(ROOT, 'public/tv/app.js'), 'utf8'), DET2 = fs.readFileSync(path.join(ROOT, 'public/tv/detail.js'), 'utf8');
     ok(/TV\.openWork = function \(work\) \{ TV\.go\('detail', \{ work: [^}]*autoplay: true \}\); \};/.test(APP), '电视:搜索结果点开直接开播');
     ok((APP.match(/autoplay: true/g) || []).length >= 5, '电视:追剧 / 首页卡片 / 继续观看 / ?play= 都带 autoplay', (APP.match(/autoplay: true/g) || []).length);
