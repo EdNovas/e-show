@@ -864,6 +864,8 @@ if (!COMPARE_ONLY) {
 //     g42(15 片 29.28s = 14×2 + 1.28)是棋牌插播,PTS 从 ~1.48s 重启,两边正片接得严丝合缝 —— 规则留着它
 //   qwe_yaya_yyv_e8 = 鸭鸭 ep8:同样 8 组 134s 正片被删;g78(20 片 38.12s,离 yyv 那段很远)是插播
 //   ffzy_tail_e1 / _x2 = 非凡 妈妈发疯了 ep1 / 另一部:最后一段插播(g3)后面的正片尾巴 9 片 33s / 14 片 53.27s 被删
+//   v2.9(2026-12-10 闪电《一年一度喜剧大赛第二季》):上面 qwe 三份里"被删的正片"都在镜像目录(yyvNN.qwe132456.cc/yyvNN/<和正片同一条路径>),
+//     整 2.000s 的碎块今天的规则就留下(mirror),不再先删后救 —— hls.js 是后台核,每个机房头一个看的人都少这一截;它们改当 hidden 候选核
 // 离线(没有 PTS)= 今天的规则原样;下面用"按真实形态造的 PTS"(正片一条时钟、插播各自从 1.48s 起)核对。
 if (!COMPARE_ONLY) {
     const fx = f => fs.readFileSync(path.join(FIX, f), 'utf8').split('\r').join('');
@@ -920,11 +922,11 @@ if (!COMPARE_ONLY) {
 
     const CASES = {
         // ads = 真插播(造 PTS 用);rescue = 计划里的 rescue 组(全是被删的正片);hidden = 计划里的 hidden 组(yyv 上 ≥15 片的正片也在内,
-        //    核了才知道);drop = 核对后该删的
-        'qwe_zuid_yyv_e1.m3u8': { ads: [42], rescue: [40, 41, 43, 46, 47, 48, 50], hidden: [39, 42, 44, 45, 49, 51, 52], drop: [42], why: '最大 文成传奇 ep1' },
-        'qwe_yaya_yyv_e8.m3u8': { ads: [78], rescue: [48, 49, 51, 53, 54, 55, 56, 59], hidden: [47, 50, 52, 58, 60, 61, 78], drop: [78], why: '鸭鸭 ep8' },
+        //    核了才知道);drop = 核对后该删的;mirror = v2.9 前今天的规则删掉、要靠 rescue 救回的镜像目录碎块(现在今天就留下,改当 hidden 核)
+        'qwe_zuid_yyv_e1.m3u8': { ads: [42], rescue: [], mirror: [40, 41, 43, 46, 47, 48, 50], hidden: [39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52], drop: [42], why: '最大 文成传奇 ep1' },
+        'qwe_yaya_yyv_e8.m3u8': { ads: [78], rescue: [], mirror: [48, 49, 51, 53, 54, 55, 56, 59], hidden: [47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 58, 59, 60, 61, 78], drop: [78], why: '鸭鸭 ep8' },
         // 牛牛 ep1:yyv 那段中间 g57 是整 22×2.000s 的 44s 插播(节奏和正片一模一样,只有 PTS 认得出)
-        'qwe_niuniu_yyv_e1.m3u8': { ads: [57], rescue: [53, 54, 55, 56, 58, 59, 61, 62, 63, 65, 66, 67, 69, 70, 71], hidden: [57, 60, 64, 68], drop: [57], why: '牛牛 ep1(整 2.000s 的插播)' },
+        'qwe_niuniu_yyv_e1.m3u8': { ads: [57], rescue: [], mirror: [53, 54, 55, 56, 58, 59, 61, 62, 63, 65, 66, 67, 69, 70, 71], hidden: [53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71], drop: [57], why: '牛牛 ep1(整 2.000s 的插播)' },
         'ffzy_tail_e1.m3u8': { ads: [1, 3], rescue: [4], hidden: [], drop: [], why: '非凡 妈妈发疯了 ep1' },
         'ffzy_tail_x2.m3u8': { ads: [1, 3], rescue: [4], hidden: [], drop: [], why: '非凡 x2' },
     };
@@ -935,6 +937,11 @@ if (!COMPARE_ONLY) {
         // 离线:今天的规则原样(正片被删、插播留着)
         ok(Math.abs(off.removedSec - (lost + secOf(t, c.ads.filter(g => !c.drop.includes(g))))) < 0.01,
             `PTS 定组: ${f} 离线照今天的规则删 ${lost.toFixed(1)}s 正片`, { got: +off.removedSec.toFixed(2) });
+        if (c.mirror) {
+            const outU = new Set(off.outS.map(s => s.url)), mg = groupsOf(t).filter((g, gi) => c.mirror.includes(gi));
+            ok(mg.length === c.mirror.length && mg.every(g => g.every(s => outU.has(s.url))),
+                `PTS 定组: ${f} 镜像目录的 ${c.mirror.length} 组正片碎块(${secOf(t, c.mirror).toFixed(0)}s)今天的规则就留下(v2.9,不用等核对)`);
+        }
         ok(!!pv && sorted(items.filter(i => i.kind === 'rescue').map(i => i.oi)) === sorted(c.rescue) &&
             sorted(items.filter(i => i.kind === 'hidden').map(i => i.oi)) === sorted(c.hidden),
             `PTS 定组: ${f} 计划里 rescue / hidden 正是被删的正片 / 漏掉的插播(${c.why})`, pv && pv.runs.map(r => r.items.map(i => i.kind[0] + i.oi).join(' ')));
@@ -961,36 +968,37 @@ if (!COMPARE_ONLY) {
     // —— 核不上的几种情形:都照今天的规则,或只用已经核上的那部分 ——
     {
         const f = 'qwe_zuid_yyv_e1.m3u8', t = fx(f), pv = withPlan(t).plan.verify, c = CASES[f];
-        // 正片时钟把插播也算进去(架桥):插播后面的正片都对不上 → 插播不删;插播前的两组正片照留
+        // 正片时钟把插播也算进去(架桥):插播后面的正片都对不上 → 插播不删(v2.9:镜像碎块今天就留着,核不上也照留)
         const vb = await W.runVerifyPlan(pv, headFrom(truth(t, new Set([42]), { bridge: new Set([42]) })));
-        ok(sorted(vb.keep) === '40,41' && vb.drop.size === 0 && vb.complete, 'PTS 定组: 正片时钟跨插播架桥 → 插播不删,只留插播前核上的正片', { keep: sorted(vb.keep), drop: sorted(vb.drop) });
-        // 一个"像正片"的组其实是插播(自带时间轴)→ 它照删,别的照留,插播照删
+        ok(vb.keep.size === 0 && vb.drop.size === 0 && vb.complete, 'PTS 定组: 正片时钟跨插播架桥 → 插播不删,后面的组也一个不删', { keep: sorted(vb.keep), drop: sorted(vb.drop) });
+        // 一个镜像目录里"像正片"的组其实是插播(自带时间轴)→ 后面的正片接得上就连它一起删(v2.9 前它是 rescue:核不上 = 照删)
         const va = await W.runVerifyPlan(pv, headFrom(truth(t, new Set([42, 46]))));
-        ok(sorted(va.keep) === sorted(c.rescue.filter(g => g !== 46)) && sorted(va.drop) === '42', 'PTS 定组: 节奏像正片的组其实自带时间轴 → 它照删', { keep: sorted(va.keep), drop: sorted(va.drop) });
+        ok(va.keep.size === 0 && sorted(va.drop) === '42,46', 'PTS 定组: 节奏像正片的组其实自带时间轴 → 它也删', { keep: sorted(va.keep), drop: sorted(va.drop) });
         // 有一片取不到 → 到那里为止:之前核上的照用(42 已被 43 证实),之后的照今天的规则;这次结论不算完整
         const g46 = groupsOf(t)[46][0].url;
         const vf = await W.runVerifyPlan(pv, headFrom(truth(t, new Set([42])), new Set([g46])));
-        ok(sorted(vf.keep) === '40,41,43' && sorted(vf.drop) === '42' && !vf.complete, 'PTS 定组: 中途有片取不到 → 只用之前核上的,complete=false', { keep: sorted(vf.keep), drop: sorted(vf.drop) });
+        ok(vf.keep.size === 0 && sorted(vf.drop) === '42' && !vf.complete, 'PTS 定组: 中途有片取不到 → 只用之前核上的,complete=false', { keep: sorted(vf.keep), drop: sorted(vf.drop) });
         // 起点(前一段正片的末片)取不到 → 什么都不改
         const vq = await W.runVerifyPlan(pv, headFrom(truth(t, new Set([42])), new Set([pv.runs[0].q.url])));
         ok(vq.keep.size === 0 && vq.drop.size === 0 && !vq.complete, 'PTS 定组: 起点片取不到 → 一个都不改');
         // 插播后面再没有能对上的片(插播后的组全取不到)→ 插播不删
         const after = new Set(groupsOf(t).slice(43).map(g => g[0].url));
         const vn = await W.runVerifyPlan(pv, headFrom(truth(t, new Set([42])), after));
-        ok(sorted(vn.keep) === '40,41' && vn.drop.size === 0, 'PTS 定组: 插播后面没有一片对上 → 插播不删', { keep: sorted(vn.keep), drop: sorted(vn.drop) });
-        // 只有音频重启(视频对得上)→ 不算接上
+        ok(vn.keep.size === 0 && vn.drop.size === 0, 'PTS 定组: 插播后面没有一片对上 → 插播不删', { keep: sorted(vn.keep), drop: sorted(vn.drop) });
+        // 只有音频重启(视频对得上)→ 不算接上:插播 g42 后面的镜像碎块 g43 若只有音频重启,它不算核上(没有接缝结论),正片时钟也就
+        //   接不回来 → 宁可一个都不删(g42 也不删,g43 今天的规则留着照留)
         const mA = truth(t, new Set([42]));
-        const g40 = groupsOf(t)[40][0].url;
-        const vA = await W.runVerifyPlan(pv, async u => (u === g40 ? (() => { const b = tsAt(mA.get(u)); return b; })() : headFrom(mA)(u)));
-        ok(vA.keep.has(40), 'PTS 定组: (对照)音视频都对得上 → 留');
+        const g43 = groupsOf(t)[43][0].url;
+        const vA = await W.runVerifyPlan(pv, headFrom(mA));
+        ok(sorted(vA.drop) === '42' && vA.cont.has(43), 'PTS 定组: (对照)音视频都对得上 → g43 核上(接缝有结论),只删插播 g42', { drop: sorted(vA.drop) });
         const vA2 = await W.runVerifyPlan(pv, async u => {
-            if (u !== g40) return headFrom(mA)(u);
+            if (u !== g43) return headFrom(mA)(u);
             const b = tsAt(mA.get(u));
             const a = Math.round(1.412 * 90000), pb = ptsB(a);   // 音频 PES(第 3 个包)的 PTS 改成 1.412s
             b.set(pb, 188 * 2 + 4 + 9);
             return b;
         });
-        ok(!vA2.keep.has(40), 'PTS 定组: 只有音频重启 → 不算正片');
+        ok(!vA2.cont.has(43) && vA2.drop.size === 0 && vA2.keep.size === 0, 'PTS 定组: 只有音频重启 → 不算正片(不算接上,后面对不上就一个不删)', { drop: sorted(vA2.drop), why: vA2.res.map(r => r.why) });
         // 非凡尾巴若是插播(自带时间轴)→ 照删
         const tf = fx('ffzy_tail_e1.m3u8'), pf = withPlan(tf).plan.verify;
         const vt = await W.runVerifyPlan(pf, headFrom(truth(tf, new Set([1, 3, 4]))));
@@ -1185,7 +1193,8 @@ if (!COMPARE_ONLY) {
         const C = mk();
         probes = 0;
         const nf = await get(C, play, 'nofilter=1&'), m0 = await get(C, play, 'merge=0&');
-        ok(C.bgs.length === 0 && probes === 0 && started(C) === 0 && m0.body === today && nf.body !== today, 'v2.8 ?nofilter=1 / ?merge=0 → hls.js 来拉也不核、不登记后台', { bgs: C.bgs.length, probes });
+        // (v2.9 起这份清单今天的规则一片不删,nofilter 和今天的版本可能逐字一样,只核 nofilter 一片不少)
+        ok(C.bgs.length === 0 && probes === 0 && started(C) === 0 && m0.body === today && segments(nf.body).length === segments(text).length, 'v2.8 ?nofilter=1 / ?merge=0 → hls.js 来拉也不核、不登记后台', { bgs: C.bgs.length, probes });
         const C2 = mk();
         const p3 = await get(C2, play, '', false);
         ok(p3.body === today && C2.bgs.length === 0 && probes === 0 && started(C2) === 0, 'v2.8 没有 ctx.waitUntil(放不了后台)→ 照旧不核');

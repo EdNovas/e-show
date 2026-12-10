@@ -311,6 +311,8 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
  *     Accept 标记;测速 / 嗅探这些页面 fetch 不带,不会每条线路都核一遍)。同一份清单本 isolate 里同时只核一遍(原生播放器来拉时
  *     有一遍在跑就等那一遍),hls.js 起的后台核对同时最多 MERGE_RUNS_MAX 遍。nofilter / ?merge=0 / 直播 / 加密 / fMP4 / 保险丝放行
  *     这些不出计划的照旧不碰。缓存是 caches.default(同机房)+ isolate 内存:"下一个人拿干净的"只在同一机房成立。
+ *   - v2.9 镜像目录碎块今天就留下(B①'):qwe132456 系每集换到镜像 host(路径尾巴和正片目录一样)出的那 5 分半,整 2.000s 的 <15 片
+ *     碎块不再先删后救 —— 后台核对只在第二个人那里生效,冷门剧每个机房头一个看的人都少 100-240s 正片(闪电《一年一度喜剧大赛第二季》)。
  */
 function rewriteM3u8(content, baseUrl, proxyOrigin, plan, decided) {
     const baseOrigin = baseUrl.origin;
@@ -490,6 +492,22 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan, decided) {
             (isLastGroup && k === g.durs.length - 1 && d < domDur));
     const isScenePiece = (g, isLastGroup) => exactRhythm(g, isLastGroup) && !!mainDir &&
         g.locs.every(l => l && l.dir === mainDir);
+    // 豁免 B①'「镜像目录」(v2.9,2026-12-10 闪电《一年一度喜剧大赛第二季》32 期逐期核):同一后端每集 15-20 分钟那段(约 5 分半、
+    //    150-170 片)改从另一个 host 出 —— snv5.tscjzy.com/202309/06/<片子 id>/video/2000k_1080/hls/ → yyv5.qwe132456.cc/yyv5/202309/06/
+    //    <同一个 id>/video/2000k_1080/hls/,路径尾巴和正片目录一字不差,节奏也是整 2.000s,画面是正片(顶上烧了条横幅)。只因不在主目录,
+    //    其中 <15 片的碎块被时长规则当插播删掉,每期少 100-240s 正片。v2.7 的 PTS 核对救得回来,可 hls.js 是在后台核(v2.8),每个机房
+    //    头一个看这一集的人(冷门剧几乎人人都是)拿到的都是删过的版本 = 「闪电会跳掉一段」。这个后端的真插播都 ≥15 片(15×2 + 尾片 /
+    //    整 22×2.000),时长规则本来就删不到,所以镜像目录里整 2.000s 的短组默认留下;它们照样是 hidden 候选,核对时藏着的插播还会被认出来删掉。
+    //    "镜像" = 换了 host、路径(去掉 host)一个是另一个的尾巴、共有的尾巴至少 3 级(带着片子 id),别的广告 CDN 凑不出来。
+    const pathOf = dir => dir.slice(dir.indexOf('/'));
+    const mainPath = mainDir ? pathOf(mainDir) : '';
+    const mirrorDir = dir => {
+        if (!dir || !mainPath || dir === mainDir) return false;
+        const p = pathOf(dir), tail = p.length < mainPath.length ? p : mainPath;
+        return tail.split('/').filter(Boolean).length >= 3 && (p.endsWith(mainPath) || mainPath.endsWith(p));
+    };
+    const isMirrorPiece = (g, isLastGroup) => exactRhythm(g, isLastGroup) && !!mainDir &&
+        g.locs.every(l => l && (l.dir === mainDir || mirrorDir(l.dir))) && g.locs.some(l => mirrorDir(l.dir));
 
     // 豁免 B②「定长切块」(ryplay 系 v2.3 事故那种:每 N 片一个 DISCONTINUITY;如意/模都/dytt 都是):≥70% 的组恰好 N 片
     //    (或 N 的整数倍)→ 这些组全是包装。插播会"打断"某个 N 片组:断点前后各剩一截(片数不是 N 的倍数),中间夹着广告组。
@@ -571,7 +589,7 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan, decided) {
             if (!g.baseAd && looksLikeAd(g)) exempted++;
         } else {
             g.baseAd = looksLikeAd(g);
-            if (g.baseAd && isScenePiece(g, gi === lastGi)) { g.baseAd = false; exempted++; }
+            if (g.baseAd && (isScenePiece(g, gi === lastGi) || isMirrorPiece(g, gi === lastGi))) { g.baseAd = false; exempted++; }
         }
     }
 
@@ -579,6 +597,7 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan, decided) {
     //    ① 被删的正片(rescue):qwe132456 系(最大/最大点播/闪电/OK/快车/牛牛/鸭鸭)每集 15-20 分钟那段有 150-166 片改从
     //       yyvNN.qwe132456.cc 出(主 host 是 snvNN.tscjzy.com),节奏同样一片 2.000s、画面是正片(顶上烧了条横幅)、PTS 和两边
     //       正片一帧不差 —— 只因 host 不同不算场景碎块,<15 片的被当插播删掉,每集少 106-184s 正片(删出来的接缝还是真跳变)。
+    //       (v2.9 起这类"镜像目录"碎块今天的规则就留下,见上面 B①',改当 hidden 候选核;rescue 主要剩非凡片尾这类)
     //       非凡:最后一段插播之后的正片尾巴只有 9-14 片(33-53s),同样被删。这类组的分段节奏和正片一样(含正片主导时长)。
     //    ② 漏掉的插播(hidden):同一后端真插播是 15-22 片、29-44s 的棋牌片(15×2 + 0.08 / 1.28 尾片,也有整 22×2.000 的,
     //       都在 yyv host),≥15 片所以规则留着它。它自带时间轴(PTS 从 ~1.48s 重启),两边正片跨过它接得严丝合缝。
@@ -957,7 +976,7 @@ const MERGE_RUNS_MAX = 16;            // 一个 isolate 里 hls.js 起的后台�
 const PROBE_CACHE_VER = 'p2';
 const MERGE_CACHE_SEC = 24 * 3600;
 const MERGE_RETRY_SEC = 600;    // 没核完(有片取不到 / 超时)的结论存多久:这段时间里照这次的结论用,不再每个请求都等
-const MERGE_CACHE_VER = 'm6';   // 改了出计划 / 核对的规则就换一个,旧缓存(边界下标的含义变了)自动作废(m6:值从 skip 数组改成 {k,d,s})
+const MERGE_CACHE_VER = 'm7';   // 改了出计划 / 核对的规则就换一个,旧缓存(边界下标的含义变了)自动作废(m6:值从 skip 数组改成 {k,d,s};m7:镜像目录碎块默认留下,今天的版本变了)
 const TS_HEAD_BYTES = 16384;
 
 /** 一个组(segments 行)真正输出的分片:[{url 绝对地址, dur}] —— EXTINF 之后的第一行非注释行是分片地址 */
