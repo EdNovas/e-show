@@ -103,7 +103,8 @@
         return num >= 1 && num <= eps.length ? num - 1 : -1;
     };
     // 集数格里的方向键:← → 按集的顺序走(行尾接下一行);最后一行再按 ↓ 翻到下一块;第一行按 ↑ 交给 o.up(去区间那一排)
-    //   o:{ grid, n, size, page(), go(下标), up() };焦点不在格子里 / 不归这里管 → false
+    //   o:{ grid, n, size, page(), go(下标), up(), out };焦点不在格子里 / 不归这里管 → false
+    //   o.out = 最后一块的最后一行再按 ↓ 放行给默认方向键(详情页:往下到「相关推荐」);不给 = 原地不动(选集面板)
     ui.epKeys = function (dir, o) {
         var f = TV.focused(), at = f && o.grid && o.grid.contains(f) ? f.getAttribute('data-ep') : null;
         if (at == null) return false;
@@ -114,7 +115,8 @@
         else if (dir === 'down') {
             if (i + cols <= b) j = i + cols;
             else if (Math.floor((i - a) / cols) < Math.floor((b - a) / cols)) j = b;      // 下面那行没满
-            else j = b + 1 < o.n ? Math.min(b + 1 + (i - a) % cols, o.n - 1) : i;
+            else if (b + 1 < o.n) j = Math.min(b + 1 + (i - a) % cols, o.n - 1);
+            else if (o.out) return false;
         } else if (dir === 'up') {
             if (i - cols < a) return !!(o.up && o.up());
             j = i - cols;

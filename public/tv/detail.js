@@ -1,7 +1,8 @@
 /* E视界 电视版 · 详情页
  * 左海报,右:片名 / 信息 / 简介 / 一排按钮【▶ 继续 第8集 12:30】【♡ 追剧】【线路:量子 · 1080P ›】
  * 下面选集:集数多时上面一排区间(1-30 / 31-60 …,焦点移到哪块就显示哪块),下面集数格(最后一行再按 ↓ 翻到下一块);数字键直接输集号。
- * 返回:焦点在选集里 → 先回到按钮行;在按钮行 → 离开。
+ * 最下面一排「相关推荐」:选集最后一行再按 ↓ 进去(电影从按钮行按 ↓)。
+ * 返回:焦点在选集 / 相关推荐里 → 先回到按钮行;在按钮行 → 离开。
  * params(任选其一):
  *   { work }                          搜索结果点进来,线路都在
  *   { title, year, poster, original, media }   首页 / 热门卡片:先按片名找片源
@@ -340,13 +341,21 @@
             }
         }
         // ---------- 相关推荐(服务器 /api/related):选集下面一排,点了打开那一部;返回键回到这一部 ----------
+        //   遥控器:选集最后一行(最后一块)/ 电影的按钮行按 ↓ 进来,← → 在卡片间走,↑ 回到刚才那一集,返回键回到播放键
         function loadRelated() {
             if (!TV.api.related) return;
             TV.api.related(work).then(function (list) {
                 if (dead || !list.length) return;
                 relEl.innerHTML = '';
-                relEl.appendChild(TV.ui.row('相关推荐', list, function (it) { TV.openItem(it); }, { id: 'rel' }));
+                relEl.appendChild(TV.ui.row('相关推荐', list, openRel, { id: 'rel' }));
             }, function () { });
+        }
+        // 和网页版 openRelated 一样:看过的(观看历史里有同名的)接着上次的线路 / 集数 / 进度播;没看过的按片名找片源开播
+        function openRel(it) {
+            var name = it && it.title, h = null;
+            if (!name) return;
+            TV.each(TV.api.historyItems ? TV.api.historyItems() : [], function (x) { if (!h && x && x.name === name) h = x; });
+            if (h) TV.resume({ hist: h }); else TV.openItem(it);
         }
         function notFound(title) {
             stateEl.innerHTML = '<div class="dt-warn">没找到「' + TV.esc(title) + '」的片源</div>';
@@ -412,7 +421,7 @@
             onKey: function (k) {
                 if (/^d\d$/.test(k.name)) return digit(k.name.slice(1));
                 return TV.ui.epKeys(k.name, {
-                    grid: TV.$('.dt-grid', epsEl), n: eps.length, size: rangeSize, page: function () { return rangeIdx; }, go: goCell,
+                    grid: TV.$('.dt-grid', epsEl), n: eps.length, size: rangeSize, page: function () { return rangeIdx; }, go: goCell, out: true,
                     up: function () { var c = TV.$('.dt-ranges .chip.on', epsEl); if (!c) return false; TV.focus(c); return true; }
                 });
             },
