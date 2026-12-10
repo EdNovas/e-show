@@ -9293,6 +9293,44 @@
             transition: background-color 0.15s ease, border-color 0.15s ease;
         }
         html #dplayer .intro-skip-btn svg.dgi { width: 18px; height: 18px; }
+        /* 🔇 浏览器拦了有声自动播放、网页先静音播时,画面顶上常驻的「点一下打开声音」(JS 见 <dg-auto-mute>);一直留到开了声音 */
+        html #dplayer .dg-unmute-tip {
+            position: absolute;
+            top: 14px;
+            left: 50%;
+            z-index: 30;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 9px 16px;
+            transform: translateX(-50%);
+            background: var(--pl-tip);
+            border: 1px solid var(--pl-big-line);
+            border-radius: var(--pl-r-btn);
+            box-shadow: var(--pl-shadow);
+            clip-path: var(--pl-clip);
+            color: var(--pl-ink-hi);
+            font-size: 14px;
+            font-weight: 600;
+            line-height: 1.2;
+            white-space: nowrap;
+            cursor: pointer;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            animation: dgUnmuteIn .25s ease-out, dgUnmutePulse 2.4s ease-in-out .6s 3;
+        }
+        /* 手机上播放器贴着屏幕顶:主屏 App 这类从状态栏画起的页面,顶上那一行的点按被 iOS 拿去「回到顶部」→ 照 .close-btn 往下让(都是 0 时还是 14px) */
+        @supports (top: max(1px, 2px)) {
+            html #dplayer .dg-unmute-tip { top: max(14px, calc(var(--dg-sat, env(safe-area-inset-top, 0px)) + 8px), calc(var(--dg-sb-guard, 0px) + 8px)); }
+        }
+        html #dplayer .dg-unmute-tip svg.dgi { width: 18px; height: 18px; }
+        @keyframes dgUnmuteIn { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translateX(-50%); } }
+        @keyframes dgUnmutePulse { 0%, 100% { transform: translateX(-50%) scale(1); } 50% { transform: translateX(-50%) scale(1.06); } }
+        @media (prefers-reduced-motion: reduce) { html #dplayer .dg-unmute-tip { animation: none; } }
+        @media (hover: hover) {
+            html #dplayer .dg-unmute-tip:hover { background: var(--pl-panel); border-color: var(--pl-ink-hi); }
+        }
         @media (hover: hover) {
             html #dplayer .intro-skip-btn:hover { background: var(--pl-panel); border-color: var(--pl-ink-hi); color: var(--pl-ink-hi); }
         }
@@ -16574,6 +16612,100 @@
             return { svg, install };
         })();
         // </dg-player-skin>
+
+        // <dg-auto-mute> 🔇「自动加上的静音」:打开剧一律直接开播,浏览器不让有声自动播放就先静音播(见 _dgAutoPlay)。
+        //   以前只弹 5 秒「点音量键打开声音」,可手机 / iPad 控制栏把音量键收掉了(硬件音量键不改 video.muted),iPad Safari 的 UA 报成 Mac、
+        //   DPlayer 当电脑 → 点画面是暂停;苹果设备上从 ?play= 深链进来的访客一直没声音,换集还带着(同一个 <video>)。现在:
+        //   ① 播放器顶上常驻「点一下打开声音」,开了声音才收;
+        //   ② 第一次点 / 碰页面任何地方(触屏 touchend、鼠标 click、按键)就在这次手势里取消静音、恢复音量;
+        //      点在画面上(或提示上)的那一下只开声音,不暂停、不切控制栏;点在按钮 / 选集上照常生效,顺带开声音;
+        //      浏览器不算手势的那一下(滑动结束等,navigator.userActivation 说了算)不动,不然取消静音会被浏览器把视频停掉;
+        //   ③ 只管自己加的静音:用户自己按的静音不碰;换集 / 换线路起播前先试着有声播(retry),还被拦才再静音 + 提示。
+        //   iPhone 系统全屏(原生播放器)里网页收不到点击:系统播放器自带喇叭键,那边开了声音 → volumechange 收尾。
+        const dgAutoMute = (() => {
+            let v = null, tip = null, hooked = false, tx = 0, ty = 0, moved = false;
+            const curDp = () => (typeof dp !== 'undefined' && dp && dp.video) ? dp : null;
+            const hideTip = () => { if (tip) { try { tip.remove(); } catch (e) { } tip = null; } };
+            const showTip = () => {
+                const p = curDp(), c = p && p.container;
+                if (!c || (tip && tip.parentNode === c)) return;
+                hideTip();
+                tip = document.createElement('div');
+                tip.className = 'dg-unmute-tip';
+                tip.setAttribute('role', 'button');
+                tip.setAttribute('aria-label', '打开声音');
+                tip.innerHTML = dgPlayerSkin.svg('volOff') + '<span>点一下打开声音</span>';
+                c.appendChild(tip);
+            };
+            const clear = () => { v = null; hideTip(); };
+            const onVol = (e) => { if (v && e.target === v && !v.muted) clear(); };   // 音量键 / 系统播放器 / 别处开了声音
+            const mark = (el) => {
+                if (!el) return;
+                el.muted = true;
+                v = el;
+                el.addEventListener('volumechange', onVol);
+                hook();
+                showTip();
+            };
+            // 在用户这次手势里取消静音、恢复音量(音量是 0 就用 DPlayer 记住的音量,没有就 70%;iOS 的 volume 只读,不影响)
+            const unmute = (play) => {
+                const el = v, p = curDp();
+                if (!el) return;
+                clear();
+                const was = !el.paused;
+                let vol = +el.volume;
+                if (!(vol > 0.05)) { let s = NaN; try { s = p && p.user ? +p.user.get('volume') : NaN; } catch (e) { } vol = s > 0.05 ? s : 0.7; }
+                try { if (p && p.video === el) p.volume(vol, true, true); else el.volume = vol; } catch (e) { }
+                el.muted = false;
+                // 浏览器没认这次手势(老浏览器没有 userActivation 先问):取消静音的同时被它停了 → 再要一次,还不行就退回静音接着播
+                if ((was && el.paused) || (play && el.paused)) {
+                    let pr = null;
+                    try { pr = el.play(); } catch (e) { pr = null; }
+                    if (pr && pr.catch) pr.catch((err) => { if (was && err && err.name === 'NotAllowedError' && !v) { mark(el); try { el.play(); } catch (e) { } } });
+                }
+            };
+            const onAct = (e) => {
+                if (!v) return;
+                const p = curDp();
+                if (!p || p.video !== v) { clear(); return; }   // 播放器换了 / 关了
+                if (e.type === 'keydown' && (e.key === 'Escape' || e.key === 'Tab' || e.ctrlKey || e.metaKey || e.altKey)) return;
+                const ua = navigator.userActivation;
+                if (ua && !ua.isActive) return;   // 浏览器不算这一下是手势:这时取消静音会被停掉,等下一下
+                const t = e.target, at = (s) => !!(t && t.closest && t.closest(s));
+                if (at('.dplayer-volume')) return;   // 音量键 / 音量条:交给 DPlayer 自己开声音(volumechange 收尾),这里再开一次会被它反手关掉
+                const c = p.container, onTip = at('.dg-unmute-tip');
+                const onPic = !!c && c.contains(t) && (onTip || at('.dplayer-video-wrap') || at('.dplayer-controller-mask'));
+                const playing = !v.paused;
+                unmute(onTip);
+                // 点在画面上的这一下只开声音:不让 DPlayer / 手势层再拿去暂停、切控制栏(锁屏时交给锁屏那层);滑动结束的 touchend 不拦
+                if (onTip || (onPic && playing && !c.classList.contains('dg-locked') && (e.type === 'click' || (e.type === 'touchend' && !moved)))) {
+                    if (e.cancelable) e.preventDefault();   // touchend 上拦掉 → 不再合成 click
+                    e.stopPropagation(); e.stopImmediatePropagation();
+                }
+            };
+            function hook() {
+                if (hooked) return;
+                hooked = true;
+                const ps = { capture: true, passive: true };
+                document.addEventListener('touchstart', (e) => { const t = e.touches && e.touches[0]; moved = false; if (t) { tx = t.clientX; ty = t.clientY; } }, ps);
+                document.addEventListener('touchmove', (e) => { const t = e.touches && e.touches[0]; if (t && (Math.abs(t.clientX - tx) > 10 || Math.abs(t.clientY - ty) > 10)) moved = true; }, ps);
+                document.addEventListener('touchend', onAct, { capture: true, passive: false });
+                document.addEventListener('click', onAct, true);
+                document.addEventListener('keydown', onAct, true);
+            }
+            return {
+                mark,
+                // 换集 / 换线路 / 新建播放器起播前:自动加上的静音先摘掉,试着有声播(被拦了 _dgAutoPlay 再 mark)
+                retry(el) {
+                    if (!v) return;
+                    if (v !== el) { clear(); return; }
+                    clear();
+                    if (el.muted) el.muted = false;
+                },
+                on() { return !!v; },
+            };
+        })();
+        // </dg-auto-mute>
 
         // <dg-player-ctl>
         const dgPlayerCtl = (() => {
@@ -27853,7 +27985,7 @@
                                 o.t = Math.round((+v.currentTime || 0) * 10) / 10;
                                 if (Number.isFinite(v.duration) && v.duration > 0) o.dur = Math.round(v.duration);
                                 if (v.videoWidth) { o.w = v.videoWidth; o.h = v.videoHeight; }
-                                o.rs = v.readyState; o.ns = v.networkState; o.paused = !!v.paused; o.muted = !!v.muted; o.vol = Math.round((+v.volume || 0) * 100) / 100;
+                                o.rs = v.readyState; o.ns = v.networkState; o.paused = !!v.paused; o.muted = !!v.muted; if (o.muted) o.amute = dgAutoMute.on(); o.vol =Math.round((+v.volume || 0) * 100) / 100;
                                 if (v.error) o.err = String((v.error.code || '') + ' ' + (v.error.message || '')).trim();
                                 try {
                                     const b = v.buffered, ct = v.currentTime;
@@ -30096,22 +30228,23 @@
                     } catch (e) { return null; }
                 },
                 // ▶ 打开剧一律自动开播。浏览器不让有声音的自动播放时(iPhone / iPad Safari:点开剧以后测速、选线要一会儿,点击算的「手势」过期了)
-                //   DPlayer 自己的 play() 会把这个错吞掉然后停住 —— 这里另要一次 play() 的结果,被拦就先静音播,提示点音量键开声音(电视版 play.js tryPlay 同理)
+                //   DPlayer 自己的 play() 会把这个错吞掉然后停住 —— 这里另要一次 play() 的结果,被拦就先静音播 + 播放器上常驻「点一下打开声音」,
+                //   第一次点 / 碰页面就开声音(见 <dg-auto-mute>;电视版 play.js tryPlay 同理)。换集 / 换线路先摘掉自动加的静音再试,用户自己按的静音不动
                 _dgAutoPlay() {
                     if (typeof dp === 'undefined' || !dp || !dp.video) return;
                     const v = dp.video;
+                    dgAutoMute.retry(v);
                     try { dp.play(); } catch (e) { }
                     let p = null;
                     try { p = v.play(); } catch (e) { p = null; }
                     if (!p || typeof p.catch !== 'function') return;
                     p.catch((err) => {
                         if (!err || err.name !== 'NotAllowedError' || v.muted || typeof dp === 'undefined' || !dp || dp.video !== v) return;
-                        v.muted = true;   // 点音量键:DPlayer 看 video.muted 是 true 就取消静音
+                        dgAutoMute.mark(v);
                         // DPlayer 用自带的 Promise 库,它那边「被拦 → pause()」比这里晚跑:马上重播会被它停掉,等它停完再播
                         setTimeout(() => {
-                            if (typeof dp === 'undefined' || !dp || dp.video !== v || !v.paused) return;
+                            if (typeof dp === 'undefined' || !dp || dp.video !== v || !v.paused || !v.muted) return;
                             try { dp.play(); } catch (e) { }
-                            try { dp.notice('浏览器不让自动播放有声音的视频，先静音播放 · 点音量键打开声音', 5000); } catch (e) { }
                         }, 200);
                     });
                 },
