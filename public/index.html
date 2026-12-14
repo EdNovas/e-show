@@ -6624,6 +6624,20 @@ try {
             font-weight: 700;
         }
 
+        /* 按钮里第二行:「折后 ¥8/月起」 */
+        .login-buy-price {
+            flex: 0 0 100%;
+            color: var(--text-7);
+            font-size: 13px;
+        }
+
+        .login-buy-price b {
+            margin: 0 1px 0 3px;
+            color: var(--accent-text);
+            font-size: 17px;
+            font-weight: 800;
+        }
+
         .login-buy i {
             color: var(--accent-text);
             font-size: 12px;
@@ -10466,6 +10480,8 @@ try {
                 <div id="register-link" class="login-register-link">
                     <a class="login-buy" href="https://domain.ednovas.me/#/register" target="_blank" rel="noopener noreferrer">
                         <span class="login-buy-q">还没有 VPN？</span><span class="login-buy-go">开通 VPN · 送影视会员</span><i class="fas fa-arrow-right" aria-hidden="true"></i>
+                        <!-- 最便宜的套餐用 e.show 打完 8 折的价;套餐改价时和 tv/login.js 的 buyQr 一起改 -->
+                        <span class="login-buy-price">折后<b>¥8</b>/月起</span>
                     </a>
                     <!-- 注册 / 下单时填的 8 折优惠码:点一下复制 -->
                     <button type="button" class="login-promo" onclick="dgCopyPromo(this)" aria-label="复制 8 折优惠码 e.show">
