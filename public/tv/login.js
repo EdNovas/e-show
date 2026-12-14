@@ -101,11 +101,11 @@
         // 开放访问:电视上点不了链接 —— 出购买页的二维码,手机扫了去开通,开通后回来用 VPN 账号登录
         function buyQr() {
             if (window.dgVisit) { try { window.dgVisit.buy('tv-qr'); } catch (e) { } }   // 访客记录(站长后台「访客」):出了购买二维码(立刻发一次)
-            var url = 'https://ednovas.me', img = '';
+            var url = 'https://domain.ednovas.me/#/register', img = '';
             try { var q = window.qrcode(0, 'M'); q.addData(url); q.make(); img = '<img alt="" src="' + q.createDataURL(8, 0) + '">'; } catch (e) { }
             var box = TV.el('<div class="mnu"><div class="mnu-box cfm appq"><div class="mnu-t">开通 VPN · 送影视会员</div>' +
-                '<div class="appq-r"><div class="lg-qrbox appq-qr">' + img + '</div><div class="cfm-x">手机扫码打开 <b>ednovas.me</b> 开通 VPN 套餐。<br>' +
-                '下单时填优惠码 <b class="appq-code">e.show</b> 打 9 折。<br>' +
+                '<div class="appq-r"><div class="lg-qrbox appq-qr">' + img + '</div><div class="cfm-x">手机扫码注册账号，再选一个 VPN 套餐。<br>' +
+                '下单时填优惠码 <b class="appq-code">e.show</b> 打 8 折。<br>' +
                 '翻墙、回国节点都有;套餐有效期内送影视会员:自动去广告、跳过片头、追剧提醒、多设备同步。<br>开通后回到这里,用 VPN 账号登录。</div></div>' +
                 '<div class="cfm-b"><div class="btn f" data-first>知道了</div></div></div></div>');
             var L = TV.layer(box);
