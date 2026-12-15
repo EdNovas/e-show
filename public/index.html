@@ -5313,8 +5313,14 @@ try {
             vertical-align: middle;
         }
 
-        /* 集号 / 手机「全部 N 集」只有默认风格用(见下面「🎬 播放页 · 默认风格」),其他风格一直藏着 */
-        .ep-btn .ep-num, .dg-ep-all { display: none; }
+        /* 集号 / 手机「全部 N 集」「全部」块 / 分段标签 / 底下的「收起」只有默认风格用(见下面「🎬 播放页 · 默认风格」),其他风格一直藏着 */
+        .ep-btn .ep-num, .dg-ep-all, .dg-ep-more, .dg-ep-rngs, .dg-ep-fold { display: none; }
+        /* 📱 触屏上选集格子不做颜色过渡(12-15 用户:「点了切换剧集会闪一下前面那集然后再选中当前集」):
+           换集后主线程要忙一阵(切流、解析清单),Chrome 里新起的过渡要等忙完才开始走 —— 这段时间旧那集一直是实心红、新那集不亮,
+           像是先跳回了前一集。没有过渡就是点下去那一帧直接换好。电脑(鼠标悬停)照旧有过渡 */
+        @media (hover: none), (pointer: coarse) {
+            .ep-grid .ep-btn { transition: none !important; }
+        }
 
         /* 🎬 播放页 · 默认风格(2026-12-08 改版,用户嫌原来的「土」):视频放最上面;电脑上多集的剧右边一栏是选集(.dg-pl2),
            片名 / 线路 / 简介 / 推荐 / 评论在视频下面;手机上视频贴边吸顶,选集一行横滑(「全部 N 集」展开成网格)。
@@ -5464,8 +5470,39 @@ try {
             html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .btn-cast i { font-size: 15px; }
             html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .panel-title { font-size: 15px; }
             html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-pill { padding: 6px 10px; font-size: 13px; }
-            /* 选集一行横滑;点标题右边的「全部 N 集」展开成网格 */
-            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .dg-ep-all { display: inline-flex; order: 9; margin-left: 12px; font-size: 13px; font-weight: 400; color: var(--text-7); cursor: pointer; }
+            /* 选集一行横滑;点标题右边的「全部 N 集」或这一行右头吸住的「全部」块展开成网格往下排,超过 100 集分段(见 epRng) */
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .dg-ep-all { display: inline-flex; align-items: center; gap: 4px; order: 9; margin-left: 12px; font-size: 13px; font-weight: 400; color: var(--text-7); cursor: pointer; white-space: nowrap; }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .dg-ep-all i { font-size: 10px; }
+            /* 横滑那一行的右头吸住一块「全部」(12-15 用户没发现标题旁那行小字能点,以为几百集只能一直往右划);左边一小段渐隐盖住底下滑过去的集 */
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .ep-grid:not(.dg-ep-open) > .dg-ep-more {
+                display: flex; flex: 0 0 auto; position: sticky; right: 0; z-index: 1; margin-left: -8px; padding-left: 14px; cursor: pointer;
+                background: linear-gradient(90deg, rgba(var(--bg-rgb), 0), var(--bg) 12px);
+            }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .dg-ep-more > span {
+                display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 52px; min-height: 42px;
+                border-radius: 10px; background: linear-gradient(rgba(var(--fg-rgb), 0.11), rgba(var(--fg-rgb), 0.11)), var(--bg);
+                color: var(--text-2); font-size: 11px; line-height: 1;
+            }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .dg-ep-more i { font-size: 13px; }
+            /* 展开后的分段标签(1-50 / 51-100 …)一行横滑;选中的那段描边,有正在播那集的那段右上角一个红点 */
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .dg-ep-rngs {
+                display: flex; gap: 8px; margin-bottom: 12px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+            }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .dg-ep-rngs::-webkit-scrollbar { display: none; }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .dg-ep-rng {
+                flex: 0 0 auto; position: relative; padding: 6px 13px; border: 1px solid var(--line-3); border-radius: 999px; background: none;
+                color: var(--text-6); font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer;
+            }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .dg-ep-rng.on { color: var(--text-1); border-color: var(--text-1); font-weight: 600; }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .dg-ep-rng.cur::after {
+                content: ''; position: absolute; top: 3px; right: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent);
+            }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .ep-grid.dg-ep-open > .dg-ep-out { display: none; }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .dg-ep-fold {
+                display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin-top: 12px; padding: 10px 0;
+                border: 0; border-radius: 10px; background: rgba(var(--fg-rgb), 0.055); color: var(--text-6); font-size: 13px; cursor: pointer;
+            }
+            html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .dg-ep-fold i { font-size: 11px; }
             html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .ep-grid:not(.dg-ep-open) {
                 display: flex; overflow-x: auto; gap: 8px; scrollbar-width: none; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch;
             }
@@ -12786,8 +12823,8 @@ try {
                             <!-- 💻 电脑宽屏:选集放右边一栏还是放到视频下面(其他风格 / 手机上不显示,见 .dg-eps-dock) -->
                             <button v-if="epsBelow" type="button" class="dg-eps-dock" @click="toggleEpsDock" title="选集挪回视频右边"><i class="fas fa-arrow-right" aria-hidden="true"></i>放到右边</button>
                             <!-- 📱 默认风格手机上选集是一行横滑,点这里展开成整张网格(其他风格 / 电脑上不显示) -->
-                            <span v-if="!previewLocked && episodeList.length > 6" class="dg-ep-all" role="button" tabindex="0"
-                                @click="epAllOpen = !epAllOpen" @keydown.enter="epAllOpen = !epAllOpen">{{ epAllOpen ? '收起' : '全部 ' + episodeList.length + ' 集' }}</span>
+                            <span v-if="!previewLocked && episodeList.length > 6" class="dg-ep-all" role="button" tabindex="0" :aria-expanded="epAllOpen ? 'true' : 'false'"
+                                @click="toggleEpAll" @keydown.enter="toggleEpAll">{{ epAllOpen ? '收起' : '全部 ' + episodeList.length + ' 集' }}<i class="fas" :class="epAllOpen ? 'fa-chevron-up' : 'fa-chevron-down'" aria-hidden="true"></i></span>
                             <span v-if="!previewLocked && !trial.on" @click="toggleOfflinePanel" class="offline-entry-btn"
                                 :class="{ active: showOfflinePanel }" style="margin-left: auto;">
                                 <i class="fas fa-download" style="margin-right: 4px;"></i>
@@ -12874,6 +12911,12 @@ try {
                             <i class="fas fa-lock"></i> 登录后解锁选集播放
                         </div>
                         <template v-else>
+                            <!-- 📱 展开以后集多(> 100 集)分段:1-50 / 51-100 …,一次只排一段;带红点的那段有正在播的那集(见 epRng;电脑 / 其他风格不显示) -->
+                            <div v-if="epRng && !loadingDetail" class="dg-ep-rngs" role="tablist" aria-label="选集分段">
+                                <button v-for="k in epRng.cnt" :key="k" type="button" role="tab" class="dg-ep-rng"
+                                    :class="{ on: k - 1 === epRng.k, cur: k - 1 === epRng.ci }" :aria-selected="k - 1 === epRng.k ? 'true' : 'false'"
+                                    @click="epRangePick = { u: currentUrl, k: k - 1 }">{{ epRng.labels[k - 1] }}</button>
+                            </div>
                             <div v-if="loadingDetail" class="text-center py-5 text-muted"><i
                                     class="fas fa-spinner fa-spin"></i>
                                 加载中...</div>
@@ -12881,12 +12924,17 @@ try {
                             <div v-else class="ep-grid"
                                 :class="{ 'ep-grid-long': episodeList.some(e => String(e.name || '').length > 7), 'dg-ep-open': epAllOpen }">
                                 <!-- 默认风格只显示集号(.ep-num:「第05集」→ 5);认不出集号的(综艺期名、正片)照旧显示 .ep-name。其他风格 .ep-num 一直藏着 -->
-                                <div v-for="ep in episodeList" class="ep-btn" :class="{ active: currentUrl === ep.url, 'has-num': !!epShortLabel(ep.name) }"
+                                <div v-for="(ep, i) in episodeList" class="ep-btn" :class="{ active: currentUrl === ep.url, 'has-num': !!epShortLabel(ep.name), 'dg-ep-out': epRng && (i < epRng.lo || i >= epRng.hi) }"
                                     :title="ep.name" @click="playEp(ep.url)">
                                     <span class="ep-name">{{ ep.name }}</span>
                                     <span v-if="epShortLabel(ep.name)" class="ep-num">{{ epShortLabel(ep.name) }}</span>
                                 </div>
+                                <!-- 📱 横滑那一行右头吸住的「全部」(展开以后 / 电脑 / 其他风格不显示) -->
+                                <div v-if="episodeList.length > 6" class="dg-ep-more" role="button" tabindex="0" title="展开全部选集"
+                                    @click="toggleEpAll" @keydown.enter="toggleEpAll"><span><i class="fas fa-th-large" aria-hidden="true"></i>全部</span></div>
                             </div>
+                            <!-- 📱 展开的网格底下再放一个「收起」,不用滚回标题 -->
+                            <button v-if="epAllOpen && !loadingDetail && episodeList.length > 6" type="button" class="dg-ep-fold" @click="toggleEpAll"><i class="fas fa-chevron-up" aria-hidden="true"></i>收起</button>
                         </template>
                         <!-- 💻 电脑右栏的底边:「放到视频下面」(只在右栏时显示,见 .dg-eps-dock-foot;放到下面以后标题旁写「放到右边」) -->
                         <button type="button" class="dg-eps-dock-foot" @click="toggleEpsDock" title="选集挪到视频下面"><i class="fas fa-arrow-down" aria-hidden="true"></i> 放到视频下面</button>
@@ -22297,6 +22345,7 @@ try {
                     showDetail: false, currentGroup: null, currentSource: null,
                     episodeList: [], currentUrl: '', loadingDetail: false,
                     epAllOpen: false,
+                    epRangePick: null,   // 📱 展开后点过的分段标签 { u: 点的时候在播的集地址, k: 第几段 };换了集 / 收起再展开就不算了,回到在播那段(见 epRng)
                     epsBelow: (function () { try { return localStorage.getItem('donggua_eps_dock') === 'below'; } catch (e) { return false; } })(),   // 💻 电脑上选集放视频下面(默认放右边一栏)   // 📱 默认风格手机上选集一行横滑,true = 展开成整张网格(「全部 N 集」)
                     imageMap: {}, fallbackMap: {}, heroList: [],   // 轮播当前第几张不放这里(放这里 6 秒一切就整页重渲),在 <dg-hero-dots> 里
                     heroState: 'wait',   // 轮播:'wait' 等数据(占住高度,见 .hero-ph)/ 'ok' 有了 / 'none' 拿不到(撤掉占位)
@@ -22921,6 +22970,23 @@ try {
             computed: {
                 // 🗂️ 不在首页(搜索结果页 / 分类浏览页):导航栏、轮播、首页各行收起,搜索框不吸顶
                 offHome() { return this.searched || this.browse.open || this.catDirOpen; },
+                // 📱 手机默认风格「全部 N 集」展开以后:超过 100 集每 50 集一段(1-50 / 51-100 …),一次只排一段 —— 几百集整张网格排下来页面上万像素长。
+                //   默认停在正在播的那集那段(k),点了分段标签就看那一段;换了集 / 收起再展开回到在播那段。ci = 在播那集在第几段(标签上的红点)。
+                //   没展开 / 不到 100 集 → null。电脑 / 其他风格 CSS 不认 .dg-ep-out,照样全排
+                epRng() {
+                    const list = this.episodeList || [], n = list.length;
+                    if (!this.epAllOpen || n <= 100) return null;
+                    const cnt = Math.ceil(n / 50), cur = list.findIndex(e => e.url === this.currentUrl);
+                    const ci = cur < 0 ? -1 : Math.floor(cur / 50), p = this.epRangePick;
+                    const k = Math.max(0, Math.min(cnt - 1, (p && p.u === this.currentUrl) ? p.k : Math.max(0, ci)));
+                    // 标签写这段首尾两集的集号(柯南这类从第 1001 集起的线路写「1001-1050」);认不出集号的写第几个到第几个
+                    const labels = [];
+                    for (let j = 0; j < cnt; j++) {
+                        const a = this.epShortLabel(list[j * 50].name), b = this.epShortLabel(list[Math.min(n, j * 50 + 50) - 1].name);
+                        labels.push(a && b ? a + '-' + b : (j * 50 + 1) + '-' + Math.min(n, j * 50 + 50));
+                    }
+                    return { k, ci, cnt, labels, lo: k * 50, hi: k * 50 + 50 };
+                },
                 // 🧩 首页板块
                 homeOn() { const o = {}; for (const s of this.homeLayout) o[s.k] = s.on; return o; },
                 hideRandomRow() { return !this.homeOn.random; },
@@ -25807,9 +25873,51 @@ try {
                             }
                             const grid = btn.parentElement;
                             if (grid && grid.scrollWidth > grid.clientWidth + 4) {
+                                // 📱 手机横滑那一行:这集整个看得见(没被右头吸住的「全部」块盖住)就不动 —— 以前点哪集都把它挪到正中,
+                                //   手指底下立刻换成别的集,再赶上换集后主线程忙那一阵,看着像先闪回前一集(12-15 用户)。
+                                //   看不见 / 只露一截才挪:目标对齐到某一集的左边(这一行有 scroll-snap,不对齐停下来还会再吸一下),离得近平滑地挪
                                 const gr = grid.getBoundingClientRect();
-                                grid.scrollLeft += (r.left - gr.left) - (grid.clientWidth - r.width) / 2;
+                                const more = grid.querySelector('.dg-ep-more > span');   // 不透明的那块(左边那一小段渐隐盖住一点没关系)
+                                const mr = more && more.getBoundingClientRect();
+                                const padR = (mr && mr.width) ? Math.max(0, gr.right - mr.left) : 0;
+                                if (r.left < gr.left - 4 || r.right > gr.right - padR + 4) {
+                                    const want = grid.scrollLeft + (r.left - gr.left) - (grid.clientWidth - padR - r.width) / 2;
+                                    let to = want, bd = Infinity;
+                                    for (let el = btn, n = 0; el && n < 12; el = el.previousElementSibling, n++) {
+                                        const p = grid.scrollLeft + el.getBoundingClientRect().left - gr.left;
+                                        if (Math.abs(p - want) < bd) { bd = Math.abs(p - want); to = p; }
+                                    }
+                                    if (Math.abs(to - grid.scrollLeft) < grid.clientWidth * 1.5 && grid.scrollTo) grid.scrollTo({ left: to, behavior: 'smooth' });
+                                    else grid.scrollLeft = to;
+                                }
                             }
+                        } catch (e) { }
+                    });
+                },
+                // 📱 选集「全部 / 收起」(手机默认风格:标题右边那行字、横滑那一行右头的「全部」块、展开网格底下的「收起」)
+                toggleEpAll() {
+                    this.epAllOpen = !this.epAllOpen;
+                    this.epRangePick = null;   // 展开 / 收起都回到正在播的那一段
+                    const open = this.epAllOpen;
+                    // 展开 → 分段标签滚到选中那段;正在播的那集要是落在视频(吸在顶上)下面看不见的地方,把页面滚过去。
+                    // 收起 → 选集这块的标题要是已经被滚到视频底下(在网格底下点的「收起」,页面一下子短了一大截),拉回到视频下面
+                    this.$nextTick(() => {
+                        try {
+                            const sec = document.querySelector('.player-layout [data-sec="eps"]'), ov = document.querySelector('.detail-overlay');
+                            if (!sec || !ov) return;
+                            const pb = document.querySelector('.player-layout .player-box');
+                            const top = Math.max(0, pb ? pb.getBoundingClientRect().bottom : 0) + 8, bot = window.innerHeight - 8;
+                            if (!open) {
+                                const st = sec.getBoundingClientRect().top;
+                                if (st < top) ov.scrollTop -= top - st;
+                                return;
+                            }
+                            const rg = sec.querySelector('.dg-ep-rngs'), on = rg && rg.querySelector('.dg-ep-rng.on');
+                            if (on) rg.scrollLeft += on.getBoundingClientRect().left - rg.getBoundingClientRect().left - (rg.clientWidth - on.offsetWidth) / 2;
+                            const btn = sec.querySelector('.ep-grid .ep-btn.active');
+                            if (!btn) return;
+                            const r = btn.getBoundingClientRect();
+                            if (r.top < top || r.bottom > bot) ov.scrollTop += r.top - (top + bot - r.height) / 2;
                         } catch (e) { }
                     });
                 },
