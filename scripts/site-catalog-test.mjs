@@ -103,9 +103,11 @@ function mkNet(clock) {
     net.httpGet = async (url, opts) => {
         const u = new URL(url);
         const host = u.hostname;
-        const rec = { url, host, start: clock.t, end: null, timeout: opts && opts.timeout, siteKey: opts && opts.siteKey, ac: u.searchParams.get('ac'), wd: u.searchParams.get('wd'),
+        const rec = {
+            url, host, start: clock.t, end: null, timeout: opts && opts.timeout, siteKey: opts && opts.siteKey, ac: u.searchParams.get('ac'), wd: u.searchParams.get('wd'),
             pg: Number(u.searchParams.get('pg')) || 0, ps: Number(u.searchParams.get('pagesize')) || 0, h: Number(u.searchParams.get('h')) || 0,
-            ids: u.searchParams.get('ids'), t: u.searchParams.get('t') };
+            ids: u.searchParams.get('ids'), t: u.searchParams.get('t')
+        };
         net.log.push(rec);
         const n = (net.inflight.get(host) || 0) + 1;
         net.inflight.set(host, n);
@@ -144,8 +146,10 @@ function mkNet(clock) {
             if (wkey) { net.wdIn.set(wkey, net.wdIn.get(wkey) - 1); net.wdAll--; }
         }
     };
-    net.sitesCfg = () => [...net.hosts.values()].map((s) => ({ key: s.key, name: s.key.toUpperCase() + '站', api: s.api, search: !s.noSearch, active: s.active !== false, codeTrust: s.codeTrust !== false, family: s.family,
-        nativeHls: s.nativeHls, strict: s.strict, extHot: s.extHot, upstream: s.upstream, aiTitles: s.aiTitles }));
+    net.sitesCfg = () => [...net.hosts.values()].map((s) => ({
+        key: s.key, name: s.key.toUpperCase() + '站', api: s.api, search: !s.noSearch, active: s.active !== false, codeTrust: s.codeTrust !== false, family: s.family,
+        nativeHls: s.nativeHls, strict: s.strict, extHot: s.extHot, upstream: s.upstream, aiTitles: s.aiTitles
+    }));
     return net;
 }
 function mkCat(db, net, clock, extra = {}) {
@@ -378,7 +382,7 @@ console.log('④ 读:首页 / 浏览 / 作品 / 审查过滤');
     const cSub = jp.items.find((c) => c.dur > 0);
     ok(cSub && /^\d+(分钟|小时)前 · \d+:\d\d:\d\d · \d+线$/.test(cSub.sub), "副标题 'N小时前 · 2:01:33 · N线'", cSub && cSub.sub);
     const bk = cat.buckets();
-    ok(bk.length === 17 && bk.every((b) => b.nav === true && typeof b.today === 'number' && b.label) && bk.find((b) => b.id === 'jp_censored').today > 0, 'buckets(): 17 个导航大类 + 今日数', bk.map((b) => b.id + ':' + b.today));
+    ok(bk.length === 19 && bk.every((b) => b.nav === true && typeof b.today === 'number' && b.label) && bk.find((b) => b.id === 'jp_censored').today > 0, 'buckets(): 19 个导航大类 + 今日数', bk.map((b) => b.id + ':' + b.today));
     // 一次 home() 之后,首页零上游请求
     const n0 = net.log.length;
     for (let i = 0; i < 5; i++) { cat.home(); cat.browse({ page: 2 }); cat.buckets(); await cat.work('c:SSIS-600'); }
@@ -522,7 +526,7 @@ console.log('⑥ 搜索回写 / 先片段后完整版 / 规则重扫 / 保留期
     db.prepare("UPDATE adult_meta SET v='p0-old' WHERE k IN ('rules', 'rv:rules')").run();
     // 站点配置还没加载(空列表)→ 不重扫、不删任何行;旧代的行读不到
     const nItems = itemsBy(db, '1').length;
-    const cat0 = createCatalog({ db, getSites: () => [], adult, httpGet: net.httpGet, log: () => {}, now: clock.now, sleep: clock.sleep });
+    const cat0 = createCatalog({ db, getSites: () => [], adult, httpGet: net.httpGet, log: () => { }, now: clock.now, sleep: clock.sleep });
     ok(cat0.home().rows.length === 0, '站点列表空 + 规则版本不一致 → 旧代的行读不到(首页空)');
     await cat0.flush();
     ok(itemsBy(db, '1').length === nItems && cat0.stats().rescanPending === true && db.prepare("SELECT v FROM adult_meta WHERE k='rules'").get().v === 'p0-old', '…重扫推迟,一行都不删');
@@ -586,8 +590,8 @@ console.log('⑥ 搜索回写 / 先片段后完整版 / 规则重扫 / 保留期
     ok(db.prepare('SELECT COUNT(*) n FROM adult_works').get().n === nW && db.prepare("SELECT COUNT(*) n FROM adult_works WHERE n_sites=0 AND vis=0").get().n > 0, '作品永远保留(线路没了 → n_sites=0、vis=0)');
     // 站点表里删掉的站:连续 7 天不在才删它的线路;站点表拉不到(空)什么都不动
     const scN = itemsBy(db, "site='sc'").length;
-    const catGone = createCatalog({ db, getSites: () => net.sitesCfg().filter((s) => s.key !== 'sc'), adult, httpGet: net.httpGet, log: () => {}, now: clock.now, sleep: clock.sleep });
-    const catEmpty = createCatalog({ db, getSites: () => [], adult, httpGet: net.httpGet, log: () => {}, now: clock.now, sleep: clock.sleep });
+    const catGone = createCatalog({ db, getSites: () => net.sitesCfg().filter((s) => s.key !== 'sc'), adult, httpGet: net.httpGet, log: () => { }, now: clock.now, sleep: clock.sleep });
+    const catEmpty = createCatalog({ db, getSites: () => [], adult, httpGet: net.httpGet, log: () => { }, now: clock.now, sleep: clock.sleep });
     ok(catGone.retention() === 0 && itemsBy(db, "site='sc'").length === scN && scN > 0, '站点刚从站点表消失:先记下,不删');
     clock.t += 8 * DAY;
     ok(catEmpty.retention() === 0 && itemsBy(db, "site='sc'").length === scN, '站点表空(没拉到):不删');
@@ -657,20 +661,20 @@ console.log('① 爬虫预算 / 游标续爬 / pagesize / 不认 h / 调度');
     // CATALOG_MAX_SITES
     const n3 = mkNet(mkClock(T0));
     ['m1', 'm2', 'm3', 'm4'].forEach((k) => n3.site(k));
-    const cat4 = createCatalog({ db: new Database(':memory:'), getSites: () => n3.sitesCfg(), adult, httpGet: n3.httpGet, log: () => {}, env: { CATALOG_MAX_SITES: '2' }, now: () => T0, sleep: async () => {} });
+    const cat4 = createCatalog({ db: new Database(':memory:'), getSites: () => n3.sitesCfg(), adult, httpGet: n3.httpGet, log: () => { }, env: { CATALOG_MAX_SITES: '2' }, now: () => T0, sleep: async () => { } });
     await cat4.tick();
     ok(new Set(n3.log.map((x) => x.host)).size === 2 && n3.log.every((x) => /^m[12]\./.test(x.host)), 'CATALOG_MAX_SITES=2 只爬前 2 个站', [...new Set(n3.log.map((x) => x.host))]);
     // CATALOG_DISABLE
     const n4 = mkNet(mkClock(T0));
     n4.site('z1');
-    const off = createCatalog({ db: new Database(':memory:'), getSites: () => n4.sitesCfg(), adult, httpGet: n4.httpGet, log: () => {}, env: { CATALOG_DISABLE: '1', CATALOG_FIRST_DELAY_MS: '0' } });
+    const off = createCatalog({ db: new Database(':memory:'), getSites: () => n4.sitesCfg(), adult, httpGet: n4.httpGet, log: () => { }, env: { CATALOG_DISABLE: '1', CATALOG_FIRST_DELAY_MS: '0' } });
     off.start();
     await new Promise((r) => setTimeout(r, 40));
     ok(n4.log.length === 0 && off.stats().started === false && off.stats().disabled === true, 'CATALOG_DISABLE=1 不启动爬虫');
     off.stop();
     const n5 = mkNet(mkClock(T0));
     n5.site('z2');
-    const on = createCatalog({ db: new Database(':memory:'), getSites: () => n5.sitesCfg(), adult, httpGet: n5.httpGet, log: () => {}, env: { CATALOG_DISABLE: '0', CATALOG_FIRST_DELAY_MS: '0' }, sleep: async () => {} });
+    const on = createCatalog({ db: new Database(':memory:'), getSites: () => n5.sitesCfg(), adult, httpGet: n5.httpGet, log: () => { }, env: { CATALOG_DISABLE: '0', CATALOG_FIRST_DELAY_MS: '0' }, sleep: async () => { } });
     on.start();
     for (let i = 0; i < 50 && n5.log.length < 2; i++) await new Promise((r) => setTimeout(r, 5));
     ok(on.stats().started === true && n5.log.length >= 1, "CATALOG_DISABLE=0 不算关(只认 1/true/yes/on);CATALOG_FIRST_DELAY_MS=0 立即开爬", n5.log.length);
@@ -679,15 +683,15 @@ console.log('① 爬虫预算 / 游标续爬 / pagesize / 不认 h / 调度');
     const n8 = mkNet(mkClock(T0));
     n8.site('p1');
     let busy = 60;
-    const paused = createCatalog({ db: new Database(':memory:'), getSites: () => n8.sitesCfg(), adult, httpGet: n8.httpGet, log: () => {}, now: () => T0, sleep: async () => {}, socketsBusy: () => busy });
+    const paused = createCatalog({ db: new Database(':memory:'), getSites: () => n8.sitesCfg(), adult, httpGet: n8.httpGet, log: () => { }, now: () => T0, sleep: async () => { }, socketsBusy: () => busy });
     const pr = await paused.tick();
     ok(pr.skipped === 'sockets' && n8.log.length === 0, '出网连接 > 48 → 本轮暂停', pr);
     busy = 10;
     await paused.tick();
     ok(n8.log.length >= 2, '连接降下来 → 照常爬', n8.log.length);
     // 没有数据库 → 全部回空,不抛
-    const nodb = createCatalog({ db: () => null, getSites: () => [], adult, httpGet: async () => ({}), log: () => {} });
-    ok(nodb.home().rows.length === 0 && nodb.browse({}).total_results === 0 && (await nodb.work('c:X-001')) === null && nodb.buckets().length === 17 && nodb.classInfo('a', 1) === null, '没有数据库:全部回空');
+    const nodb = createCatalog({ db: () => null, getSites: () => [], adult, httpGet: async () => ({}), log: () => { } });
+    ok(nodb.home().rows.length === 0 && nodb.browse({}).total_results === 0 && (await nodb.work('c:X-001')) === null && nodb.buckets().length === 19 && nodb.classInfo('a', 1) === null, '没有数据库:全部回空');
     ok((await nodb.tick()).skipped === 'nodb', '没有数据库:爬虫跳过');
 }
 
@@ -772,7 +776,7 @@ console.log('⑤ 扩线');
     y0.items.push(mk('SSIS-800 某合成标题', '日本有码', { t: T0 - HOUR, dur: 7200 }));
     y1.search = (w) => (w === 'SSIS-800' ? [mk('SSIS-800 某合成标题', '日本有码', { id: 8001, dur: 7200 })] : []);
     let crawlOnlyY0 = true;
-    const cat6 = createCatalog({ db: new Database(':memory:'), getSites: () => n7.sitesCfg().filter((s) => !crawlOnlyY0 || s.key === 'y0'), adult, httpGet: n7.httpGet, log: () => {}, now: () => T0, sleep: async () => {} });
+    const cat6 = createCatalog({ db: new Database(':memory:'), getSites: () => n7.sitesCfg().filter((s) => !crawlOnlyY0 || s.key === 'y0'), adult, httpGet: n7.httpGet, log: () => { }, now: () => T0, sleep: async () => { } });
     await cat6.tick();
     crawlOnlyY0 = false;
     const g8 = await cat6.work('c:SSIS-800', { expand: true });
@@ -845,7 +849,7 @@ console.log('⑦ 第二阶段:可信检查 / 站点标志 / 热门行 / 标签 /
         policy: Object.assign({}, adult.policy, { checkItem: (it, ctx) => { calls.push({ n: it && it.vod_name, ctx: Object.assign({}, ctx || {}) }); return adult.policy.checkItem(it, ctx); } }),
     });
     let popTitles = [];
-    const cat7 = createCatalog({ db: db7, getSites: () => n7.sitesCfg(), adult: spyAdult, httpGet: n7.httpGet, log: () => {}, env: {}, now: c7.now, sleep: c7.sleep, popularTitles: () => (typeof popTitles === 'function' ? popTitles() : popTitles) });
+    const cat7 = createCatalog({ db: db7, getSites: () => n7.sitesCfg(), adult: spyAdult, httpGet: n7.httpGet, log: () => { }, env: {}, now: c7.now, sleep: c7.sleep, popularTitles: () => (typeof popTitles === 'function' ? popTitles() : popTitles) });
     await cat7.tick();
     const dead = (site, wk) => !!db7.prepare('SELECT dead FROM adult_items WHERE site=? AND wk=?').get(site, wk || 'c:SSIS-900').dead;
     {
@@ -923,7 +927,7 @@ console.log('⑦ 第二阶段:可信检查 / 站点标志 / 热门行 / 标签 /
         const c9 = mkClock(T0), n9 = mkNet(c9), H9 = n9.site('hy', { extHot: true });
         n9.latency = 20;
         for (let i = 0; i < 30; i++) H9.items.push(mk(`某合成计数作品${i}`, '国产自拍', { t: T0 - HOUR - i * MIN, dur: 900 + i, extra: hitsOf(i) }));
-        const cat9 = createCatalog({ db: new Database(':memory:'), getSites: () => n9.sitesCfg(), adult, httpGet: n9.httpGet, log: () => {}, now: c9.now, sleep: c9.sleep, opts: { hitsPerTick: 50, hitsRefreshMs: 0 } });
+        const cat9 = createCatalog({ db: new Database(':memory:'), getSites: () => n9.sitesCfg(), adult, httpGet: n9.httpGet, log: () => { }, now: c9.now, sleep: c9.sleep, opts: { hitsPerTick: 50, hitsRefreshMs: 0 } });
         await cat9.tick();
         const ids1 = n9.log.filter((x) => x.ids != null).length;
         c9.t += 10 * MIN;
@@ -937,7 +941,7 @@ console.log('⑦ 第二阶段:可信检查 / 站点标志 / 热门行 / 标签 /
         const c10 = mkClock(T0), n10 = mkNet(c10), H10 = n10.site('hz', { extHot: true });
         n10.latency = 20;
         for (let i = 0; i < 40; i++) H10.items.push(mk(`某合成静止作品${i}`, '国产自拍', { t: T0 - HOUR - i * MIN, dur: 900 + i, extra: hitsOf(i) }));
-        const cat10 = createCatalog({ db: new Database(':memory:'), getSites: () => n10.sitesCfg(), adult, httpGet: n10.httpGet, log: () => {}, now: c10.now, sleep: c10.sleep, opts: { hitsPerTick: 3 } });
+        const cat10 = createCatalog({ db: new Database(':memory:'), getSites: () => n10.sitesCfg(), adult, httpGet: n10.httpGet, log: () => { }, now: c10.now, sleep: c10.sleep, opts: { hitsPerTick: 3 } });
         await cat10.tick();
         c10.t += 61 * MIN;
         await cat10.tick();
@@ -988,7 +992,7 @@ console.log('⑦ 第二阶段:可信检查 / 站点标志 / 热门行 / 标签 /
         ok(cat7.browse({ t: 'incest', b: 'jp_censored', nr: 1 }).total_results === 0 && nrJp.total_results > 0 && nrJp.total_results <= jpAll - 3
             && [nrJp, nrAll, nrWife].every((r) => r.results.every((c) => !rvlOf(c))) && nrAll.total_results < cat7.browse({}).total_results
             && cat7.browse({ b: 'jp_censored', nr: '0' }).total_results === jpAll && cat7.browse({ b: 'jp_censored', facets: 1, nr: 1 }).facets.more.length === 0,
-        '浏览 nr=1:审查级作品整个不出(分面里也没有审查级标签);nr 没给 / 0 → 照常', [jpAll, nrJp.total_results, nrAll.total_results, nrWife.total_results]);
+            '浏览 nr=1:审查级作品整个不出(分面里也没有审查级标签);nr 没给 / 0 → 照常', [jpAll, nrJp.total_results, nrAll.total_results, nrWife.total_results]);
         ok(!['', 'jp_censored'].some((b) => cat7.tags(b).tags.some((t) => t.id === 'studio')), '「厂牌」伪标签不在标签云里(片商走 studio 分面)');
         // 厂牌前缀 lp(作品页「SSIS」按钮)
         const bl = cat7.browse({ lp: 'ssis' });
@@ -1139,7 +1143,7 @@ console.log('⑦ 第二阶段:可信检查 / 站点标志 / 热门行 / 标签 /
     }
     {
         // 封面代理:开着时卡片 / 线路封面改写;地址只从索引查
-        const catImg = createCatalog({ db: db7, getSites: () => n7.sitesCfg(), adult, httpGet: n7.httpGet, log: () => {}, env: { ADULT_IMG_PROXY: '1' }, now: c7.now, sleep: c7.sleep });
+        const catImg = createCatalog({ db: db7, getSites: () => n7.sitesCfg(), adult, httpGet: n7.httpGet, log: () => { }, env: { ADULT_IMG_PROXY: '1' }, now: c7.now, sleep: c7.sleep });
         const cards = catImg.home().rows.flatMap((r) => r.items);
         ok(cards.length > 0 && cards.every((c) => /^\/api\/img\?k=[^&]+&s=[a-z0-9]+$/.test(c.pic)), 'ADULT_IMG_PROXY=1:卡片封面 → /api/img?k=&s=', cards.slice(0, 3).map((c) => c.pic));
         const gi = await catImg.work('c:SSIS-900');
@@ -1183,8 +1187,10 @@ console.log('⑦ 第二阶段:可信检查 / 站点标志 / 热门行 / 标签 /
         const big = (n) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(n, n % 7)]);
         const map = { 'c:A|pa': 'https://img.example/a.jpg', 'c:B|pa': 'https://img.example/b.bin', 'c:C|pa': 'https://img.example/c.html', 'c:D|pa': 'http://10.0.0.1/d.jpg', 'c:E|pa': 'https://img.example/e.jpg' };
         // 确定取不到(404)/ 暂时取不到(502)的几种上游失败;一组里有一个暂时的就不算确定
-        Object.assign(map, { 'c:F|pa': 'https://img.example/f404.jpg', 'c:G|pa': 'https://img.example/g503.jpg', 'c:H|pa': 'https://nx.example/h.jpg', 'c:I|pa': 'https://img.example/i-timeout.jpg',
-            'c:J|pa': 'https://img.example/j-reset.jpg', 'c:K|pa': 'https://img.example/k429.jpg', 'c:M|pa': ['https://img.example/f404.jpg', 'https://img.example/i-timeout.jpg'], 'c:N|pa': ['http://10.0.0.1/n.jpg', 'https://img.example/f404.jpg'] });
+        Object.assign(map, {
+            'c:F|pa': 'https://img.example/f404.jpg', 'c:G|pa': 'https://img.example/g503.jpg', 'c:H|pa': 'https://nx.example/h.jpg', 'c:I|pa': 'https://img.example/i-timeout.jpg',
+            'c:J|pa': 'https://img.example/j-reset.jpg', 'c:K|pa': 'https://img.example/k429.jpg', 'c:M|pa': ['https://img.example/f404.jpg', 'https://img.example/i-timeout.jpg'], 'c:N|pa': ['http://10.0.0.1/n.jpg', 'https://img.example/f404.jpg']
+        });
         for (let i = 1; i <= 4; i++) map['c:L' + i + '|pa'] = 'https://img.example/l' + i + '.jpg';
         let tnow = T0;
         const px = IMG.createImgProxy({
@@ -1250,7 +1256,7 @@ console.log('⑦ 第二阶段:可信检查 / 站点标志 / 热门行 / 标签 /
     for (let i = 0; i < 20; i++) B1.items.push(mk('某合成国产回填' + i, '国产自拍', { t: T0 - i * 10 * MIN - MIN, dur: 600 + i }));
     for (let i = 0; i < 700; i++) B1.items.push(mk('某合成欧美旧片 ' + i, '欧美精品', { parent: '欧美', t: T0 - 100 * DAY - i * HOUR, dur: 1500 + i }));
     // 第四阶段的短视频分类慢速补库也用 &t=:这里只测薄分区回填,把它关掉(它自己的测试在 ⑪)
-    const cat8 = createCatalog({ db: db8, getSites: () => n8b.sitesCfg(), adult, httpGet: n8b.httpGet, log: () => {}, now: c8.now, sleep: c8.sleep, env: { CATALOG_SHORT_BACKFILL: '0' } });
+    const cat8 = createCatalog({ db: db8, getSites: () => n8b.sitesCfg(), adult, httpGet: n8b.httpGet, log: () => { }, now: c8.now, sleep: c8.sleep, env: { CATALOG_SHORT_BACKFILL: '0' } });
     await cat8.tick();
     ok(!n8b.log.some((x) => x.t != null), '首次爬取 6h 内不回填');
     const western = () => db8.prepare("SELECT COUNT(*) n FROM adult_works WHERE bucket='western'").get().n;
@@ -1301,8 +1307,10 @@ console.log('⑦b 审查级 code 只认白名单番号(和闸门 checkRaw 同一
     RA.items.push(mk('QWER-124 某合成审查甲', '日本有码', { t: T0 - HOUR, dur: 7200 }));
     RA.items.push(mk('SSIS-760 某合成审查乙', '日本有码', { t: T0 - HOUR - MIN, dur: 7200 }));
     RA.items.push(mk('QWER-125 某合成普通', '日本有码', { t: T0 - HOUR - 2 * MIN, dur: 7200 }));
-    const catR = createCatalog({ db: dbR, getSites: () => nR.sitesCfg(), adult, httpGet: nR.httpGet, log: () => {}, now: cR.now, sleep: cR.sleep,
-        avdbFactory: (db) => AVS.createAvdb({ db }) });
+    const catR = createCatalog({
+        db: dbR, getSites: () => nR.sitesCfg(), adult, httpGet: nR.httpGet, log: () => { }, now: cR.now, sleep: cR.sleep,
+        avdbFactory: (db) => AVS.createAvdb({ db })
+    });
     await catR.tick();
     const nm = (n) => itemsBy(dbR, "name=?", n)[0];
     ok(!nm('QWER-124 某合成审查甲') && catR.stats().rejected.review >= 1, 'AVDB review_code + 番号只被 AVDB 证实(不在白名单)→ 不入库(闸门同样不放,免得卡片点开 404)', catR.stats().rejected);
@@ -1350,8 +1358,10 @@ const AVSTUB = require(path.join(ROOT, 'scripts/fixtures/catalog/avdb-stub.cjs')
     QB.items.push(mk('SSIS-750 某合成后来被拦', '日本有码', { t: T0 - 8 * HOUR, dur: 7200 }));
     for (let i = 0; i < 2; i++) QB.items.push(mk(`某合成国产作品${i}`, '国产自拍', { t: T0 - 9 * HOUR - i * MIN, dur: 600 + i }));
     let pop = [];
-    const cat9 = createCatalog({ db: db9, getSites: () => n9.sitesCfg(), adult, httpGet: n9.httpGet, log: () => {}, now: c9.now, sleep: c9.sleep,
-        avdbFactory: (db) => AVSTUB.createAvdb({ db }), popularTitles: () => pop });
+    const cat9 = createCatalog({
+        db: db9, getSites: () => n9.sitesCfg(), adult, httpGet: n9.httpGet, log: () => { }, now: c9.now, sleep: c9.sleep,
+        avdbFactory: (db) => AVSTUB.createAvdb({ db }), popularTitles: () => pop
+    });
     await cat9.tick();
     const wr = (wk) => workRow(db9, wk);
     const ir = (where, ...a) => itemsBy(db9, where, ...a);
@@ -1480,14 +1490,14 @@ const AVSTUB = require(path.join(ROOT, 'scripts/fixtures/catalog/avdb-stub.cjs')
     avSet('__meta', { polv: 'stub-v2', polchg: 5 });
     ok((await cat9.avdbSync({})).ran, 'AVDB 政策戳变了(有带等级的行进来)→ 复核');
     // 封面代理开着:没有线路封面的卡片走 /api/img?k=(不带站)
-    const cat9p = createCatalog({ db: db9, getSites: () => n9.sitesCfg(), adult, httpGet: n9.httpGet, log: () => {}, env: { ADULT_IMG_PROXY: '1' }, now: c9.now, sleep: c9.sleep, avdbFactory: (db) => AVSTUB.createAvdb({ db }) });
+    const cat9p = createCatalog({ db: db9, getSites: () => n9.sitesCfg(), adult, httpGet: n9.httpGet, log: () => { }, env: { ADULT_IMG_PROXY: '1' }, now: c9.now, sleep: c9.sleep, avdbFactory: (db) => AVSTUB.createAvdb({ db }) });
     const all9p = [];
     for (let p = 1; p <= 5; p++) all9p.push(...cat9p.browse({ b: 'jp_censored', page: p }).results);
     ok(all9p.find((c) => c.wk === 'c:SSIS-705').pic === '/api/img?k=' + encodeURIComponent('c:SSIS-705') && all9p.find((c) => c.wk === 'c:QWER-123').pic === '/api/img?k=' + encodeURIComponent('c:QWER-123') + '&s=qa',
         '封面代理:线路封面 /api/img?k=&s=,只有 AVDB 封面 /api/img?k=');
     ok(n9.log.every((x) => /^https:\/\/q[a-z]+\.test\/api\.php\/provide\/vod\?ac=(?:list|detail)/.test(x.url)), '第三阶段也只调 maccms API(AVDB 在本地表,零上游)');
     // 游标续翻不受页号上限(maxPages)限制
-    const cat9m = createCatalog({ db: db9, getSites: () => n9.sitesCfg(), adult, httpGet: n9.httpGet, log: () => {}, now: c9.now, sleep: c9.sleep, avdbFactory: (db) => AVSTUB.createAvdb({ db }), opts: { maxPages: 2 } });
+    const cat9m = createCatalog({ db: db9, getSites: () => n9.sitesCfg(), adult, httpGet: n9.httpGet, log: () => { }, now: c9.now, sleep: c9.sleep, avdbFactory: (db) => AVSTUB.createAvdb({ db }), opts: { maxPages: 2 } });
     let bm = cat9m.browse({ b: 'jp_censored' });
     const totM = bm.total_results, seenM = new Set(bm.results.map((c) => c.wk));
     let pgM = 1;
@@ -1495,8 +1505,10 @@ const AVSTUB = require(path.join(ROOT, 'scripts/fixtures/catalog/avdb-stub.cjs')
     while (bm.cursor_next && pgM < 20) { bm = cat9m.browse({ b: 'jp_censored', cursor: bm.cursor_next }); pgM++; for (const c of bm.results) seenM.add(c.wk); }
     ok(pgM === Math.ceil(totM / 24) && pgM > 2 && bm.page === pgM && bm.total_pages === pgM && bm.cursor_next === null && seenM.size === totM, '游标续翻过 maxPages 一直到底(不重不漏)', [pgM, bm.page, bm.total_pages, seenM.size, totM]);
     // AVDB 配了但主线程实例建不起来:番号一律当被拦(fail-closed),列表里的番号作品不出,纯片名作品照常
-    const cat9f = createCatalog({ db: db9, getSites: () => n9.sitesCfg(), adult, httpGet: n9.httpGet, log: () => {}, now: c9.now, sleep: c9.sleep,
-        avdbFactory: () => { throw new Error('simulated'); }, opts: { avdbRetryMs: 3600e3 } });
+    const cat9f = createCatalog({
+        db: db9, getSites: () => n9.sitesCfg(), adult, httpGet: n9.httpGet, log: () => { }, now: c9.now, sleep: c9.sleep,
+        avdbFactory: () => { throw new Error('simulated'); }, opts: { avdbRetryMs: 3600e3 }
+    });
     const lf = cat9f.browse({ b: 'jp_censored' }).results, lt = cat9f.lookup('某合成国产作品');
     ok(cat9f.avdbPol('QWER-123') === 'block' && cat9f.stats().avdb.failClosed === true && cat9f.suggest('QWER-123').kind === 'blocked' && cat9f.lookup('QWER-123').length === 0
         && (await cat9f.work('c:QWER-123')) === null && lf.length === 0 && lt.length > 0 && lt.every((c) => !c.wk.startsWith('c:')),
@@ -1523,8 +1535,10 @@ console.log('⑨ 第三阶段(worker):写线程入库 / 读线程浏览 / AVDB �
         d0.close();
     }
     const logsW = [];
-    const mkW = (env, f) => createCatalog({ dbPath: f || file, getSites: () => nw.sitesCfg(), adult, httpGet: nw.httpGet, log: (m) => logsW.push(m), env: Object.assign({}, env || {}), now: cw.now, sleep: cw.sleep,
-        avdbFactory: (db) => AVSTUB.createAvdb({ db }), avdbModule: path.join(ROOT, 'scripts/fixtures/catalog/avdb-stub.cjs') });
+    const mkW = (env, f) => createCatalog({
+        dbPath: f || file, getSites: () => nw.sitesCfg(), adult, httpGet: nw.httpGet, log: (m) => logsW.push(m), env: Object.assign({}, env || {}), now: cw.now, sleep: cw.sleep,
+        avdbFactory: (db) => AVSTUB.createAvdb({ db }), avdbModule: path.join(ROOT, 'scripts/fixtures/catalog/avdb-stub.cjs')
+    });
     const cw1 = mkW();
     ok((await cw1.ready()) === true && cw1.mode === 'worker', 'dbPath → 写线程 + 两个读线程', logsW);
     const r1 = await cw1.tick();
@@ -1646,7 +1660,7 @@ console.log('⑩ 第三 / 四阶段:20 万作品合成目录 —— 浏览 / 分
     let maxLag = 0, last = performance.now();
     const lags = [];
     const iv = setInterval(() => { const n = performance.now(); const lag = n - last - 2; if (lag > maxLag) maxLag = lag; lags.push(lag); last = n; }, 2);
-    const catS = createCatalog({ dbPath: file, getSites: () => sites, adult, env: { CATALOG_DISABLE: '1' }, httpGet: async () => { throw new Error('offline'); }, log: () => {}, now: () => T0 });
+    const catS = createCatalog({ dbPath: file, getSites: () => sites, adult, env: { CATALOG_DISABLE: '1' }, httpGet: async () => { throw new Error('offline'); }, log: () => { }, now: () => T0 });
     await catS.ready();
     t = performance.now();
     const hS = await catS.home();
@@ -1725,7 +1739,7 @@ console.log('⑪ 第四阶段(inline):刷一刷 / 方向学习 / 相关推荐 / 
     RB.items.push(mk('某合成只有MP4的短片', '抖音短视频', { t: T0 - 5 * MIN, dur: 30, extra: { vod_play_url: '正片$https://media.example/x/1.mp4' } }));
     for (let i = 0; i < 3; i++) RC.items.push(mk(`某合成主播片段${i}`, '主播', { t: T0 - i * 7 * MIN - 6 * MIN, dur: 120 }));
     RC.items.push(mk('某合成网红长片', '网红', { t: T0 - 8 * MIN, dur: 600 }));
-    const catA = createCatalog({ db: dbA, getSites: () => nA.sitesCfg(), adult, httpGet: nA.httpGet, log: () => {}, now: cA.now, sleep: cA.sleep });
+    const catA = createCatalog({ db: dbA, getSites: () => nA.sitesCfg(), adult, httpGet: nA.httpGet, log: () => { }, now: cA.now, sleep: cA.sleep });
     await catA.tick();
     const wkOf = (name) => (dbA.prepare('SELECT wk FROM adult_items WHERE name=?').get(name) || {}).wk;
     const lineOf = (wk) => dbA.prepare('SELECT site, vod_id FROM adult_items WHERE wk=?').get(wk);
@@ -1747,7 +1761,7 @@ console.log('⑪ 第四阶段(inline):刷一刷 / 方向学习 / 相关推荐 / 
     // —— 刷一刷:有线路来自「烧了水印」来源(C.feedWm)的作品排到所有干净作品后面(不删)——
     {
         const dbW = new Database(':memory:');
-        const catW = createCatalog({ db: dbW, getSites: () => nA.sitesCfg(), adult, httpGet: nA.httpGet, log: () => {}, now: cA.now, sleep: cA.sleep, opts: { feedWm: [{ site: 'rb', type: '抖音短视频' }] } });
+        const catW = createCatalog({ db: dbW, getSites: () => nA.sitesCfg(), adult, httpGet: nA.httpGet, log: () => { }, now: cA.now, sleep: cA.sleep, opts: { feedWm: [{ site: 'rb', type: '抖音短视频' }] } });
         await catW.tick();
         const FW = [];
         let c = null, n = 0;
@@ -1970,7 +1984,7 @@ console.log('⑪ 第四阶段(inline):刷一刷 / 方向学习 / 相关推荐 / 
     ok((await catA.adminHide('nope', true)).ok === false && (await catA.adminHide('t:未知作品', true)).known === false, 'adminHide:非法键拒;不存在的作品也能先藏(known:false)');
     await catA.adminHide('t:未知作品', false);
     // 作品行被删了重建(片段迁移 / 重扫)也还是藏着
-    const catA2 = createCatalog({ db: dbA, getSites: () => nA.sitesCfg(), adult, httpGet: nA.httpGet, log: () => {}, now: cA.now, sleep: cA.sleep });
+    const catA2 = createCatalog({ db: dbA, getSites: () => nA.sitesCfg(), adult, httpGet: nA.httpGet, log: () => { }, now: cA.now, sleep: cA.sleep });
     ok(catA2.isHidden(hv) && catA2.browse({ b: 'short' }).results.every((c) => c.wk !== hv), '新实例从库里读回隐藏列表');
     const un = await catA.adminHide(hv, false);
     const back = await paths(hv, hvName);
@@ -2050,7 +2064,7 @@ console.log('⑪ 第四阶段(inline):刷一刷 / 方向学习 / 相关推荐 / 
     const dbR = new Database(':memory:');
     const SR = nR.site('rs1');
     for (let i = 0; i < 30; i++) SR.items.push(mk('某合成重扫片' + i, '国产自拍', { t: T0 - i * 10 * MIN - MIN, dur: 600 + i }));
-    const catR = createCatalog({ db: dbR, getSites: () => nR.sitesCfg(), adult, httpGet: nR.httpGet, log: () => {}, now: cR.now, sleep: cR.sleep, opts: { rescanWorks: 2, rescanChunk: 3, rescanSnapMs: 0, purgeChunk: 3 } });
+    const catR = createCatalog({ db: dbR, getSites: () => nR.sitesCfg(), adult, httpGet: nR.httpGet, log: () => { }, now: cR.now, sleep: cR.sleep, opts: { rescanWorks: 2, rescanChunk: 3, rescanSnapMs: 0, purgeChunk: 3 } });
     await catR.tick();
     catR.rebuild();
     const genR = () => Number((dbR.prepare("SELECT v FROM adult_meta WHERE k='rv:gen'").get() || {}).v) || 0;
@@ -2086,7 +2100,7 @@ console.log('⑪ 第四阶段(inline):刷一刷 / 方向学习 / 相关推荐 / 
     adult.policy.setExtraBlock(['某合成重扫片29', '某合成重扫片3', '某合成重扫片7']);
     dbR.prepare("INSERT OR REPLACE INTO adult_meta (k, v) VALUES ('admin:block', ?)").run(JSON.stringify(['某合成重扫片29', '某合成重扫片3', '某合成重扫片7']));
     dbR.prepare("INSERT OR REPLACE INTO adult_meta (k, v) VALUES ('admin:purge', ?)").run(JSON.stringify({ rev: 'x', p: 'i', id: 0 }));
-    const catR2 = createCatalog({ db: dbR, getSites: () => nR.sitesCfg(), adult, httpGet: nR.httpGet, log: () => {}, now: cR.now, sleep: cR.sleep, opts: { rescanSnapMs: 0, purgeChunk: 3 } });
+    const catR2 = createCatalog({ db: dbR, getSites: () => nR.sitesCfg(), adult, httpGet: nR.httpGet, log: () => { }, now: cR.now, sleep: cR.sleep, opts: { rescanSnapMs: 0, purgeChunk: 3 } });
     catR2.stats();   // inline:第一次用时 init → 发现没扫完 → 接着扫
     await catR2.flush();
     ok(!dbR.prepare("SELECT 1 FROM adult_items WHERE name = '某合成重扫片7'").get() && dbR.prepare("SELECT v FROM adult_meta WHERE k='admin:purge'").get().v == null && genR() === g0,
@@ -2095,7 +2109,7 @@ console.log('⑪ 第四阶段(inline):刷一刷 / 方向学习 / 相关推荐 / 
     const rr = dbR.prepare("SELECT v FROM adult_meta WHERE k='rv:rules'").get().v;
     const withX = rr.replace(/\|([^|]*)$/, '+xdeadbeef|$1');
     dbR.prepare("INSERT OR REPLACE INTO adult_meta (k, v) VALUES ('rv:rules', ?), ('rules', ?)").run(withX, withX);
-    const catR3 = createCatalog({ db: dbR, getSites: () => nR.sitesCfg(), adult, httpGet: nR.httpGet, log: () => {}, now: cR.now, sleep: cR.sleep, opts: { rescanSnapMs: 0 } });
+    const catR3 = createCatalog({ db: dbR, getSites: () => nR.sitesCfg(), adult, httpGet: nR.httpGet, log: () => { }, now: cR.now, sleep: cR.sleep, opts: { rescanSnapMs: 0 } });
     const st3 = catR3.stats();
     ok(withX !== rr && genR() === g0 && st3.rescanPending === false && dbR.prepare("SELECT v FROM adult_meta WHERE k='rv:rules'").get().v === rr && dbR.prepare("SELECT v FROM adult_meta WHERE k='rules'").get().v === rr,
         '旧写法的规则键(带 +x 哈希)→ 同一套规则,不加代不重扫,记录改成新写法', [withX, st3.rescanPending, genR() - g0]);
@@ -2109,7 +2123,7 @@ console.log('⑪ 第四阶段(inline):刷一刷 / 方向学习 / 相关推荐 / 
     const dbO = new Database(':memory:');
     const SO = nO.site('os1');
     for (let i = 0; i < 4; i++) SO.items.push(mk('某合成方向额度片' + i, '抖音短视频', { t: T0 - i * 10 * MIN - MIN, dur: 30 + i }));
-    const catO = createCatalog({ db: dbO, getSites: () => nO.sitesCfg(), adult, httpGet: nO.httpGet, log: () => {}, now: cO.now, sleep: cO.sleep, opts: { rescanSnapMs: 0, orientBudget: 2 } });
+    const catO = createCatalog({ db: dbO, getSites: () => nO.sitesCfg(), adult, httpGet: nO.httpGet, log: () => { }, now: cO.now, sleep: cO.sleep, opts: { rescanSnapMs: 0, orientBudget: 2 } });
     await catO.tick();
     const L = dbO.prepare("SELECT site, vod_id FROM adult_items WHERE name LIKE '某合成方向额度片%' ORDER BY vod_id").all();
     const oriO = () => dbO.prepare("SELECT orient FROM adult_items WHERE name LIKE '某合成方向额度片%' ORDER BY vod_id").all().map((r) => r.orient || '-').join('');
@@ -2132,7 +2146,7 @@ console.log('⑪ 第四阶段(inline):刷一刷 / 方向学习 / 相关推荐 / 
         const FA = nF.site('fa', { family: 'ffa' }), FB = nF.site('fb', { family: 'ffb' });
         aT.forEach((t, i) => FA.items.push(mk('某合成轮流甲' + i, '抖音短视频', { t, dur: 30 })));
         bT.forEach((t, i) => FB.items.push(mk('某合成轮流乙' + i, '抖音短视频', { t, dur: 30 })));
-        const catF = createCatalog({ db: dbF, getSites: () => nF.sitesCfg(), adult, httpGet: nF.httpGet, log: () => {}, now: cF.now, sleep: cF.sleep, env: { CATALOG_SHORT_BACKFILL: '0' } });
+        const catF = createCatalog({ db: dbF, getSites: () => nF.sitesCfg(), adult, httpGet: nF.httpGet, log: () => { }, now: cF.now, sleep: cF.sleep, env: { CATALOG_SHORT_BACKFILL: '0' } });
         await catF.tick();
         catF.rebuild();
         const nameOf = new Map(dbF.prepare('SELECT wk, name FROM adult_works').all().map((r) => [r.wk, r.name]));
@@ -2169,7 +2183,7 @@ console.log('⑪ 第四阶段(inline):刷一刷 / 方向学习 / 相关推荐 / 
     for (let i = 0; i < 1500; i++) SS.items.push(mk('某合成旧短片' + i, '抖音短视频', { t: T0 - 30 * DAY - i * HOUR, dur: 40 }));
     for (let i = 0; i < 30; i++) SS.items.push(mk('某合成国产短补' + i, '国产自拍', { t: T0 - i * 10 * MIN - 3 * MIN, dur: 600 }));
     const shortTid = String(tidOf('抖音短视频'));
-    const catS = createCatalog({ db: dbS, getSites: () => nS.sitesCfg(), adult, httpGet: nS.httpGet, log: () => {}, now: cS.now, sleep: cS.sleep, opts: { backfillThin: 0 } });
+    const catS = createCatalog({ db: dbS, getSites: () => nS.sitesCfg(), adult, httpGet: nS.httpGet, log: () => { }, now: cS.now, sleep: cS.sleep, opts: { backfillThin: 0 } });
     await catS.tick();
     ok(!nS.log.some((x) => x.t != null), '短视频补库:首轮之后 6h 内不做');
     cS.t += 7 * HOUR;
@@ -2219,7 +2233,7 @@ console.log('⑪ 第四阶段(inline):刷一刷 / 方向学习 / 相关推荐 / 
     const cS0 = mkClock(T0), nS0 = mkNet(cS0);
     nS0.latency = 20;
     nS0.site('ss2').items.push(...SS.items.slice(0, 40).map((x) => Object.assign({}, x)));
-    const catS0 = createCatalog({ db: new Database(':memory:'), getSites: () => nS0.sitesCfg(), adult, httpGet: nS0.httpGet, log: () => {}, now: cS0.now, sleep: cS0.sleep, env: { CATALOG_SHORT_BACKFILL: '0' }, opts: { backfillThin: 0 } });
+    const catS0 = createCatalog({ db: new Database(':memory:'), getSites: () => nS0.sitesCfg(), adult, httpGet: nS0.httpGet, log: () => { }, now: cS0.now, sleep: cS0.sleep, env: { CATALOG_SHORT_BACKFILL: '0' }, opts: { backfillThin: 0 } });
     await catS0.tick();
     cS0.t += 7 * HOUR;
     await catS0.tick();
@@ -2235,7 +2249,7 @@ console.log('⑪ 第四阶段(inline):刷一刷 / 方向学习 / 相关推荐 / 
     SH.items.push(mk('SSIS-882 某合成对照片', '日本有码', { t: T0 - HOUR - MIN, dur: 7300 }));
     let trust = true;
     const sitesH = () => nH.sitesCfg().map((s) => Object.assign({}, s, { codeTrust: trust }));
-    const mkH = () => createCatalog({ db: dbH, getSites: sitesH, adult, httpGet: nH.httpGet, log: () => {}, now: cH.now, sleep: cH.sleep, env: { CATALOG_SHORT_BACKFILL: '0' }, opts: { rescanSnapMs: 0 } });
+    const mkH = () => createCatalog({ db: dbH, getSites: sitesH, adult, httpGet: nH.httpGet, log: () => { }, now: cH.now, sleep: cH.sleep, env: { CATALOG_SHORT_BACKFILL: '0' }, opts: { rescanSnapMs: 0 } });
     const catH = mkH();
     await catH.tick();
     const wkH = (s) => (dbH.prepare('SELECT wk FROM adult_items WHERE name LIKE ?').get('%' + s) || {}).wk;
@@ -2278,8 +2292,10 @@ console.log('⑪ 第四阶段(inline):刷一刷 / 方向学习 / 相关推荐 / 
         D3.items.push(mk('第三个丙站合成视频' + i, '国产自拍', { t: T0 - i * 10 * MIN - 3 * MIN, dur: 2400 + i * 19 }));
     }
     const off = new Set(), gone = new Set();
-    const catD = createCatalog({ db: dbD, getSites: () => nD.sitesCfg().filter((s) => !gone.has(s.key)).map((s) => (off.has(s.key) ? Object.assign({}, s, { active: false }) : s)),
-        adult, httpGet: nD.httpGet, log: () => {}, now: cD.now, sleep: cD.sleep, opts: { rescanSnapMs: 0 } });
+    const catD = createCatalog({
+        db: dbD, getSites: () => nD.sitesCfg().filter((s) => !gone.has(s.key)).map((s) => (off.has(s.key) ? Object.assign({}, s, { active: false }) : s)),
+        adult, httpGet: nD.httpGet, log: () => { }, now: cD.now, sleep: cD.sleep, opts: { rescanSnapMs: 0 }
+    });
     await catD.tick();
     const nOf = (k) => dbD.prepare('SELECT COUNT(*) n FROM adult_items WHERE site=?').get(k).n;
     const tot = () => { catD.rebuild(); return catD.browse({ b: 'cn_amateur' }).total_results; };
@@ -2287,8 +2303,10 @@ console.log('⑪ 第四阶段(inline):刷一刷 / 方向学习 / 相关推荐 / 
     off.add('dz2'); gone.add('dz3');
     // 修订:改追加屏蔽词不再触发重扫 → 用"规则版本变了"(部署了新规则)来触发:库里记的规则改成别的,再开一个实例(init 时加一代、重扫)
     dbD.prepare("INSERT OR REPLACE INTO adult_meta (k, v) VALUES ('rv:rules', 'p0-old|i0'), ('rules', 'p0-old|i0')").run();
-    const catD2 = createCatalog({ db: dbD, getSites: () => nD.sitesCfg().filter((s) => !gone.has(s.key)).map((s) => (off.has(s.key) ? Object.assign({}, s, { active: false }) : s)),
-        adult, httpGet: nD.httpGet, log: () => {}, now: cD.now, sleep: cD.sleep, opts: { rescanSnapMs: 0 } });
+    const catD2 = createCatalog({
+        db: dbD, getSites: () => nD.sitesCfg().filter((s) => !gone.has(s.key)).map((s) => (off.has(s.key) ? Object.assign({}, s, { active: false }) : s)),
+        adult, httpGet: nD.httpGet, log: () => { }, now: cD.now, sleep: cD.sleep, opts: { rescanSnapMs: 0 }
+    });
     ok(catD2.stats().rescanPending === true, '规则版本变了 → 新实例 init 时重扫');
     await catD2.flush();
     ok(nOf('dz2') === 4 && nOf('dz3') === 0 && catD2.stats().rescanPending === false, '重扫:标成 active:false 的站线路全留着;从表里删掉的站线路全删', [nOf('dz2'), nOf('dz3')]);
@@ -2322,8 +2340,10 @@ console.log('⑫ 第四阶段(worker):相关 / 刷一刷 / 热度 / 方向 / 隐
         for (let i = 0; i < 6; i++) d0.prepare('INSERT INTO avdb_stub VALUES (?, ?)').run('SSIS-' + (950 + i), JSON.stringify({ runtime: 7200 + i, actors: [{ aid: 960, name: 'Kakuu Thread' }] }));
         d0.close();
     }
-    const mkX = () => createCatalog({ dbPath: file, getSites: () => nx.sitesCfg(), adult, httpGet: nx.httpGet, log: () => {}, env: {}, now: cx.now, sleep: cx.sleep,
-        avdbFactory: (db) => AVSTUB.createAvdb({ db }), avdbModule: path.join(ROOT, 'scripts/fixtures/catalog/avdb-stub.cjs') });
+    const mkX = () => createCatalog({
+        dbPath: file, getSites: () => nx.sitesCfg(), adult, httpGet: nx.httpGet, log: () => { }, env: {}, now: cx.now, sleep: cx.sleep,
+        avdbFactory: (db) => AVSTUB.createAvdb({ db }), avdbModule: path.join(ROOT, 'scripts/fixtures/catalog/avdb-stub.cjs')
+    });
     const x1 = mkX();
     ok((await x1.ready()) === true && x1.mode === 'worker', 'worker 模式就绪');
     await x1.tick();
@@ -2393,7 +2413,7 @@ console.log('⑫ 第四阶段(worker):相关 / 刷一刷 / 热度 / 方向 / 隐
     const cy = mkClock(T0), ny = mkNet(cy);
     ny.latency = 30;
     for (const k of ['ya', 'yb', 'yc']) ny.site(k).items.push(mk('某合成启动对齐短片' + k, '抖音短视频', { t: T0 - HOUR, dur: 30 }));
-    const mkY = () => createCatalog({ dbPath: file, getSites: () => ny.sitesCfg(), adult, httpGet: ny.httpGet, log: () => {}, env: { CATALOG_FIRST_DELAY_MS: '600000' }, now: cy.now, sleep: cy.sleep });
+    const mkY = () => createCatalog({ dbPath: file, getSites: () => ny.sitesCfg(), adult, httpGet: ny.httpGet, log: () => { }, env: { CATALOG_FIRST_DELAY_MS: '600000' }, now: cy.now, sleep: cy.sleep });
     adult.policy.setExtraBlock([]);
     const y0 = mkY();
     await y0.ready();
@@ -2462,7 +2482,7 @@ console.log('⑬ 第四阶段复核:审查级标签不吃严格口径 / 政策�
     RA.items.push(mk('某合成夫妇被跟踪闯入家中并被打晕 妻子喷水', '国产自拍', { t: T0 - HOUR - 3 * MIN, dur: 902 }));
     RA.items.push(mk('某合成普通的酒店约会内射', '国产自拍', { t: T0 - HOUR - 4 * MIN, dur: 903 }));
     RA.items.push(mk('某合成另一次酒店内射', '国产自拍', { t: T0 - HOUR - 5 * MIN, dur: 1203 }));
-    const catR = createCatalog({ db: dbR, getSites: () => nR.sitesCfg(), adult, httpGet: nR.httpGet, log: () => {}, now: cR.now, sleep: cR.sleep, env: { CATALOG_SHORT_BACKFILL: '0' } });
+    const catR = createCatalog({ db: dbR, getSites: () => nR.sitesCfg(), adult, httpGet: nR.httpGet, log: () => { }, now: cR.now, sleep: cR.sleep, env: { CATALOG_SHORT_BACKFILL: '0' } });
     await catR.tick();
     const byName = (s) => dbR.prepare('SELECT * FROM adult_works WHERE name LIKE ?').get('%' + s + '%');
     const wAi = byName('继母酒店同床');
@@ -2491,8 +2511,10 @@ console.log('⑭ 第四阶段复核(二):首页各行不出审查级 / 猜你喜
     nR.site('hm1'); nR.site('hm2');
     const dbR = new Database(':memory:');
     let popR = [];
-    const catR = createCatalog({ db: dbR, getSites: () => nR.sitesCfg(), adult, httpGet: nR.httpGet, log: () => {}, now: cR.now, sleep: cR.sleep,
-        env: { CATALOG_SHORT_BACKFILL: '0', CATALOG_BACKFILL: '0' }, popularTitles: () => popR });
+    const catR = createCatalog({
+        db: dbR, getSites: () => nR.sitesCfg(), adult, httpGet: nR.httpGet, log: () => { }, now: cR.now, sleep: cR.sleep,
+        env: { CATALOG_SHORT_BACKFILL: '0', CATALOG_BACKFILL: '0' }, popularTitles: () => popR
+    });
     await catR.tick();   // 建表(两个站都是空的)
     const genR = () => Number((dbR.prepare("SELECT v FROM adult_meta WHERE k='rv:gen'").get() || {}).v) || 0;
     let nidR = 70000;
@@ -2550,7 +2572,7 @@ console.log('⑭ 第四阶段复核(二):首页各行不出审查级 / 猜你喜
     const FA = nF.site('fa', { family: 'ffa' }), FB = nF.site('fb', { family: 'ffb' });
     [1, 2, 3, 4, 5, 6].forEach((m, i) => FA.items.push(mk('某合成换家族甲' + i, '抖音短视频', { t: T0 - m * MIN, dur: 30 })));
     [30, 31, 32].forEach((m, i) => FB.items.push(mk('某合成换家族乙' + i, '抖音短视频', { t: T0 - m * MIN, dur: 30 })));
-    const catF = createCatalog({ db: dbF, getSites: () => nF.sitesCfg(), adult, httpGet: nF.httpGet, log: () => {}, now: cF.now, sleep: cF.sleep, env: { CATALOG_SHORT_BACKFILL: '0' } });
+    const catF = createCatalog({ db: dbF, getSites: () => nF.sitesCfg(), adult, httpGet: nF.httpGet, log: () => { }, now: cF.now, sleep: cF.sleep, env: { CATALOG_SHORT_BACKFILL: '0' } });
     await catF.tick();
     catF.rebuild();
     const nameOf = new Map(dbF.prepare('SELECT wk, name FROM adult_works').all().map((r) => [r.wk, r.name]));
@@ -2587,8 +2609,10 @@ console.log('⑭ 第四阶段复核(二):首页各行不出审查级 / 猜你喜
     for (let i = 0; i < 1500; i++) SQ.items.push(mk('某合成大分类旧短片' + i, '抖音短视频', { t: T0 - 30 * DAY - i * HOUR, dur: 40 }));
     const tidQ = String(tidOf('抖音短视频'));
     const TTL = 4 * DAY;
-    const catQ = createCatalog({ db: dbQ, getSites: () => nQ.sitesCfg(), adult, httpGet: nQ.httpGet, log: () => {}, now: cQ.now, sleep: cQ.sleep,
-        env: { CATALOG_BACKFILL: '0' }, opts: { backfillThin: 0, shortPagesPerDay: 2, shortPagesPerDayMax: 20, shortResweepMs: 2 * DAY, feedPlayTtlMs: TTL } });
+    const catQ = createCatalog({
+        db: dbQ, getSites: () => nQ.sitesCfg(), adult, httpGet: nQ.httpGet, log: () => { }, now: cQ.now, sleep: cQ.sleep,
+        env: { CATALOG_BACKFILL: '0' }, opts: { backfillThin: 0, shortPagesPerDay: 2, shortPagesPerDayMax: 20, shortResweepMs: 2 * DAY, feedPlayTtlMs: TTL }
+    });
     await catQ.tick();
     cQ.t += 7 * HOUR;
     for (let g = 0; g < 14 * 24; g++) { await catQ.tick(); cQ.t += HOUR; }
@@ -2613,7 +2637,7 @@ console.log('⑭ 第四阶段复核(二):首页各行不出审查级 / 猜你喜
     const M1 = nM.site('mz1'), M2 = nM.site('mz2');
     M1.items.push(mk('SSIS-881 某合成并入甲', '日本有码', { t: T0 - HOUR, dur: 7200 }));
     M2.items.push(mk('SSIS-883 某合成并入乙', '日本有码', { t: T0 - HOUR - MIN, dur: 7210 }));
-    const catM = createCatalog({ db: dbM, getSites: () => nM.sitesCfg(), adult, httpGet: nM.httpGet, log: () => {}, now: cM.now, sleep: cM.sleep, env: { CATALOG_SHORT_BACKFILL: '0' } });
+    const catM = createCatalog({ db: dbM, getSites: () => nM.sitesCfg(), adult, httpGet: nM.httpGet, log: () => { }, now: cM.now, sleep: cM.sleep, env: { CATALOG_SHORT_BACKFILL: '0' } });
     await catM.tick();
     const hr = await catM.adminHide('c:SSIS-881', true);
     ok(hr.ok && workRow(dbM, 'c:SSIS-883') && workRow(dbM, 'c:SSIS-883').hid === 0, '对照:藏了一部,另一部没藏');
@@ -2634,6 +2658,37 @@ console.log('⑭ 第四阶段复核(二):首页各行不出审查级 / 猜你喜
     ok(JSON.stringify(V.slice().sort((a, b) => a - b)) === JSON.stringify([0, 1, 2, 3, 4, 7, 8, 9]) && V.slice(0, 2).every((x) => [0, 1].includes(x)) && V.slice(2, 5).every((x) => [2, 3, 4].includes(x)) && V[5] === 7,
         '竖屏序列:已知竖屏 → 没量过 → 带水印的竖屏 → 带水印没量过;已知横屏(5,6,10,11)不进', V);
     ok(All.length === n && All.indexOf(7) > All.indexOf(6), '全部序列照旧:干净的三层都在带水印的前面', All);
+}
+{
+    // 女同 / 伪娘·TS / 男同·同性 分桶 + 上游错分纠偏(女同性恋里混了人妖/变性 → trans 且去掉仅来自 cat 的 lesbian;男同女同里的女同 → lesbian)
+    const cL = mkClock(T0), nL = mkNet(cL);
+    nL.latency = 20;
+    const dbL = new Database(':memory:');
+    const SL = nL.site('sl1');
+    SL.items.push(
+        mk('TCD-303 极品人妖巨根爆操', '女同性恋', { t: T0 - HOUR, dur: 4200 }),
+        mk('NVH-042 极品变性双姬大战', '女同性恋', { t: T0 - HOUR - MIN, dur: 3800 }),
+        mk('LES-001 两位美女百合缠绵', '女同性恋', { t: T0 - HOUR - 2 * MIN, dur: 3600 }),
+        mk('某合成纯女同百合实录', '男同女同', { t: T0 - HOUR - 3 * MIN, dur: 2400 }),
+        mk('某合成男同双龙激战', '男同女同', { t: T0 - HOUR - 4 * MIN, dur: 2400 }),
+    );
+    const catL = createCatalog({ db: dbL, getSites: () => nL.sitesCfg(), adult, httpGet: nL.httpGet, log: () => {}, now: cL.now, sleep: cL.sleep, env: { CATALOG_SHORT_BACKFILL: '0', CATALOG_BACKFILL: '0' } });
+    await catL.tick();
+    catL.rebuild();
+    const w303 = dbL.prepare("SELECT * FROM adult_works WHERE name LIKE '%人妖%'").get();
+    const w042 = workRow(dbL, 'c:NVH-042');
+    const wLes = dbL.prepare("SELECT * FROM adult_works WHERE name LIKE '%两位美女百合%'").get();
+    const lesRows = catL.browse({ b: 'lesbian' }).results;
+    const trRows = catL.browse({ b: 'trans' }).results;
+    const gayRows = catL.browse({ b: 'lgbt' }).results;
+    const tags303 = String((w303 && w303.tags) || '').split(',').filter(Boolean);
+    const tags042 = String((w042 && w042.tags) || '').split(',').filter(Boolean);
+    ok(w303 && w303.bucket === 'trans' && w042 && w042.bucket === 'trans' && wLes && wLes.bucket === 'lesbian',
+        '上游「女同性恋」里的人妖 / 变性自动纠偏到 trans,真女同留在 lesbian', { w303: w303 && w303.bucket, w042: w042 && w042.bucket, wLes: wLes && wLes.bucket });
+    ok(tags303.includes('trans') && !tags303.includes('lesbian') && tags042.includes('trans') && !tags042.includes('lesbian'),
+        '纠偏到 trans 后去掉仅来自上游分类名的 lesbian 标签', { tags303, tags042 });
+    ok(lesRows.length === 2 && lesRows.every((r) => !/人妖|变性|男同/.test(r.name)) && trRows.length === 2 && gayRows.length === 1 && /男同/.test(gayRows[0].name),
+        'browse 按女同 / 伪娘·TS / 男同·同性完全隔离(男同女同里的女同自动分到女同)', { les: lesRows.map((x) => x.name), tr: trRows.map((x) => x.name), gay: gayRows.map((x) => x.name) });
 }
 
 console.log(`\nsite-catalog-test: ${pass} passed, ${fail} failed`);

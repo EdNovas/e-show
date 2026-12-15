@@ -1,6 +1,6 @@
 {
  "_note": "[adult] 成人站分类体系(调研 analysis/out/taxonomy.json 移植)。改规则后必跑 node scripts/adult-policy-test.mjs,并 bump lib/adult/policy.js 的 POLICY_REV。block/blockPolicy 不可配置关闭;lib/adult/taxonomy.js 加载时校验结构,坏了服务器拒绝启动。",
- "version": "2026-11-21",
+ "version": "2026-12-15",
  "normalize": {
   "steps": [
    "String.normalize(\"NFKC\")",
@@ -159,10 +159,22 @@
    "desc": "SM/调教/主奴/重口/猎奇/另类/凌辱"
   },
   {
-   "id": "lgbt",
-   "label": "同性·TS",
+   "id": "lesbian",
+   "label": "女同",
    "nav": true,
-   "desc": "女同/百合、男同/GAY、人妖/TS/伪娘(UI 内用 tag 再分)"
+   "desc": "女同/百合/蕾丝"
+  },
+  {
+   "id": "trans",
+   "label": "伪娘·TS",
+   "nav": true,
+   "desc": "人妖/TS/伪娘/变性/跨性别"
+  },
+  {
+   "id": "lgbt",
+   "label": "男同·同性",
+   "nav": true,
+   "desc": "男同/GAY 及未细分同性分类(在「全部」里按分类或标签筛选)"
   },
   {
    "id": "mixed",
@@ -360,7 +372,7 @@
    "bucket": "softcore"
   },
   {
-   "match": "动漫|动画|卡通|h漫|黄漫|里番|^3d|同人|禁漫|漫画|hentai|anime",
+   "match": "动漫|动画|卡通|h漫|黄漫|里番|^3d|同人(?!妖)|禁漫|漫画|hentai|anime",
    "bucket": "anime"
   },
   {
@@ -373,7 +385,15 @@
    "bucket": "live"
   },
   {
-   "match": "女同|百合|蕾丝|男同|gay|同性|人妖|^ts|ts人妖|伪娘|变性|跨性别|shemale|tranny",
+   "match": "人妖|^ts|ts人妖|ts专区|伪娘|变性|跨性别|药娘|男娘|shemale|tranny|ladyboy|newhalf",
+   "bucket": "trans"
+  },
+  {
+   "match": "(?<!男同)女同|百合|蕾丝",
+   "bucket": "lesbian"
+  },
+  {
+   "match": "男同|gay|同性",
    "bucket": "lgbt"
   },
   {
@@ -535,7 +555,7 @@
    "tag": "gay"
   },
   {
-   "match": "人妖|^ts|ts人妖|伪娘|变性|跨性别",
+   "match": "人妖|^ts|ts人妖|ts专区|伪娘|变性|跨性别|药娘|男娘|shemale|tranny|ladyboy|newhalf",
    "tag": "trans"
   },
   {

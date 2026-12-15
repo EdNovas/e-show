@@ -11,8 +11,8 @@
 // 取清单:先直连(样本 128/128 都带 ACAO *、页面不发 Referer),网络错 / 超时 / 非 200 / 没有 #EXTM3U → 经 /api/config 的 Worker(?url=)重试一次
 //   (预览已经停了就不重试);
 //   红楼系(vfile.meituan.net)的 http 分片升 https;https 页面上还剩 http 分片 → 不预览。拼好的清单按作品缓存 6 小时(sessionStorage,50 部)
-// 预算:单次清单估算 4MB / 实收 5MB 硬顶 / 本会话 60MB / 每天 150MB(非计量网络);电脑悬停 / 长按同时一个预览,手机长按后的「跟随」
-//   同一排最多两张一起放;离开卡片 / 滚动 / 切走页面就停
+// 预算:单次清单估算 4MB / 实收 5MB 硬顶 / 本会话 60MB / 每天 150MB(非计量网络);电脑悬停 / 长按同时一个预览,手机 / 平板 / 折叠屏长按后的「跟随」
+//   同一排最多 FOLLOW_MAX(4) 张一起放;离开卡片 / 滚动 / 切走页面就停
 // TG 作品(线路是中转的 MP4,拼不了清单):作品 JSON 的 _pv = 中转用 ffmpeg 现做的预览片(几段 2.5 秒拼成的 360p 静音 MP4,几百 KB),整个拿下来直接放
 // 不预览:省流量 / 2G·3G / 蜂窝网络或触屏上网络类型未知(设置里没允许)/ 电视 / 没有 MSE(iPhone;TG 预览片照放)/ 主播放器在放 / 页面隐藏 /
 //   刷短片开着 / 隐私锁着 / 设置里关了
@@ -703,10 +703,29 @@
         state.follow = true;
         start(card, el);
     }
-    // ---- 手机「跟随」(用户 2026-11-23:长按之后一滑预览就停了、不会接着放):滚动时先停,停稳 FOLLOW_MS 后挑屏幕中间、露出 ≥70% 的那张卡接着预览。
-    //   用户 2026-11-24:一排两张(手机浏览网格)以前只放左边那张(两张离屏幕中线一样远,先到的赢)→ 同一排露出 ≥70% 的最多 FOLLOW_MAX 张一起放。
+    // ---- 触屏「跟随」(用户 2026-11-23:长按之后一滑预览就停了、不会接着放):滚动时先停,停稳 FOLLOW_MS 后挑屏幕中间、露出 ≥70% 的那一排接着预览。
+    //   2026-11-24:一排两张(手机)两张一起放;2026-12-15:折叠屏展开 3 列 / iPad 3~4 列以前受 FOLLOW_MAX=2 限制、且按离 best 距离截断受滚动条偏移影响
+    //   总丢掉左边卡片 → 提至 FOLLOW_MAX=4(2/3/4 列整排一起放;超 4 列按离屏幕中线 cx 居中挑选、2px 内等距优先左侧,绝不偏右侧)。
     //   真点了一下(开播放页 / 点别处)、页面切走、主播放器开始放 → 退出跟随。滑动开头的按下不算「点别处」
-    const FOLLOW_MS = 450, FOLLOW_MAX = 2;
+    const FOLLOW_MS = 450, FOLLOW_MAX = 4;
+    function pickFollowRow(cands, W, H, max) {
+        if (!Array.isArray(cands) || !cands.length || !(W > 0 && H > 0)) return [];
+        const lim = Math.max(1, max == null ? FOLLOW_MAX : max);
+        const cx = W / 2, cy = H * 0.45;
+        let best = null, bd = Infinity;
+        for (const x of cands) {
+            const dx = x.mx - cx, dy = x.my - cy;
+            const dist = dx * dx + dy * dy * 2;   // 上下偏离比左右更不算「在中间」
+            if (dist < bd - 4 || (Math.abs(dist - bd) <= 4 && (!best || x.mx < best.mx))) { bd = dist; best = x; }
+        }
+        if (!best) return [];
+        const row = cands.filter((x) => Math.abs(x.my - best.my) < best.h * 0.35);
+        if (row.length <= lim) return row.sort((a, b) => a.mx - b.mx);
+        return row.slice().sort((a, b) => {
+            const da = Math.abs(a.mx - cx), db = Math.abs(b.mx - cx);
+            return Math.abs(da - db) <= 2 ? a.mx - b.mx : da - db;
+        }).slice(0, lim).sort((a, b) => a.mx - b.mx);
+    }
     function followSoon() {
         clearTimeout(state.followT);
         state.followT = setTimeout(followPick, FOLLOW_MS);
@@ -718,8 +737,6 @@
         if (!d || d.hidden) return;
         const W = root.innerWidth || 0, H = root.innerHeight || 0;
         if (!(W > 0 && H > 0)) return;
-        const cx = W / 2, cy = H * 0.45;
-        let best = null, bd = Infinity;
         const cands = [];
         const els = d.querySelectorAll(CARD_SEL);
         for (let k = 0; k < els.length; k++) {
@@ -729,17 +746,10 @@
             if (!(r.width > 0 && r.height > 0)) continue;
             const vw = Math.max(0, Math.min(r.right, W) - Math.max(r.left, 0)), vh = Math.max(0, Math.min(r.bottom, H) - Math.max(r.top, 0));
             if (vw * vh < 0.7 * r.width * r.height) continue;   // 露出不到七成的不挑
-            const x = { el, mx: (r.left + r.right) / 2, my: (r.top + r.bottom) / 2, h: r.height };
-            cands.push(x);
-            const dx = x.mx - cx, dy = x.my - cy;
-            const dist = dx * dx + dy * dy * 2;   // 上下偏离比左右更不算「在中间」
-            if (dist < bd) { bd = dist; best = x; }
+            cands.push({ el, mx: (r.left + r.right) / 2, my: (r.top + r.bottom) / 2, h: r.height });
         }
-        if (!best) return;
-        // 和它同一排的(上下中线差不到卡高的 35%),离它近的先;再按从左到右开(左边那张先出)
-        const row = cands.filter((x) => Math.abs(x.my - best.my) < best.h * 0.35)
-            .sort((a, b) => Math.abs(a.mx - best.mx) - Math.abs(b.mx - best.mx)).slice(0, FOLLOW_MAX)
-            .sort((a, b) => a.mx - b.mx);
+        const row = pickFollowRow(cands, W, H, FOLLOW_MAX);
+        if (!row.length) return;
         const want = row.map((x) => x.el);
         state.list.filter((c) => want.indexOf(c.el) < 0).forEach((c) => end(c, 'follow'));
         const A = D();
@@ -830,6 +840,6 @@
         parsePlaylist, classify, previewPlan, previewHlsConfig,
         famBps, upgradeHttps, hasInsecure, pickLines, firstM3u8, blockReason, makeBudget, makePlanCache, dayKey,
         PLAN_BUDGET, HARD_CAP, SESSION_CAP, DAY_CAP, DWELL_MS, PRESS_MS, FAIL_TTL, FOLLOW_MAX, TG_PV_RE,
-        boot, start, stop, status, _onHover: onHover, _state: state, _followPick: followPick,
+        boot, start, stop, status, _onHover: onHover, _state: state, _followPick: followPick, pickFollowRow,
     };
 });

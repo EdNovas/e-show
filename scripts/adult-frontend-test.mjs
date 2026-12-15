@@ -46,12 +46,12 @@ console.log('① adult.js 纯函数');
         '混合内容:红楼系 vfile.meituan.net 的 http 分片改 https(别的主机、仿冒域名不动)');
     // 分类:与 lib/adult 的导航桶完全一致,每个桶恰好落在一个大类里
     const nav = X.taxonomy.NAV_BUCKETS.slice().sort();
-    ok(eq(A.NAV_BUCKETS.slice().sort(), nav), '17 个导航桶与 lib/adult/taxonomy 一致', A.NAV_BUCKETS);
+    ok(eq(A.NAV_BUCKETS.slice().sort(), nav), '19 个导航桶与 lib/adult/taxonomy 一致', A.NAV_BUCKETS);
     const inTypes = A.TYPES.flatMap(T => T.buckets.map(b => b[0]));
-    ok(eq(inTypes.concat(['fetish', 'asia']).sort(), nav) && new Set(inTypes).size === inTypes.length, '除 SM·重口 / 韩国·东南亚(只从 全部 进)外,每个导航桶恰好在一个大类里', inTypes);
+    ok(eq(inTypes.concat(['fetish', 'asia', 'lgbt']).sort(), nav) && new Set(inTypes).size === inTypes.length, '除 SM·重口 / 韩国·东南亚 / 男同·同性(只从 全部 进)外,每个导航桶恰好在一个大类里', inTypes);
     const lab = Object.fromEntries(X.taxonomy.BUCKETS.map(b => [b.id, b.label]));
     ok(A.NAV_BUCKETS.every(b => A.BUCKET_LABEL[b] === lab[b]), '桶名与服务器 taxonomy 的 label 一致(服务器没给 /buckets 时的兜底)');
-    ok(eq(A.TYPES.map(t => t.k), ['cn', 'jp', 'west', 'anime', 'softcore', 'lgbt', 'short', 'commentary', 'ai_drama', 'all']) && eq(A.TYPES.map(t => t.l), ['国产', '日本', '欧美', '动漫', '三级', '同性', '短视频', 'AV解说', 'AI短剧', '全部']), '大类一排平铺:国产 · 日本 · 欧美 · 动漫 · 三级 · 同性 · 短视频 · AV解说 · AI短剧 · 全部(没有「更多」)');
+    ok(eq(A.TYPES.map(t => t.k), ['cn', 'jp', 'west', 'anime', 'softcore', 'lesbian', 'trans', 'short', 'commentary', 'ai_drama', 'all']) && eq(A.TYPES.map(t => t.l), ['国产', '日本', '欧美', '动漫', '三级', '女同', '伪娘·TS', '短视频', 'AV解说', 'AI短剧', '全部']), '大类一排平铺:国产 · 日本 · 欧美 · 动漫 · 三级 · 女同 · 伪娘·TS · 短视频 · AV解说 · AI短剧 · 全部(没有「更多」)');
     ok(eq(A.TYPES[0].buckets.map(b => b[1]), ['自拍', '传媒', '探花', '网红', '主播']) && A.TYPES[0].sub === true && eq(A.TYPES[1].buckets.map(b => b[1]), ['有码', '无码', '中字']) && !A.TYPES.slice(1).some(T => T.sub), '国产 / 日本 的分区;只有国产带细分行');
     const C = A.catalog;
     ok(C.ADULT === true && C.DEFAULT_TYPE === 'cn' && C.typeOf('cn') && !C.typeOf('tv'), '目录版 DgCatalog:默认大类 cn,没有 TMDB 的 tv');
@@ -81,11 +81,11 @@ console.log('① adult.js 纯函数');
     ok(C.title('cn', { b: 'cn_hookup' }) === '国产 · 探花' && C.title('cn', {}) === '国产' && C.title('jp', {}) === '日本' && C.title('all', { b: 'fetish' }) === 'SM·重口' && C.title('west', {}) === '欧美' && C.summary('jp', { b: 'jp_subbed', dur: 'l', sort: 'random' }) === '日本 · 中字 · 30–60分钟 · 随机', '标题 / 摘要', C.summary('jp', { b: 'jp_subbed', dur: 'l', sort: 'random' }));
     ok(C.countLabel(12345) === '1万+' && C.countLabel(0) === '0', 'countLabel');
     const dir = C.directory();
-    ok(dir.hot.length === 17 && dir.hot.every(h => h.l && C.typeOf(h.type) && h.sel.b && /gradient/.test(h.bg) && /^fa-/.test(h.icon)) && dir.types.every(t => t.rows.every(r => r.items.every(i => i.sel && i.sel.b))), '分类大全:17 个桶色块 + 各大类卡片');
+    ok(dir.hot.length === 19 && dir.hot.every(h => h.l && C.typeOf(h.type) && h.sel.b && /gradient/.test(h.bg) && /^fa-/.test(h.icon)) && dir.types.every(t => t.rows.every(r => r.items.every(i => i.sel && i.sel.b))), '分类大全:19 个桶色块 + 各大类卡片');
     // 搜索框分类词
     ok(eq(C.fromSearch(' 无码 '), { type: 'jp', sel: { b: 'jp_uncensored' } }) && eq(C.fromSearch('探花'), { type: 'cn', sel: { b: 'cn_hookup' } }) && eq(C.fromSearch('SM'), { type: 'all', sel: { b: 'fetish' } }), '分类词 → 浏览页(无码 / 探花 / SM → 全部 · SM·重口)');
     ok(eq(C.fromSearch('人妖'), { type: 'all', sel: { t: ['trans'] } }) && eq(C.fromSearch('TS'), { type: 'all', sel: { t: ['trans'] } }) && eq(C.fromSearch('男同'), { type: 'all', sel: { t: ['gay'] } })
-        && eq(C.fromSearch('女同'), { type: 'all', sel: { t: ['lesbian'] } }) && eq(C.fromSearch('同性'), { type: 'lgbt', sel: { b: 'lgbt' } }), '人妖 / 男同 / 女同 → 全部 + 那个标签(同性分区大半是女同);「同性」才进整个分区');
+        && eq(C.fromSearch('女同'), { type: 'all', sel: { t: ['lesbian'] } }) && eq(C.fromSearch('同性'), { type: 'all', sel: { b: 'lgbt' } }), '人妖 / 男同 / 女同 → 全部 + 那个标签;「同性」→ 全部 · 男同·同性');
     ok(C.fromSearch('泰剧') === null && C.fromSearch('人妻') === null && C.fromSearch('SSIS-001') === null && C.fromSearch('') === null, '不是分类词(主站的泰剧、标签词人妻、番号)照常搜索');
     // 首页行「全部」
     ok(eq(C.rowPreset('ad_jp_subbed', undefined, { more: { b: 'jp_subbed' } }), { type: 'jp', sel: { b: 'jp_subbed', sort: 'new' } }) && eq(C.rowPreset('ad_new', undefined, { more: { sort: 'new' } }), { type: 'all', sel: { sort: 'new' } })
@@ -379,7 +379,7 @@ ok(!!O && O.mixins[0] === A.mixin, '成人沙箱:createApp 用上 DgAdult.mixin'
     // 分类栏 computed 走目录版
     const CP = O.computed;
     const self = { catNavType: 'jp', browse: { type: 'cn', sel: { b: 'cn_studio' } } };
-    ok(eq(CP.catTypes.call(self).map(t => t.k), ['cn', 'jp', 'west', 'anime', 'softcore', 'lgbt', 'short', 'commentary', 'ai_drama', 'all']) && eq(CP.catNavRows.call(self), []) && CP.catNavRows.call(Object.assign({}, self, { catNavType: 'cn' }))[0].items.length === 5 && CP.browseTitle.call(self) === '国产 · 传媒', 'catTypes/catNavRows/browseTitle 都是目录版');
+    ok(eq(CP.catTypes.call(self).map(t => t.k), ['cn', 'jp', 'west', 'anime', 'softcore', 'lesbian', 'trans', 'short', 'commentary', 'ai_drama', 'all']) && eq(CP.catNavRows.call(self), []) && CP.catNavRows.call(Object.assign({}, self, { catNavType: 'cn' }))[0].items.length === 5 && CP.browseTitle.call(self) === '国产 · 传媒', 'catTypes/catNavRows/browseTitle 都是目录版');
 }
 const M = O.methods, CPm = O.computed;
 function makeApp(over) {
@@ -1209,6 +1209,21 @@ console.log('⑦ phase 3:分面浏览 / 筛选面板 / 标签云 / 标签页 / �
         'parseRoute:标签页 / 女优页;旧的标签云页 #/tags?b= 和旧「更多」大类 #/c/more?b= → 新的浏览页');
     ok(['', '#', '#admin', '#/admin', '#/tag/x_minor', '#/tag/bad id', '#/c/nope', '#/c/jp/x', '#/actress/../x', '#/w/abc', '#/' + 'c'.repeat(700), 'javascript:alert(1)'].every(h => A.parseRoute(h) === null), 'parseRoute:空 / #admin / blocked 标签 / 不认识的大类 / 多余路径 / 超长 → null');
     ok(A.isOurHash('#/c/jp') && A.isOurHash('#/tags') && A.isOurHash('#/tag/x') && A.isOurHash('#/actress/a') && !A.isOurHash('#admin') && !A.isOurHash('#/admin') && !A.isOurHash(''), 'isOurHash:只认这几种');
+    // ---- 分页纯函数(pagerItems / 路由 ?p=N / 旧 #/c/lgbt 兼容)----
+    const pgStr = (arr) => arr.map(x => (x.t === 'e' ? '…' : (x.active ? '[' + x.n + ']' : String(x.n)))).join(' ');
+    ok(eq(A.pagerItems(1, 0, false), []) && eq(A.pagerItems(1, 1, false), []) && pgStr(A.pagerItems(2, 5, false)) === '1 [2] 3 4 5'
+        && pgStr(A.pagerItems(1, 50, false)) === '[1] 2 3 4 5 … 50' && pgStr(A.pagerItems(10, 50, false)) === '1 … 8 9 [10] 11 12 … 50'
+        && pgStr(A.pagerItems(10, 50, true)) === '1 … 9 [10] 11 … 50' && pgStr(A.pagerItems(3, 10, true)) === '1 2 [3] 4 … 10'
+        && pgStr(A.pagerItems(999, 999, false)) === '1 … 496 497 498 499 [500]', 'pagerItems:智能省略号(不留单页空洞)、紧凑/完整两档、封顶 500', pgStr(A.pagerItems(3, 10, true)));
+    ok(A.routeOf('', 'jp', {}, 1) === '#/c/jp' && A.routeOf('', 'jp', {}, 5) === '#/c/jp?p=5'
+        && A.routeOf('', 'jp', { b: 'jp_subbed', t: ['busty'] }, 3) === '#/c/jp?b=jp_subbed&t=busty&p=3'
+        && A.routeOf('tag', 'all', { t: ['busty'] }, 4) === '#/tag/busty?p=4'
+        && A.routeOf('', 'all', { actress: 'a:12345' }, 2) === '#/actress/a%3A12345?p=2'
+        && A.canonHash('#/c/jp?p=1') === '#/c/jp' && A.canonHash('#/c/jp?p=5') === '#/c/jp?p=5'
+        && A.canonHash('#/tag/busty?p=4') === '#/tag/busty?p=4' && A.canonHash('#/actress/a%3A12345?p=2') === '#/actress/a%3A12345?p=2'
+        && A.parseRoute('#/c/jp?p=1').page === undefined && A.parseRoute('#/c/jp?p=9999').page === 500
+        && A.canonHash('#/c/lgbt?p=3') === '#/c/all?b=lgbt&p=3' && A.parseRoute('#/c/lesbian?p=2').type === 'lesbian' && A.parseRoute('#/c/trans?p=2').type === 'trans',
+        '路由分页 ?p=N:第 1 页省略、第 2..500 页往返规范化一致、旧 #/c/lgbt 书签兼容');
     // ---- 卡片发行日期 / 新片速递 ----
     const c1 = A.cardToItem({ wk: 'c:SSIS-100', name: 'SSIS-100 合成', sub: '3小时前 · 2:00:00 · 3线', dur: 7200, n_sites: 3, released: '2026-10-01' });
     const c2 = A.cardToItem({ wk: 't:abc', name: '合成国产', sub: '1天前', released: '2026-10-01' });
@@ -1341,6 +1356,7 @@ function fakeNav(hash) {
         pushState(st, _, url) { entries.splice(idx + 1); entries.push({ url: norm(url), state: st }); idx++; sync(); ops.push('push ' + entries[idx].url); },
         replaceState(st, _, url) { entries[idx] = { url: norm(url), state: st }; sync(); ops.push('replace ' + entries[idx].url); },
         back() { if (idx > 0) { idx--; sync(); ops.push('back'); } },
+        forward() { if (idx < entries.length - 1) { idx++; sync(); ops.push('forward'); } },
     };
     return { loc, hist, ops, entries, get idx() { return idx; } };
 }
@@ -1566,12 +1582,208 @@ function learnActressViaFacets() { A.normFacets({ actress: [{ aid: 'a:12345', na
     for (const [n, def] of Object.entries(A.components)) {
         try { const fn = vctx.Vue.compile(def.template, { decodeEntities: (x) => x, onError: (e) => cerr.push(n + ': ' + e.message) }); if (typeof fn !== 'function') cerr.push(n + ': no fn'); } catch (e) { cerr.push(n + ': ' + e.message); }
     }
-    ok(Object.keys(A.components).length === 6 && !A.components.DgAdCloud && !cerr.length, '六个组件(网格 / 筛选 / 页头 / p4 相关推荐 / 女优索引 / 手机换行展开)的模板都能被 Vue 编译;单独的标签云页已删', cerr);
-    ok(A.mixin.components === undefined || eq(Object.keys(A.mixin.components), ['DgAdGrid', 'DgAdFilter', 'DgAdHead', 'DgAdRails', 'DgAdActresses', 'DgFold']), 'mixin 注册了这六个组件(index.html 用 <dg-ad-grid> / <dg-ad-rails> / <dg-ad-actresses> / dg-fold 等)');
+    ok(Object.keys(A.components).length === 7 && !A.components.DgAdCloud && !cerr.length, '七个组件(网格 / 分页条 / 筛选 / 页头 / p4 相关推荐 / 女优索引 / 手机换行展开)的模板都能被 Vue 编译;单独的标签云页已删', cerr);
+    ok(A.mixin.components === undefined || eq(Object.keys(A.mixin.components), ['DgAdGrid', 'DgAdPager', 'DgAdFilter', 'DgAdHead', 'DgAdRails', 'DgAdActresses', 'DgFold']), 'mixin 注册了这七个组件(index.html 用 <dg-ad-grid> / <dg-ad-pager> / <dg-ad-rails> / <dg-ad-actresses> / dg-fold 等)');
     ok(A.components.DgAdFilter.components && A.components.DgAdFilter.components.DgFold === A.components.DgFold && /<dg-fold class="browse-fopts">\s*<button type="button" class="browse-fopt dg-alltags"/.test(A.components.DgAdFilter.template),
         '标签行:手机换行 + 展开,「全部标签」排第一');
     ok((HTML.match(/<component :is="adultMode \? 'dg-fold' : 'div'"/g) || []).length === 3 && (HTML.match(/v-for="t in \(adultMode \? adCatTypes : catTypes\)"/g) || []).length === 2, '首页 / 浏览页大类、浏览页筛选行都换成 dg-fold');
-    ok(A.mixin.computed.adCatTypes.call({})[0].k === 'all' && A.mixin.computed.adCatTypes.call({}).length === 10, '大类一排「全部」排第一');
+    ok(A.mixin.computed.adCatTypes.call({})[0].k === 'all' && A.mixin.computed.adCatTypes.call({}).length === 11, '大类一排「全部」排第一(11 项含女同 / 伪娘·TS)');
+    // ---- 分页网格(paged) + 分页条(DgAdPager) + 混合分页路由 ----
+    {
+        const pItems = Array.from({ length: 30 }, (_, i) => Object.freeze({ id: 'p1-' + i, _wk: 'c:P1-' + i, _pg: 1 }))
+            .concat(Array.from({ length: 30 }, (_, i) => Object.freeze({ id: 'p2-' + i, _wk: 'c:P2-' + i, _pg: 2 })));
+        const gp = inst(Gd, { items: pItems, poster: null, tv: false, loading: false, paged: true });
+        gp.cols = 4;
+        ok(gp.nBlocks === 4 && gp.slice(0).length === 24 && gp.slice(1).length === 6 && gp.slice(2).length === 24 && gp.slice(3).length === 6
+            && !gp.isPageHead(0) && !gp.isPageHead(1) && gp.isPageHead(2) && !gp.isPageHead(3) && gp.blockPage(2) === 2,
+            '分页网格:按 _pg 在翻页边界切块,第 2 页首块画分隔条(不把两页混进同一块)');
+        const gp5 = inst(Gd, { items: Array.from({ length: 10 }, (_, i) => Object.freeze({ id: 'p5-' + i, _wk: 'c:P5-' + i, _pg: 5 })), paged: true });
+        gp5.cols = 4;
+        ok(gp5.isPageHead(0) && gp5.blockPage(0) === 5, '跳到第 5 页时首块也出分隔条(带「← 第 4 页」)');
+        const mkBlkEl = (bi, pg) => ({ isConnected: true, getAttribute: (k) => (k === 'data-blk' ? String(bi) : k === 'data-pg' ? String(pg) : null) });
+        const b0 = mkBlkEl(0, 1), b2 = mkBlkEl(2, 2);
+        gp.onPageIO([{ target: b0, isIntersecting: true }, { target: b2, isIntersecting: true }]);
+        gp.onPageIO([{ target: b0, isIntersecting: false }]);
+        gp.onPageIO([{ target: b0, isIntersecting: true }]);
+        ok(eq(gp._ev.filter(e => e[0] === 'page').map(e => e[1]), [1, 2, 1]), 'onPageIO:视口最靠前块的页码变化时上报 @page(重复不报)', gp._ev);
+        const Pd = A.components.DgAdPager;
+        const pi = inst(Pd, { page: 5, total: 20, startPage: 5, loading: false, compact: false, tv: false });
+        pi.go(5); pi.go(6); pi.go(4); pi.inp = '99'; pi.submit();
+        ok(eq(pi._ev.map(e => e[1]), [6, 4, 20]) && pi.inp === '', 'DgAdPager:点当前页不动,上下页和输入跳页(超上限夹到末页)都触发 @jump', pi._ev);
+        // 混合分页端到端:直达 ?p=3 → 下滑翻到第 4 页(replaceState)→ 点击跳到第 8 页(pushState)→ 越界页码自动夹到末页
+        const navP = fakeNav('#/c/lesbian?p=3');
+        const L1 = globalThis.location, H1 = globalThis.history;
+        globalThis.location = navP.loc; globalThis.history = navP.hist;
+        const appP = makeApp();
+        appP._jumpTo = () => { }; appP._browseFill = () => { };
+        net.calls.length = 0;
+        net.handler = (u) => {
+            if (u.startsWith('/api/catalog/home')) return { body: { rows: [{ id: 'new', title: '新上架', items: [{ wk: 'c:N-1', name: 'N-1', pic: 'https://p/1.jpg' }] }] } };
+            if (u.startsWith('/api/catalog/buckets')) return { body: [] };
+            if (u.startsWith('/api/catalog/browse')) {
+                const mP = /[?&]page=(\d+)/.exec(u), mC = /[?&]cursor=([^&]+)/.exec(u);
+                const pg = mC ? Number(mC[1].replace('cur', '')) : (mP ? Number(mP[1]) : 1);
+                if (pg > 10) return { body: { page: pg, total_pages: 10, total_results: 480, cursor_next: null, results: [] } };
+                return { body: { page: pg, total_pages: 10, total_results: 480, cursor_next: pg < 10 ? 'cur' + (pg + 1) : null, results: [{ wk: 'c:L-' + pg, name: 'L-' + pg }], facets: { sorts: ['new'] } } };
+            }
+            return null;
+        };
+        await appP.adultLoadHome();
+        await sleep(5); for (let i = 0; i < 4; i++) await tick();
+        ok(appP.browse.open && appP.browse.type === 'lesbian' && appP.adult.startPage === 3 && appP.adult.curPage === 3 && appP.browse.items[0]._pg === 3
+            && net.calls.includes('/api/catalog/browse?b=lesbian&sort=new&page=3&facets=1') && appP.adBrowseSummary.includes('第 3/10 页'),
+            '书签 #/c/lesbian?p=3:直接拉第 3 页、卡片标 _pg=3、摘要条写「第 3/10 页」', [appP.adult.curPage, appP.adBrowseSummary, net.calls]);
+        await appP._adBrowseFetch(false);
+        ok(appP.browse.items.length === 2 && appP.browse.items[1]._pg === 4 && net.calls.some(u => u.includes('cursor=cur4')), '跳页后再往下滑:走 cursor_next 续翻第 4 页');
+        appP.adBrowsePage(4);
+        appP._adRouteSync(appP.adRouteHash);
+        ok(navP.loc.hash === '#/c/lesbian?b=lesbian&p=4' && navP.ops[navP.ops.length - 1] === 'replace /#/c/lesbian?b=lesbian&p=4', '下滑进第 4 页:replaceState 静默同步 ?p=4(不污染返回栈)', navP.ops);
+        appP.adJumpPage(8);
+        await sleep(5); for (let i = 0; i < 4; i++) await tick();
+        appP._adRouteSync(appP.adRouteHash);
+        ok(appP.adult.startPage === 8 && appP.adult.curPage === 8 && appP.browse.items.length === 1 && appP.browse.items[0]._pg === 8
+            && navP.loc.hash === '#/c/lesbian?b=lesbian&p=8' && navP.ops[navP.ops.length - 1] === 'push /#/c/lesbian?b=lesbian&p=8',
+            '点击跳到第 8 页:pushState 压历史并重拉第 8 页', [appP.adult.curPage, navP.ops]);
+        navP.hist.back();
+        appP._adOnHash();
+        await sleep(5); for (let i = 0; i < 4; i++) await tick();
+        ok(appP.adult.curPage === 4 && appP.browse.items[0]._pg === 4, '按返回键退回第 4 页', appP.adult.curPage);
+        // 越界书签 ?p=99(实际只有 10 页)→ 自动退回第 10 页重拉
+        appP._adApplyRoute(A.parseRoute('#/c/lesbian?p=99'));
+        await sleep(10); for (let i = 0; i < 6; i++) await tick();
+        ok(appP.adult.curPage === 10 && appP.browse.items.length === 1 && appP.browse.items[0]._pg === 10, '页码超出总页数:自动回退到最后一页重拉', [appP.adult.curPage, appP.browse.items]);
+        globalThis.location = L1; globalThis.history = H1;
+    }
+    // ---- 多级视频打开历史(分类 → 视频 A → 推荐 B → 推荐 C:浏览器后退/前进 & 点右上角 × 都逐级退回上级视频 URL)----
+    {
+        const navV = fakeNav('#/c/jp?p=2');
+        const L2 = globalThis.location, H2 = globalThis.history;
+        globalThis.location = navV.loc; globalThis.history = navV.hist;
+        const src2 = (k) => ({ site_key: k, site_name: k, vod_id: 1, vod_name: 'n' });
+        const CODES = { 'c:MV-1': 'CodeVideo1', 'c:MV-2': 'CodeVideo2', 'c:MV-3': 'CodeVideo3' };
+        const BY_CODE = Object.fromEntries(Object.entries(CODES).map(([wk, c]) => [c, wk]));
+        const hPrev = net.handler;
+        net.handler = (u, init) => {
+            if (u === '/api/catalog/share' && init && init.method === 'POST') {
+                const wk = JSON.parse(init.body).wk;
+                return CODES[wk] ? { body: { code: CODES[wk] } } : null;
+            }
+            if (u.startsWith('/api/catalog/share/')) {
+                const c = u.slice('/api/catalog/share/'.length);
+                return BY_CODE[c] ? { body: { wk: BY_CODE[c] } } : null;
+            }
+            if (u.startsWith('/api/catalog/work?k=')) {
+                const wk = decodeURIComponent(u.slice('/api/catalog/work?k='.length).split('&')[0]);
+                return { body: { name: '作品 ' + wk, _wk: wk, sources: [src2('s1'), src2('s2')] } };
+            }
+            return null;
+        };
+        const appV = makeApp();
+        appV.adult.routeOn = true;
+        appV.browse.open = true; appV.browse.type = 'jp'; appV.browse.sel = A.catalog.normSel('jp', {});
+        appV.adult.curPage = 2; appV.adult.startPage = 2;
+        appV.closeDetail = (force) => {
+            if (force !== true && appV.adCloseDetail()) return;
+            appV.closed++;
+            appV.showDetail = false;
+            A.mixin.watch.showDetail.call(appV, false);
+        };
+        const firePop = () => { appV._adOnPop(); appV._adOnHash(); };
+        // ① 分类页点开 A → 推荐点开 B → 推荐点开 C
+        await appV.openWork({ _wk: 'c:MV-1', title: 'A' });
+        await sleep(10); for (let i = 0; i < 4; i++) await tick();
+        ok(appV.showDetail && appV.currentGroup._wk === 'c:MV-1' && navV.loc.hash === '#/v/CodeVideo1' && appV.adult.vDepth === 1 && navV.entries.length === 2,
+            '打开视频 A:push 一条历史并写入 #/v/CodeVideo1,vDepth=1', [navV.loc.hash, appV.adult.vDepth, navV.entries.map(e => e.url)]);
+        appV.adRelPick({ _wk: 'c:MV-2', title: 'B' });
+        await sleep(15); for (let i = 0; i < 4; i++) await tick();
+        appV.adRelPick({ _wk: 'c:MV-3', title: 'C' });
+        await sleep(15); for (let i = 0; i < 4; i++) await tick();
+        ok(appV.currentGroup._wk === 'c:MV-3' && navV.loc.hash === '#/v/CodeVideo3' && appV.adult.vDepth === 3
+            && eq(navV.entries.map(e => e.url), ['/#/c/jp?p=2', '/#/v/CodeVideo1', '/#/v/CodeVideo2', '/#/v/CodeVideo3']),
+            '连续点推荐 B → C:每部各自一条 #/v/<码> 历史项,vDepth=3', navV.entries.map(e => e.url));
+        // ② 点右上角 ×(模拟浏览器执行 history.back() 触发 popstate + hashchange):C → B
+        appV.closeDetail();
+        firePop();
+        await sleep(15); for (let i = 0; i < 4; i++) await tick();
+        ok(appV.showDetail && appV.currentGroup._wk === 'c:MV-2' && navV.loc.hash === '#/v/CodeVideo2' && appV.adult.vDepth === 2 && appV.closed === 0,
+            '在视频 C 点右上角 ×:回到上级视频 B(#/v/CodeVideo2),不退回分类页', [appV.currentGroup._wk, navV.loc.hash, appV.adult.vDepth, appV.closed]);
+        // ③ 截帧分享弹窗叠在视频 B 上面再退回:视频 B 不动
+        navV.hist.pushState(Object.assign({}, navV.hist.state, { dgFrameShare: 1 }), '');
+        navV.hist.back();
+        const opBefore = appV.opened.length;
+        firePop();
+        await sleep(10);
+        ok(appV.showDetail && appV.currentGroup._wk === 'c:MV-2' && appV.opened.length === opBefore, '截帧弹窗退回同一部视频 B:不重开、不退出');
+        // ④ 手机侧滑 / 浏览器返回:B → A
+        navV.hist.back();
+        firePop();
+        await sleep(15); for (let i = 0; i < 4; i++) await tick();
+        ok(appV.showDetail && appV.currentGroup._wk === 'c:MV-1' && navV.loc.hash === '#/v/CodeVideo1' && appV.adult.vDepth === 1,
+            '再返回:回到上级视频 A(#/v/CodeVideo1),vDepth=1', [appV.currentGroup._wk, navV.loc.hash, appV.adult.vDepth]);
+        // ⑤ 在视频 A 再次点 × / 返回:关闭播放页回到分类页第 2 页(#/c/jp?p=2)
+        appV.closeDetail();
+        firePop();
+        await sleep(10);
+        ok(!appV.showDetail && appV.closed === 1 && navV.loc.hash === '#/c/jp?p=2' && appV.adult.vDepth === 0 && appV.browse.open,
+            '顶层视频 A 点 × / 返回:关闭播放页回到分类页 #/c/jp?p=2', [appV.showDetail, navV.loc.hash, appV.adult.vDepth]);
+        // ⑥ 浏览器前进:分类页 → A → B
+        navV.hist.forward();
+        firePop();
+        await sleep(15); for (let i = 0; i < 4; i++) await tick();
+        ok(appV.showDetail && appV.currentGroup._wk === 'c:MV-1' && navV.loc.hash === '#/v/CodeVideo1', '浏览器前进:重新打开视频 A');
+        navV.hist.forward();
+        firePop();
+        await sleep(15); for (let i = 0; i < 4; i++) await tick();
+        ok(appV.showDetail && appV.currentGroup._wk === 'c:MV-2' && navV.loc.hash === '#/v/CodeVideo2' && appV.adult.vDepth === 2, '浏览器再前进:打开视频 B');
+        // ⑦ 页面刷新(F5)停在视频 B 上:刷新后点 × / 返回仍能回到视频 A → 分类页
+        const appR = makeApp();
+        appR._jumpTo = () => { }; appR._browseFill = () => { };
+        appR.closeDetail = (force) => { if (force !== true && appR.adCloseDetail()) return; appR.closed++; appR.showDetail = false; A.mixin.watch.showDetail.call(appR, false); };
+        appR._adRouteBoot();
+        await sleep(15); for (let i = 0; i < 4; i++) await tick();
+        ok(appR.showDetail && appR.currentGroup._wk === 'c:MV-2' && navV.loc.hash === '#/v/CodeVideo2' && appR.adult.vDepth === 2 && navV.entries.length === 4,
+            '在视频 B 刷新页面:保留原有历史栈,不覆盖也不多压一条', [appR.currentGroup._wk, navV.loc.hash, navV.entries.length]);
+        appR.closeDetail();
+        appR._adOnPop(); appR._adOnHash();
+        await sleep(15); for (let i = 0; i < 4; i++) await tick();
+        ok(appR.showDetail && appR.currentGroup._wk === 'c:MV-1' && navV.loc.hash === '#/v/CodeVideo1', '刷新后点 × / 返回仍能退回上级视频 A');
+        // ⑧ 从视频里点女优/标签(_adLeaveDetail):直接关掉播放页并保留 #/v/ 历史项,之后返回可回视频
+        appV.showDetail = true; appV._adVid = navV.hist.state.dgAdV; appV._adTrackedWk = 'c:MV-1';
+        let leftDone = false;
+        appV._adLeaveDetail(() => { leftDone = true; });
+        ok(leftDone && !appV.showDetail && navV.loc.hash === '#/v/CodeVideo1', '点标签/女优离开播放页:直接收起播放页且保留当前视频历史项');
+        // ⑨ 无痕模式:不写浏览器历史,点右上角 × 仍能通过内存视频栈逐级退回 C → B → A → 关
+        const navInc = fakeNav('#/c/jp');
+        globalThis.location = navInc.loc; globalThis.history = navInc.hist;
+        const P1 = globalThis.dgPrivacy;
+        globalThis.dgPrivacy = { incognito: () => true };
+        const appInc = makeApp();
+        appInc.closeDetail = (force) => { if (force !== true && appInc.adCloseDetail()) return; appInc.closed++; appInc.showDetail = false; A.mixin.watch.showDetail.call(appInc, false); };
+        await appInc.openWork({ _wk: 'c:MV-1', title: 'A' });
+        await appInc.openWork({ _wk: 'c:MV-2', title: 'B' });
+        await sleep(10);
+        ok(navInc.entries.length === 1 && navInc.loc.hash === '#/c/jp' && appInc.adult.vDepth === 2, '无痕模式:不向浏览器历史压 #/v/ 记录,但内存栈 vDepth=2', [navInc.entries.length, appInc.adult.vDepth]);
+        appInc.closeDetail();
+        await sleep(15);
+        ok(appInc.showDetail && appInc.currentGroup._wk === 'c:MV-1' && appInc.adult.vDepth === 1 && appInc.closed === 0, '无痕模式点 ×:走内存栈退回上级视频 A');
+        appInc.closeDetail();
+        ok(!appInc.showDetail && appInc.closed === 1 && appInc.adult.vDepth === 0, '无痕模式顶层视频 A 点 ×:关闭播放页');
+        globalThis.dgPrivacy = P1;
+        // ⑩ 冷启动打开外部分享链接 #/v/CodeVideo2:点 × 退回首页 / 而不是离开站点
+        const navCold = fakeNav('#/v/CodeVideo2');
+        globalThis.location = navCold.loc; globalThis.history = navCold.hist;
+        const appCold = makeApp();
+        appCold.closeDetail = (force) => { if (force !== true && appCold.adCloseDetail()) return; appCold.closed++; appCold.showDetail = false; A.mixin.watch.showDetail.call(appCold, false); };
+        appCold._adRouteBoot();
+        await sleep(15); for (let i = 0; i < 4; i++) await tick();
+        ok(appCold.showDetail && appCold.currentGroup._wk === 'c:MV-2' && eq(navCold.entries.map(e => e.url), ['/', '/#/v/CodeVideo2']),
+            '冷启动分享链接 #/v/CodeVideo2:底层置为首页 /,上层压入视频', navCold.entries.map(e => e.url));
+        appCold.closeDetail();
+        appCold._adOnPop(); appCold._adOnHash();
+        ok(!appCold.showDetail && navCold.loc.hash === '' && navCold.idx === 0, '冷启动分享链接点 ×:落回首页 /');
+        net.handler = hPrev;
+        globalThis.location = L2; globalThis.history = H2;
+    }
     // 组件里不用老 WebView 不认的语法(?. / ??)
     const SRCA = fs.readFileSync(path.join(ROOT, 'public/adult/adult.js'), 'utf8');
     ok(!/\?\.[a-zA-Z_$[(]/.test(SRCA.replace(/\/\/[^\n]*/g, '')) && !/[^?]\?\?[^?]/.test(SRCA.replace(/\/\/[^\n]*/g, '').replace(/'[^'\n]*'/g, "''")), 'adult.js 不用 ?. / ??(老电视 WebView 解析不了,整个文件会挂)');
@@ -1580,8 +1792,10 @@ function learnActressViaFacets() { A.normFacets({ actress: [{ aid: 'a:12345', na
     // ---- 模板接线 ----
     ok(/if \(this\.adultMode && typeof this\._adBrowseFetch === 'function'\) return this\._adBrowseFetch\(reset\);/.test(HTML), '_browseFetch 在成人站交给 _adBrowseFetch(游标 + facets)');
     ok(/b\.items\.length >= \(this\.adultMode \? 10000 : 600\)/.test(HTML), 'browseMore:成人站不按 600 张封顶');
-    ok(/<dg-ad-grid v-if="adultMode" v-show="!adNoList" :cover="true" :items="browse\.items" :poster="getPosterUrl" :tv="isTVMode" :loading="browse\.loading" @pick="browsePick" @vis="adBrowseVis"><\/dg-ad-grid>/.test(HTML)
-        && /<div class="browse-grid" v-if="!adultMode">/.test(HTML), '浏览页网格:成人站换成窗口化的 <dg-ad-grid>(点卡片照旧 browsePick;报出了几张 / 藏了几张),主站网格不动');
+    ok(/<dg-ad-grid v-if="adultMode" v-show="!adNoList" :cover="true" :paged="true" :items="browse\.items" :poster="getPosterUrl" :tv="isTVMode" :loading="browse\.loading" @pick="browsePick" @vis="adBrowseVis" @page="adBrowsePage" @jump="adJumpPage"><\/dg-ad-grid>/.test(HTML)
+        && /<div class="browse-grid" v-if="!adultMode">/.test(HTML), '浏览页网格:成人站换成窗口化的 <dg-ad-grid>(:paged 分页、点卡片照旧 browsePick;报出了几张 / 藏了几张 / 页码),主站网格不动');
+    ok((HTML.match(/<dg-ad-pager v-if="adultMode && !adNoList && browse\.totalPages > 1"/g) || []).length === 2 && /:compact="true"/.test(HTML) && /:compact="false"/.test(HTML),
+        '浏览页分页条:顶部紧凑版 + 底部完整版(共 2 处,仅多于 1 页时出)');
     // 封面加载不出来就藏:底栏「已经到底了 · 共 N 部」和空状态按网格出了几张算(藏掉的不算);收藏的封面用控制器换到的那张
     ok(/<div v-else-if="browse\.done && !\(adultMode \? adBrowseN : browse\.items\.length\)" class="browse-empty">/.test(HTML) && /已经到底了 · 共 \{\{ adultMode \? adBrowseN : browse\.items\.length \}\} 部/.test(HTML)
         && typeof A.mixin.computed.adBrowseN === 'function' && typeof A.mixin.methods.adBrowseVis === 'function', '浏览页底栏 / 空状态:按网格出了几张算(封面加载不出来藏掉的不算)');
@@ -2520,7 +2734,7 @@ async function feedWorld(o) {
     // ---- index.html 接线(p4)----
     const head = HTML.slice(0, HTML.indexOf('</head>'));
     const iSeek = head.indexOf('libs/js/seek-preview.js');
-    const tags = ['adult/player-x.js?v=4', 'adult/privacy.js?v=3', 'adult/preview.js?v=8', 'adult/feed.js?v=7'].map(s => head.indexOf('<script data-cfasync="false" src="' + s + '" defer></script>'));
+    const tags = ['adult/player-x.js?v=4', 'adult/privacy.js?v=3', 'adult/preview.js?v=9', 'adult/feed.js?v=7'].map(s => head.indexOf('<script data-cfasync="false" src="' + s + '" defer></script>'));
     // 修订:head 里的隐私预锁片段(设过 PIN 才加 dgp-prelock;privacy.js 10 秒没起来就撤掉),要在任何 body 内容之前
     const iPre = head.indexOf('dgp-prelock body > *:not(.dgp-layer)'), iPreJs = head.indexOf("localStorage.getItem('dgp_pin')");
     ok(iPre > 0 && iPreJs > iPre && iPreJs < head.indexOf('adult/adult.js?v=') && /if \(!window\.dgPrivacy\) d\.classList\.remove\('dgp-prelock'\); \}, 10000\)/.test(head), 'head:隐私预锁(CSS + 设过 PIN 才加类 + 10 秒兜底撤掉),在 adult.js 之前', [iPre, iPreJs]);
@@ -2551,8 +2765,9 @@ async function feedWorld(o) {
     ok(/<img v-dg-cv="cover \? item : null" :src="cover \? cvSrc\(item\) : src\(item\.poster_path\)"/.test(A.components.DgAdGrid.template) && /<img v-dg-cv="it" :src="cvSrc\(it\)"/.test(A.components.DgAdRails.template)
         && A.components.DgAdGrid.directives.dgCv === A.cvDirective && A.components.DgAdRails.directives.dgCv === A.cvDirective && A.mixin.directives.dgCv === A.cvDirective, '网格 / 相关推荐 / 根组件都注册了 v-dg-cv');
     ok(/已隐藏 \{\{ hiddenN \}\} 部封面加载不出来的作品 · <button type="button" class="dg-cv-show" @click="showAll\(\)">显示<\/button>/.test(A.components.DgAdGrid.template), '网格底下「已隐藏 N 部封面加载不出来的作品 · 显示」');
-    const called = ['adPlayerReady', 'adPlayerGone', 'adHistoryOk', 'adSetPv', 'adSetCell', 'adOpenFeed', 'adFeedBack', 'adRelPick', 'adSearchPick', 'adCvSrc'];
+    const called = ['adPlayerReady', 'adPlayerGone', 'adHistoryOk', 'adSetPv', 'adSetCell', 'adOpenFeed', 'adFeedBack', 'adRelPick', 'adSearchPick', 'adCvSrc', 'adCloseDetail'];
     ok(called.every(nm => typeof A.mixin.methods[nm] === 'function'), 'index.html 调的 p4 mixin 方法都在', called.filter(nm => typeof A.mixin.methods[nm] !== 'function'));
+    ok(/if \(this\.adultMode && arguments\[0\] !== true && typeof this\.adCloseDetail === 'function' && this\.adCloseDetail\(\)\) return;/.test(HTML) && /adult\.vDepth > 1 \? '返回上一部视频' : '关闭'/.test(HTML), 'closeDetail 与右上角关闭按钮接入多级视频历史');
     ok(['adNoList', 'adFeedOn', 'adSearchItems'].every(nm => typeof A.mixin.computed[nm] === 'function'), 'p4 computed 都在');
 }
 console.log(`\n${fail ? '✗' : '✓'} adult-frontend-test: ${pass} passed, ${fail} failed`);

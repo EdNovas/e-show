@@ -22,11 +22,12 @@
     function lsGet(k) { try { return root.localStorage ? root.localStorage.getItem(k) : null; } catch (e) { return null; } }
     function lsSet(k, v) { try { if (root.localStorage) root.localStorage.setItem(k, v); return true; } catch (e) { return false; } }
 
-    // ========== 分类(与 lib/adult/taxonomy.json 的 17 个导航桶一致) ==========
+    // ========== 分类(与 lib/adult/taxonomy.json 的 19 个导航桶一致) ==========
     const BUCKET_LABEL = {
         cn_amateur: '国产自拍', cn_studio: '国产传媒', cn_hookup: '探花约炮', live: '主播直播', creators: '网红·福利姬', short: '短视频',
         jp_censored: '日本有码', jp_uncensored: '日本无码', jp_subbed: '中文字幕', western: '欧美', asia: '韩国·东南亚',
-        anime: '动漫·里番', softcore: '三级·伦理', ai_drama: 'AI短剧', commentary: 'AV解说', fetish: 'SM·重口', lgbt: '同性·TS',
+        anime: '动漫·里番', softcore: '三级·伦理', ai_drama: 'AI短剧', commentary: 'AV解说', fetish: 'SM·重口',
+        lesbian: '女同', trans: '伪娘·TS', lgbt: '男同·同性',
     };
     const NAV_BUCKETS = Object.keys(BUCKET_LABEL);
     // 标签(与 lib/adult/taxonomy.json 的 tags 一致;服务器 /api/catalog/tags 给的 label 优先,这里只是兜底名)
@@ -69,7 +70,8 @@
         { k: 'west', l: '欧美', icon: 'fa-globe', sort: 'new', buckets: [['western', '欧美']] },
         { k: 'anime', l: '动漫', icon: 'fa-dragon', sort: 'new', buckets: [['anime', '动漫·里番']] },
         { k: 'softcore', l: '三级', icon: 'fa-film', sort: 'new', buckets: [['softcore', '三级·伦理']] },
-        { k: 'lgbt', l: '同性', icon: 'fa-rainbow', sort: 'new', buckets: [['lgbt', '同性·TS']] },
+        { k: 'lesbian', l: '女同', icon: 'fa-venus-double', sort: 'new', buckets: [['lesbian', '女同']] },
+        { k: 'trans', l: '伪娘·TS', icon: 'fa-transgender', sort: 'new', buckets: [['trans', '伪娘·TS']] },
         { k: 'short', l: '短视频', icon: 'fa-mobile', sort: 'new', buckets: [['short', '短视频']] },
         { k: 'commentary', l: 'AV解说', icon: 'fa-microphone', sort: 'new', buckets: [['commentary', 'AV解说']] },
         { k: 'ai_drama', l: 'AI短剧', icon: 'fa-robot', sort: 'new', buckets: [['ai_drama', 'AI短剧']] },
@@ -262,7 +264,10 @@
         jp_censored: ['#8e54e9', '#4776e6', 'fa-torii-gate'], jp_uncensored: ['#b31217', '#5c0a0f', 'fa-fire'], jp_subbed: ['#1d6fa5', '#163a6b', 'fa-closed-captioning'],
         western: ['#2b5cff', '#1e3a8a', 'fa-globe'], asia: ['#5f72bd', '#4a2c7a', 'fa-earth-asia'], anime: ['#ee5a9e', '#9b2fae', 'fa-dragon'],
         softcore: ['#a8763e', '#5b3a29', 'fa-film'], ai_drama: ['#178a6b', '#0f4c45', 'fa-robot'], commentary: ['#e67e22', '#a0402a', 'fa-microphone'],
-        fetish: ['#5c2a2a', '#2a0f0f', 'fa-link'], lgbt: ['#f0592a', '#a3301b', 'fa-rainbow'],
+        fetish: ['#5c2a2a', '#2a0f0f', 'fa-link'],
+        lesbian: ['#e84393', '#8e2462', 'fa-venus-double'],
+        trans: ['#9b59b6', '#4a235a', 'fa-transgender'],
+        lgbt: ['#f0592a', '#a3301b', 'fa-rainbow'],
     };
     function directory() {
         return {
@@ -446,26 +451,56 @@
         if (rv) out.push({ k: 'review', l: rv + ' 个筛选标签' });
         return out;
     }
-    // ---- 地址栏路由(只有 id,不写片名):#/c/<大类>?b=&t=&x=&dur=&v=&studio=&actress=&lp=&sort= / #/tags?b= / #/tag/<id> / #/actress/<aid>
+    // ---- 地址栏路由(只有 id,不写片名):#/c/<大类>?b=&t=&x=&dur=&v=&studio=&actress=&lp=&sort=&p= / #/tags?b= / #/tag/<id>[?p=] / #/actress/<aid>[?p=]
     //      p4:#/actresses(女优索引,浏览页的一种「没有片单」的形态,同标签云);#/feed(刷短片)不归这里管(见 mixin 的 _adFeedHash)
     const DEF_SEL_KEYS = ['t', 'x', 'dur', 'v', 'studio', 'actress', 'lp'];
     const onlyKeys = (s, keys) => DEF_SEL_KEYS.every(k => keys.indexOf(k) >= 0 || !s[k] || (Array.isArray(s[k]) && !s[k].length));
     // 没有片单的页面形态(女优索引):不拉片单、不出筛选行和底栏。全部标签不再是单独一页(浏览页筛选行里展开)
     const noList = (view) => view === 'actresses';
-    function routeOf(view, tk, sel) {
+    const MAX_PAGE = 500;
+    function normPage(p) {
+        const n = parseInt(p, 10);
+        return n > 1 ? Math.min(MAX_PAGE, n) : 1;
+    }
+    // 分页按钮序列:首页 / 末页 / 当前页左右各 win 页;只差 1 页时不放省略号;compact = 顶部紧凑条(左右各 1 页)
+    function pagerItems(cur, total, compact) {
+        const t = Math.max(0, Math.min(MAX_PAGE, Math.floor(Number(total) || 0)));
+        if (t <= 1) return [];
+        const c = Math.max(1, Math.min(t, Math.floor(Number(cur) || 1)));
+        const win = compact ? 1 : 2;
+        const out = [];
+        const pushP = (n) => out.push({ t: 'p', n, active: n === c });
+        if (t <= (compact ? 5 : 7)) {
+            for (let i = 1; i <= t; i++) pushP(i);
+            return out;
+        }
+        let lo = Math.max(2, c - win), hi = Math.min(t - 1, c + win);
+        if (c <= 1 + win) hi = Math.min(t - 1, 1 + win * 2);
+        if (c >= t - win) lo = Math.max(2, t - win * 2);
+        if (lo === 3) lo = 2;
+        if (hi === t - 2) hi = t - 1;
+        pushP(1);
+        if (lo > 2) out.push({ t: 'e', k: 'eL' });
+        for (let i = lo; i <= hi; i++) pushP(i);
+        if (hi < t - 1) out.push({ t: 'e', k: 'eR' });
+        pushP(t);
+        return out;
+    }
+    function routeOf(view, tk, sel, page) {
         const T = typeOf(tk) || typeOf('all');
         const s = normSel(T.k, sel);
+        const pg = normPage(page);
         if (view === 'actresses') return '#/actresses';
         if (T.k === 'all' && s.sort === 'new') {
-            if (view === 'tag' && s.t && s.t.length === 1 && onlyKeys(s, ['t'])) return '#/tag/' + encodeURIComponent(s.t[0]);
-            if (s.actress && onlyKeys(s, ['actress'])) return '#/actress/' + encodeURIComponent(s.actress);
+            if (view === 'tag' && s.t && s.t.length === 1 && onlyKeys(s, ['t'])) return '#/tag/' + encodeURIComponent(s.t[0]) + (pg > 1 ? '?p=' + pg : '');
+            if (s.actress && onlyKeys(s, ['actress'])) return '#/actress/' + encodeURIComponent(s.actress) + (pg > 1 ? '?p=' + pg : '');
         }
         const q = [['b', s.b], ['t', (s.t || []).join(',')], ['x', (s.x || []).join(',')], ['dur', s.dur], ['v', s.v], ['studio', s.studio || ''],
-            ['actress', s.actress || ''], ['lp', s.lp || ''], ['sort', s.sort === 'new' ? '' : s.sort]]
+            ['actress', s.actress || ''], ['lp', s.lp || ''], ['sort', s.sort === 'new' ? '' : s.sort], ['p', pg > 1 ? String(pg) : '']]
             .filter(([, v]) => v).map(([k, v]) => k + '=' + encQ(v)).join('&');
         return '#/c/' + T.k + (q ? '?' + q : '');
     }
-    // 地址栏 → { view, type, sel };不是这几种(空、#admin、乱写的)→ null
+    // 地址栏 → { view, type, sel, page? }(第 1 页不带 page 键,保持旧路由对象同形);不是这几种(空、#admin、乱写的)→ null
     function parseRoute(hash) {
         const h = String(hash == null ? '' : hash).replace(/^#/, '');
         if (!h || h.length > 600 || h[0] !== '/') return null;
@@ -479,6 +514,8 @@
                 try { params[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); } catch (e) { }
             }
         }
+        const pg = normPage(params.p);
+        const withP = (o) => (pg > 1 ? Object.assign(o, { page: pg }) : o);
         const seg = path.split('/');   // ['', 'c', 'jp']
         let one = '';
         try { one = seg[2] != null ? decodeURIComponent(seg[2]) : ''; } catch (e) { return null; }
@@ -486,21 +523,21 @@
         if (seg[1] === 'tags' && seg.length === 2) {   // 旧的标签云页 → 那个分类的浏览页(标签在筛选行「全部标签」里展开)
             const b = BUCKET_LABEL[params.b] ? params.b : '';
             const type = b ? typeOfBucket(b) : 'all';
-            return { view: '', type, sel: normSel(type, { b }) };
+            return withP({ view: '', type, sel: normSel(type, { b }) });
         }
         if (seg[1] === 'actresses' && seg.length === 2) return { view: 'actresses', type: 'all', sel: {} };
-        if (seg[1] === 'tag' && validTag(one) && !isBlockedTag(one)) return { view: 'tag', type: 'all', sel: { t: [one] } };
-        if (seg[1] === 'actress' && validAid(one)) return { view: '', type: 'all', sel: { actress: one } };
-        if (seg[1] === 'c' && (typeOf(one) || one === 'more')) {   // more:旧版「更多」大类(书签 / 历史里还有)→ 按 b 落到新大类,没 b = 全部
-            const b = BUCKET_LABEL[params.b] ? params.b : '';
+        if (seg[1] === 'tag' && validTag(one) && !isBlockedTag(one)) return withP({ view: 'tag', type: 'all', sel: { t: [one] } });
+        if (seg[1] === 'actress' && validAid(one)) return withP({ view: '', type: 'all', sel: { actress: one } });
+        if (seg[1] === 'c' && (typeOf(one) || one === 'more' || one === 'lgbt')) {   // more / lgbt:旧版大类(书签 / 历史里还有)→ 落到新大类或全部
+            const b = BUCKET_LABEL[params.b] ? params.b : (one === 'lgbt' ? 'lgbt' : '');
             const type = b ? typeOfBucket(b) : (typeOf(one) ? one : 'all');
             const sel = { b, t: params.t || '', x: params.x || '', dur: params.dur, v: params.v, studio: params.studio, actress: params.actress, lp: params.lp, sort: params.sort };
-            return { view: '', type, sel: normSel(type, sel) };
+            return withP({ view: '', type, sel: normSel(type, sel) });
         }
         return null;
     }
     // 规范化后的地址(两边都按这个比:浏览器对 # 后面字符的转义各家不同)
-    const canonHash = (hash) => { const r = parseRoute(hash); return r ? routeOf(r.view, r.type, r.sel) : ''; };
+    const canonHash = (hash) => { const r = parseRoute(hash); return r ? routeOf(r.view, r.type, r.sel, r.page) : ''; };
     const isOurHash = (hash) => /^#\/(c|tags|tag|actress|actresses)(\/|\?|$)/.test(String(hash || ''));
     const FEED_HASH = '#/feed';
     const isFeedHash = (hash) => String(hash || '') === FEED_HASH;
@@ -2491,7 +2528,11 @@
         const known = (wk) => codes.get(wk) || '';
         function resolve(c) {
             if (typeof c !== 'string' || !/^[A-Za-z0-9]{8,16}$/.test(c)) return Promise.resolve('');
-            return fetchJson('/api/catalog/share/' + c, 10000).then(d => (d && typeof d.wk === 'string' && WK_RE.test(d.wk) && d.wk.length <= 300 ? d.wk : ''));
+            return fetchJson('/api/catalog/share/' + c, 10000).then(d => {
+                const wk = d && typeof d.wk === 'string' && WK_RE.test(d.wk) && d.wk.length <= 300 ? d.wk : '';
+                if (wk && !codes.has(wk)) { if (codes.size > 500) codes.clear(); codes.set(wk, c); }
+                return wk;
+            });
         }
         const url = (c, t, origin) => (c ? (origin || '') + '/#/v/' + c + (t > 0 ? '?t=' + Math.floor(t) : '') : '');
         function parse(h) { const m = SHARE_HASH_RE.exec(String(h || '')); return m ? { code: m[1], t: m[2] ? Number(m[2]) : 0 } : null; }
@@ -2984,6 +3025,32 @@
         '.dg-cv-show { background: none; border: 0; padding: 2px 6px; color: #ff8a80; font-size: 12px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }',
         '.dg-cv-show:hover, .dg-cv-show:focus { color: #fff; outline: none; }',
         'body.tv-mode .dg-cv-show:focus { outline: 2px solid #fff; outline-offset: 2px; }',
+        // 分页(混合模式:下滑自动翻页 + 网格内「第 N 页」分隔条 + 顶部/底部分页条与跳页)
+        '.dg-pg-sep { display: flex; align-items: center; gap: 12px; margin: 28px 0 0; color: #888; font-size: 12px; font-variant-numeric: tabular-nums; }',
+        '.dg-pg-sep:first-child { margin-top: 12px; }',
+        '.dg-pg-sep::before, .dg-pg-sep::after { content: ""; flex: 1; height: 1px; background: rgba(255, 255, 255, 0.1); }',
+        '.dg-pg-sep-l { white-space: nowrap; color: #aaa; font-weight: 600; letter-spacing: 0.5px; }',
+        '.dg-pg-sep + .dg-blk { margin-top: 14px; }',
+        '.dg-pg-prev { height: 26px; padding: 0 10px; border-radius: 13px; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.06); color: #eee; font-size: 12px; cursor: pointer; white-space: nowrap; }',
+        '.dg-pg-prev:hover, .dg-pg-prev:focus { border-color: #e50914; background: rgba(229, 9, 20, 0.2); color: #fff; outline: none; }',
+        '.dg-pager { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 12px; margin: 14px 0 12px; padding: 8px 0; font-size: 13px; color: #bbb; font-variant-numeric: tabular-nums; }',
+        '.dg-pager.is-top { justify-content: space-between; margin: 6px 0 -8px; padding: 8px 0 4px; border-top: 1px solid rgba(255, 255, 255, 0.07); }',
+        '.dg-pg-info { color: #999; font-size: 12px; white-space: nowrap; }',
+        '.dg-pg-info b { color: #fff; font-weight: 600; }',
+        '.dg-pg-btns { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 5px; }',
+        '.dg-pg-btn { min-width: 32px; height: 32px; padding: 0 9px; border-radius: 16px; border: 1px solid #3a3a3a; background: #1e1e1e; color: #ddd; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; }',
+        '.dg-pg-btn:hover:not([disabled]), .dg-pg-btn:focus { border-color: #888; color: #fff; background: #2a2a2a; outline: none; }',
+        '.dg-pg-btn.active { background: #e50914; border-color: #e50914; color: #fff; font-weight: 700; opacity: 1; cursor: default; }',
+        '.dg-pg-btn[disabled]:not(.active) { opacity: 0.35; cursor: default; }',
+        '.dg-pg-ell { padding: 0 2px; color: #777; user-select: none; }',
+        '.dg-pg-form { display: inline-flex; align-items: center; gap: 6px; }',
+        '.dg-pg-inp { width: 64px; height: 32px; padding: 0 8px; border-radius: 16px; border: 1px solid #3a3a3a; background: #141414; color: #fff; font-size: 13px; text-align: center; -moz-appearance: textfield; }',
+        '.dg-pg-inp::-webkit-outer-spin-button, .dg-pg-inp::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }',
+        '.dg-pg-inp:focus { border-color: #e50914; outline: none; }',
+        '.dg-pg-go { padding: 0 12px; }',
+        '@media (pointer: coarse) { .dg-pg-btn, .dg-pg-inp { height: 36px; min-width: 36px; } }',
+        '@media (max-width: 600px) { .dg-pager.is-top { justify-content: center; gap: 6px 8px; } .dg-pg-inp { width: 58px; } }',
+        'body.tv-mode .dg-pg-btn:focus, body.tv-mode .dg-pg-prev:focus { outline: 2px solid #fff; outline-offset: 2px; }',
     ].join('\n');
     function injectCss() {
         const d = root.document;
@@ -3125,9 +3192,9 @@
         // p4:keep = 片单是「一直在长 / 重排」的同一份(搜索结果流式到达):换数组不重新分块,只有清空 / 从空到有才重来
         // cover = 封面加载不出来的卡片从片单里拿掉(不是 display:none —— 那样块边上会留洞);底下一行「已隐藏 N 部 · 显示」。
         //   视口上面的卡片不动(见 hold):判了藏的先留着、要放回来的先不插 —— 拿掉 / 插进一张,后面每张都挪一格,整个视口里的卡都会跳
-        props: { items: { type: Array, default: () => [] }, poster: { type: Function, default: null }, tv: { type: Boolean, default: false }, loading: { type: Boolean, default: false }, keep: { type: Boolean, default: false }, cover: { type: Boolean, default: false } },
-        // vis(出了几张, 藏了几张):变了才报(浏览页底栏的「共 N 部」/ 空状态按它)
-        emits: ['pick', 'imgerr', 'vis'],
+        props: { items: { type: Array, default: () => [] }, poster: { type: Function, default: null }, tv: { type: Boolean, default: false }, loading: { type: Boolean, default: false }, keep: { type: Boolean, default: false }, cover: { type: Boolean, default: false }, paged: { type: Boolean, default: false } },
+        // vis(出了几张, 藏了几张):变了才报(浏览页底栏的「共 N 部」/ 空状态按它);page(当前视口所在页);jump(点「← 上一页」跳页)
+        emits: ['pick', 'imgerr', 'vis', 'page', 'jump'],
         data() { return { cols: guessCols(), dead: {}, reveal: false, hv: 0 }; },
         directives: { dgCv: cvDirective },
         // 侦听 shown 的 watcher 在 created 之前就把 shown 算了一遍(_rendered 已经有了):这里只补没有的
@@ -3155,7 +3222,26 @@
             hiddenN() { return (this.cover && !this.reveal) ? this.items.length - this.shown.length : 0; },
             visSig() { return this.cover ? this.shown.length + '/' + this.hiddenN : ''; },
             per() { return Math.max(1, this.cols | 0) * ROWS_PER_BLOCK; },
-            nBlocks() { return Math.ceil(this.shown.length / this.per); },
+            // 分块表:普通网格按 per(6 排)直切;分页网格(paged)额外在 _pg 翻页处切开,每页首页块前画「第 N 页」分隔条
+            blocks() {
+                const a = this.shown, n = a.length, per = this.per;
+                if (!n) return [];
+                const out = [];
+                if (!this.paged) {
+                    for (let s = 0; s < n; s += per) out.push({ start: s, end: Math.min(n, s + per), pg: 1, first: s === 0 });
+                    return out;
+                }
+                let i = 0;
+                while (i < n) {
+                    const pg = (a[i] && a[i]._pg > 0) ? a[i]._pg : 1;
+                    let j = i + 1;
+                    while (j < n && (((a[j] && a[j]._pg > 0) ? a[j]._pg : 1) === pg)) j++;
+                    for (let s = i; s < j; s += per) out.push({ start: s, end: Math.min(j, s + per), pg, first: s === i });
+                    i = j;
+                }
+                return out;
+            },
+            nBlocks() { return this.blocks.length; },
         },
         watch: {
             visSig: { immediate: true, handler(v) { if (v) { const p = v.split('/'); this.$emit('vis', +p[0], +p[1]); } } },
@@ -3173,7 +3259,9 @@
             shown(nv, ov) { this.noteFocus(ov); },
         },
         methods: {
-            slice(bi) { return this.shown.slice(bi * this.per, (bi + 1) * this.per); },
+            slice(bi) { const b = this.blocks[bi]; return b ? this.shown.slice(b.start, b.end) : []; },
+            blockPage(bi) { const b = this.blocks[bi]; return b ? b.pg : 1; },
+            isPageHead(bi) { const b = this.blocks[bi]; return !!(this.paged && b && b.first && b.pg > 1); },
             src(p) { return this.poster ? this.poster(p) : (p || PLACEHOLDER); },
             cvSrc(it) { return covers.src(it); },
             pick(it) { this.$emit('pick', it); },
@@ -3228,11 +3316,11 @@
                 try {
                     const el = this.$el, gr = el.getBoundingClientRect();
                     if (!(gr.width > 0 || gr.height > 0)) return null;
-                    const sc = scrollerOf(el), vt = sc.top, vb = sc.bottom, per = this.per;
+                    const sc = scrollerOf(el), vt = sc.top, vb = sc.bottom, per = this.per, bks = this.blocks;
                     const blocks = el.querySelectorAll('.dg-blk');
                     let gotF = false;
                     for (let bi = 0; bi < blocks.length; bi++) {
-                        const b = blocks[bi], rc = b.getBoundingClientRect(), base = bi * per;
+                        const b = blocks[bi], rc = b.getBoundingClientRect(), base = bks[bi] ? bks[bi].start : bi * per;
                         const cards = this.dead[bi] == null ? b.querySelectorAll('.browse-card[data-bid]') : null;
                         if (!gotF) {
                             if (rc.bottom <= vt + 1) continue;
@@ -3347,10 +3435,13 @@
                 this.dead = {};
                 this.reveal = false;
                 this._rv = undefined;
+                this._lastPg = 0;
                 if (this._ho && this._ho.size) { this._ho.clear(); this.hv++; }
                 this.hoWatch();
                 this._needMeasure = true;
+                if (this._pvis) this._pvis.clear();
                 if (this._io) { this._io.disconnect(); this._obs = new WeakSet(); }
+                if (this._pio) { this._pio.disconnect(); this._pobs = new WeakSet(); }
                 this.$nextTick(() => this.sync());
             },
             ensureIO() {
@@ -3358,6 +3449,34 @@
                 this._obs = new WeakSet();
                 this._io = new IntersectionObserver((es) => this.onIO(es), { rootMargin: IO_MARGIN });
                 return this._io;
+            },
+            // 分页位置跟踪(只用第二个 IntersectionObserver,不监听滚动):取视口中上部最靠前的块对应的页码报给父组件更新地址栏
+            ensurePageIO() {
+                if (!this.paged || this._pio || typeof IntersectionObserver === 'undefined') return this._pio || null;
+                this._pobs = new WeakSet();
+                this._pvis = new Set();
+                try { this._pio = new IntersectionObserver((es) => this.onPageIO(es), { rootMargin: '-10% 0px -25% 0px' }); } catch (e) { this._pio = null; }
+                return this._pio;
+            },
+            onPageIO(entries) {
+                if (!this.paged) return;
+                if (!this._pvis) this._pvis = new Set();
+                for (const en of entries || []) {
+                    const el = en && en.target;
+                    if (!el) continue;
+                    if (en.isIntersecting) this._pvis.add(el); else this._pvis.delete(el);
+                }
+                let bestBi = Infinity, bestPg = 0;
+                this._pvis.forEach(el => {
+                    if (el.isConnected === false) { this._pvis.delete(el); return; }
+                    const bi = parseInt(el.getAttribute('data-blk'), 10);
+                    const pg = parseInt(el.getAttribute('data-pg'), 10);
+                    if (bi >= 0 && pg > 0 && bi < bestBi) { bestBi = bi; bestPg = pg; }
+                });
+                if (bestPg > 0 && bestPg !== this._lastPg) {
+                    this._lastPg = bestPg;
+                    this.$emit('page', bestPg);
+                }
             },
             onIO(entries) {
                 let d = null;
@@ -3380,7 +3499,11 @@
                 const el = this.$el;
                 if (!el || !el.querySelectorAll) return;
                 const io = this.ensureIO();
-                if (io) el.querySelectorAll('.dg-blk').forEach(b => { if (!this._obs.has(b)) { this._obs.add(b); io.observe(b); } });
+                const pio = this.paged ? this.ensurePageIO() : null;
+                if (io || pio) el.querySelectorAll('.dg-blk').forEach(b => {
+                    if (io && !this._obs.has(b)) { this._obs.add(b); io.observe(b); }
+                    if (pio && !this._pobs.has(b)) { this._pobs.add(b); pio.observe(b); }
+                });
                 if (this._needMeasure) this.measure();
             },
             measure() {
@@ -3406,7 +3529,9 @@
                     for (let i = 0; i < n - 1; i++) if (i < k - 1 || i > k + 2) d[i] = est;
                 }
                 this.dead = d;
+                if (this._pvis) this._pvis.clear();
                 if (this._io) { this._io.disconnect(); this._obs = new WeakSet(); }
+                if (this._pio) { this._pio.disconnect(); this._pobs = new WeakSet(); }
                 this.$nextTick(() => this.sync());
             },
             onResize() {
@@ -3443,23 +3568,82 @@
             try { root.removeEventListener('resize', this._onRs); } catch (e) { }
             if (this._ro) { try { this._ro.disconnect(); } catch (e) { } this._ro = null; }
             if (this._io) { this._io.disconnect(); this._io = null; }
+            if (this._pio) { this._pio.disconnect(); this._pio = null; }
+            if (this._pvis) this._pvis.clear();
         },
         template: `<div class="dg-grid">
   <div v-if="loading && !items.length" class="browse-grid"><div class="browse-card is-skel" v-for="n in 12" :key="'sk' + n" aria-hidden="true"><div class="poster-wrap"></div><div class="skel-line"></div><div class="skel-line short"></div></div></div>
-  <div v-for="bi in nBlocks" :key="'blk' + bi" class="browse-grid dg-blk" :class="{ 'dg-live': dead[bi - 1] == null }" :data-blk="bi - 1" :style="dead[bi - 1] != null ? { height: dead[bi - 1] + 'px' } : null">
-    <template v-if="dead[bi - 1] == null">
-      <div class="browse-card" v-for="item in slice(bi - 1)" :key="'b-' + item.id" :data-bid="item.id" :data-wk="item._wk || null" :tabindex="tv ? 0 : null" @click="pick(item)" @keydown.enter.prevent="pick(item)">
-        <div class="poster-wrap">
-          <img v-dg-cv="cover ? item : null" :src="cover ? cvSrc(item) : src(item.poster_path)" loading="lazy" decoding="async" alt="" referrerpolicy="no-referrer" @load="loaded" @error="$emit('imgerr', item)">
-          <div v-if="item._badge" class="dg-ad-badge">{{ item._badge }}</div><span v-if="item._n >= 2" class="dg-ov-n">{{ item._n }}线</span><span v-if="item._durText" class="dg-ov-dur">{{ item._durText }}</span><span v-if="item._code" class="dg-ov-code">{{ item._code }}</span>
+  <template v-for="bi in nBlocks" :key="'blk' + bi">
+    <div v-if="isPageHead(bi - 1)" class="dg-pg-sep" :data-pg="blockPage(bi - 1)"><span class="dg-pg-sep-l">第 {{ blockPage(bi - 1) }} 页</span><button v-if="bi === 1 && blockPage(0) > 1" type="button" class="dg-pg-prev" @click="$emit('jump', blockPage(0) - 1)"><i class="fas fa-angle-left" aria-hidden="true"></i> 第 {{ blockPage(0) - 1 }} 页</button></div>
+    <div class="browse-grid dg-blk" :class="{ 'dg-live': dead[bi - 1] == null }" :data-blk="bi - 1" :data-pg="paged ? blockPage(bi - 1) : null" :style="dead[bi - 1] != null ? { height: dead[bi - 1] + 'px' } : null">
+      <template v-if="dead[bi - 1] == null">
+        <div class="browse-card" v-for="item in slice(bi - 1)" :key="'b-' + item.id" :data-bid="item.id" :data-wk="item._wk || null" :tabindex="tv ? 0 : null" @click="pick(item)" @keydown.enter.prevent="pick(item)">
+          <div class="poster-wrap">
+            <img v-dg-cv="cover ? item : null" :src="cover ? cvSrc(item) : src(item.poster_path)" loading="lazy" decoding="async" alt="" referrerpolicy="no-referrer" @load="loaded" @error="$emit('imgerr', item)">
+            <div v-if="item._badge" class="dg-ad-badge">{{ item._badge }}</div><span v-if="item._n >= 2" class="dg-ov-n">{{ item._n }}线</span><span v-if="item._durText" class="dg-ov-dur">{{ item._durText }}</span><span v-if="item._code" class="dg-ov-code">{{ item._code }}</span>
+          </div>
+          <div class="movie-name">{{ item.title || item.name }}</div>
+          <div class="movie-date dg-ad-sub">{{ item._sub }}</div>
         </div>
-        <div class="movie-name">{{ item.title || item.name }}</div>
-        <div class="movie-date dg-ad-sub">{{ item._sub }}</div>
-      </div>
-    </template>
-  </div>
+      </template>
+    </div>
+  </template>
   <div v-if="hiddenN > 0" class="dg-cv-note">已隐藏 {{ hiddenN }} 部封面加载不出来的作品 · <button type="button" class="dg-cv-show" @click="showAll()">显示</button></div>
 </div>`,
+    };
+
+    // 浏览页分页条(顶部紧凑版 + 底部完整版):上一页 / 智能页码 / 下一页 / 输入页码直跳
+    const DgAdPager = {
+        name: 'DgAdPager',
+        props: {
+            page: { type: Number, default: 1 },
+            total: { type: Number, default: 0 },
+            startPage: { type: Number, default: 1 },
+            loading: { type: Boolean, default: false },
+            compact: { type: Boolean, default: false },
+            tv: { type: Boolean, default: false },
+        },
+        emits: ['jump'],
+        data() { return { inp: '' }; },
+        computed: {
+            max() { return Math.min(MAX_PAGE, Math.max(0, Math.floor(Number(this.total) || 0))); },
+            cur() { const m = this.max; return m ? Math.max(1, Math.min(m, Math.floor(Number(this.page) || 1))) : 1; },
+            items() { return pagerItems(this.cur, this.max, this.compact); },
+        },
+        methods: {
+            go(n) {
+                const m = this.max;
+                if (!m || this.loading) return;
+                const p = Math.max(1, Math.min(m, parseInt(n, 10) || 0));
+                if (!p || p === this.cur) return;
+                this.$emit('jump', p);
+            },
+            submit() {
+                const raw = String(this.inp == null ? '' : this.inp).trim();
+                const n = parseInt(raw, 10);
+                if (!n || n < 1 || !this.max || this.loading) return;
+                const p = Math.min(this.max, n);
+                this.inp = '';
+                try { const ae = root.document && root.document.activeElement; if (ae && ae.blur && /^input$/i.test(ae.tagName || '')) ae.blur(); } catch (e) { }
+                if (p === this.cur && p === Math.max(1, Math.floor(Number(this.startPage) || 1))) return;
+                this.$emit('jump', p);
+            },
+        },
+        template: `<nav v-if="max > 1" class="dg-pager" :class="{ 'is-top': compact }" aria-label="分页导航">
+  <div class="dg-pg-info">第 <b>{{ cur }}</b> / {{ max }} 页</div>
+  <div class="dg-pg-btns">
+    <button type="button" class="dg-pg-btn dg-pg-nav" :disabled="loading || cur <= 1" :tabindex="tv ? 0 : null" aria-label="上一页" @click="go(cur - 1)"><i class="fas fa-angle-left" aria-hidden="true"></i><span v-if="!compact"> 上一页</span></button>
+    <template v-for="it in items" :key="it.t === 'p' ? 'p' + it.n : it.k">
+      <span v-if="it.t === 'e'" class="dg-pg-ell" aria-hidden="true">…</span>
+      <button v-else type="button" class="dg-pg-btn" :class="{ active: it.active }" :disabled="loading || it.active" :aria-current="it.active ? 'page' : null" :tabindex="tv ? 0 : null" @click="go(it.n)">{{ it.n }}</button>
+    </template>
+    <button type="button" class="dg-pg-btn dg-pg-nav" :disabled="loading || cur >= max" :tabindex="tv ? 0 : null" aria-label="下一页" @click="go(cur + 1)"><span v-if="!compact">下一页 </span><i class="fas fa-angle-right" aria-hidden="true"></i></button>
+  </div>
+  <form v-if="max > 3" class="dg-pg-form" @submit.prevent="submit()">
+    <input class="dg-pg-inp" type="number" inputmode="numeric" min="1" :max="max" v-model="inp" placeholder="页码" aria-label="跳转到指定页">
+    <button type="submit" class="dg-pg-btn dg-pg-go" :disabled="loading || !inp">跳转</button>
+  </form>
+</nav>`,
     };
 
     // 手机上一排放不下的按钮(大类 / 筛选项 / 标签):以前只能横着滑、「全部」「全部标签」在最后要滑到头才看得到(用户 2026-11-23)。
@@ -3991,18 +4175,20 @@
                     bvis: { n: -1, h: 0 },                // 浏览网格现在出了几张 / 藏了几张(封面加载不出来的不算;-1 = 网格还没报)
                     // phase 3 浏览页:facets = 当前筛选的分面计数(冻结;第 1 页随结果下发);view = ''(浏览)/ 'tag'(标签页)/ 'actresses'(女优索引);
                     //   labv = 学到新名字(标签/厂牌/女优)时 +1,让标题重算;routeOn = 地址栏路由已接管(启动时先按地址栏开页,再开始写)
-                    facets: null, view: '', labv: 0, routeOn: false,
+                    //   startPage / curPage = 混合分页起始页与当前视口页(下滑跟着变,地址栏 ?p=N 同步)
+                    facets: null, view: '', labv: 0, routeOn: false, startPage: 1, curPage: 1,
                     // p4:relWk = 播放页「相关推荐」这部(首帧之后才有);pv / feedAuto = 设置里的「封面悬停预览」「刷短片自动播放(移动网络)」
                     relWk: '', pv: pvOn(), pvReduced: reducedMotion(), cell: cellOk(),
                     // 首页分类行的顺序 / 开关 / 自己加的(homeRows);rowsMsg = 读屏播报
                     rows: homeRows.initial(lsGet(homeRows.KEY)), rowsMsg: '',
                     shuf: false,                          // 随机发现「换一批」正在拉
                     link: null,                           // 播放页这部作品的链接短码 {wk, code}(#/v/<码>,分享面板 / 截帧分享用)
+                    vDepth: 0,                            // 多级视频打开深度(1 = 从列表开的首部,>1 = 从相关推荐/同番号继续点开的子级)
 
                 },
             };
         },
-        components: { DgAdGrid, DgAdFilter, DgAdHead, DgAdRails, DgAdActresses, DgFold },
+        components: { DgAdGrid, DgAdPager, DgAdFilter, DgAdHead, DgAdRails, DgAdActresses, DgFold },
         directives: { dgCv: cvDirective },   // 首页行 / 搜索联想的封面 <img v-dg-cv="item">
         computed: {
             // 播放页作品信息条(currentGroup._meta 的展示版;没有 _meta 不出)
@@ -4051,7 +4237,7 @@
                 if (!this.adultMode || !this.adult.catalog || !this.adult.routeOn) return null;
                 const b = this.browse;
                 if (!b || !b.open) return '';
-                return routeOf(this.adult.view, b.type, b.sel);
+                return routeOf(this.adult.view, b.type, b.sel, this.adult.curPage);
             },
             // 导航栏站名:画好的字标(见 brand.html;站名经 clean + 转义,只有自己画的 SVG 是原样 HTML)
             adBrandHtml() { return brand.html((this.adult && this.adult.siteName) || DEFAULT_NAME); },
@@ -4079,8 +4265,11 @@
             },
             adBrowseSummary() {
                 void this.adult.labv;
-                if (noList(this.adult.view) || this.adult.view === 'tag') return this.adBrowseTitle;
-                return catalog.summary(this.browse.type, this.browse.sel);
+                const base = (noList(this.adult.view) || this.adult.view === 'tag') ? this.adBrowseTitle : catalog.summary(this.browse.type, this.browse.sel);
+                if (noList(this.adult.view)) return base;
+                const tp = this.browse ? (Number(this.browse.totalPages) || 0) : 0;
+                const cp = (this.adult && this.adult.curPage > 0) ? this.adult.curPage : 1;
+                return tp > 1 ? base + ' · 第 ' + cp + '/' + tp + ' 页' : base;
             },
             // 搜索建议下拉的各行:分类词 → 「按分类浏览」;作品卡片(≤8,封面加载不出来的不出);最后一行「搜索全部站点」。
             //   封面判定不让它重算(不读 covers.ver()):下拉开着时不删行(鼠标指着的 / 方向键选中的行不跳),
@@ -4137,7 +4326,10 @@
                 if (!v && this.adult && this.adult.relWk) this.adult.relWk = '';   // [adult] p4:相关推荐跟着播放页走
                 if (!v && typeof this._adRelOff === 'function') this._adRelOff();
                 if (!v && this.adultMode) this._adAfterDetail();                 // [adult] p4:从刷短片进来的回到刷短片;猜你喜欢按新历史重算
-                if (this.adultMode) { if (v) this._adLinkSoon(); else this._adLinkRestore(); }   // 地址栏跟着播放页:#/v/<码>,关了换回去
+                if (this.adultMode) {
+                    if (v) { this._adEnsureVideoTracked(); this._adLinkSoon(); }
+                    else { this._adLinkRestore(); this._adResetVStack(); }
+                }
                 if (v || this._adReturnY == null) return;
                 const y = this._adReturnY;
                 this._adReturnY = null;
@@ -4149,7 +4341,10 @@
             currentGroup(g, old) {
                 if (!this.adultMode) return;
                 try { root.document.documentElement.classList.toggle('dg-can-share', !!(g && typeof g._wk === 'string' && g._wk)); } catch (e) { }
-                if (this.showDetail && g && g._wk && (!this.adult.link || this.adult.link.wk !== g._wk)) this._adLinkSoon();
+                if (this.showDetail && g && g._wk) {
+                    this._adEnsureVideoTracked();
+                    if (!this.adult.link || this.adult.link.wk !== g._wk) this._adLinkSoon();
+                }
                 if (g !== old) {
                     if (this.adult.relWk && (!g || g._wk !== this.adult.relWk)) this.adult.relWk = '';   // [adult] p4:换了一部,相关推荐等新的首帧
                     if (Object.keys(this.adult.famOpen || {}).length) this.adult.famOpen = {};
@@ -4231,21 +4426,34 @@
                 if (Array.isArray(b)) this.adult.today = Object.freeze(todayMap(b));
             },
             adToday(k) { return todayOf(this.adult && this.adult.today, k); },
-            // 首页行 / 浏览页卡片 → 播放页。≥2 条线路:立刻打开,后台 expand=1 找更多线路;不足 2 条:加载帧等 expand(最多 4s)
-            async openWork(card) {
+            // 首页行 / 浏览页卡片 / 相关推荐 → 播放页。≥2 条线路:立刻打开,后台 expand=1 找更多线路;不足 2 条:加载帧等 expand(最多 4s)
+            //   opt.fromNav = 来自浏览器后退/前进或内存栈退回(不新压历史);opt.replaceHist = 地址栏手贴 #/v/ 落地(替换当前历史 state)
+            async openWork(card, opt) {
                 const wk = card && (card._wk || card.wk);
                 if (!wk || typeof wk !== 'string') return;
+                const o = opt || {};
                 const seq = (this._adWorkSeq = (this._adWorkSeq || 0) + 1);
-                if (!this.showDetail) this._adReturnY = (typeof root.scrollY === 'number' ? root.scrollY : 0);
+                const wasOpen = !!this.showDetail;
+                if (!wasOpen) this._adReturnY = (typeof root.scrollY === 'number' ? root.scrollY : 0);
+                else { try { const ov = root.document && root.document.querySelector && root.document.querySelector('.detail-overlay'); if (ov) ov.scrollTop = 0; } catch (e) { } }
                 const name = String((card && (card.title || card.name)) || '');
                 const pic = String((card && (card.poster_path || card.pic)) || '');
+                // 浏览器后退/前进打开上级或下级视频:立刻登记 _adVid / _adTrackedWk,紧随其后的 hashchange 不会重复触发
+                let pushed = false, vid = 0;
+                if (o.fromNav) { vid = this._adPushVideo(wk, name, pic, o); pushed = true; }
+                const ensureTracked = (nm, pc) => {
+                    if (!pushed) { vid = this._adPushVideo(wk, nm || name, pc || pic, o); pushed = true; }
+                    this._adLinkSoon(wk, vid);
+                };
                 const g = await fetchWork(wk, false);
                 if (seq !== this._adWorkSeq) return;
                 if (g && g.sources.length >= 2) {
+                    ensureTracked(g.name, g.pic);
                     Promise.resolve(this.openDetail(g)).catch(e => console.warn('[adult] openDetail', e));
                     this._adExpandLater(wk, g.sources.length, null);
                     return;
                 }
+                ensureTracked(g && g.name, g && g.pic);
                 this._adShowFrame(wk, (g && g.name) || name, (g && g.pic) || pic, g ? g.sources.length : 0);
                 const frame = this.currentGroup;
                 const exP = fetchWork(wk, true);
@@ -4373,15 +4581,21 @@
                 return true;
             },
             // ---------- phase 3:分面浏览(_browseFetch 在成人站整个交给它)----------
-            //   游标翻页:服务器回了 cursor_next(字符串 / null)就按游标接着拉,到 null 为止;没有这个键 → 按页(旧服务器 / 退路)。
-            //   第 1 页带 facets=1(标签行 / 筛选面板 / 全部标签的计数、可用排序);女优索引页不拉片单
-            async _adBrowseFetch(reset) {
+            //   混合分页:游标接着往后翻(下滑无限滚动)+ 按页直跳(startPageOpt / _adInitPage)。
+            //   起始页带 facets=1(标签行 / 筛选面板 / 全部标签的计数、可用排序);女优索引页不拉片单
+            async _adBrowseFetch(reset, startPageOpt) {
                 const b = this.browse;
+                const jumpPg = reset && startPageOpt != null ? normPage(startPageOpt) : 0;
                 if (reset) {
                     this._browseAbort();
                     b.seq++;
-                    b.items = []; b.page = 0; b.totalPages = 0; b.total = 0;
+                    const sp = jumpPg || normPage(this._adInitPage);
+                    this._adInitPage = 0;
+                    const keepTp = jumpPg > 0 && b.totalPages > 0 ? b.totalPages : 0;
+                    b.items = []; b.page = sp - 1; b.totalPages = keepTp; b.total = keepTp ? b.total : 0;
                     b.done = false; b.error = false; b.idle = 0; b.loading = false;
+                    this.adult.startPage = sp;
+                    this.adult.curPage = sp;
                     this._browseSeen = new Set();
                     this._adPrevPage = null;
                     this._browsePickId = null;
@@ -4395,7 +4609,7 @@
                 if (b.loading) return;
                 if (noList(this.adult.view)) { b.done = true; return; }   // 标签云 / 女优索引不拉片单
                 const seq = b.seq, page = b.page + 1;
-                const first = page === 1;
+                const first = page === (this.adult.startPage || 1);
                 const cursor = first || this._adPaged ? '' : this._adCursor;
                 if (!first && !this._adPaged && !cursor) { b.done = true; return; }
                 const url = browseApiUrl(b.sel, { page, cursor, facets: first, type: b.type });
@@ -4403,36 +4617,43 @@
                 this._browseCtl = ctl;
                 const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { } }, 15000) : 0;
                 b.loading = true;
+                let clampTo = 0;
                 try {
                     const r = await root.fetch(url, ctl ? { signal: ctl.signal, credentials: 'same-origin' } : { credentials: 'same-origin' });
                     if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
                     const d = await r.json();
                     if (seq !== b.seq) return;
-                    const seen = this._browseSeen || (this._browseSeen = new Set());
-                    const fresh = (d && Array.isArray(d.results) ? d.results : []).map(cardToItem).filter(it => {
-                        if (!it || seen.has(it.id)) return false;
-                        seen.add(it.id);
-                        return true;
-                    }).map(it => Object.freeze(it));   // 只读展示:不做深层响应式
-                    if (fresh.length) b.items.push(...fresh);
-                    b.page = page;
-                    b.totalPages = Math.min(Number(d && d.total_pages) || 0, 500);
-                    b.total = Math.max(0, Number(d && d.total_results) || 0);
-                    const hasCur = !!d && Object.prototype.hasOwnProperty.call(d, 'cursor_next');
-                    if (first) this._adPaged = !hasCur;
-                    if (this._adPaged) b.done = page >= b.totalPages || (!fresh.length && !(d && d.results && d.results.length));
-                    else { this._adCursor = (typeof d.cursor_next === 'string' && d.cursor_next.length <= 400) ? d.cursor_next : ''; b.done = !this._adCursor; }
-                    // 「稀」按留下来能出的算:这一页渲染之前就能出的(没封面 / 死图床上的不算)不到 4 张,或者上一页到现在(封面判定已经出来了)
-                    //   能出的不到 4 张 → 稀。连着 4 页稀就不再自己往下翻(露出「加载更多」):整页被藏的片单不会一页接一页地狂拉
-                    const vis = fresh.filter(covers.visible).length;
-                    const prevVis = (!first && this._adPrevPage) ? this._adPrevPage.filter(covers.visible).length : Infinity;
-                    if (fresh.length) this._adPrevPage = fresh;
-                    b.idle = (vis >= 4 && prevVis >= 4) ? 0 : b.idle + 1;
-                    if (first) {
-                        const f = d && d.facets ? normFacets(d.facets) : null;
-                        this.adult.facets = f ? Object.freeze(f) : null;
-                        if (!f) this._adLoadTags();   // 旧服务器没有 facets:标签行退回 /api/catalog/tags
-                        this.adult.labv++;
+                    const tp = Math.min(Number(d && d.total_pages) || 0, MAX_PAGE);
+                    // 书签 / 手改地址的页码超出实际总页数(服务器提前返回空 results 且没算 facets)→ 退回最后一页重拉一次
+                    if (first && tp > 0 && page > tp) {
+                        clampTo = tp;
+                    } else {
+                        const seen = this._browseSeen || (this._browseSeen = new Set());
+                        const fresh = (d && Array.isArray(d.results) ? d.results : []).map(cardToItem).filter(it => {
+                            if (!it || seen.has(it.id)) return false;
+                            seen.add(it.id);
+                            return true;
+                        }).map(it => { it._pg = page; return Object.freeze(it); });   // 只读展示:不做深层响应式;_pg 供网格画「第 N 页」分隔条
+                        if (fresh.length) b.items.push(...fresh);
+                        b.page = page;
+                        b.totalPages = tp;
+                        b.total = Math.max(0, Number(d && d.total_results) || 0);
+                        const hasCur = !!d && Object.prototype.hasOwnProperty.call(d, 'cursor_next');
+                        if (first) this._adPaged = !hasCur;
+                        if (this._adPaged) b.done = page >= b.totalPages || (!fresh.length && !(d && d.results && d.results.length));
+                        else { this._adCursor = (typeof d.cursor_next === 'string' && d.cursor_next.length <= 400) ? d.cursor_next : ''; b.done = !this._adCursor; }
+                        // 「稀」按留下来能出的算:这一页渲染之前就能出的(没封面 / 死图床上的不算)不到 4 张,或者上一页到现在(封面判定已经出来了)
+                        //   能出的不到 4 张 → 稀。连着 4 页稀就不再自己往下翻(露出「加载更多」):整页被藏的片单不会一页接一页地狂拉
+                        const vis = fresh.filter(covers.visible).length;
+                        const prevVis = (!first && this._adPrevPage) ? this._adPrevPage.filter(covers.visible).length : Infinity;
+                        if (fresh.length) this._adPrevPage = fresh;
+                        b.idle = (vis >= 4 && prevVis >= 4) ? 0 : b.idle + 1;
+                        if (first) {
+                            const f = d && d.facets ? normFacets(d.facets) : null;
+                            this.adult.facets = f ? Object.freeze(f) : null;
+                            if (!f) this._adLoadTags();   // 旧服务器没有 facets:标签行退回 /api/catalog/tags
+                            this.adult.labv++;
+                        }
                     }
                 } catch (e) {
                     if (seq === b.seq) b.error = true;
@@ -4441,7 +4662,39 @@
                     if (this._browseCtl === ctl) this._browseCtl = null;
                     if (seq === b.seq) b.loading = false;
                 }
+                if (clampTo > 0 && seq === b.seq) {
+                    const prevRep = this._adRouteReplace;
+                    this._adRouteReplace = true;
+                    try {
+                        await this._adBrowseFetch(true, clampTo);
+                        this._adRouteSync(this.adRouteHash);
+                    } finally { this._adRouteReplace = prevRep; }
+                    return;
+                }
                 if (seq === b.seq && !b.error && !b.done) this.$nextTick(() => this._browseFill());
+            },
+            // 下滑滚动时网格报当前视口停在第几页:用 replaceState 静默同步地址栏(不污染浏览器返回栈)
+            adBrowsePage(pg) {
+                const b = this.browse;
+                if (!this.adultMode || !b || !b.open || noList(this.adult.view)) return;
+                const n = normPage(pg);
+                if (n === (this.adult.curPage || 1)) return;
+                const prevRep = this._adRouteReplace;
+                this._adRouteReplace = true;
+                this.adult.curPage = n;
+                try { this._adRouteSync(this.adRouteHash); } finally { this._adRouteReplace = prevRep; }
+            },
+            // 分页条点页码 / 输入跳页 / 点「← 上一页」:明确跳页压一条历史(返回键能退回刚才那页)、滚到顶部按页重拉(再往下滑照常续翻)
+            adJumpPage(pg) {
+                const b = this.browse;
+                if (!this.adultMode || !b || !b.open || noList(this.adult.view)) return;
+                const max = Math.min(MAX_PAGE, b.totalPages > 0 ? b.totalPages : MAX_PAGE);
+                const tgt = Math.max(1, Math.min(max, normPage(pg)));
+                if (tgt === (this.adult.curPage || 1) && tgt === (this.adult.startPage || 1) && !b.error) return;
+                this._adRepTok = (this._adRepTok || 0) + 1;
+                this._adRouteReplace = false;
+                if ((root.scrollY || 0) > 0 && typeof this._jumpTo === 'function') this._jumpTo(0);
+                this._adBrowseFetch(true, tgt);
             },
             // 组件(标签行 / 筛选面板 / 标签云 / 标签页页头)和信息条的导航都走这里:
             //   { patch }(改当前筛选的几项)/ { sel, type? }(整个换)/ { view:'tag', id }(标签页)/ { view:'actresses' }(女优索引)
@@ -4474,23 +4727,31 @@
                 const o = opt || {};
                 const T = typeOf(type) || typeOf('all');
                 const ns = normSel(T.k, sel);
+                const wantPg = normPage(o.page);
                 const run = () => {
                     const b = this.browse;
                     if (!b.open || this.searched || o.keyword) {   // 从搜索词来的:openBrowse 才带「按片名搜索」提示
                         this.adult.view = view;
+                        this._adInitPage = wantPg;
                         if (typeof this.openBrowse === 'function') this.openBrowse({ type: T.k, sel: ns }, o.keyword ? { keyword: String(o.keyword) } : undefined);
                         return;
                     }
                     const same = b.type === T.k && JSON.stringify(b.sel) === JSON.stringify(ns);
                     const prev = this.adult.view;
                     this.adult.view = view;
-                    // 筛选没变:同一种页面什么都不做;只换了页面形态(#/c/all?t=x ↔ #/tag/x)片单不变,不重拉;进出标签云要重拉 / 清空片单
-                    if (same && (prev === view || (!noList(prev) && !noList(view)))) return;
+                    const samePage = wantPg === (this.adult.curPage || 1);
+                    // 筛选和页码都没变:同一种页面什么都不做;只换了页面形态(#/c/all?t=x ↔ #/tag/x)片单不变,不重拉;进出女优索引要重拉 / 清空片单
+                    if (same && samePage && (prev === view || (!noList(prev) && !noList(view)))) return;
                     if (typeof this._browseDropKeyword === 'function') this._browseDropKeyword();
                     b.type = T.k;
                     b.sel = ns;
                     if (typeof this.catNavSelect === 'function') this.catNavSelect(T.k);
                     if ((root.scrollY || 0) > 0 && typeof this._jumpTo === 'function') this._jumpTo(0);
+                    if (same && !noList(prev) && !noList(view) && typeof this._adBrowseFetch === 'function') {
+                        this._adBrowseFetch(true, wantPg);
+                        return;
+                    }
+                    this._adInitPage = wantPg;
                     this._browseFetch(true);
                 };
                 if (this.showDetail) this._adLeaveDetail(run); else run();
@@ -4507,7 +4768,11 @@
             // 状态 → 地址栏。面板开着(它压了一条同地址的历史)时替换那一条(保留标记);从地址栏应用的(规范化)也替换;其余新压一条
             _adRouteSync(h) {
                 if (h == null) return;
-                if (h === '' && this.adult.view) this.adult.view = '';   // 浏览页关了:下次从首页进来是普通浏览
+                if (h === '') {
+                    if (this.adult.view) this.adult.view = '';   // 浏览页关了:下次从首页进来是普通浏览
+                    if (this.adult.startPage !== 1) this.adult.startPage = 1;
+                    if (this.adult.curPage !== 1) this.adult.curPage = 1;
+                }
                 let cur = '';
                 try { cur = canonHash(root.location.hash); } catch (e) { return; }
                 if (h === cur) return;
@@ -4521,19 +4786,37 @@
                     else root.history.pushState({ dgAd: 1 }, '', url);
                 } catch (e) { }
             },
-            // 地址栏 → 状态(后退 / 前进 / 手改地址栏)。播放页开着时后退 = 关播放页(浏览页留在原样,把刚退掉的那条压回去)
+            // 地址栏 → 状态(后退 / 前进 / 手改地址栏)。
+            //   - #/v/<码>:若是多级视频历史里后退/前进到另一部视频,直接打开它(不重复打开已在播的那部);
+            //   - 离开压入的视频历史项:收起播放页回到下面的分类/首页/刷短片;
+            //   - 非视频历史态下播放页开着按返回(兜底):关播放页、浏览页留在原样、刚退掉的那条压回去
             _adOnHash() {
                 if (!this.adultMode || !this.adult.catalog || !this.adult.routeOn) return;
-                // 分享链接 #/v/<码>:地址栏里贴进来 / 点了站内的这种链接 → 打开那部
+                let st = null;
+                try { st = root.history && root.history.state; } catch (e) { st = null; }
+                // 分享链接 #/v/<码>:地址栏里贴进来 / 点了站内的这种链接 / 浏览器后退前进到了某部视频 → 打开那部
                 const sp = shareLinks.parse(root.location.hash);
-                if (sp) { if (!(this.adult.link && this.adult.link.code === sp.code && this.showDetail)) this.adOpenShare(sp); return; }
+                if (sp) {
+                    if (this._adIsCurVideo(sp.code)) return;
+                    if (st && st.dgAdV && typeof st.wk === 'string' && WK_RE.test(st.wk)) {
+                        this._adOpenFromHistory(st);
+                        return;
+                    }
+                    this.adOpenShare(sp, { fromHash: true });
+                    return;
+                }
+                // 某些环境下 hashchange 先于 popstate 到达:离开压入的视频历史项时先收起播放页
+                if (this.showDetail && this._adVid > 0 && !(st && st.dgAdV)) {
+                    this._adResetVStack();
+                    if (typeof this.closeDetail === 'function') this.closeDetail(true);
+                }
                 if (this._adFeedHash()) return;   // [adult] p4:#/feed 进出归刷短片管
                 const want = canonHash(root.location.hash);
                 const have = this.adRouteHash;
                 if (have == null || want === have) return;
                 if (!want && root.location.hash && !isOurHash(root.location.hash)) return;   // 别人的 #
                 if (this.showDetail) {
-                    if (typeof this.closeDetail === 'function') this.closeDetail();
+                    if (typeof this.closeDetail === 'function') this.closeDetail(true);
                     try { root.history[incognito() ? 'replaceState' : 'pushState']({ dgAd: 1 }, '', have || (root.location.pathname + root.location.search)); } catch (e) { }
                     return;
                 }
@@ -4541,7 +4824,8 @@
             },
             _adApplyRoute(r) {
                 this._adRouteReplace = true;
-                this.$nextTick(() => { this.$nextTick(() => { this._adRouteReplace = false; }); });
+                const tok = (this._adRepTok = (this._adRepTok || 0) + 1);
+                this.$nextTick(() => { this.$nextTick(() => { if (this._adRepTok === tok) this._adRouteReplace = false; }); });
                 if (!r) {
                     if (this.browse && this.browse.open) {
                         if (this.searched && typeof this._leaveSearch === 'function') this._leaveSearch();
@@ -4550,7 +4834,7 @@
                     return;
                 }
                 if (this.searched && typeof this._leaveSearch === 'function') this._leaveSearch();
-                this._adOpen(r.view, r.type, r.sel, {});
+                this._adOpen(r.view, r.type, r.sel, r.page ? { page: r.page } : {});
             },
             // 启动(首页拿到之后)一次:地址栏带着路由就直接开那一页;之后才开始写地址栏
             _adRouteBoot() {
@@ -4559,7 +4843,14 @@
                 const r = parseRoute(h);
                 this.adult.routeOn = true;
                 const sp = shareLinks.parse(h);
-                if (sp) { this.adOpenShare(sp); return; }   // 分享链接 / 书签 / 刷新时停在某部作品的 #/v/<码>
+                if (sp) {
+                    let st = null;
+                    try { st = root.history && root.history.state; } catch (e) { st = null; }
+                    // 刷新时停在已压入的视频历史项上:保留 state(返回仍能退回上级视频或分类页)
+                    if (st && st.dgAdV) this.adOpenShare(sp, { fromBootState: st });
+                    else this.adOpenShare(sp);
+                    return;
+                }   // 分享链接 / 书签 / 刷新时停在某部作品的 #/v/<码>
                 if (isFeedHash(h)) { this._adFeedPushed = false; this._adFeedHash(); return; }   // [adult] p4:书签 / 刷新时停在刷短片
                 if (r) this._adApplyRoute(r);
                 else if (isOurHash(h)) { try { root.history.replaceState(root.history.state, '', root.location.pathname + root.location.search); } catch (e) { } }   // 坏掉的旧路由:清掉
@@ -4579,20 +4870,46 @@
                 if (mine) { this._adSheetBack = true; try { root.history.back(); } catch (e) { this._adSheetBack = false; this._adSheetHist = 0; } }
                 else this._adSheetHist = 0;
             },
-            // popstate:离开了面板那条历史(点关闭自己退的 / 手机返回键)→ 面板关上;退回的是开面板前那条,筛选可能已经改过 → 当前状态压成新的一条
+            // popstate:
+            //   ① 筛选面板(dgAdSheet):离开面板那条历史 → 关面板、最终筛选压成新的一条;
+            //   ② 多级视频历史(dgAdV / #/v/<码>):
+            //      - 退回 / 前进到某部视频(A ← B ← C)→ 打开对应视频(不新压历史),地址栏自然是上级视频的 #/v/<码>;
+            //      - 离开视频历史(顶层视频退回分类/首页/刷短片)→ 关播放页回到下层页面
             _adOnPop() {
+                this._adVBackVid = 0;
                 const id = this._adSheetHist;
-                if (!id) return;
-                try { if (root.history.state && root.history.state.dgAdSheet === id) return; } catch (e) { }
-                const viaUi = this._adSheetBack;
-                this._adSheetBack = false;
-                this._adSheetHist = 0;
-                if (!viaUi) { const f = this.$refs && this.$refs.adFilter; if (f && typeof f.closeSheet === 'function') f.closeSheet(true); }
-                const h = this.adRouteHash;
-                if (h == null) return;
-                let cur = '';
-                try { cur = canonHash(root.location.hash); } catch (e) { return; }
-                if (h !== cur) { try { root.history[incognito() ? 'replaceState' : 'pushState']({ dgAd: 1 }, '', h || (root.location.pathname + root.location.search)); } catch (e) { } }
+                if (id) {
+                    try { if (root.history.state && root.history.state.dgAdSheet === id) return; } catch (e) { }
+                    const viaUi = this._adSheetBack;
+                    this._adSheetBack = false;
+                    this._adSheetHist = 0;
+                    if (!viaUi) { const f = this.$refs && this.$refs.adFilter; if (f && typeof f.closeSheet === 'function') f.closeSheet(true); }
+                    const h = this.adRouteHash;
+                    if (h == null) return;
+                    let cur = '';
+                    try { cur = canonHash(root.location.hash); } catch (e) { return; }
+                    if (h !== cur) { try { root.history[incognito() ? 'replaceState' : 'pushState']({ dgAd: 1 }, '', h || (root.location.pathname + root.location.search)); } catch (e) { } }
+                    return;
+                }
+                if (!this.adultMode || !this.adult || !this.adult.catalog) return;
+                let st = null, hash = '';
+                try { st = root.history && root.history.state; hash = (root.location && root.location.hash) || ''; } catch (e) { return; }
+                // 截帧分享弹窗压在视频历史上面(会复制父条目的 dgAdV):弹窗退回同一部视频时不动播放器
+                if (st && st.dgFrameShare) return;
+                if (st && st.dgAdV && typeof st.wk === 'string' && WK_RE.test(st.wk)) {
+                    if (this.showDetail && this._adVid === st.dgAdV && this._adTrackedWk === st.wk) return;
+                    this._adOpenFromHistory(st);
+                    return;
+                }
+                const sp = shareLinks.parse(hash);
+                if (sp) {
+                    if (!this._adIsCurVideo(sp.code)) this.adOpenShare(sp, { fromHash: true });
+                    return;
+                }
+                if (this.showDetail && this._adVid > 0) {
+                    this._adResetVStack();
+                    if (typeof this.closeDetail === 'function') this.closeDetail(true);
+                }
             },
             // 信息条:标签 → 标签页(跨分类,带按分类细分);厂牌 → 按厂牌浏览;女优(有 aid)→ 女优页,没有 aid 的旧名字 → 全站搜
             adMetaTag(id) { if (featurable(id)) this.adGo({ view: 'tag', id }); },
@@ -4673,8 +4990,11 @@
             _adLeaveDetail(then) {
                 const y = this._adReturnY;
                 this._adReturnY = null;
-                if (this.showDetail && typeof this.closeDetail === 'function') this.closeDetail();
+                this._adLeavingDetail = true;
+                this._adResetVStack();
+                if (this.showDetail && typeof this.closeDetail === 'function') this.closeDetail(true);
                 this.$nextTick(() => {
+                    this._adLeavingDetail = false;
                     if (y != null && !this.searched && !(this.browse && this.browse.open)) { try { this._jumpTo(y); } catch (e) { } }
                     then();
                 });
@@ -4954,7 +5274,7 @@
                     if (!F.isOpen() && this.showDetail) {
                         // 播放页开着(不是从刷短片开的)时地址变成 #/feed(前进键 / 书签 / 手改地址):先关播放页(主播放器停下、销毁),再开刷短片 ——
                         //   否则两个同时放:主播放器有声 + 刷短片静音自动播,两份 HLS 下载。关不掉(截帧分享弹窗开着,closeDetail 只关弹窗)→ 这次不开
-                        try { if (typeof this.closeDetail === 'function') this.closeDetail(); } catch (e) { }
+                        try { if (typeof this.closeDetail === 'function') this.closeDetail(true); } catch (e) { }
                         if (this.showDetail) { try { root.history.replaceState(root.history.state, '', root.location.pathname + root.location.search); } catch (e) { } return true; }
                     }
                     if (!F.isOpen()) {
@@ -4967,7 +5287,7 @@
                 }
                 if (sus && this.showDetail) {
                     // 从刷短片开的播放页上按返回:关播放页,把刚退掉的 #/feed 压回去(关播放页的侦听器会恢复刷短片)
-                    if (typeof this.closeDetail === 'function') this.closeDetail();
+                    if (typeof this.closeDetail === 'function') this.closeDetail(true);
                     try { root.history.pushState({ dgAd: 1 }, '', FEED_HASH); } catch (e) { }
                     return true;
                 }
@@ -5089,22 +5409,142 @@
                     this.rowLists = l;
                 }
             },
-            // ---------- 每部作品的链接 #/v/<码>(地址栏 / 分享)----------
-            //   开播放页 → 要这部的短码 → 地址栏换成 #/v/<码>(replaceState:不多压历史,返回键照旧关播放页);关播放页 → 换回原来的地址。
-            //   无痕:不改地址栏(不留浏览记录),分享按钮照样能用(点的时候才要码)
-            _adLinkSoon() {
+            // ---------- 每部作品的链接 #/v/<码> 与多级视频历史(地址栏 / 分享 / 后退回到上级视频)----------
+            //   从分类/首页开视频 A → pushState(#/v/codeA);在视频 A 里点相关推荐 B → pushState(#/v/codeB) → 再点 C → pushState(#/v/codeC);
+            //   手机侧滑退回 / 电脑返回上一页 / 点右上角 × 都逐级退回上级视频 URL(C → B → A → 分类/首页/刷短片),浏览器前进也能再回来。
+            //   无痕:不改地址栏也不往浏览器历史压视频记录(隐私),点右上角 × 改走内存视频栈逐级退回上级视频
+            _adResetVStack() {
+                this._adVStack = [];
+                this._adVid = 0;
+                this._adTrackedWk = '';
+                this._adPendingCode = '';
+                this._adVBackVid = 0;
+                if (this.adult && this.adult.vDepth) this.adult.vDepth = 0;
+            },
+            _adPushVideo(wk, name, pic, opt) {
+                if (typeof wk !== 'string' || !WK_RE.test(wk)) return 0;
+                const o = opt || {};
+                if (!Array.isArray(this._adVStack)) this._adVStack = [];
+                if (!this.showDetail && !o.fromNav) this._adVStack = [];
+                if (o.fromNav) {
+                    const vid = o.vid > 0 ? o.vid : 0;
+                    const depth = Math.max(1, Number(o.depth) || this._adVStack.length || 1);
+                    this._adVid = vid;
+                    this._adTrackedWk = wk;
+                    if (this.adult) this.adult.vDepth = depth;
+                    return vid;
+                }
+                if (this.showDetail && this._adTrackedWk === wk && this._adVStack.length) return this._adVid || 0;
+                const vid = (this._adVSeq = (this._adVSeq || 0) + 1);
+                const known = shareLinks.known(wk);
+                this._adVStack.push({ vid, wk, title: String(name || ''), pic: String(pic || ''), code: known || '' });
+                if (this._adVStack.length > 30) this._adVStack = this._adVStack.slice(-30);
+                if (this.adult) this.adult.vDepth = this._adVStack.length;
+                this._adTrackedWk = wk;
+                this._adPendingCode = known || '';
+                if (!incognito()) {
+                    try {
+                        const loc = root.location;
+                        const st0 = root.history && root.history.state;
+                        if (loc && !SHARE_HASH_RE.test(loc.hash || '') && !(st0 && st0.dgAdV)) {
+                            this._adLinkPrev = loc.pathname + loc.search + (loc.hash || '');
+                        }
+                        if (loc && root.history) {
+                            const url = loc.pathname + loc.search + (known ? '#/v/' + known : (loc.hash || ''));
+                            const st = { dgAdV: vid, wk, d: this._adVStack.length, code: known || '' };
+                            if (o.replaceHist) root.history.replaceState(st, '', url);
+                            else root.history.pushState(st, '', url);
+                            this._adVid = vid;
+                        }
+                    } catch (e) { this._adVid = 0; }
+                } else {
+                    this._adVid = 0;
+                }
+                return this._adVid || 0;
+            },
+            // 搜索结果 / 观看历史 / 收藏直接走 openDetail(g) 没经过 openWork 时,也补记进多级视频历史
+            _adEnsureVideoTracked() {
                 const g = this.currentGroup, wk = g && typeof g._wk === 'string' ? g._wk : '';
-                if (!this.adultMode || !wk || !this.showDetail) return Promise.resolve(false);
+                if (!wk || !WK_RE.test(wk) || this._adTrackedWk === wk) return;
+                this._adPushVideo(wk, g.name || '', g.pic || '');
+            },
+            _adIsCurVideo(code) {
+                if (!code) return false;
+                if (this.adult && this.adult.link && this.adult.link.code === code && this.showDetail) return true;
+                if (this._adPendingCode && this._adPendingCode === code && (this.showDetail || this._adVid > 0)) return true;
+                try {
+                    const st = root.history && root.history.state;
+                    if (st && st.dgAdV && st.dgAdV === this._adVid && st.code === code) return true;
+                } catch (e) { }
+                return false;
+            },
+            _adOpenFromHistory(st) {
+                const wk = st.wk, vid = Number(st.dgAdV) || 0, depth = Math.max(1, Number(st.d) || 1);
+                if (vid > (this._adVSeq || 0)) this._adVSeq = vid;
+                this._adPendingCode = st.code || shareLinks.known(wk) || '';
+                const stack = Array.isArray(this._adVStack) ? this._adVStack : [];
+                let hit = null, idx = -1;
+                for (let i = 0; i < stack.length; i++) if (stack[i] && stack[i].vid === vid) { hit = stack[i]; idx = i; break; }
+                if (hit) this._adVStack = stack.slice(0, idx + 1);
+                else {
+                    const base = stack.slice(0, Math.max(0, depth - 1));
+                    base.push({ vid, wk, title: '', pic: '', code: this._adPendingCode });
+                    this._adVStack = base;
+                }
+                this.openWork({ _wk: wk, title: (hit && hit.title) || '', poster_path: (hit && hit.pic) || '' }, { fromNav: true, vid, depth });
+            },
+            // 右上角 × / 遥控器返回键关闭播放页:有多级视频历史时回到上级视频 URL;在顶层视频时退掉压入的历史回到分类/首页/刷短片
+            adCloseDetail() {
+                if (!this.adultMode || !this.showDetail) return false;
+                let st = null;
+                try { st = root.history && root.history.state; } catch (e) { st = null; }
+                if (!incognito() && this._adVid > 0 && st && st.dgAdV === this._adVid) {
+                    const now = Date.now();
+                    if (this._adVBackVid === this._adVid && now - (this._adVBackAt || 0) < 600) return true;   // 防连点两次跨级弹出分类页
+                    this._adVBackVid = this._adVid;
+                    this._adVBackAt = now;
+                    try { root.history.back(); return true; } catch (e) { this._adVBackVid = 0; }
+                }
+                // 无痕模式或未压入浏览器历史:走内存视频栈逐级退回上级视频
+                if (Array.isArray(this._adVStack) && this._adVStack.length > 1) {
+                    this._adVStack.pop();
+                    const prev = this._adVStack[this._adVStack.length - 1];
+                    if (this.adult) this.adult.vDepth = this._adVStack.length;
+                    if (prev && prev.wk) {
+                        this.openWork({ _wk: prev.wk, title: prev.title || '', poster_path: prev.pic || '' }, { fromNav: true, vid: 0, depth: this._adVStack.length });
+                        return true;
+                    }
+                }
+                return false;
+            },
+            _adLinkSoon(wkOpt, vidOpt) {
+                const g = this.currentGroup;
+                const wk = typeof wkOpt === 'string' && wkOpt ? wkOpt : (g && typeof g._wk === 'string' ? g._wk : '');
+                if (!this.adultMode || !wk || (!this.showDetail && !wkOpt)) return Promise.resolve(false);
+                const vid = vidOpt != null ? vidOpt : (this._adVid || 0);
                 const seq = (this._adLinkSeq = (this._adLinkSeq || 0) + 1);
                 return shareLinks.code(wk).then(code => {
-                    if (seq !== this._adLinkSeq || !code || !this.showDetail || !this.currentGroup || this.currentGroup._wk !== wk) return false;
+                    if (seq !== this._adLinkSeq || !code) return false;
+                    if (wkOpt) { if (this._adTrackedWk && this._adTrackedWk !== wk) return false; }
+                    else if (!this.showDetail || !this.currentGroup || this.currentGroup._wk !== wk) return false;
                     this.adult.link = { wk, code };
+                    this._adPendingCode = code;
+                    if (Array.isArray(this._adVStack)) {
+                        for (let i = this._adVStack.length - 1; i >= 0; i--) {
+                            if (this._adVStack[i] && (vid > 0 ? this._adVStack[i].vid === vid : this._adVStack[i].wk === wk)) { this._adVStack[i].code = code; break; }
+                        }
+                    }
                     if (!incognito()) {
                         try {
                             const loc = root.location, h = '#/v/' + code;
-                            if (loc.hash !== h) {
+                            const st = root.history && root.history.state;
+                            if (vid > 0) {
+                                if (st && st.dgAdV === vid && (loc.hash !== h || st.code !== code)) {
+                                    root.history.replaceState(Object.assign({}, st, { code }), '', loc.pathname + loc.search + h);
+                                }
+                            } else if (loc.hash !== h) {
                                 if (!SHARE_HASH_RE.test(loc.hash || '')) this._adLinkPrev = loc.pathname + loc.search + (loc.hash || '');
-                                root.history.replaceState(root.history.state, '', loc.pathname + loc.search + h);
+                                root.history.replaceState(st, '', loc.pathname + loc.search + h);
                             }
                         } catch (e) { }
                     }
@@ -5114,12 +5554,22 @@
             _adLinkRestore() {
                 this._adLinkSeq = (this._adLinkSeq || 0) + 1;
                 this.adult.link = null;
+                const leaving = !!this._adLeavingDetail;
+                this._adLeavingDetail = false;
                 try {
-                    const loc = root.location;
+                    const loc = root.location, st = root.history && root.history.state;
+                    // 从视频页点标签/女优/片商离开(_adLeaveDetail):保留当前 #/v/<码> 历史项,随后 _adOpen 会 push 目标页(后退还能回这部视频)
+                    if (leaving && st && st.dgAdV) { this._adLinkPrev = null; return; }
                     if (!SHARE_HASH_RE.test(loc.hash || '')) { this._adLinkPrev = null; return; }
+                    // 直接点站标回首页(goHome)等未退历史就关播放页:若停在已 push 的视频历史上,新压一条首页地址(不让首页顶着 #/v/<码>,且后退仍可回视频)
+                    if (st && st.dgAdV) {
+                        this._adLinkPrev = null;
+                        root.history[incognito() ? 'replaceState' : 'pushState'](null, '', loc.pathname + loc.search);
+                        return;
+                    }
                     const prev = this._adLinkPrev != null ? this._adLinkPrev : (loc.pathname + loc.search);
                     this._adLinkPrev = null;
-                    root.history.replaceState(root.history.state, '', prev);
+                    root.history.replaceState(st, '', prev);
                 } catch (e) { }
             },
             // 分享面板 / 截帧分享用:这部的短码拿到了没有(没有就现要)→ true / false
@@ -5140,13 +5590,33 @@
                 if (!L || !g || L.wk !== g._wk) return '';
                 return shareLinks.url(L.code, t > 0 ? t : 0, root.location ? root.location.origin : '');
             },
-            // 打开别人分享的 #/v/<码>[?t=秒]:地址栏先换回干净的(关播放页之后不会又停在这条链接上),问服务器是哪部 → 开;t → 播放器就绪后跳过去
-            async adOpenShare(p) {
+            // 打开别人分享的 #/v/<码>[?t=秒]:
+            //   - 冷启动外部分享落地:先把当前条目换成首页作为退回底层,再由 openWork 压入这部视频(点 × / 返回落回首页);
+            //   - 刷新停在已压入的视频历史(fromBootState)或地址栏手贴 / 浏览器后退到了 #/v/<码>(fromHash):就地打开,不多压重复历史
+            async adOpenShare(p, opt) {
                 if (!p || !p.code) return;
-                try { const loc = root.location; if (SHARE_HASH_RE.test(loc.hash || '')) root.history.replaceState(root.history.state, '', loc.pathname + loc.search); } catch (e) { }
-                const wk = await shareLinks.resolve(p.code);
-                if (!wk) { if (this.showMiniToast) this.showMiniToast('这个链接里的视频找不到了(可能已经下架)'); return; }
-                if (typeof this.openWork === 'function') await this.openWork({ _wk: wk, wk });
+                const o = opt || {};
+                const bs = o.fromBootState || null;
+                const fromHash = !!o.fromHash;
+                if (!bs && !fromHash) {
+                    try { const loc = root.location; if (SHARE_HASH_RE.test(loc.hash || '')) root.history.replaceState(null, '', loc.pathname + loc.search); } catch (e) { }
+                }
+                this._adPendingCode = p.code;
+                const wk = (bs && typeof bs.wk === 'string' && WK_RE.test(bs.wk)) ? bs.wk : await shareLinks.resolve(p.code);
+                if (!wk) {
+                    if (this._adPendingCode === p.code) this._adPendingCode = '';
+                    if (this.showMiniToast) this.showMiniToast('这个链接里的视频找不到了(可能已经下架)');
+                    return;
+                }
+                let openOpt;
+                if (bs && bs.dgAdV) {
+                    const vid = Number(bs.dgAdV) || 0, depth = Math.max(1, Number(bs.d) || 1);
+                    if (vid > (this._adVSeq || 0)) this._adVSeq = vid;
+                    openOpt = { fromNav: true, vid, depth };
+                } else if (fromHash) {
+                    openOpt = { replaceHist: true };
+                }
+                if (typeof this.openWork === 'function') await this.openWork({ _wk: wk, wk }, openOpt);
                 if (!(p.t > 0)) return;
                 let n = 0;
                 const tick = () => {
@@ -5357,8 +5827,9 @@
         metaView, tagsUrl, normTags, suggestUrl, normSuggest, aliasPreset, beacon,
         // phase 3
         browseApiUrl, filterCount, nextTagState, normFacets, sortOpts, chipRow, activePills, routeOf, parseRoute, canonHash, isOurHash,
+        MAX_PAGE, normPage, pagerItems,
         cloudOf, normTagInfo, normActress, normActressList, normStudios, relDate, featurable, isBlockedTag, guessCols,
-        components: { DgAdGrid, DgAdFilter, DgAdHead, DgAdRails, DgAdActresses, DgFold },
+        components: { DgAdGrid, DgAdPager, DgAdFilter, DgAdHead, DgAdRails, DgAdActresses, DgFold },
         ageGate, brand, wordmark, homeRows, HOME_BUCKETS, shareLinks, SHARE_HASH_RE, auth, fetchWork, mixin, boot,
         // p4:扩展点 / 给 preview.js、feed.js、player-x.js、privacy.js 的桥
         hook, hooks: hooks.H, HOOK_NAMES, cardOf, wkTags, fetchWorkRaw, searchSources, wrapPlayUrl, playUrl, proxyUrl, mainBusy, previewBusy, isTV,

@@ -85,7 +85,7 @@
     -->
     <!-- [adult] 成人站前端(window.DgAdult):年龄确认门 / 站名 / 内容接口 401 补核验 / 目录首页与分类 / Vue mixin。
          必须同步加载、先于下面的 Vue 主脚本;改了要升 ?v= 和 sw.js 版本 -->
-    <script data-cfasync="false" src="adult/adult.js?v=30"></script>
+    <script data-cfasync="false" src="adult/adult.js?v=31"></script>
 
     <!-- PWA Setup -->
     <link rel="manifest" href="manifest.json">
@@ -120,7 +120,7 @@
          播放器增强(热度条/手势/起播提速)· 隐私(无痕/锁)· 封面悬停预览 · 刷短片。改了要升 ?v= 和 sw.js 版本 -->
     <script data-cfasync="false" src="adult/player-x.js?v=4" defer></script>
     <script data-cfasync="false" src="adult/privacy.js?v=3" defer></script>
-    <script data-cfasync="false" src="adult/preview.js?v=8" defer></script>
+    <script data-cfasync="false" src="adult/preview.js?v=9" defer></script>
     <script data-cfasync="false" src="adult/feed.js?v=7" defer></script>
     <script data-cfasync="false" src="libs/js/bootstrap.bundle.min.js" defer></script>
 
@@ -5612,8 +5612,10 @@
             <!-- [adult] 标签云(#/tags?b=)/ 窗口化网格(片单可到上千张:只渲染视口附近几块,块的死活由 IntersectionObserver 定,滚动时不写响应式状态) -->
             <!-- [adult] p4 女优索引(#/actresses):热门女优(全部 / 日本各分类,按作品数)+ 按名字搜 -->
             <dg-ad-actresses v-if="adultMode && adult.view === 'actresses'" @go="adGo" @learn="adLearned"></dg-ad-actresses>
-            <!-- [adult] :cover = 封面加载不出来的卡片从网格里拿掉,底下「已隐藏 N 部 · 显示」 -->
-            <dg-ad-grid v-if="adultMode" v-show="!adNoList" :cover="true" :items="browse.items" :poster="getPosterUrl" :tv="isTVMode" :loading="browse.loading" @pick="browsePick" @vis="adBrowseVis"></dg-ad-grid>
+            <!-- [adult] 顶部分页条(紧凑版):显示当前页 / 总页数、直跳指定页;下滑翻页自动同步页码与地址栏 -->
+            <dg-ad-pager v-if="adultMode && !adNoList && browse.totalPages > 1" :page="adult.curPage" :total="browse.totalPages" :start-page="adult.startPage" :loading="browse.loading" :compact="true" :tv="isTVMode" @jump="adJumpPage"></dg-ad-pager>
+            <!-- [adult] :cover = 封面加载不出来的卡片从网格里拿掉,底下「已隐藏 N 部 · 显示」;:paged = 按页画分隔条并回传当前视口页码 -->
+            <dg-ad-grid v-if="adultMode" v-show="!adNoList" :cover="true" :paged="true" :items="browse.items" :poster="getPosterUrl" :tv="isTVMode" :loading="browse.loading" @pick="browsePick" @vis="adBrowseVis" @page="adBrowsePage" @jump="adJumpPage"></dg-ad-grid>
             <div class="browse-grid" v-if="!adultMode">
                 <div class="browse-card" v-for="item in browse.items" :key="'b-' + item.id" :data-bid="item.id"
                     :tabindex="isTVMode ? 0 : null" @click="browsePick(item)" @keydown.enter.prevent="browsePick(item)">
@@ -5654,6 +5656,8 @@
                 <div v-else-if="browse.done" class="browse-state muted">已经到底了 · 共 {{ adultMode ? adBrowseN : browse.items.length }} 部</div>   <!-- [adult] 封面藏掉的不算 -->
                 <button v-else-if="!browse.loading" type="button" class="browse-btn" @click="browseMore(true)">加载更多</button>
             </div>
+            <!-- [adult] 底部分页条(完整版):上一页 / 智能页码 / 下一页 / 输入跳页 -->
+            <dg-ad-pager v-if="adultMode && !adNoList && browse.totalPages > 1" :page="adult.curPage" :total="browse.totalPages" :start-page="adult.startPage" :loading="browse.loading" :compact="false" :tv="isTVMode" @jump="adJumpPage"></dg-ad-pager>
         </div>
 
         <!-- 🗂️ 浏览页往下翻、筛选区滚出屏幕后顶上这条:当前筛选一览,点一下回到顶部改筛选 -->
@@ -6160,8 +6164,8 @@
 
         <!-- ★★★ 播放详情页 (影院布局) ★★★ -->
         <div class="detail-overlay" :class="{ active: showDetail }">
-            <div v-if="!previewLocked" class="close-btn" tabindex="1" role="button" aria-label="关闭" @click="closeDetail"
-                @keydown.enter="closeDetail"><i class="fas fa-times"></i></div>
+            <div v-if="!previewLocked" class="close-btn" tabindex="1" role="button" :aria-label="adultMode && adult.vDepth > 1 ? '返回上一部视频' : '关闭'" :title="adultMode && adult.vDepth > 1 ? '返回上一部视频' : '关闭'" @click="closeDetail()"
+                @keydown.enter="closeDetail()"><i class="fas fa-times"></i></div>
 
             <!-- 🔗 分享面板 -->
             <div v-if="showSharePanel" @click.self="showSharePanel = false"
@@ -14609,7 +14613,11 @@
                 },
                 browseRetry() {
                     this.browse.error = false;
-                    if (this.browse.items.length) this.browseMore(true); else this._browseFetch(true);
+                    if (this.browse.items.length) this.browseMore(true);
+                    else {
+                        if (this.adultMode && this.adult && this.adult.startPage > 1) this._adInitPage = this.adult.startPage;
+                        this._browseFetch(true);
+                    }
                 },
                 // 滚到底(IntersectionObserver)或点「加载更多」(manual)
                 browseMore(manual) {
@@ -18483,6 +18491,8 @@
                     //   安卓 App 返回键注入的 JS、#tv-back、关闭按钮被弹窗盖着点不到)。以前连播放页一起关,而且弹窗退历史的 back()
                     //   是异步的、下面 replaceState(pathname) 是同步的 → 退回落在打开弹窗前那条 ?play= 上,首页地址栏留着深链,刷新又把剧打开
                     if (this.frameShare && this.frameShare.show) { this.closeFrameShare(); return; }
+                    // [adult] 多级视频历史:点击右上角 × / 遥控器返回键时先回到上级视频 URL(顶层视频退掉压入的历史项回到分类/首页);程序强关传 true 跳过
+                    if (this.adultMode && arguments[0] !== true && typeof this.adCloseDetail === 'function' && this.adCloseDetail()) return;
                     try { dmAuto.halt(); } catch (e) { }   // 🗨️ 关播放页只暂停、令牌不变:弹幕校正要自己停,否则接着下完这次测量
                     try { if (window.dgSeekPreview) window.dgSeekPreview.reset('close'); } catch (e) { }   // 🖼️ 关播放页:进度条预览实例连同在路上的分片一起销毁
                     if (this.adultMode) { try { this.adPlayerGone('close'); } catch (e) { } }   // [adult] p4 钩子:onPlayerDestroy

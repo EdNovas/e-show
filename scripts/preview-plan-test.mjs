@@ -543,7 +543,41 @@ at('手机跟随:停稳后同一排两张一起放(以前只放左边那张);不
     // 滚动 → 全停
     E.fire('scroll', {});
     assert.equal(E.api.status().n, 0);
-    assert.equal(E.api.FOLLOW_MAX, 2);
+    assert.equal(E.api.FOLLOW_MAX, 4);
+});
+at('平板 / 折叠屏多列跟随:3 列折叠屏整排 3 张(含左侧)与 4 列 iPad 整排 4 张都放;5 列超宽对称居中优先靠左', async () => {
+    const cards = [];
+    const mkCard = (wk, left, top, w = 220) => {
+        const E0 = cards.env;
+        const c = E0.mkEl('browse-card'), b = E0.mkEl('poster-wrap');
+        c.appendChild(b);
+        c.getAttribute = (k) => (k === 'data-wk' ? wk : null);
+        b.getBoundingClientRect = () => ({ left, right: left + w, top, bottom: top + 124, width: w, height: 124 });
+        return c;
+    };
+    const E = makeEnv({ work: tgWork, cards: () => cards.list });
+    E.win.innerWidth = 768;
+    E.win.innerHeight = 800;
+    cards.env = E;
+    // 折叠屏展开 3 列:中间这一排 3 张(左/中/右)全部进入跟随预览(不再漏掉左侧那张)
+    cards.list = [
+        mkCard('t:top1', 20, 120), mkCard('t:top2', 274, 120), mkCard('t:top3', 528, 120),
+        mkCard('t:L', 20, 310), mkCard('t:M', 274, 310), mkCard('t:R', 528, 310),
+        mkCard('t:bot1', 20, 620),
+    ];
+    E.api._state.follow = true;
+    E.api._followPick();
+    await settle(30);
+    const st3 = E.api.status();
+    assert.equal(st3.n, 3, '3-col foldable plays all 3 in row: ' + JSON.stringify(st3));
+    assert.equal(JSON.stringify(st3.wks), JSON.stringify(['t:L', 't:M', 't:R']), 'left-to-right including left card: ' + JSON.stringify(st3.wks));
+    E.fire('scroll', {});
+    // 纯函数 pickFollowRow:4 列 iPad 整排 4 张全播;5 列超宽屏取 4 张且等距时左优先(不偏向右侧)
+    const row4 = [0, 1, 2, 3].map((i) => ({ el: 'c' + i, mx: 24 + i * 246 + 115, my: 360, h: 120 }));
+    assert.equal(JSON.stringify(E.api.pickFollowRow(row4, 1024, 800, 4).map((x) => x.el)), JSON.stringify(['c0', 'c1', 'c2', 'c3']));
+    // 5 列完全对称(W=1000,中心 x=500;5 张中心分别在 100, 300, 500, 700, 900):c0(距离400) 与 c4(距离400) 等距 → 左优先选 c0..c3
+    const row5 = [100, 300, 500, 700, 900].map((mx, i) => ({ el: 'c' + i, mx, my: 360, h: 120 }));
+    assert.equal(JSON.stringify(E.api.pickFollowRow(row5, 1000, 800, 4).map((x) => x.el)), JSON.stringify(['c0', 'c1', 'c2', 'c3']));
 });
 
 // ④ 全量评估(只在调研机上有数据时)

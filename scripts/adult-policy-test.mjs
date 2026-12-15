@@ -39,7 +39,7 @@ const eq = (a, b, name) => ok(JSON.stringify(a) === JSON.stringify(b), name, { g
     ok(typeof A.RULES_VERSION === 'string' && /^p\d+-\d{4}-\d{2}-\d{2}-[0-9a-f]{10}$/.test(A.RULES_VERSION), 'RULES_VERSION 形如 p1-<taxonomy版本>-<哈希>', A.RULES_VERSION);
     eq(A.RULES_VERSION, A.policy.RULES_VERSION, 'index.RULES_VERSION === policy.RULES_VERSION');
     const B = A.taxonomy.BUCKETS;
-    eq(B.filter((b) => b.nav).length, 17, 'BUCKETS: 17 个导航大类');
+    eq(B.filter((b) => b.nav).length, 19, 'BUCKETS: 19 个导航大类');
     for (const id of ['mixed', 'uncat', 'x_mainstream', 'x_nonvideo', 'x_container']) ok(B.some((b) => b.id === id && !b.nav), 'BUCKETS: 隐藏大类 ' + id);
     ok(B.every((b) => typeof b.id === 'string' && typeof b.label === 'string' && typeof b.nav === 'boolean'), 'BUCKETS: {id,label,nav}');
 }
@@ -120,6 +120,12 @@ const eq = (a, b, name) => ok(JSON.stringify(a) === JSON.stringify(b), name, { g
     eq(C('').bucket, 'uncat', '分类: 空名字 → uncat');
     ok(Array.isArray(C('巨乳人妻').tags) && C('巨乳人妻').tags.includes('milf') && C('巨乳人妻').tags.includes('busty'), '分类: 主题标签', C('巨乳人妻').tags);
     ok(C('麻豆传媒').tags.includes('studio'), '分类: 规则自带标签 studio');
+    // 女同 / 伪娘·TS / 男同·同性 分桶
+    for (const nm of ['女同性恋', '女同性爱', '百合系列', '蕾丝边']) eq(C(nm).bucket, 'lesbian', '分类: ' + nm + ' → lesbian');
+    for (const nm of ['人妖系列', '伪娘TS', 'TS人妖', '女同人妖', '跨性别', '变性人', '药娘', 'Shemale']) eq(C(nm).bucket, 'trans', '分类: ' + nm + ' → trans');
+    for (const nm of ['男同性恋', '同性恋', '男同女同', 'GAY专区']) eq(C(nm).bucket, 'lgbt', '分类: ' + nm + ' → lgbt');
+    ok(A.tags.tagLine({ vod_name: 'TCD-300 极品变性巨根女同' }, {}).tags.some((t) => t.id === 'trans')
+        && A.tags.tagLine({ vod_name: 'NVH-042 极品变性双姬' }, {}).tags.some((t) => t.id === 'trans'), '词表: 「变性」命中 trans 标签');
 }
 
 // ============ 4. buildClassMap ============
