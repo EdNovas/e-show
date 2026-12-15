@@ -17763,7 +17763,24 @@ try {
             // 测出来的算不算数:拉的这段时间里播放器也在拉分片(share = 它在拉的时间占比),两边分本机带宽,量出来偏低 ——
             //   占比 ≤ 25% 照算;超过了只认「够快」(偏低了还够快就是够快),「慢」的这回不算(稍后再测),不把好线路记成慢
             const segBgTrust = (r) => !!r && (!(r.share > SEGBG.SHARE) || r.kbps >= (r.need || 250) * 1.3);
-            return { STALL, stallNew, stallStep, bufAhead, fragRate, fragSlow, fragMid, segVerdict, SEGBG, segBgGate, segBgKeep, segBgTrust };
+            // ⏱️ 原生通道「时钟冻住」(2026-12-14 iPhone Safari 实测:iKun《致命游戏2024》同一个页面第 44 集起连着几十集):画面照走、放完照样自动下一集,
+            //   currentTime 却一直停在同一个数(0)、buffered 也不在那个位置 → 进度条不动、拖不了,进度记忆 / 观看统计 / 反馈全是 0 秒;卡顿换线还会当成卡住。
+            //   判定:没暂停、没放完、倍速 > 0、页面在前台、没投屏,currentTime 一动不动,解出来的帧数却在涨(取不到帧数 = 不判)。
+            //   s = { now, t, paused, ended, rate, hidden, casting, frames } → 'frozen' 冻住满 8 秒且新解 ≥ 48 帧(该救了)|
+            //   'wait' 画面在走、时钟没动(不是卡顿,别让卡顿换线接手)| null 正常 / 判断不了。st.pos = 估计的真实位置(冻住的时间 + 画面走了多久 × 倍速)
+            const CLOCK = { HOLD: 8000, FRAMES: 48, RECENT: 3000 };
+            const clockNew = () => ({ t: NaN, ms: 0, nf: 0, pos: 0, lastAt: 0, lastF: NaN, movedAt: 0 });
+            const clockStep = (st, s) => {
+                const dt = st.lastAt ? Math.min(Math.max(s.now - st.lastAt, 0), 2000) : 0;
+                const df = (s.frames != null && st.lastF === st.lastF) ? s.frames - st.lastF : 0;
+                st.lastAt = s.now; st.lastF = s.frames != null ? s.frames : NaN;
+                if (!(Math.abs(s.t - st.t) < 0.01)) { st.t = s.t; st.ms = 0; st.nf = 0; st.pos = s.t; st.movedAt = 0; return null; }   // 时钟在走 / 换了位置:正常,从头数
+                if (s.paused || s.ended || !(s.rate > 0) || s.hidden || s.casting) return null;
+                if (df > 0) { st.ms += dt; st.nf += df; st.pos += dt / 1000 * s.rate; st.movedAt = s.now; }
+                if (!st.movedAt || s.now - st.movedAt > CLOCK.RECENT) return null;   // 画面也没在走 = 真卡了,交给 stallStep
+                return st.ms >= CLOCK.HOLD && st.nf >= CLOCK.FRAMES ? 'frozen' : 'wait';
+            };
+            return { STALL, stallNew, stallStep, bufAhead, fragRate, fragSlow, fragMid, segVerdict, SEGBG, segBgGate, segBgKeep, segBgTrust, CLOCK, clockNew, clockStep };
         })();
         // </dg-stall-core>
         // ⏭️ 跳过片头的判定核心(纯函数,包络是 10Hz RMS):续接(中段掉窗)/尾部判定(静音、越界)/静音延伸/定位命中和尾部核对/标记迁移的取舍。
@@ -30612,6 +30629,25 @@ try {
                                     const b = v.buffered, ct = v.currentTime;
                                     for (let k = 0; k < b.length; k++) if (b.start(k) <= ct + 0.5 && b.end(k) >= ct) { o.buf = Math.round((b.end(k) - ct) * 10) / 10; break; }
                                 } catch (e) { }
+                                // ⏱️ 查「卡在 0 秒」用(iPhone 原生通道时钟冻住,见 <dg-stall-core> clockStep):拖动中、倍速、缓冲区间、已解帧数、投屏、全屏 / 画中画、时钟冻住处理
+                                try {
+                                    if (v.seeking) o.sk = true;
+                                    if (v.playbackRate !== 1 && v.playbackRate >= 0) o.rate = v.playbackRate;
+                                    const b = v.buffered, r1 = x => Math.round(x * 10) / 10, rr = [];
+                                    for (let k = 0; k < b.length && k < 3; k++) rr.push(r1(b.start(k)) + '~' + r1(b.end(k)));
+                                    if (rr.length) o.bufr = rr.join(', ') + (b.length > 3 ? ' 等 ' + b.length + ' 段' : '');
+                                    const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
+                                    const fr = Math.max((q && +q.totalVideoFrames) || 0, +v.webkitDecodedFrameCount || 0);
+                                    if (fr) o.fr = fr;
+                                    if (this._isCasting()) o.cast = true;
+                                    const pm = v.webkitPresentationMode || '';
+                                    if (pm && pm !== 'inline') o.pm = pm;
+                                    else if (document.pictureInPictureElement === v) o.pm = 'picture-in-picture';
+                                    else if (v.webkitDisplayingFullscreen || document.fullscreenElement || document.webkitFullscreenElement) o.pm = 'fullscreen';
+                                    const S = this._stallS, ck = S && S.clk, R = this._clockFix;
+                                    const cs = [ck && ck.movedAt && ck.ms >= 1000 ? '画面在走、时间不动 ' + Math.round(ck.ms / 1000) + ' 秒' : '', R && R.n ? '已重载 ' + R.n + ' 次' : ''].filter(Boolean).join(' · ');
+                                    if (cs) o.clk = cs;
+                                } catch (e) { }
                                 const h = P.plugins && P.plugins.hls;
                                 if (h) {
                                     o.chan = 'hls.js';
@@ -33313,7 +33349,24 @@ try {
                         this.isAutoRetrying || this._proxyRetrying || this.loadingDetail || this._isCasting()) return;   // 📦 本集放的是离线副本:换线也还是放它
                     const key = _navSeq + '|' + src.site_key + '|' + this.currentUrl + '|' + (this._playToken || 0);
                     let S = this._stallS;
-                    if (!S || S.key !== key) S = this._stallS = { key, st: DgStall.stallNew(), startedAt: 0 };
+                    if (!S || S.key !== key) S = this._stallS = { key, st: DgStall.stallNew(), startedAt: 0, clk: DgStall.clockNew() };
+                    // ⏱️ 原生通道时钟冻住(规则见 <dg-stall-core> clockStep):画面在走就不是卡顿 → 不让卡顿换线接手;冻满 8 秒换个新 <video> 接着放。
+                    //   系统全屏 / 画中画里不重建(会把人踢出来),等回到页面里再救
+                    const pl = dp.plugins;
+                    if (!(pl && (pl.hls || pl.dash))) {
+                        let fr = null;
+                        try {
+                            const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
+                            if (q || typeof v.webkitDecodedFrameCount === 'number') fr = Math.max((q && +q.totalVideoFrames) || 0, +v.webkitDecodedFrameCount || 0);
+                        } catch (e) { }
+                        if (!S.clk) S.clk = DgStall.clockNew();
+                        const cv = DgStall.clockStep(S.clk, { now: Date.now(), t: v.currentTime || 0, paused: v.paused, ended: v.ended, rate: v.playbackRate, hidden: document.hidden, casting: false, frames: fr });
+                        if (cv) {
+                            S.st = DgStall.stallNew();
+                            if (cv === 'frozen' && !v.webkitDisplayingFullscreen && v.webkitPresentationMode !== 'picture-in-picture') this._clockRescue(S.clk);
+                            return;
+                        }
+                    }
                     if (!S.startedAt) { if (!v.paused && v.readyState >= 3) S.startedAt = Date.now(); return; }
                     const d = DgStall.stallStep(S.st, {
                         now: Date.now(), t: v.currentTime || 0, paused: v.paused, seeking: v.seeking, ended: v.ended, rate: v.playbackRate,
@@ -33370,6 +33423,28 @@ try {
                     this.autoRetryMessage = msg;
                     setTimeout(() => { if (this.autoRetryMessage === msg) this.autoRetryMessage = ''; }, 4000);
                     this.switchSource(next);
+                },
+                // ⏱️ 原生通道时钟冻住(见 <dg-stall-core> clockStep):同一个 <video> 换几十集都好不了(iPhone 实测),换线也没用(线路没坏)
+                //   → 换一个新的 <video> 重新载入本集,接着估计的位置放(走 _stallResume,和卡顿换线同一条恢复路)。每集救一次、每个页面最多 3 次
+                _clockRescue(clk) {
+                    const v = (typeof dp !== 'undefined' && dp) ? dp.video : null, url = this.currentUrl;
+                    if (!v || !url || !clk) return;
+                    const R = this._clockFix || (this._clockFix = { n: 0, done: {} });
+                    const k = _navSeq + '|' + url;
+                    if (R.done[k] || R.n >= 3) {
+                        if (R.done[k] !== 'told') { R.done[k] = 'told'; console.warn('[原生时钟] 还是冻住:本集已重载过 / 本页已重载 ' + R.n + ' 次,不再处理'); }
+                        return;
+                    }
+                    R.done[k] = 1; R.n++;
+                    const list = this.episodeList || [], ep = (list.find(e => e.url === url) || {}).name, dur = +v.duration;
+                    let pos = clk.pos;
+                    if (dur > 0 && isFinite(dur)) pos = Math.min(pos, dur - 10);
+                    this._stallResume = pos > 5 ? { nav: _navSeq, ep, one: list.length === 1, t: this._cutToBase(pos) } : null;
+                    console.warn(`[原生时钟] 画面在走,currentTime 却一直是 ${(+clk.t || 0).toFixed(1)} 秒(${Math.round(clk.ms / 1000)} 秒里新解 ${clk.nf} 帧)→ 换一个新的 <video> 重新载入本集,接着 ${Math.round(pos)} 秒放`);
+                    try { dp.notice('播放器的进度卡住了，正在重新载入本集', 3000); } catch (e) { }
+                    this._stallS = null;
+                    this._dpRebuildFresh();
+                    this.play(url);
                 },
                 // 🐢 卡顿换线换过来的这次起播:换线前的确切位置(原时间轴),用一次就清;换了剧 / 不是同一集 → null(照常按进度记忆恢复)
                 _stallResumeTake(url) {

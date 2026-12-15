@@ -3525,7 +3525,8 @@ const fbIpHash = (req) => crypto.createHash('sha256').update('fbip|' + ADMIN_TOK
 const FB_CTX_KEYS = {
     title: 200, ep: 100, epIdx: 0, epTotal: 0, line: 100, site: 80, res: 20, w: 0, h: 0, t: 0, dur: 0, url: 1000, chan: 30, info: 120,
     err: 200, rs: 0, ns: 0, buf: 0, paused: 0, muted: 0, amute: 0, vol: 0, dm: 0, dmOff: 0, adcut: 60, ua: 400, dev: 40, scr: 40, net: 20,
-    lang: 20, tz: 60, theme: 40, sw: 40, page: 300, app: 40, logged: 0, at: 0, live: 0
+    lang: 20, tz: 60, theme: 40, sw: 40, page: 300, app: 40, logged: 0, at: 0, live: 0,
+    sk: 0, rate: 0, bufr: 80, fr: 0, cast: 0, pm: 30, clk: 60   // 查「卡在 0 秒」:拖动中 / 倍速 / 缓冲区间 / 已解帧数 / 投屏 / 全屏画中画 / 原生时钟冻住
 };
 function fbCleanCtx(c) {
     if (!c || typeof c !== 'object' || Array.isArray(c)) return '';

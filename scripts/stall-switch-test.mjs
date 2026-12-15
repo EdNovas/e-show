@@ -71,6 +71,27 @@ ok(W.STALL.MAX_SW === 2 && W.STALL.POLL === 500, '最多换 2 次、0.5 秒一�
     eq(+W.bufAhead(v).toFixed(2), 0.4, 'bufAhead:当前段里还剩多少');
     v.currentTime = 11; eq(W.bufAhead(v), 0, 'bufAhead:不在任何段里 = 0');
 }
+// ⏱️ 原生通道时钟冻住(clockStep):每 500ms 一拍;segs = [[持续 ms, { t: 时间在走(每拍 +0.5)/ 不填 = 停在原地, f: 每拍新解几帧, paused, hidden }]]
+{
+    const clk = (segs, rate = 1) => {
+        const st = W.clockNew(); let n = 0, t = 0, f = 0, out = null, last = null;
+        for (const [ms, s] of segs) for (let k = 0; k < ms; k += 500) {
+            n += 500; if (s.t) t += 0.5 * rate; f += s.f == null ? 12 : s.f;
+            last = W.clockStep(st, { now: n, t, paused: !!s.paused, ended: false, rate, hidden: !!s.hidden, casting: false, frames: s.noF ? null : f });
+            if (last === 'frozen' && !out) out = n;
+        }
+        return { out, last, pos: st.pos };
+    };
+    eq(clk([[30000, { t: true }]]).out, null, '时钟:正常播放(时间在走)不判');
+    eq(clk([[30000, { f: 0 }]]).last, null, '时钟:时间不动、画面也不动 = 真卡了,交给 stallStep');
+    eq(clk([[30000, { noF: true }]]).last, null, '时钟:取不到帧数不判');
+    eq(clk([[6000, {}]]).last, 'wait', '时钟:时间不动、画面在走,不到 8 秒 → wait(别让卡顿换线接手)');
+    eq(clk([[10000, {}]]).out, 8500, '时钟:画面在走、时间不动满 8 秒 → frozen');
+    eq(clk([[5000, { t: true }], [5000, {}], [500, { t: true }], [5000, {}]]).out, null, '时钟:中间时间动了一下就从头数');
+    eq(clk([[5000, {}], [20000, { paused: true }], [2000, {}]]).last, 'wait', '时钟:暂停不算时长,也不清零');
+    eq(clk([[5000, {}], [20000, { hidden: true }], [2000, {}]]).last, 'wait', '时钟:后台不算');
+    const r2 = clk([[10000, {}]], 2); ok(r2.pos >= 15 && r2.pos <= 20, '时钟:估计位置 = 画面走的时长 × 倍速(2 倍速 10 秒 ≈ 19 秒)', r2.pos);
+}
 
 console.log('② 分片速度');
 eq(W.fragRate({ loaded: 1048576, loading: { start: 0, first: 200, end: 4200 } }, 4), { kbps: 256, need: 256 }, 'fragRate:首字节之后的速度 + 这片码率(KB/s)');
@@ -417,6 +438,25 @@ console.log('⑦ 卡顿换线回归(网页 _stall* 在沙箱里真跑)');
         eq([app.segs, h._dgFrags], [[], undefined], '不是离线副本、片却从本地库来:前 3 片不记成线路视频速度(不然 1 小时里一直显示 3 万多 K/s、清掉慢标记、自动选最快总挑它)');
         feed(app, h, 3, () => ({ frag: { type: 'main', duration: 4, stats: miss } }));
         eq([app.segs, app.switched], [['a'], []], '本地库的片不占名额:接着走网络的 3 片照常记速度');
+    }
+    // #⏱️ 原生通道时钟冻住:_stallTick 认得出 → 不换线,换一个新 <video> 重载本集、接着估计的位置放;每集只救一次
+    {
+        let frames = 0, clock = 1e6;
+        const box2 = Object.assign({}, box, { console: { log() { }, warn() { } }, Date: { now: () => clock } });
+        const P2 = vm.runInNewContext('({' + ['_stallTick', '_stallSwitch', '_stallResumeTake', '_epMatchKey', '_clockRescue'].map(meth).join(',\n') + '})', box2);
+        ok(meth('_clockRescue').trim().startsWith('_clockRescue('), '抽得出 _clockRescue');
+        const v = mkVid({ currentTime: 0, duration: 1190, playbackRate: 2, getVideoPlaybackQuality: () => ({ totalVideoFrames: frames }) });
+        box2.dp = { plugins: {}, video: v, notice() { } };
+        const app = Object.assign(Object.create(P2), mkApp(), { rebuilt: 0, played: [], _dpRebuildFresh() { this.rebuilt++; box2.dp = null; }, play(u) { this.played.push(u); } });
+        for (let i = 0; i < 24 && box2.dp; i++) { clock += 500; frames += 12; app._stallTick(); }
+        eq([app.switched, app.rebuilt, app.played], [[], 1, ['a5']], '原生、画面在走、currentTime 停在 0 满 8 秒 → 不换线,重建 <video> 重载本集');
+        ok(app._stallResume && app._stallResume.t > 10 && app._stallResume.t < 20 && app._stallResume.ep === '第5集', '接着估计的位置放(2 倍速走了 8 秒多 ≈ 17 秒)', app._stallResume);
+        box2.dp = { plugins: {}, video: v, notice() { } }; app._clockRescue({ pos: 30, t: 0, ms: 9000, nf: 200 });
+        eq(app.rebuilt, 1, '同一集只救一次(还冻住就不再重载)');
+        const h = { _dgSrc: 'a' }; box2.dp = { plugins: { hls: h }, video: mkVid({ currentTime: 0, getVideoPlaybackQuality: () => ({ totalVideoFrames: frames += 12 }) }) };
+        const app2 = Object.assign(Object.create(P2), mkApp(), { _clockRescue() { this.hit = 1; } });
+        for (let i = 0; i < 24; i++) { clock += 500; app2._stallTick(); }
+        ok(!app2.hit, 'hls.js 通道不走这条');
     }
 }
 
