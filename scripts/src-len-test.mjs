@@ -185,9 +185,12 @@ console.log('[2] 净时长对照 worker');
         const net = dgSrcLenNet(p.groups, p.frags.reduce((a, s) => a + s.duration, 0));
         out[f.replace('.m3u8', '')] = net ? net.d - sumT(W.rewriteM3u8(t, BASE, 'https://w.example')) : null;
     }
+    // worker v2.10 按目录认出外来插播,留下两段插播之间 / 之后的正片;这里只看文本(dgSrcLenNet 注释),照旧把那组减掉 → 少算这么多(低于 TH 30s)
+    const DIRGAP = { ikun_chunk20_e73: -21.2, ikun_chunk20_e71: -16.2 };
     CLOSE.forEach(k => ok(out[k] != null && Math.abs(out[k]) < 0.5, k + ':与 worker 剪后时长差 <0.5s', out[k]));
     NODATA.forEach(k => eq(out[k], null, k + ':清单结构看不懂 → 无数据'));
-    eq(Object.keys(out).length, CLOSE.length + NODATA.length, '夹具全部覆盖,没有漏算的清单');
+    Object.keys(DIRGAP).forEach(k => ok(out[k] != null && Math.abs(out[k] - DIRGAP[k]) < 0.5 && -DIRGAP[k] < SRC_LEN.TH, k + ':比 worker 少算 ' + -DIRGAP[k] + 's(worker 按目录留下的正片,低于阈值)', out[k]));
+    eq(Object.keys(out).length, CLOSE.length + NODATA.length + Object.keys(DIRGAP).length, '夹具全部覆盖,没有漏算的清单');
 }
 
 // ============ 3) 判定 ============

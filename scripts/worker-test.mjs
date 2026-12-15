@@ -109,6 +109,12 @@ const FIXTURES = [
     { f: 'mdzy_chunk20_e3.m3u8', removed: 105.4, segs: 54, keepRest: true, drop: s => s.url.includes('/20260917/CXADHDMP/'),
       why: '模都 黑袍 每 20 片切块:6 段 17.57s 棋牌插播,被打断的 7|13、4|16 两截正片保留(旧规则误删 91s 正片)' },
     { f: 'kz_dm84_5772_dytt.m3u8', removed: 19.07, segs: 5, keepRest: true, why: 'dytt 每 5 片切块:4 | 3,2 中插 19s' },
+    // v2.10(2026-12-15 ikun《致命游戏2024》,和模都同一后端:每 20 片切块 + 17.64s 外来目录插播):集尾余数块被插播打断、片尾再贴一条,
+    //    一段里两处插播 —— 旧规则"首组之后全是插播"把中间 / 后面的正片也删了(逐片核 PTS:接着正片时钟走,插播从 1.48s 重启)
+    { f: 'ikun_chunk20_e73.m3u8', removed: 52.92, segs: 18, keepRest: true, drop: s => s.url.includes('/20261118/l3MGYv0m/'),
+      why: 'ikun 第 73 集 4 | 广告 | 12 | 广告:3 段插播照删,两段插播之间 12 片 21.2s 正片保留(旧规则 849.3s)' },
+    { f: 'ikun_chunk20_e71.m3u8', removed: 52.92, segs: 18, keepRest: true, drop: s => s.url.includes('/20261118/l3MGYv0m/'),
+      why: 'ikun 第 71 集 4 | 广告 | 16 | 8 | 广告:片尾插播前 8 片 16.2s 正片保留(旧规则 881.1s)' },
 ];
 
 const table = [];
@@ -298,6 +304,16 @@ if (!COMPARE_ONLY) {
         ok(k > 0 && Math.abs(rm.removedSec - (105.4 + 17.57)) < 0.2 && rm.removed.every(s => s.url.includes('/CXADHDMP/')),
             '复审: 模都 + 卡在整 20 片边界上的外来插播 → 多删 17.57s', { k, rm: +rm.removedSec.toFixed(2) });
     }
+    // R3b v2.10 按目录认插播的那一段:留下的只能是"整组在正片主目录 + 节奏是正片"的组 —— 片尾那条插播挪进正片目录(同目录插播,
+    //    节奏 3,3,5,3,3,0.64 一片正片主导时长都没有)照删,两段插播之间的 21.2s 正片照留
+    {
+        const t = mapSegUrls(fx('ikun_chunk20_e73.m3u8'), (u, i) => (i >= 448 ? u.replace('/20261118/l3MGYv0m/10069kb/hls/', '/20240202/t75DPwgn/2000kb/hls/') : u));
+        const r = run(t);
+        const kept = r.inS.slice(436, 448);
+        ok(Math.abs(r.removedSec - 52.92) < 0.05 && r.removed.length === 18 && r.inS.slice(448, 454).every(s => r.removed.includes(s)) &&
+            kept.every(s => !r.removed.includes(s)), '复审: ikun 第 73 集片尾插播挪进正片目录(节奏不是正片)→ 照删,中间 21.2s 正片照留',
+            { rm: +r.removedSec.toFixed(2), n: r.removed.length });
+    }
     // R4 SSAI 广告位 = 3 条等长小广告背靠背(组数多到 ≥70% 都是 3 片)→ 不能被当成"每 3 片切块"全放过
     {
         const groups = [];
@@ -392,7 +408,7 @@ if (!COMPARE_ONLY) {
                 ok(markGaps(t, out).every(g => g > 1), `接缝: ${f} 剩下的标记都在删过插播的地方`, markGaps(t, out));
                 ok(discN(pm.build(allGis(pm))) === 0 && urls(pm.build(allGis(pm))).join() === urls(out).join(), `接缝: ${f} 全核上 → 标记全去、分段不变`);
             }
-        } else if (/^(rycj_|mdzy_chunk20|kz_dm84)/.test(f)) {
+        } else if (/^(rycj_|mdzy_chunk20|ikun_chunk20|kz_dm84)/.test(f)) {
             // 定长切块:逐组核(每个边界 = 前一组首片 vs 后一组首片),一个边界一个单位,相邻单位共用探片
             const kept = pm ? discN(out) : 0;
             ok(!!pm && pm.chunk && pm.units.every(u => u.group && !u.scene && u.gis.length === 1 && u.probes.length === 2) && pm.n === kept && pm.probes === kept + 1,
