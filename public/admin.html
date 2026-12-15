@@ -2742,6 +2742,13 @@
                         if (c.paused === true) st.push('暂停着');
                         if (c.muted === true) st.push(c.amute === true ? '静音(浏览器拦了有声自动播放,网页自动加的)' : '静音');
                         const vol = num(c.vol); if (vol != null && !c.muted) st.push('音量 ' + Math.round(vol <= 1 ? vol * 100 : vol) + '%');
+                        const rate = num(c.rate); if (rate != null) st.push(rate + ' 倍速');
+                        if (c.sk === true) st.push('拖动中(seeking)');
+                        if (c.cast === true) st.push('投屏中');
+                        const pm = s(c.pm); if (pm) st.push(pm === 'picture-in-picture' ? '画中画' : pm === 'fullscreen' ? '全屏' : pm);
+                        const fr = num(c.fr); if (fr != null) st.push('已解 ' + fmtNum(fr) + ' 帧');
+                        if (s(c.bufr)) st.push('缓冲区间 ' + s(c.bufr));
+                        if (s(c.clk)) st.push('⏱️ ' + s(c.clk));
                         if (st.length || c.rs != null || c.ns != null) rows.push({ k: '播放器', v: st.join(' · ') || '—', code: (c.rs != null ? 'rs=' + s(c.rs) : '') + (c.rs != null && c.ns != null ? ' ' : '') + (c.ns != null ? 'ns=' + s(c.ns) : '') });
                         add('设备', [s(c.dev), s(c.scr)].filter(Boolean).join(' · '));
                         add('网络', c.net);
