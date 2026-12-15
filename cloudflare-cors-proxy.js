@@ -310,6 +310,8 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
  *     这些不出计划的照旧不碰。缓存是 caches.default(同机房)+ isolate 内存:"下一个人拿干净的"只在同一机房成立。
  *   - v2.9 镜像目录碎块今天就留下(B①'):qwe132456 系每集换到镜像 host(路径尾巴和正片目录一样)出的那 5 分半,整 2.000s 的 <15 片
  *     碎块不再先删后救 —— 后台核对只在第二个人那里生效,冷门剧每个机房头一个看的人都少 100-240s 正片(闪电《一年一度喜剧大赛第二季》)。
+ *   - v2.10 定长切块里一段被打断的组中有外来短组(整组在少见的广告目录)时,插播按目录认,其余在正片主目录、节奏是正片的组留下 ——
+ *     集尾余数块被插播打断、片尾再贴一条(ikun / 模都同一后端:4 | 广告 | 12 | 广告),两段插播之间 / 之后的 8-12 片正片不再被删(B② 那段)。
  */
 function rewriteM3u8(content, baseUrl, proxyOrigin, plan, decided) {
     const baseOrigin = baseUrl.origin;
@@ -513,6 +515,14 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan, decided) {
         const d = soleDir(g);
         return !!d && d !== mainDir && !dirRun[d] && (dirDur[d] || 0) < allDur * 0.1;
     };
+    // v2.10「插播已按目录认出来的那一段」(2026-12-15 ikun《致命游戏2024》):上面"首组是正片、其后才是插播"只在一段里只有
+    //    一处插播时成立。集尾的余数块被插播打断、片尾再贴一条时,一段里有两处插播 —— 第 73 集 4 | 广告 | 12 | 广告、
+    //    第 71 集 4 | 广告 | 16 | 8 | 广告,两段插播之间 / 之后的 12 片 21.2s、8 片 16.2s 正片被当插播删掉(播放少 16-21s;
+    //    逐片核 PTS:接着正片时钟走,一帧不差,插播从 1.48s 重启)。这一段里只要有外来短组(foreignGroup:整组在少见的广告目录),
+    //    插播就已经按目录认出来了:其余整组都在正片主目录、节奏也是正片(含 ≥2 片正片主导时长,1 片的组那一片就得是)的组是正片,留下。
+    //    同目录插播(如意 / dytt)的段里没有外来短组,照上面的老办法;外来组本身照删(下面 foreignGroup 那条)。只会少删不会多删。
+    const mainPiece = g => !!mainDir && domDur > 0 && g.locs.every(l => l && l.dir === mainDir) &&
+        g.durs.filter(d => Math.abs(d - domDur) < 0.002).length >= Math.min(2, g.segCount);
     if (chunkMode) {
         let i = 0;
         while (i < groups.length) {
@@ -522,7 +532,9 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan, decided) {
             if (i > 0) {
                 let hi = j;
                 if (j - i >= 2 && (groups[i].segCount + groups[j].segCount) % chunkN === 0) hi = j - 1;
-                for (let k = i + 1; k <= hi; k++) chunkAd[k] = looksLikeAd(groups[k]);
+                let byDir = false;
+                for (let k = i; k <= j; k++) if (looksLikeAd(groups[k]) && foreignGroup(groups[k])) byDir = true;
+                for (let k = i + 1; k <= hi; k++) chunkAd[k] = looksLikeAd(groups[k]) && !(byDir && mainPiece(groups[k]));
             }
             i = j + 1;
         }
@@ -918,7 +930,7 @@ const MERGE_RUNS_MAX = 16;            // 一个 isolate 里 hls.js 起的后台�
 const PROBE_CACHE_VER = 'p2';
 const MERGE_CACHE_SEC = 24 * 3600;
 const MERGE_RETRY_SEC = 600;    // 没核完(有片取不到 / 超时)的结论存多久:这段时间里照这次的结论用,不再每个请求都等
-const MERGE_CACHE_VER = 'm7';   // 改了出计划 / 核对的规则就换一个,旧缓存(边界下标的含义变了)自动作废(m6:值从 skip 数组改成 {k,d,s};m7:镜像目录碎块默认留下,今天的版本变了)
+const MERGE_CACHE_VER = 'm8';   // 改了出计划 / 核对的规则就换一个,旧缓存(边界下标的含义变了)自动作废(m6:值从 skip 数组改成 {k,d,s};m7:镜像目录碎块默认留下,今天的版本变了;m8:定长切块里外来插播之间的正片留下,保留组下标变了)
 const TS_HEAD_BYTES = 16384;
 
 /** 一个组(segments 行)真正输出的分片:[{url 绝对地址, dur}] —— EXTINF 之后的第一行非注释行是分片地址 */
