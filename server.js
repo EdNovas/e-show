@@ -50,6 +50,8 @@ try { kazumi = require('./lib/kazumi'); } catch (e) { console.warn('[Kazumi] 模
 let siteProfiles = null;
 let relevance = null;   // 🔎 搜索结果相关度(见 lib/search-relevance):资源站顺带返回的不相干片子不发给前端
 try { relevance = require('./lib/search-relevance'); } catch (e) { console.warn('[Relevance] 模块加载失败,搜索结果不过滤:', e.message); }
+let toHans = (s) => s;   // 🈶 繁体搜索词 → 简体(见 lib/title-fix/hans.js):资源站片名基本都是简体
+try { toHans = require('./lib/title-fix/hans').toHans; } catch (e) { console.warn('[Hans] 模块加载失败,繁体词照原样搜:', e.message); }
 try { siteProfiles = require('./lib/site-profiles'); } catch (e) { console.warn('[SiteProfiles] 模块加载失败,线路徽章已禁用:', e.message); }
 function profOf(site) {
     if (!siteProfiles) return undefined;   // undefined → JSON 里直接没有 site_profile 字段,前端回退 /api/sites 的 profiles 表
@@ -5707,10 +5709,13 @@ app.get('/api/danmaku/cands', async (req, res) => {
 // 支持智能多关键词搜索：自动生成关键词变体提高搜索命中率
 app.get('/api/search', async (req, res) => {
     // 只认字符串:?wd[]=x / ?original[]=x 会被解析成数组,下面 .trim() 一抛就是没人接的 rejection(整个进程退出)
-    const keyword = typeof req.query.wd === 'string' ? req.query.wd : '';
+    const rawKeyword = typeof req.query.wd === 'string' ? req.query.wd : '';
     const originalTitle = typeof req.query.original === 'string' ? req.query.original : '';  // 可选：原始标题（如英文名）
     const stream = req.query.stream === 'true';
     const smartSearch = req.query.smart !== 'false';  // 默认启用智能搜索
+    // 🈶 繁体词(慶餘年)换成简体(庆余年)去搜,登录没登录、网页电视都一样;词里没有简体不用的繁体字就原样。
+    //    指定了一个站的(refreshEpisodes 按存下来的片名找 vod_id)不换:那个站的片名可能本来就是繁体
+    const keyword = req.query.site_key ? rawKeyword : toHans(rawKeyword);
 
     if (!keyword) {
         return res.status(400).json({ error: 'Missing keyword' });
@@ -5781,6 +5786,9 @@ app.get('/api/search', async (req, res) => {
         }
     }
 
+    // 🈶 繁体换成了简体:原词也搜一遍(少数站片名就是繁体);没登录只搜换过的,和以前一样一个词
+    if (keyword !== rawKeyword && smartSearch && !lite) searchKeywords.push(rawKeyword);
+
     // 回源词归一(去首尾 / 多余空白、最多 40 字)后相同的变体只搜一次;只剩空白的不搜
     searchKeywords = [...new Set(searchKeywords.map(searchKwUpstream).filter(Boolean))];
 
@@ -5803,7 +5811,9 @@ app.get('/api/search', async (req, res) => {
     const relK = relevance ? relevance.keywords(keyword, originalTitle, searchKeywords) : [];
     const sseSend = (items) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(items)}\n\n`); };
     const gate = relevance ? relevance.createGate({ K: relK, send: sseSend }) : { push: (k, items) => sseSend(items), end() { } };
-    if (fix) res.write(`event: fix\ndata: ${JSON.stringify({ from: keyword, to: fix.to, title: fix.title, how: fix.how })}\n\n`);
+    // 🈶 繁体换成简体搜的:告诉前端实际搜的词(结果排序按它认「片名就是搜的词」那部),界面不提示
+    if (keyword !== rawKeyword) res.write(`event: hans\ndata: ${JSON.stringify({ from: rawKeyword, to: keyword })}\n\n`);
+    if (fix) res.write(`event: fix\ndata: ${JSON.stringify({ from: rawKeyword, to: fix.to, title: fix.title, how: fix.how })}\n\n`);
     // 没登录降级了:告诉前端能点哪几个站(open,别的线路挂「会员」锁);sites = 这次搜了几个站(全搜 = total)
     if (lite) res.write(`event: lite\ndata: ${JSON.stringify({ sites: sites.length, total: siteTotal, open: openKeys })}\n\n`);
 

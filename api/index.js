@@ -34,6 +34,8 @@ try { require('../lib/hls-cut').registerStub(app); } catch (e) { console.warn('[
 let siteProfiles = null;
 let relevance = null;   // 🔎 搜索结果相关度(与 server.js 共用)
 try { relevance = require('../lib/search-relevance'); } catch (e) { console.warn('[Relevance] 模块加载失败,搜索结果不过滤:', e.message); }
+let toHans = (s) => s;   // 🈶 繁体搜索词 → 简体(与 server.js 共用 lib/title-fix/hans.js)
+try { toHans = require('../lib/title-fix/hans').toHans; } catch (e) { console.warn('[Hans] 模块加载失败,繁体词照原样搜:', e.message); }
 try { siteProfiles = require('../lib/site-profiles'); } catch (e) { console.warn('[SiteProfiles] 模块加载失败,线路徽章已禁用:', e.message); }
 const profOf = (site) => {
     if (!siteProfiles) return undefined;   // undefined → JSON 里没有 site_profile 字段,前端回退 /api/sites 的 profiles 表
@@ -1844,8 +1846,10 @@ app.get('/api/tmdb-image/:size/:filename', async (req, res) => {
 
 // ========== API: /api/search (SSE 流式搜索) ==========
 app.get('/api/search', async (req, res) => {
-    const keyword = req.query.wd;
+    const rawKeyword = req.query.wd;
     const stream = req.query.stream === 'true';
+    // 🈶 繁体词换成简体去搜(与 server.js 同;指定了一个站的不换)
+    const keyword = (typeof rawKeyword === 'string' && !req.query.site_key) ? toHans(rawKeyword) : rawKeyword;
 
     if (!keyword) {
         return res.status(400).json({ error: 'Missing keyword' });
@@ -1947,6 +1951,7 @@ app.get('/api/search', async (req, res) => {
     res.setHeader('X-Accel-Buffering', 'no');
     const sseSend = (items) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(items)}\n\n`); };
     const gate = relevance ? relevance.createGate({ K: relK, send: sseSend }) : { push: (k, items) => sseSend(items), end() { } };
+    if (keyword !== rawKeyword) res.write(`event: hans\ndata: ${JSON.stringify({ from: rawKeyword, to: keyword })}\n\n`);   // 🈶 与 server.js 同
 
     const searchPromises = sites.map(async (site) => {
         const site_profile = profOf(site);   // 🏷️ 发出时附加(与 server.js 同)
