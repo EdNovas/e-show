@@ -281,6 +281,17 @@ console.log('④ tick / open / prompt / buy');
     B.clk.t += 3000; p.click(null);
     ok(B.beacons.length === m && B.state().bu === 3, '别的链接 / 不是链接 / 没 href 的 <a> 不算');
 }
+{
+    // 链接上写了 data-buy(播放页卡顿提示的「开通 VPN」是 stall):自动识别在捕获阶段最先跑、服务器只认第一次报的位置,所以要在这里就记对
+    const B = tab();
+    const p = open(B);
+    const n = B.beacons.length;
+    const tagged = (href, buy, inner) => { const u = new URL(href); const el = { nodeName: 'A', href, hostname: u.hostname, getAttribute: k => (k === 'data-buy' ? buy : null), parentNode: { nodeName: 'DIV', parentNode: null } }; return inner ? { nodeName: 'SPAN', parentNode: el } : el; };
+    p.click(tagged('https://domain.ednovas.me/#/register', 'stall', true));
+    ok(B.beacons.length === n + 1 && B.last().bu === 1 && B.last().bw === 'stall', '带 data-buy 的链接(点在里面的 span 上):算一次 buy,位置记成 data-buy 的值', [B.last().bu, B.last().bw]);
+    B.clk.t += 3000; p.click(tagged('https://domain.ednovas.me/#/register', '', false));
+    ok(B.last().bu === 2 && B.last().bw === 'stall', 'data-buy 是空的照旧当 link;位置仍是本会话第一次的', [B.last().bu, B.last().bw]);
+}
 
 // ---------------------------------------------------------------- ⑤
 console.log('⑤ 登录转化 / 不记的情况 / src');

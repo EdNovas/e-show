@@ -193,14 +193,15 @@ try {
     });
     W.addEventListener('pagehide', function () { try { if (on) { send(); save(); } } catch (e) {} });
     W.addEventListener('pageshow', function (e) { try { if (e && e.persisted && st) { boot(1); if (on) send(); } } catch (x) {} });
-    // 开通 VPN / 续费链接(ednovas.me、*.ednovas.me、domain.ednovas.xyz)
+    // 开通 VPN / 续费链接(ednovas.me、*.ednovas.me、domain.ednovas.xyz)。链接上写了 data-buy="位置" 的记成那个位置(如播放页卡顿提示 stall):
+    //   这里在捕获阶段最先跑、服务器又只认第一次报的位置,元素自己的 @click 里再报就晚了
     D.addEventListener('click', function (e) {
         try {
             if (!on) return;
             var a = e.target, h;
             while (a && !(a.nodeName && /^a$/i.test(a.nodeName) && a.href)) a = a.parentNode;
             h = a ? String(a.hostname || '').toLowerCase() : '';
-            if (h === 'ednovas.me' || /\.ednovas\.me$/.test(h) || h === 'domain.ednovas.xyz') bought('link');
+            if (h === 'ednovas.me' || /\.ednovas\.me$/.test(h) || h === 'domain.ednovas.xyz') bought((a.getAttribute && a.getAttribute('data-buy')) || 'link');
         } catch (x) {}
     }, true);
     var ev = ['mousedown', 'mousemove', 'keydown', 'touchstart', 'scroll', 'wheel'];
@@ -1966,7 +1967,7 @@ try {
            · 电视模式不管(遥控器界面有自己的尺寸);不认识 zoom / :is() 的老浏览器整条规则作废 = 原样。 */
         html[data-btn="s"] { --dg-btn-k: 0.88; }
         html[data-btn="l"] { --dg-btn-k: 1.2; }
-        html[data-btn] body:not(.tv-mode) :is(button, .btn, [role="button"], [role="switch"], .source-pill, .ep-btn, .offline-entry-btn, .dg-pt-btn, .close-btn, .settings-switch, .expand-toggle, .history-delete-btn, .dm-off-btn, .btn-app, .tv-mode-toggle, .sort-toggle-icon):not(.rel-card, .theme-opt, .sl-card, .catdir-tile, .cal-day, .aif-item, .set-row, .pl-sheet-row, .voice-orb, .home-skel-card, .dgp, .fav-week-show, .browse-sticky-main, .dg-eps-dock-foot):not(:is(button, .btn, [role="button"], .source-pill, .ep-btn, #dplayer) *) {
+        html[data-btn] body:not(.tv-mode) :is(button, .btn, [role="button"], [role="switch"], .source-pill, .ep-btn, .offline-entry-btn, .dg-pt-btn, .close-btn, .settings-switch, .expand-toggle, .history-delete-btn, .dm-off-btn, .btn-app, .dg-lag-tip-buy, .tv-mode-toggle, .sort-toggle-icon):not(.rel-card, .theme-opt, .sl-card, .catdir-tile, .cal-day, .aif-item, .set-row, .pl-sheet-row, .voice-orb, .home-skel-card, .dgp, .fav-week-show, .browse-sticky-main, .dg-eps-dock-foot):not(:is(button, .btn, [role="button"], .source-pill, .ep-btn, #dplayer) *) {
             zoom: var(--dg-btn-k);
         }
         html[data-btn] body:not(.tv-mode) #dplayer .dplayer-icons,
@@ -4979,6 +4980,26 @@ try {
             margin-right: 6px;
         }
 
+        /* 🐢 访客的「播放卡顿？」提示(线路区标题下):浅底一段话 + 「开通 VPN」「登录」;窄的时候(手机 / 杂志风宽屏旁注栏)按钮整组换到下一行。
+           「开通 VPN」是 <a>,借 .trial-login 的样子(各风格都改写过);Bootstrap 的 a:hover 会把字染蓝,所以悬停颜色这里再写一遍 */
+        .dg-lag-tip {
+            display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 12px; padding: 10px 12px;
+            font-size: 12.5px; line-height: 1.65; color: var(--text-6);
+            background: rgba(var(--fg-rgb), 0.04); border: 1px solid var(--line-1); border-radius: var(--radius-md);
+        }
+        .dg-lag-tip-txt { flex: 1 1 260px; min-width: 0; }
+        .dg-lag-tip-txt .fas { color: var(--gold); margin-right: 6px; }
+        .dg-lag-tip-txt b { color: var(--text-2); font-weight: 600; margin-right: 4px; }
+        .dg-lag-tip-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+        .dg-lag-tip .dg-lag-tip-buy { display: inline-flex; align-items: center; border: 1px solid transparent; line-height: 1.5; white-space: nowrap; text-decoration: none; }
+        .dg-lag-tip a.dg-lag-tip-buy:hover, .dg-lag-tip a.dg-lag-tip-buy:focus-visible { color: var(--on-accent); text-decoration: none; filter: brightness(1.08); }
+        html[data-style="mono"] .dg-lag-tip a.dg-lag-tip-buy:hover, html[data-style="mono"] .dg-lag-tip a.dg-lag-tip-buy:focus-visible { color: var(--bg); }
+        .dg-lag-tip-login {
+            border: 1px solid rgba(var(--fg-rgb), 0.22); background: transparent; color: var(--text-4); border-radius: calc(999px * var(--radius-k));
+            padding: 4px 12px; font-size: 12px; font-weight: 600; line-height: 1.5; white-space: nowrap; cursor: pointer;
+        }
+        .dg-lag-tip-login:hover, .dg-lag-tip-login:focus-visible { border-color: var(--accent); color: var(--text-1); }
+
         /* 视频信息栏 */
         .video-header {
             display: flex;
@@ -7918,7 +7939,7 @@ try {
         html[data-style="magazine"] .controls-area > .mb-4:has(> p) > .panel-title::before { content: counter(magsec, decimal-leading-zero) " — 导语 · STANDFIRST"; }
         html[data-style="magazine"] .controls-area:not(:has(.live-grid-wrap)) > .mb-4:not(:has(> p)) > .panel-title::before { content: counter(magsec, decimal-leading-zero) " — 注释 · NOTES"; }
         html[data-style="magazine"] .panel-title > span, html[data-style="magazine"] .panel-title > .offline-entry-btn { font-family: var(--font-ui); font-weight: 400; letter-spacing: 0; }
-        html[data-style="magazine"] .preview-locked-note { background: transparent; border-color: var(--line-4); font-family: var(--mag-serif); }
+        html[data-style="magazine"] .preview-locked-note, html[data-style="magazine"] .dg-lag-tip { background: transparent; border-color: var(--line-4); font-family: var(--mag-serif); }
 
         /* 简介 = 导语:衬线大一号、首字下沉;窄屏仍限高可滚,宽屏两栏 + 栏线(模板里的行内样式只能用 !important 盖) */
         html[data-style="magazine"] .controls-area > .mb-4 > p {
@@ -8321,7 +8342,7 @@ try {
         html[data-style="film"] .controls-area > .mb-4:first-child > p { font-family: var(--font-display); text-indent: 2em; padding-left: 12px; border-left: 2px solid rgba(var(--accent-rgb), 0.35); }
         html[data-style="film"] .offline-entry-btn { border-style: dashed; border-radius: 2px; }
         html[data-style="film"] .offline-panel { border-style: dashed; border-radius: 3px; }
-        html[data-style="film"] .preview-locked-note { border-radius: 3px; font-family: var(--font-type); }
+        html[data-style="film"] .preview-locked-note, html[data-style="film"] .dg-lag-tip { border-radius: 3px; font-family: var(--font-type); }
 
         /* 线路 = 撕票根:两侧半圆缺口(面板底色)+ 左边虚线撕口;选中 = 琥珀色票 */
         html[data-style="film"] .source-list { gap: 10px 12px; }
@@ -8644,7 +8665,7 @@ try {
         html[data-style="mono"] .latency-dot.dot-green { background: var(--text-1); }
         html[data-style="mono"] .latency-dot.dot-yellow { background: var(--text-11); }
         html[data-style="mono"] .latency-dot.dot-red { background: transparent; border: 1px solid var(--text-1); }
-        html[data-style="mono"] .preview-locked-note { background: transparent; border: 1px solid var(--mono-hair-2); border-radius: 0; text-align: left; color: var(--text-6); }
+        html[data-style="mono"] .preview-locked-note, html[data-style="mono"] .dg-lag-tip { background: transparent; border: 1px solid var(--mono-hair-2); border-radius: 0; text-align: left; color: var(--text-6); }
 
         /* ── 选集:无按钮外形,一格一集,左边 / 下边灰色细线、上方 2px 黑线;格子左上角小号序号,选中整格反白 ── */
         html[data-style="mono"] .ep-grid { counter-reset: mono-ep; gap: 0; border-top: 2px solid var(--text-1); }
@@ -9063,7 +9084,7 @@ try {
         html[data-style="neon"] .offline-panel { border-radius: 0; border-style: dashed; border-color: rgba(var(--neon-cyan-rgb), 0.28); }
         html[data-style="neon"] .offline-progress { border-radius: 0; }
         html[data-style="neon"] .offline-progress-inner { background: linear-gradient(90deg, var(--accent), var(--neon-cyan)); }
-        html[data-style="neon"] .preview-locked-note { border-radius: 0; border-color: rgba(var(--neon-cyan-rgb), 0.35); font-family: var(--neon-mono); }
+        html[data-style="neon"] .preview-locked-note, html[data-style="neon"] .dg-lag-tip { border-radius: 0; border-color: rgba(var(--neon-cyan-rgb), 0.35); font-family: var(--neon-mono); }
         /* 直播面板 */
         html[data-style="neon"] .live-filter-btn { font-family: var(--neon-mono); }
         html[data-style="neon"] .live-filter-label { font-family: var(--neon-mono); letter-spacing: 0.1em; }
@@ -12828,6 +12849,17 @@ try {
                             <i class="fas fa-lock"></i> 登录后解锁全部播放线路
                         </div>
 
+                        <!-- 🐢 没登录的访客:「播放卡顿？」提示(资源站大多是海外优化的,国内直连容易卡 → 开代理 / 换线路 / 开通 VPN 登录)。
+                             放在标题行之后、列表之前:各风格、电脑和手机上都贴着线路列表;别放进 .source-list(网格里只占一格、首个分组的分隔线、悬停算「正在选线」)。
+                             「开通 VPN」必须是真 <a href>:访客记录靠它记「点了开通」,data-buy="stall" 让后台分得出是从这里点的(见 lib/visitor-log/client.js) -->
+                        <div v-if="(dgAnon || trial.on) && !previewLocked && !isTVMode && !currentGroup._offlineCtx" class="dg-lag-tip">
+                            <div class="dg-lag-tip-txt"><i class="fas fa-lightbulb" aria-hidden="true"></i><b>播放卡顿？</b>资源站大多在海外，国内建议开代理访问，或换条线路试试。</div>
+                            <div class="dg-lag-tip-acts">
+                                <a class="trial-login dg-lag-tip-buy" href="https://domain.ednovas.me/#/register" target="_blank" rel="noopener noreferrer" data-buy="stall" title="开通 VPN 登录后解锁全部线路，还会自动测速、选最快的">开通 VPN · 解锁全部线路</a>
+                                <button type="button" class="dg-lag-tip-login" @click="stallLogin">登录</button>
+                            </div>
+                        </div>
+
                         <!-- 🏷️ 线路分组:无广告 > 有插播 > 未评测 > 有水印 > 可能无法播放(数据:lib/site-profiles,经 /api/sites 与搜索结果下发;
                              "可能无法播放"= 本机测速只有服务器能通的线路,与档案无关,所以组内每条照样带自己的广告徽章)。
                              组内排序:快线(<600ms)在前 → 档位优先 → 分辨率高在前 → 延迟低在前;本集比过时长后,明显更长的线路再挪到替代后面。
@@ -14550,7 +14582,7 @@ try {
         // 🔗 唤起半透明登录浮层(深链锁定框架里的"立即登录"按钮调用)
         // 🎯 点了会员功能(没登录)→ 直接出这个登录框,「会员专享」里对应那一条高亮(_dgNeedLogin 调;kind 同它的文案表)
         let LOGIN_NO_PWD = false;   // true = 这次是在视频页上打开的(开放访问):不出「访问密码」标签(独立密码一般在首页登)
-        const DG_PERK_OF = { ads: 'ads', adfilter: 'ads', skip: 'ads', hd: 'hd', line: 'hd', fastest: 'hd', search: 'hd', danmaku: 'play', speed: 'play', cast: 'play', live: 'play', pip: 'play', shorts: 'play',
+        const DG_PERK_OF = { ads: 'ads', adfilter: 'ads', skip: 'ads', hd: 'hd', line: 'hd', fastest: 'hd', search: 'hd', stall: 'hd', danmaku: 'play', speed: 'play', cast: 'play', live: 'play', pip: 'play', shorts: 'play',
             ended: 'sync', playlist: 'sync', fav: 'follow', push: 'follow', ai: 'ai', voice: 'ai', offline: 'ai' };
         // 📈 访客记录(dgVisit,<head> 里 dg-visit 那段;只记没登录的访客):登录框 / 登录墙出来一次记一次「为什么出的」。
         //   原因先记在登录框上(dgLoginWhy:dgOpenLoginFor 记功能名 ads / danmaku / speed / fav…,试看到点记 trial),showLoginForDeepLink 用一次就清;
@@ -27206,7 +27238,7 @@ try {
                     } catch (e) { }
                 },
                 // 🔓 开放访问(OPEN_ACCESS)没登录:登录才有的功能点到了 / 播到有插播的线路 / 看完一集 → 底部一条可关掉的小提示 + 「登录」(promptLogin)。
-                //   kind:ads(有插播的线路)/ ended(看完一集)这两种是自动出的,本会话各一次;fav / playlist / offline / ai / voice / push / adfilter / danmaku 是用户点的,每次都出。
+                //   kind:ads(有插播的线路)/ ended(看完一集)这两种是自动出的,本会话各一次;fav / playlist / offline / ai / voice / push / adfilter / danmaku / stall 是用户点的,每次都出。
                 //   返回 true = 提示出了(或已改成直接出登录框)。关闭模式 / 已登录什么都不做
                 _dgNeedLogin(kind) {
                     try {
@@ -27233,6 +27265,7 @@ try {
                             skip: '登录后一键跳过片头片尾',
                             shorts: '登录后竖屏刷短剧',
                             daily: '今天的免费时间用完了 · 登录不限时',   // ⏳ 没登录每天免费看 1 小时:用完后开了新的一集 / 点了倒计时旁的「登录不限时」
+                            stall: '登录后解锁全部线路，自动选最快的',   // 🐢 线路区「播放卡顿？」提示里的「登录」(stallLogin)
                         };
                         const msg = Object.prototype.hasOwnProperty.call(MSG, kind) ? MSG[kind] : '';
                         if (!msg) return false;
@@ -27825,6 +27858,13 @@ try {
                     return true;
                 },
                 dailyLogin() { if (!this._dgNeedLogin('daily')) this.promptLogin(); },
+                // 🐢 线路区「播放卡顿？」提示的「登录」:没登录 → 出登录框,「全部线路 · 自动选最快」那条高亮,访客记录记 stall;
+                //   分享试看(dgAnon 为假,_dgNeedLogin 不管)退回普通登录框,原因照记
+                stallLogin() {
+                    if (this._dgNeedLogin('stall')) return;
+                    try { if (typeof window.dgLoginWhy === 'function') window.dgLoginWhy('stall'); } catch (e) { }
+                    this.promptLogin();
+                },
                 // 开放访问登录成功、页面刷新之前(dgReloadAfterLogin):正在看的剧 / 集 / 秒数写进地址栏,刷新后 handleDeepLink 接着放(没登录时本机不记进度)。
                 //   被每天免费时间拦下的:地址栏已经是要开的那一集(_dailyBlock 写的),从头放
                 _keepSpotForReload() {
