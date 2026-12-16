@@ -85,7 +85,7 @@
     -->
     <!-- [adult] 成人站前端(window.DgAdult):年龄确认门 / 站名 / 内容接口 401 补核验 / 目录首页与分类 / Vue mixin。
          必须同步加载、先于下面的 Vue 主脚本;改了要升 ?v= 和 sw.js 版本 -->
-    <script data-cfasync="false" src="adult/adult.js?v=31"></script>
+    <script data-cfasync="false" src="adult/adult.js?v=32"></script>
 
     <!-- PWA Setup -->
     <link rel="manifest" href="manifest.json">
@@ -2055,8 +2055,45 @@
             box-shadow: 0 15px 30px rgba(229, 9, 20, 0.5);
         }
 
-        /* ⚙️ 右下角常驻"偏好设置"按钮(以前只在页脚,太难找);返回顶部按钮叠在它上面 */
+        /* ⚙️ 右下角常驻"偏好设置"按钮(以前只在页脚,太难找);返回顶部按钮叠在它上面;回到上次页数/位置按钮夹在返回顶部下面 */
         .btn-top { bottom: 104px; }
+        .btn-top.has-backpos { bottom: 162px; }
+        .btn-backpos {
+            position: fixed;
+            bottom: 104px;
+            right: 40px;
+            height: 44px;
+            padding: 0 15px 0 13px;
+            border-radius: 22px;
+            border: 1px solid rgba(229, 9, 20, 0.65);
+            background: rgba(24, 24, 28, 0.94);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            color: #fff;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 13px;
+            font-weight: 600;
+            white-space: nowrap;
+            font-variant-numeric: tabular-nums;
+            box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(229, 9, 20, 0.2);
+            cursor: pointer;
+            z-index: 1000;
+            transition: transform 0.22s cubic-bezier(0.25, 0.8, 0.25, 1), background 0.18s, border-color 0.18s, box-shadow 0.22s;
+            animation: dg-backpos-in 0.22s ease-out;
+        }
+        .btn-backpos i { color: #ff5a60; font-size: 12px; transition: color 0.18s, transform 0.18s; }
+        .btn-backpos:hover {
+            transform: translateY(-2px);
+            background: #e50914;
+            border-color: #e50914;
+            box-shadow: 0 12px 28px rgba(229, 9, 20, 0.42);
+        }
+        .btn-backpos:hover i { color: #fff; transform: translateY(1px); }
+        .btn-backpos:focus-visible { outline: 3px solid rgba(255, 255, 255, 0.6); outline-offset: 2px; }
+        body.tv-mode .btn-backpos { display: none; }
+        @keyframes dg-backpos-in { from { opacity: 0; transform: translateY(12px) scale(0.94); } to { opacity: 1; transform: none; } }
         .btn-settings {
             position: fixed;
             bottom: 40px;
@@ -2081,6 +2118,8 @@
         @media (max-width: 768px) {
             .btn-settings { right: 16px; bottom: 20px; width: 44px; height: 44px; font-size: 18px; }
             .btn-top { right: 16px; bottom: 76px; width: 44px; height: 44px; font-size: 18px; }
+            .btn-top.has-backpos { bottom: 126px; }
+            .btn-backpos { right: 16px; bottom: 74px; height: 40px; padding: 0 12px 0 10px; border-radius: 20px; font-size: 12px; gap: 5px; }
         }
 
 
@@ -2279,29 +2318,34 @@
         }
         .browse-count { flex: none; margin-left: auto; color: #888; font-size: 13px; }
         .browse-filters {
-            padding: 6px 16px;
-            border-radius: 16px;
-            background: rgba(255, 255, 255, 0.03);
-            border: 1px solid rgba(255, 255, 255, 0.07);
+            padding: 8px 16px;
+            border-radius: 14px;
+            background: rgba(255, 255, 255, 0.032);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            transition: border-color 0.25s, box-shadow 0.25s;
+        }
+        .browse-filters.dg-flt-pulse {
+            border-color: rgba(229, 9, 20, 0.6);
+            box-shadow: 0 0 0 3px rgba(229, 9, 20, 0.14);
         }
         .browse-frow { display: flex; align-items: flex-start; gap: 14px; padding: 8px 0; }
-        .browse-frow + .browse-frow { border-top: 1px dashed rgba(255, 255, 255, 0.06); }
-        .browse-flabel { flex: none; width: 2.6em; line-height: 30px; color: #999; font-size: 13px; letter-spacing: 1px; }
-        .browse-fopts { display: flex; flex-wrap: wrap; gap: 4px 6px; min-width: 0; }
+        .browse-frow + .browse-frow { border-top: 1px solid rgba(255, 255, 255, 0.055); }
+        .browse-flabel { flex: none; width: 2.8em; line-height: 30px; color: #8c8c96; font-size: 12px; font-weight: 500; letter-spacing: 0.5px; }
+        .browse-fopts { display: flex; flex-wrap: wrap; gap: 5px 6px; min-width: 0; flex: 1 1 auto; }
         .browse-fopt {
             height: 30px;
             padding: 0 12px;
             border-radius: 15px;
             border: 1px solid transparent;
             background: none;
-            color: #bbb;
+            color: #c2c2ca;
             font-size: 13px;
             white-space: nowrap;
             cursor: pointer;
             transition: color 0.15s, background 0.15s, border-color 0.15s;
         }
-        .browse-fopt:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
-        .browse-fopt.active { color: #fff; font-weight: 600; background: rgba(229, 9, 20, 0.2); border-color: rgba(229, 9, 20, 0.6); }
+        .browse-fopt:hover { color: #fff; background: rgba(255, 255, 255, 0.07); }
+        .browse-fopt.active { color: #fff; font-weight: 600; background: rgba(229, 9, 20, 0.22); border-color: rgba(229, 9, 20, 0.62); }
         .browse-kwhint { margin-top: 10px; color: #999; font-size: 12px; }
         .browse-link {
             border: 0;
@@ -2405,9 +2449,9 @@
             .browse-top { gap: 12px; margin-bottom: 14px; }
             .browse-titlebar { flex-basis: 100%; gap: 12px; }
             .browse-title { font-size: 1.25rem; }
-            .browse-filters { padding: 4px 10px; border-radius: 12px; }
-            .browse-frow { gap: 8px; padding: 6px 0; align-items: center; }
-            .browse-flabel { width: 2.4em; line-height: 30px; font-size: 12px; }
+            .browse-filters { padding: 6px 12px; border-radius: 12px; }
+            .browse-frow { gap: 8px; padding: 7px 0; align-items: flex-start; }
+            .browse-flabel { width: 2.5em; line-height: 30px; font-size: 12px; }
             .browse-fopts {
                 flex-wrap: nowrap;
                 overflow-x: auto;
@@ -3292,6 +3336,7 @@
            不再绘制、点不到也滚不动 —— 覆盖层哪怕没盖满,露出来的也只是同色背景。只列首页层:覆盖层/弹窗/封禁锁/TV 悬浮钮/teleport 的都不在这里 */
         body.detail-covered #app > .navbar-custom,
         body.detail-covered #app > .btn-top,
+        body.detail-covered #app > .btn-backpos,
         body.detail-covered #app > .btn-settings,
         body.detail-covered #app > #heroCarousel,
         body.detail-covered #app > .search-section,
@@ -5069,8 +5114,14 @@
         </nav>
 
         <!-- Back to Top Button -->
-        <button class="btn-top" @click="scrollToTop">
+        <button class="btn-top" :class="{ 'has-backpos': adultMode && adShowBackPos }" @click="scrollToTop" title="回到顶部" aria-label="回到顶部">
             <i class="fas fa-arrow-up"></i>
+        </button>
+        <!-- ↩ 回到刚才的位置 / 页数(从顶上吸顶条点「筛选」或点「回到顶部」后出现,放在返回顶部下面、偏好设置上面) -->
+        <button v-if="adultMode && adShowBackPos" type="button" class="btn-backpos" @click="adBackToPos"
+            :title="adBackPosLabel" :aria-label="adBackPosLabel">
+            <i class="fas fa-arrow-down" aria-hidden="true"></i>
+            <span>{{ adBackPosShort }}</span>
         </button>
         <!-- ⚙️ 偏好设置(右下角常驻,返回顶部按钮在它上面);TV 模式开关与退出登录也在设置里 -->
         <button class="btn-settings" @click="showSettingsModal = true" title="偏好设置" aria-label="偏好设置">
@@ -5664,7 +5715,7 @@
         <!--   遥控器不进这条(tabindex -1):它压在第一排海报上面,按「上」会先跳进它;遥控器用返回键退出、往上走回筛选区 -->
         <div class="browse-sticky" v-if="browse.open && !searched && browseStuck">
             <button type="button" class="browse-sticky-back" :tabindex="isTVMode ? -1 : null" @click="closeBrowse()" :aria-label="browse.fromDir ? '返回分类大全' : '返回首页'"><i class="fas fa-arrow-left" aria-hidden="true"></i></button>
-            <button type="button" class="browse-sticky-main" :tabindex="isTVMode ? -1 : null" @click="(adultMode && adOpenSheet()) || browseToTop()">   <!-- [adult] 直接打开筛选面板 -->
+            <button type="button" class="browse-sticky-main" :tabindex="isTVMode ? -1 : null" :title="adultMode ? '回到顶部筛选' : null" @click="adultMode ? adStickyToFilter() : browseToTop()">   <!-- [adult] 回到顶部筛选区并记住刚才页数/位置 -->
                 <span class="browse-sticky-text">{{ adultMode ? adBrowseSummary : browseSummary }}</span>
                 <span class="browse-sticky-edit"><i class="fas fa-sliders" aria-hidden="true"></i> 筛选</span>
             </button>
@@ -12205,6 +12256,7 @@
                         this._btnTopEl = this._btnTopEl || document.querySelector('.btn-top');
                         if (this._navEl) this._navEl.classList.toggle('scrolled', y > 50);
                         if (this._btnTopEl) this._btnTopEl.classList.toggle('show', y > 500);
+                        if (this.adultMode && typeof this._adOnScrollPos === 'function') this._adOnScrollPos(y);
                         const past = y > 400;
                         if (this.pastCompactThreshold !== past) this.pastCompactThreshold = past;
                         scrollTicking = false;
@@ -14510,6 +14562,7 @@
                     b.fromDir = false;
                     this._browsePickId = null;
                     this.browseStuck = false;
+                    if (this.adult && this.adult.backPos) this.adult.backPos = null;
                     if (this._browseIO) { this._browseIO.disconnect(); this._browseIO = null; }
                     const y = (toDir ? this._dirScrollY : this._homeScrollY) || 0, opener = this._browseOpener;
                     this._browseOpener = null;
@@ -16485,7 +16538,10 @@
                     }
                 },
 
-                scrollToTop() { window.scrollTo({ top: 0, behavior: 'smooth' }); },
+                scrollToTop() {
+                    if (this.adultMode && typeof this.adRememberPos === 'function') this.adRememberPos();
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                },
 
                 goHome() {
                     // [adult] p4 刷短片开着(且没开播放页):返回 = 关刷短片,别的不动(安卓 App 返回键 / 电视返回键都走这里)

@@ -2871,59 +2871,108 @@
         '.dg-sug-sub { font-size: 11px; color: #888; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
         '.dg-sug-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #ffd479; margin-right: 6px; }',
         // ---- phase 3:浏览页标签行 / 排序 / 筛选面板 / 窗口化网格 / 标签云 / 标签页页头 / 信息条 ----
-        '.browse-fopt.dg-x { color: #bbb; text-decoration: line-through; border-color: rgba(255, 255, 255, 0.3); background: rgba(255, 255, 255, 0.04); }',
+        '.browse-frow + .dg-af { border-top: 1px solid rgba(255, 255, 255, 0.055); }',
+        '.browse-fopt.dg-x { color: #9a9aa4; text-decoration: line-through; border-color: rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.04); }',
         '.browse-fopt[disabled] { opacity: 0.35; cursor: default; }',
-        '.browse-fopt .dg-chip-x { margin-left: 5px; font-size: 10px; opacity: 0.7; }',
-        '.browse-fopt .dg-c, .dg-chip .dg-c, .dg-cloud-t .dg-c { margin-left: 4px; font-size: 11px; font-weight: normal; color: #888; }',
-        '.browse-fopt.dg-alltags, .browse-fopt.dg-clear { color: #ff8a80; }',
-        // 已选条件的小药丸:样子同选中的选项,但不用 .active(根组件的 _browseRevealActive 会把每行第一个 .active 滚到中间,手机上排序下拉会被滚出去)
-        '.browse-fopt.dg-pill { color: #fff; font-weight: 600; background: rgba(229, 9, 20, 0.2); border-color: rgba(229, 9, 20, 0.6); }',
-        '.dg-tool .browse-fopts { align-items: center; }',
-        '.dg-sort { height: 30px; max-width: 9.5em; background: #1e1e1e; color: #ddd; border: 1px solid #3a3a3a; border-radius: 15px; padding: 0 10px; font-size: 13px; cursor: pointer; flex: none; }',
-        '.dg-sort:focus, .dg-fbtn:focus { outline: 2px solid #fff; outline-offset: 1px; }',
-        '.dg-fbtn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 15px; border: 1px solid rgba(229, 9, 20, 0.6); background: rgba(229, 9, 20, 0.14); color: #fff; font-size: 13px; white-space: nowrap; cursor: pointer; }',
-        '.dg-fbtn .dg-n { min-width: 18px; height: 18px; line-height: 18px; padding: 0 5px; border-radius: 9px; background: #e50914; font-size: 11px; font-weight: 700; text-align: center; }',
-        '.dg-note { margin: 4px 0 2px; color: #ffb347; font-size: 12px; }',
+        '.browse-fopt .dg-chip-x, .dg-chip .dg-chip-x { margin-left: 5px; font-size: 10px; opacity: 0.75; }',
+        '.browse-fopt .dg-c, .dg-chip .dg-c, .dg-cloud-t .dg-c { margin-left: 4px; font-size: 11px; font-weight: normal; color: #787882; font-variant-numeric: tabular-nums; }',
+        '.browse-fopt.dg-alltags { color: #eee; background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.14); font-weight: 500; }',
+        '.browse-fopt.dg-alltags:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.28); }',
+        '.browse-fopt.dg-alltags.is-open { color: #fff; background: rgba(229, 9, 20, 0.22); border-color: rgba(229, 9, 20, 0.6); }',
+        '.browse-fopt.dg-alltags i { font-size: 11px; margin-left: 2px; opacity: 0.85; }',
+        '.browse-fopt.dg-clear { color: #ff8a80; font-size: 12px; padding: 0 10px; }',
+        '.browse-fopt.dg-clear:hover { color: #fff; background: rgba(229, 9, 20, 0.18); }',
+        // 已选条件的小药丸:样子同选中的选项,但不用 .active(根组件的 _browseRevealActive 会把每行第一个 .active 滚到中间)
+        '.browse-fopt.dg-pill { color: #fff; font-weight: 500; font-size: 12.5px; height: 28px; padding: 0 10px; background: rgba(229, 9, 20, 0.2); border-color: rgba(229, 9, 20, 0.55); }',
+        '.browse-fopt.dg-pill.dg-pill-ex { color: #bbb; background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.22); text-decoration: line-through; }',
+        '.browse-fopt.dg-pill i { margin-left: 4px; font-size: 10px; opacity: 0.78; }',
+        '.dg-sort-row { align-items: center; }',
+        '.dg-sort-row .dg-sort-wrap { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }',
+        '.dg-sort-pills { display: flex; flex-wrap: wrap; gap: 5px 6px; min-width: 0; }',
+        '.dg-sort-opt.active { color: #fff; font-weight: 600; background: rgba(255, 255, 255, 0.13); border-color: rgba(255, 255, 255, 0.26); }',
+        '.dg-bar-acts { flex: none; display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }',
+        '.dg-act-btn { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 11px; border-radius: 15px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.045); color: #d0d0d8; font-size: 12.5px; white-space: nowrap; cursor: pointer; transition: color 0.15s, background 0.15s, border-color 0.15s; }',
+        '.dg-act-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.28); }',
+        '.dg-fbtn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 15px; border: 1px solid rgba(229, 9, 20, 0.55); background: rgba(229, 9, 20, 0.14); color: #fff; font-size: 12.5px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background 0.15s, border-color 0.15s; }',
+        '.dg-fbtn:hover { background: rgba(229, 9, 20, 0.26); border-color: rgba(229, 9, 20, 0.85); }',
+        '.dg-fbtn .dg-n { min-width: 17px; height: 17px; line-height: 17px; padding: 0 5px; border-radius: 9px; background: #e50914; font-size: 11px; font-weight: 700; text-align: center; }',
+        '.dg-fbtn:focus-visible, .dg-act-btn:focus-visible, .dg-chip:focus-visible, .dg-seg button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }',
+        'body.tv-mode .dg-fbtn:focus, body.tv-mode .dg-act-btn:focus, body.tv-mode .dg-chip:focus { outline: 2px solid #fff; outline-offset: 2px; }',
+        '.dg-active-row { align-items: center; }',
+        '.dg-active-row .browse-fopts { align-items: center; gap: 6px; }',
+        '.dg-note { margin: 4px 0 6px; color: #ffb347; font-size: 12px; }',
+        '@media (max-width: 768px) {'
+        + ' .dg-sort-row { align-items: flex-start; }'
+        + ' .dg-sort-row .dg-sort-wrap { flex: 1 1 0%; flex-direction: column; align-items: stretch; gap: 8px; min-width: 0; width: 0; max-width: 100%; overflow: hidden; }'
+        + ' .dg-sort-pills { width: 100%; max-width: 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); }'
+        + ' .dg-sort-pills::-webkit-scrollbar { display: none; }'
+        + ' .dg-sort-pills::after { content: ""; flex: 0 0 16px; }'
+        + ' .dg-bar-acts { margin-left: 0; justify-content: flex-start; }'
+        + ' .dg-active-row .browse-fopts { flex-wrap: wrap; overflow-x: visible; -webkit-mask-image: none; mask-image: none; }'
+        + ' .dg-active-row .browse-fopts::after { content: none; }'
+        + ' }',
         'body.tv-mode .dg-blk + .dg-blk { margin-top: 26px; }',
         '.dg-head { margin: -4px 0 12px; }',
         '.dg-head-sub { color: #aaa; font-size: 13px; margin: 0 0 6px; }',
         '.dg-head .browse-frow { padding: 4px 0; }',
-        '.dg-cloud { padding: 8px 0 30px; }',
-        '.dg-cloud-g { margin: 18px 0 6px; }',
-        '.dg-cloud-gt { color: #999; font-size: 13px; letter-spacing: 1px; margin-bottom: 8px; }',
-        '.dg-cloud-ts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }',
-        '.dg-cloud-t { background: none; border: 0; padding: 4px 2px; color: #ccc; cursor: pointer; line-height: 1.3; }',
-        '.dg-cloud-t:hover, .dg-cloud-t:focus { color: #fff; text-decoration: underline; text-underline-offset: 3px; }',
-        '.dg-cloud-t.w1 { font-size: 13px; color: #999; } .dg-cloud-t.w2 { font-size: 14px; } .dg-cloud-t.w3 { font-size: 16px; } .dg-cloud-t.w4 { font-size: 19px; font-weight: 600; color: #eee; } .dg-cloud-t.w5 { font-size: 22px; font-weight: 700; color: #fff; }',
+        // 浏览页内联展开的「全部标签」:整齐分组药丸网格,替代原先参差字号的词云
+        '.dg-cloud { padding: 8px 0 16px; }',
+        '.dg-cloud-in { padding: 10px 14px 12px; margin: 2px 0 8px; border-radius: 10px; background: rgba(0, 0, 0, 0.28); border: 1px solid rgba(255, 255, 255, 0.07); }',
+        '.dg-cloud-g { display: flex; align-items: flex-start; gap: 12px; padding: 8px 0; }',
+        '.dg-cloud-g + .dg-cloud-g { border-top: 1px solid rgba(255, 255, 255, 0.05); }',
+        '.dg-cloud-gt { flex: none; width: 5.5em; line-height: 28px; color: #8c8c96; font-size: 12px; font-weight: 500; }',
+        '.dg-cloud-ts { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }',
+        '.dg-cloud-t { height: 28px; padding: 0 11px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.09); background: rgba(255, 255, 255, 0.04); color: #ccc; font-size: 12.5px; line-height: 1; white-space: nowrap; cursor: pointer; display: inline-flex; align-items: center; transition: color 0.15s, background 0.15s, border-color 0.15s; }',
+        '.dg-cloud-t:hover { color: #fff; background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.24); }',
+        '.dg-cloud-t.active { color: #fff; font-weight: 600; background: rgba(229, 9, 20, 0.24); border-color: rgba(229, 9, 20, 0.65); }',
+        '.dg-cloud-t.active .dg-c { color: rgba(255, 255, 255, 0.72); }',
+        '.dg-cloud-t.dg-x { color: #888; text-decoration: line-through; background: rgba(255, 255, 255, 0.03); border-color: rgba(255, 255, 255, 0.18); }',
+        '.dg-cloud-links { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.05); }',
+        '@media (max-width: 640px) { .dg-cloud-g { flex-direction: column; gap: 6px; } .dg-cloud-gt { width: auto; line-height: 1.3; } }',
         'html.dg-sheet-lock, html.dg-sheet-lock body { overflow: hidden !important; }',
-        '.dg-sheet-mask { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 2000; background: rgba(0, 0, 0, 0.55); display: flex; justify-content: flex-end; }',
-        '.dg-sheet { width: min(420px, 92vw); height: 100%; display: flex; flex-direction: column; background: #181818; color: #ddd; border-left: 1px solid rgba(255, 255, 255, 0.1); box-shadow: -12px 0 32px rgba(0, 0, 0, 0.6); animation: dg-sheet-r 0.2s ease-out; font-size: 14px; }',
+        '.dg-sheet-mask { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 2000; background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); display: flex; justify-content: flex-end; }',
+        '.dg-sheet { width: min(420px, 92vw); height: 100%; display: flex; flex-direction: column; background: #16161a; color: #ddd; border-left: 1px solid rgba(255, 255, 255, 0.09); box-shadow: -14px 0 36px rgba(0, 0, 0, 0.65); animation: dg-sheet-r 0.2s ease-out; font-size: 14px; }',
         '@keyframes dg-sheet-r { from { transform: translateX(100%); } to { transform: none; } }',
         '@keyframes dg-sheet-u { from { transform: translateY(100%); } to { transform: none; } }',
-        '.dg-sheet-hd { display: flex; align-items: center; gap: 12px; padding: 14px 16px; padding-top: calc(14px + env(safe-area-inset-top, 0px)); border-bottom: 1px solid rgba(255, 255, 255, 0.08); }',
-        '.dg-sheet-hd b { flex: 1; font-size: 16px; color: #fff; }',
-        '.dg-xmode { display: inline-flex; align-items: center; gap: 5px; margin: 0; font-size: 12px; color: #bbb; cursor: pointer; white-space: nowrap; }',
-        '.dg-sheet-reset { background: none; border: 0; color: #ff8a80; font-size: 13px; padding: 4px 6px; cursor: pointer; }',
-        '.dg-sheet-reset[disabled] { color: #555; cursor: default; }',
-        '.dg-sheet-x { width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(255, 255, 255, 0.05); color: #fff; cursor: pointer; }',
-        '.dg-sheet-bd { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 4px 16px 16px; }',
-        '.dg-sheet-tip { color: #777; font-size: 12px; margin: 8px 0 2px; }',
-        '.dg-sec { padding: 12px 0; border-bottom: 1px dashed rgba(255, 255, 255, 0.07); }',
-        '.dg-sec-t { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; color: #999; font-size: 13px; letter-spacing: 1px; }',
-        'summary.dg-sec-t { cursor: pointer; margin-bottom: 0; display: list-item; }',
-        '.dg-more-sec[open] summary.dg-sec-t { margin-bottom: 8px; }',
+        '.dg-sheet-hd { display: flex; align-items: center; gap: 10px; padding: 14px 16px; padding-top: calc(14px + env(safe-area-inset-top, 0px)); border-bottom: 1px solid rgba(255, 255, 255, 0.07); }',
+        '.dg-sheet-hd b { flex: 1; font-size: 16px; font-weight: 700; color: #fff; letter-spacing: 0.3px; }',
+        '.dg-sheet-reset { background: none; border: 0; color: #ff7a7a; font-size: 13px; padding: 4px 8px; border-radius: 12px; cursor: pointer; transition: background 0.15s; }',
+        '.dg-sheet-reset:hover:not([disabled]) { background: rgba(229, 9, 20, 0.14); }',
+        '.dg-sheet-reset[disabled] { color: #505058; cursor: default; }',
+        '.dg-sheet-x { width: 32px; height: 32px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.15); background: rgba(255, 255, 255, 0.05); color: #ddd; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: background 0.15s, color 0.15s; }',
+        '.dg-sheet-x:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }',
+        '.dg-sheet-bd { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 6px 16px 18px; }',
+        '.dg-sec { padding: 13px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }',
+        '.dg-sec:last-child { border-bottom: 0; }',
+        '.dg-sec-t { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; color: #9c9ca6; font-size: 12.5px; font-weight: 600; letter-spacing: 0.4px; }',
+        '.dg-sec-sub { margin: 10px 0 6px; color: #7e7e88; font-size: 12px; font-weight: 500; }',
+        '.dg-sec-sub:first-of-type { margin-top: 2px; }',
+        '.dg-seg { display: inline-flex; padding: 2px; border-radius: 14px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); }',
+        '.dg-seg button { height: 24px; padding: 0 10px; border: 0; border-radius: 12px; background: transparent; color: #9a9aa4; font-size: 12px; font-weight: 500; cursor: pointer; transition: background 0.15s, color 0.15s; }',
+        '.dg-seg button.on { background: #e50914; color: #fff; font-weight: 600; }',
+        '.dg-seg button.on.is-ex { background: rgba(255, 255, 255, 0.18); color: #fff; }',
+        'summary.dg-sec-t { cursor: pointer; margin-bottom: 0; list-style: none; user-select: none; }',
+        'summary.dg-sec-t::-webkit-details-marker { display: none; }',
+        '.dg-more-ico { font-size: 12px; color: #777; transition: transform 0.18s; }',
+        '.dg-more-sec[open] summary.dg-sec-t { margin-bottom: 10px; }',
+        '.dg-more-sec[open] .dg-more-ico { transform: rotate(180deg); }',
         '.dg-sec-n { color: #777; font-size: 12px; letter-spacing: 0; }',
         '.dg-chips { display: flex; flex-wrap: wrap; gap: 6px; }',
-        '.dg-chip { height: 30px; padding: 0 11px; border-radius: 15px; border: 1px solid #3a3a3a; background: #222; color: #ccc; font-size: 13px; white-space: nowrap; cursor: pointer; }',
-        '.dg-chip:hover:not([disabled]), .dg-chip:focus { color: #fff; border-color: #888; }',
-        '.dg-chip.on { color: #fff; font-weight: 600; background: rgba(229, 9, 20, 0.25); border-color: rgba(229, 9, 20, 0.7); }',
-        '.dg-chip.ex { color: #bbb; text-decoration: line-through; background: #1a1a1a; border-color: #777; }',
+        '.dg-chip { height: 30px; padding: 0 11px; border-radius: 15px; border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.045); color: #d0d0d8; font-size: 12.5px; white-space: nowrap; cursor: pointer; display: inline-flex; align-items: center; transition: color 0.15s, background 0.15s, border-color 0.15s; }',
+        '.dg-chip:hover:not([disabled]) { color: #fff; background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.25); }',
+        '.dg-chip.on { color: #fff; font-weight: 600; background: rgba(229, 9, 20, 0.25); border-color: rgba(229, 9, 20, 0.72); }',
+        '.dg-chip.on .dg-c { color: rgba(255, 255, 255, 0.72); }',
+        '.dg-chip.ex { color: #9a9aa4; text-decoration: line-through; background: rgba(255, 255, 255, 0.03); border-color: rgba(255, 255, 255, 0.24); }',
         '.dg-chip[disabled] { opacity: 0.35; cursor: default; }',
-        '.dg-sq { width: 100%; height: 34px; margin: 0 0 8px; padding: 0 14px; border-radius: 17px; border: 1px solid #3a3a3a; background: #111; color: #eee; font-size: 13px; }',
-        '.dg-sheet-ft { padding: 12px 16px; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid rgba(255, 255, 255, 0.08); }',
-        '.dg-sheet-go { width: 100%; height: 42px; border-radius: 21px; border: 0; background: #e50914; color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }',
-        '.dg-sheet-go:focus, .dg-sheet-x:focus { outline: 2px solid #fff; outline-offset: 2px; }',
-        '@media (max-width: 768px) { .dg-sheet-mask { align-items: flex-end; justify-content: stretch; } .dg-sheet { width: 100%; height: auto; max-height: 86vh; border-left: 0; border-top: 1px solid rgba(255, 255, 255, 0.12); border-radius: 16px 16px 0 0; animation-name: dg-sheet-u; } .dg-sheet-hd { padding-top: 14px; } }',
+        '.dg-sq-wrap { position: relative; margin: 0 0 8px; }',
+        '.dg-sq-wrap > i { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #6c6c76; font-size: 12px; pointer-events: none; }',
+        '.dg-sq { width: 100%; height: 34px; margin: 0; padding: 0 12px 0 32px; border-radius: 17px; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(0, 0, 0, 0.35); color: #eee; font-size: 13px; transition: border-color 0.15s; }',
+        '.dg-sq:focus { border-color: rgba(229, 9, 20, 0.7); outline: none; }',
+        '.dg-sheet-ft { padding: 12px 16px; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid rgba(255, 255, 255, 0.07); background: rgba(22, 22, 26, 0.96); }',
+        '.dg-sheet-go { width: 100%; height: 42px; border-radius: 21px; border: 0; background: linear-gradient(135deg, #e50914, #c50711); color: #fff; font-size: 14.5px; font-weight: 600; cursor: pointer; transition: filter 0.15s; }',
+        '.dg-sheet-go:hover { filter: brightness(1.08); }',
+        '.dg-sheet-go:focus-visible, .dg-sheet-x:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }',
+        '@media (max-width: 768px) { .dg-sheet-mask { align-items: flex-end; justify-content: stretch; } .dg-sheet { width: 100%; height: auto; max-height: 85vh; border-left: 0; border-top: 1px solid rgba(255, 255, 255, 0.12); border-radius: 16px 16px 0 0; animation-name: dg-sheet-u; } .dg-sheet-hd { padding-top: 14px; } }',
         '.dg-meta-tags { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; font-size: 12px; }',
         '.dg-meta-tg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }',
         '.dg-meta-tgl { color: #777; min-width: 5em; }',
@@ -3006,12 +3055,6 @@
         '.dg-acts { padding: 8px 0 30px; }',
         '.dg-acts-q { max-width: 420px; }',
         '.dg-acts-sec { margin: 16px 0 6px; }',
-        '.dg-cloud-links { display: flex; justify-content: flex-end; gap: 8px; margin: 0 0 4px; }',
-        // 浏览页里就地展开的「全部标签」:选中 = 红字,排除 = 删除线
-        '.dg-cloud.dg-cloud-in { padding: 2px 0 12px; margin: 0 0 6px; border-bottom: 1px solid rgba(255,255,255,0.06); }',
-        '.dg-cloud-in .dg-cloud-g { margin: 10px 0 4px; }',
-        '.dg-cloud-in .dg-cloud-links { justify-content: flex-start; margin: 10px 0 0; }',
-        '.dg-cloud-t.active { color: #ff5a4f; } .dg-cloud-t.dg-x { color: #777; text-decoration: line-through; }',
         '.dg-act-head { margin: 0 0 4px; }',
         '.dg-act-name { color: #fff; font-size: 18px; font-weight: 700; margin: 0 0 4px; }',
         '.dg-act-idx { margin-left: 10px; background: none; border: 0; padding: 0; color: #ff8a80; font-size: 12px; cursor: pointer; }',
@@ -3697,7 +3740,13 @@
 </div>`,
     };
 
-    // 标签行 + 排序 / 筛选按钮 / 已选条件 + 筛选面板(手机底部抽屉、宽屏右侧面板)。所有改动 @go → 根的 adGo(立刻生效,面板里的数跟着刷新)
+    // 紧凑计数(42100 → 4.2万,避免筛选药丸里一大串数字显得凌乱)
+    function shortCount(n) {
+        const x = Math.max(0, Math.floor(Number(n) || 0));
+        if (x >= 10000) return (x / 10000).toFixed(1).replace(/\.0$/, '') + '万';
+        return String(x);
+    }
+    // 版本 / 时长 / 标签 / 排序 / 已选 + 更多筛选抽屉(厂牌、女优、排除标签、折叠其他标签)。所有改动 @go → 根的 adGo(立刻生效,计数同步刷新)
     const BACK_KEYS = new Set(['Escape', 'Esc', 'GoBack', 'BrowserBack']);
     const DgAdFilter = {
         name: 'DgAdFilter',
@@ -3710,20 +3759,42 @@
         data() { return { open: false, xmode: false, note: '', sq: '', aq: '', aRes: null, studios: null, cloud: false }; },
         computed: {
             chips() { return chipRow(this.facets, this.sel, this.legacy); },
-            // 「全部标签」展开:当前筛选下所有可选标签按分面组排,字号按 log(数量)(原来单独一页的标签云,现在就地展开、点了直接筛)
+            visChips() { return this.chips.filter(c => c.st || !c.off); },
+            // 「全部标签」展开:当前筛选下所有可选标签按分面组整齐排成药丸网格
             cloudGroups() { return cloudOf(this.facets, this.sel); },
             sorts() { return sortOpts(this.facets, this.sel); },
             n() { return filterCount(this.sel); },
             pills() { return activePills(this.sel); },
+            activeTags() {
+                const s = this.sel || {}, out = [];
+                (s.t || []).filter(featurable).forEach(id => out.push({ id, label: tagLabel(id), st: 'in' }));
+                (s.x || []).filter(featurable).forEach(id => out.push({ id, label: tagLabel(id), st: 'ex' }));
+                return out;
+            },
             countText() { return countLabel(this.total || 0); },
             sheetGroups() {
                 const f = this.facets;
                 return f ? f.groups.map(g => ({ id: g.id, label: g.label, tags: g.tags.map(t => Object.assign({}, t, { st: this.st(t.id) })) })) : [];
             },
+            visSheetGroups() {
+                return this.sheetGroups.map(g => ({ id: g.id, label: g.label, tags: g.tags.filter(t => t.st || t.count > 0) })).filter(g => g.tags.length > 0);
+            },
             more() { return (this.facets ? this.facets.more : []).map(t => Object.assign({}, t, { st: this.st(t.id) })); },
             moreOn() { return this.more.some(t => t.st); },
             durs() { return this.opts(DURS, this.facets && this.facets.dur, this.sel.dur); },
             vars() { return this.opts(VARIANTS, this.facets && this.facets.variant, this.sel.v); },
+            inlineVars() {
+                if (!this.facets && !this.sel.v) return [];
+                const list = this.vars.filter(d => !d.off || (this.sel.v || '') === d.k);
+                return list.length > 1 ? list : [];
+            },
+            inlineDurs() {
+                if (!this.facets && !this.sel.dur) return [];
+                const list = this.durs.filter(d => !d.off && (d.k !== 'unk' || (this.sel.dur || '') === 'unk'));
+                return list.length > 1 ? list : [];
+            },
+            sheetVars() { return this.vars.filter(d => !d.off || (this.sel.v || '') === d.k); },
+            sheetDurs() { return this.durs.filter(d => !d.off || (this.sel.dur || '') === d.k); },
             unkNote() {
                 const d = this.sel.dur;
                 if (!d || d === 'unk' || !this.facets) return 0;
@@ -3731,6 +3802,7 @@
                 return u ? u.count : 0;
             },
             buckets() { return (this.type === 'all' && this.facets) ? this.facets.buckets : []; },
+            visBuckets() { return this.buckets.filter(b => b.count > 0 || this.sel.b === b.id); },
             studioTop() {
                 const list = (this.facets ? this.facets.studio : []).slice();
                 const cur = this.sel.studio;
@@ -3750,7 +3822,7 @@
             },
         },
         methods: {
-            countLabel,
+            countLabel, shortCount,
             st(id) { const s = this.sel || {}; return (s.t || []).indexOf(id) >= 0 ? 'in' : (s.x || []).indexOf(id) >= 0 ? 'ex' : ''; },
             opts(defs, counts, cur) {
                 const by = new Map((counts || []).map(c => [c.id, c.count]));
@@ -3760,7 +3832,7 @@
                     return { k: d.k, l: d.l, c, off: !!d.k && has && !c && (cur || '') !== d.k };
                 });
             },
-            chipTitle(c) { return c.st === 'ex' ? '已排除「' + c.label + '」,点一下取消' : c.st === 'in' ? '已选「' + c.label + '」,点一下取消' : c.label + (c.count ? ' · ' + c.count + ' 部' : ''); },
+            chipTitle(c) { return c.st === 'ex' ? '已排除「' + c.label + '」，点击取消' : c.st === 'in' ? '已选「' + c.label + '」，点击取消' : c.label + (c.count ? ' · ' + shortCount(c.count) + ' 部' : ''); },
             go(patch) { this.$emit('go', { patch }); },
             flash(msg) {
                 if (!msg) return;
@@ -3774,7 +3846,7 @@
                 this.go({ t: r.t, x: r.x });
             },
             tap(id) { this.tapTag(id, 'toggle'); },
-            tapSheet(id) { this.tapTag(id, this.xmode ? 'x' : 'cycle'); },
+            tapSheet(id) { this.tapTag(id, this.xmode ? 'x' : 'toggle'); },
             drop(k) {
                 const s = this.sel || {};
                 if (k === 'review') this.go({ t: (s.t || []).filter(featurable), x: (s.x || []).filter(featurable) });
@@ -3809,16 +3881,16 @@
                 this._onKey = (e) => this.onKey(e);
                 this._onFocus = (e) => this.onFocusIn(e);
                 try { root.addEventListener('keydown', this._onKey, true); d.addEventListener('focusin', this._onFocus, true); } catch (e) { }
-                this.$nextTick(() => { const x = this.$refs.sheetX; try { if (x) x.focus({ preventScroll: true }); } catch (e) { } });
+                if (this.tv) this.$nextTick(() => { const x = this.$refs.sheetX; try { if (x) x.focus({ preventScroll: true }); } catch (e) { } });
                 return true;
             },
-            // fromPop = 根组件在 popstate 里关的(历史已经退掉了,不再通知)
-            closeSheet(fromPop) {
+            // fromPop = 根组件在 popstate 里关的(历史已经退掉了,不再通知);viaKey = 键盘 Esc/返回关的(才把焦点还给按钮,避免手机点关留红框)
+            closeSheet(fromPop, viaKey) {
                 if (!this.open) return;
                 this.open = false;
                 this.unbind();
                 if (!fromPop) this.$emit('sheet', false);
-                this.$nextTick(() => { const b = this.$refs.fbtn; try { if (b) b.focus({ preventScroll: true }); } catch (e) { } });
+                if (this.tv || viaKey) this.$nextTick(() => { const b = this.$refs.fbtn; try { if (b) b.focus({ preventScroll: true }); } catch (e) { } });
             },
             unbind() {
                 try { root.document.documentElement.classList.remove('dg-sheet-lock'); } catch (e) { }
@@ -3833,7 +3905,7 @@
             onKey(e) {
                 if (!this.open) return;
                 const k = e.key, typing = e.target && /^(input|textarea|select)$/i.test(e.target.tagName || '');
-                if (BACK_KEYS.has(k) || (k === 'Backspace' && !typing)) { e.preventDefault(); e.stopImmediatePropagation(); this.closeSheet(); return; }
+                if (BACK_KEYS.has(k) || (k === 'Backspace' && !typing)) { e.preventDefault(); e.stopImmediatePropagation(); this.closeSheet(false, true); return; }
                 if (k === 'Tab') {
                     const f = this.focusables();
                     if (!f.length) return;
@@ -3854,78 +3926,113 @@
             if (this.open) { this.open = false; this.unbind(); this.$emit('sheet', false); }
         },
         template: `<div class="dg-af">
-  <div v-if="chips.length" class="browse-frow" role="group" aria-label="标签">
+  <div v-if="inlineVars.length" class="browse-frow" role="group" aria-label="版本">
+    <span class="browse-flabel">版本</span>
+    <div class="browse-fopts">
+      <button v-for="d in inlineVars" :key="'iv-' + d.k" type="button" class="browse-fopt" :class="{ active: (sel.v || '') === d.k }" :aria-pressed="(sel.v || '') === d.k ? 'true' : 'false'" @click="go({ v: d.k })">{{ d.l }}</button>
+    </div>
+  </div>
+  <div v-if="inlineDurs.length" class="browse-frow" role="group" aria-label="时长">
+    <span class="browse-flabel">时长</span>
+    <div class="browse-fopts">
+      <button v-for="d in inlineDurs" :key="'id-' + d.k" type="button" class="browse-fopt" :class="{ active: (sel.dur || '') === d.k }" :aria-pressed="(sel.dur || '') === d.k ? 'true' : 'false'" @click="go({ dur: d.k })">{{ d.l }}</button>
+    </div>
+  </div>
+  <div v-if="visChips.length" class="browse-frow" role="group" aria-label="标签">
     <span class="browse-flabel">标签</span>
     <dg-fold class="browse-fopts">
-      <button type="button" class="browse-fopt dg-alltags" :aria-expanded="cloud ? 'true' : 'false'" @click="cloud = !cloud">全部标签 <i :class="['fas', cloud ? 'fa-angle-up' : 'fa-angle-down']" aria-hidden="true"></i></button>
-      <button v-for="c in chips" :key="'c-' + c.id" type="button" class="browse-fopt" :class="{ active: c.st === 'in', 'dg-x': c.st === 'ex' }" :disabled="c.off" :aria-pressed="c.st ? 'true' : 'false'" :title="chipTitle(c)" @click="tap(c.id)">{{ c.st === 'ex' ? '−' : '' }}{{ c.label }}<i v-if="c.st" class="fas fa-xmark dg-chip-x" aria-hidden="true"></i></button>
+      <button type="button" class="browse-fopt dg-alltags" :class="{ 'is-open': cloud }" :aria-expanded="cloud ? 'true' : 'false'" @click="cloud = !cloud">全部标签 <i :class="['fas', cloud ? 'fa-angle-up' : 'fa-angle-down']" aria-hidden="true"></i></button>
+      <button v-for="c in visChips" :key="'c-' + c.id" type="button" class="browse-fopt" :class="{ active: c.st === 'in', 'dg-x': c.st === 'ex' }" :aria-pressed="c.st ? 'true' : 'false'" :title="chipTitle(c)" @click="tap(c.id)">{{ c.st === 'ex' ? '−' : '' }}{{ c.label }}<i v-if="c.st" class="fas fa-xmark dg-chip-x" aria-hidden="true"></i></button>
     </dg-fold>
   </div>
-  <div v-if="cloud" class="dg-cloud dg-cloud-in" role="group" aria-label="全部标签">
+  <div v-if="cloud && cloudGroups.length" class="dg-cloud dg-cloud-in" role="group" aria-label="全部标签">
     <section v-for="g in cloudGroups" :key="'cg-' + g.id" class="dg-cloud-g">
       <div class="dg-cloud-gt">{{ g.label }}</div>
-      <div class="dg-cloud-ts"><button v-for="t in g.tags" :key="'ct-' + t.id" type="button" class="dg-cloud-t" :class="['w' + t.w, { active: t.st === 'in', 'dg-x': t.st === 'ex' }]" :aria-pressed="t.st ? 'true' : 'false'" :title="t.label + ' · ' + t.count + ' 部'" @click="tap(t.id)">{{ t.st === 'ex' ? '−' : '' }}{{ t.label }}<span class="dg-c">{{ t.count }}</span></button></div>
+      <div class="dg-cloud-ts"><button v-for="t in g.tags" :key="'ct-' + t.id" type="button" class="dg-cloud-t" :class="{ active: t.st === 'in', 'dg-x': t.st === 'ex' }" :aria-pressed="t.st ? 'true' : 'false'" :title="t.label + ' · ' + shortCount(t.count) + ' 部'" @click="tap(t.id)">{{ t.st === 'ex' ? '−' : '' }}{{ t.label }}<span class="dg-c">{{ shortCount(t.count) }}</span></button></div>
     </section>
-    <div class="dg-cloud-links"><button type="button" class="browse-fopt" @click="$emit('go', { view: 'actresses' })"><i class="fas fa-user" aria-hidden="true"></i> 女优索引</button><button type="button" class="browse-fopt" @click="cloud = false">收起 <i class="fas fa-angle-up" aria-hidden="true"></i></button></div>
+    <div class="dg-cloud-links"><button type="button" class="browse-fopt" @click="cloud = false">收起 <i class="fas fa-angle-up" aria-hidden="true"></i></button></div>
   </div>
-  <div class="browse-frow dg-tool" role="group" aria-label="排序与筛选">
+  <div class="browse-frow dg-sort-row" role="group" aria-label="排序与更多筛选">
     <span class="browse-flabel">排序</span>
+    <div class="dg-sort-wrap">
+      <div class="dg-sort-pills">
+        <button v-for="s in sorts" :key="'so-' + s.k" type="button" class="browse-fopt dg-sort-opt" :class="{ active: sel.sort === s.k }" :aria-pressed="sel.sort === s.k ? 'true' : 'false'" @click="go({ sort: s.k })">{{ s.l }}</button>
+      </div>
+      <div class="dg-bar-acts">
+        <button type="button" class="dg-act-btn" @click="$emit('go', { view: 'actresses' })"><i class="fas fa-user" aria-hidden="true"></i> 女优</button>
+        <button type="button" ref="fbtn" class="dg-fbtn" :aria-expanded="open ? 'true' : 'false'" @click="openSheet()"><i class="fas fa-sliders" aria-hidden="true"></i> 更多筛选<span v-if="n" class="dg-n">{{ n }}</span></button>
+      </div>
+    </div>
+  </div>
+  <div v-if="n > 0" class="browse-frow dg-active-row" role="group" aria-label="已选条件">
+    <span class="browse-flabel">已选</span>
     <div class="browse-fopts">
-      <select class="dg-sort" :value="sel.sort" aria-label="排序" @change="go({ sort: $event.target.value })"><option v-for="s in sorts" :key="s.k" :value="s.k">{{ s.l }}</option></select>
-      <button type="button" ref="fbtn" class="dg-fbtn" :aria-expanded="open ? 'true' : 'false'" @click="openSheet()"><i class="fas fa-sliders" aria-hidden="true"></i> 筛选<span v-if="n" class="dg-n">{{ n }}</span></button>
+      <button v-for="tg in activeTags" :key="'at-' + tg.id" type="button" class="browse-fopt dg-pill" :class="{ 'dg-pill-ex': tg.st === 'ex' }" :title="'去掉 ' + tg.label" @click="tap(tg.id)">{{ tg.st === 'ex' ? '排除 ' : '' }}{{ tg.label }} <i class="fas fa-xmark" aria-hidden="true"></i></button>
       <button v-for="p in pills" :key="'p-' + p.k" type="button" class="browse-fopt dg-pill" :title="'去掉 ' + p.l" @click="drop(p.k)">{{ p.l }} <i class="fas fa-xmark" aria-hidden="true"></i></button>
-      <button v-if="n" type="button" class="browse-fopt dg-clear" @click="clearAll()">清除筛选</button>
+      <button type="button" class="browse-fopt dg-clear" @click="clearAll()">清除筛选</button>
     </div>
   </div>
   <div v-if="note && !open" class="dg-note" role="status">{{ note }}</div>
   <teleport to="body">
     <div v-if="open" class="dg-sheet-mask" @click.self="closeSheet()">
-      <div class="dg-sheet" ref="sheet" role="dialog" aria-modal="true" aria-label="筛选">
+      <div class="dg-sheet" ref="sheet" role="dialog" aria-modal="true" aria-label="更多筛选">
         <div class="dg-sheet-hd">
-          <b>筛选</b>
-          <label class="dg-xmode"><input type="checkbox" v-model="xmode"> 排除模式</label>
+          <b>更多筛选</b>
           <button type="button" class="dg-sheet-reset" :disabled="!n" @click="clearAll()">重置</button>
           <button type="button" ref="sheetX" class="dg-sheet-x" aria-label="关闭筛选" @click="closeSheet()"><i class="fas fa-xmark" aria-hidden="true"></i></button>
         </div>
         <div class="dg-sheet-bd">
-          <div class="dg-sheet-tip">{{ xmode ? '排除模式：点一下标签就排除它' : '点一下选中，再点一下排除，第三下取消' }} · 标签需同时满足，选中、排除各最多 3 个</div>
           <div v-if="note" class="dg-note" role="status">{{ note }}</div>
-          <section v-if="buckets.length" class="dg-sec">
-            <div class="dg-sec-t">分类</div>
-            <div class="dg-chips"><button v-for="b in buckets" :key="'sb-' + b.id" type="button" class="dg-chip" :disabled="!b.count" @click="go({ b: b.id })">{{ b.label }}<span class="dg-c">{{ b.count }}</span></button></div>
-          </section>
-          <section class="dg-sec">
-            <div class="dg-sec-t">时长<span v-if="unkNote" class="dg-sec-n">另有 {{ unkNote }} 部时长未知，未计入</span></div>
-            <div class="dg-chips"><button v-for="d in durs" :key="'sd-' + d.k" type="button" class="dg-chip" :class="{ on: (sel.dur || '') === d.k }" :aria-pressed="(sel.dur || '') === d.k ? 'true' : 'false'" :disabled="d.off" @click="go({ dur: d.k })">{{ d.l }}<span v-if="d.c != null" class="dg-c">{{ d.c }}</span></button></div>
-          </section>
-          <section class="dg-sec">
-            <div class="dg-sec-t">版本</div>
-            <div class="dg-chips"><button v-for="d in vars" :key="'sv-' + d.k" type="button" class="dg-chip" :class="{ on: (sel.v || '') === d.k }" :aria-pressed="(sel.v || '') === d.k ? 'true' : 'false'" :disabled="d.off" @click="go({ v: d.k })">{{ d.l }}<span v-if="d.c != null" class="dg-c">{{ d.c }}</span></button></div>
-          </section>
-          <section v-for="g in sheetGroups" :key="'sg-' + g.id" class="dg-sec">
-            <div class="dg-sec-t">{{ g.label }}</div>
-            <div class="dg-chips"><button v-for="t in g.tags" :key="'st-' + t.id" type="button" class="dg-chip" :class="{ on: t.st === 'in', ex: t.st === 'ex' }" :aria-pressed="t.st ? 'true' : 'false'" :disabled="!t.st && !t.count" @click="tapSheet(t.id)">{{ t.st === 'ex' ? '−' : '' }}{{ t.label }}<span class="dg-c">{{ t.count }}</span></button></div>
-          </section>
-          <section class="dg-sec">
-            <div class="dg-sec-t">厂牌</div>
-            <input class="dg-sq" type="search" v-model="sq" placeholder="搜索厂牌" aria-label="搜索厂牌" maxlength="40" @focus="loadStudios()">
+          <section v-if="n > 0" class="dg-sec">
+            <div class="dg-sec-t"><span>已选条件</span></div>
             <div class="dg-chips">
-              <button v-for="s in (sq.trim() ? studioHits : studioTop)" :key="'ss-' + s.id" type="button" class="dg-chip" :class="{ on: sel.studio === s.id }" :aria-pressed="sel.studio === s.id ? 'true' : 'false'" @click="go({ studio: sel.studio === s.id ? '' : s.id })">{{ s.label }}<span v-if="s.count" class="dg-c">{{ s.count }}</span></button>
-              <span v-if="sq.trim() && studios && !studioHits.length" class="dg-sec-n">没有匹配的厂牌</span>
-              <span v-if="!sq.trim() && !studioTop.length" class="dg-sec-n">当前条件下没有可筛的厂牌</span>
+              <button v-for="tg in activeTags" :key="'sat-' + tg.id" type="button" class="dg-chip" :class="tg.st === 'ex' ? 'ex' : 'on'" @click="tap(tg.id)">{{ tg.st === 'ex' ? '−' : '' }}{{ tg.label }} <i class="fas fa-xmark dg-chip-x" aria-hidden="true"></i></button>
+              <button v-for="p in pills" :key="'sp-' + p.k" type="button" class="dg-chip on" @click="drop(p.k)">{{ p.l }} <i class="fas fa-xmark dg-chip-x" aria-hidden="true"></i></button>
             </div>
           </section>
+          <section v-if="visBuckets.length" class="dg-sec">
+            <div class="dg-sec-t"><span>分类</span></div>
+            <div class="dg-chips"><button v-for="b in visBuckets" :key="'sb-' + b.id" type="button" class="dg-chip" :class="{ on: sel.b === b.id }" @click="go({ b: b.id })">{{ b.label }}<span class="dg-c">{{ shortCount(b.count) }}</span></button></div>
+          </section>
+          <section v-if="sheetVars.length > 1" class="dg-sec">
+            <div class="dg-sec-t"><span>版本</span></div>
+            <div class="dg-chips"><button v-for="d in sheetVars" :key="'sv-' + d.k" type="button" class="dg-chip" :class="{ on: (sel.v || '') === d.k }" :aria-pressed="(sel.v || '') === d.k ? 'true' : 'false'" @click="go({ v: d.k })">{{ d.l }}<span v-if="d.c != null" class="dg-c">{{ shortCount(d.c) }}</span></button></div>
+          </section>
+          <section v-if="sheetDurs.length > 1" class="dg-sec">
+            <div class="dg-sec-t"><span>时长</span></div>
+            <div class="dg-chips"><button v-for="d in sheetDurs" :key="'sd-' + d.k" type="button" class="dg-chip" :class="{ on: (sel.dur || '') === d.k }" :aria-pressed="(sel.dur || '') === d.k ? 'true' : 'false'" @click="go({ dur: d.k })">{{ d.l }}<span v-if="d.c != null" class="dg-c">{{ shortCount(d.c) }}</span></button></div>
+          </section>
           <section class="dg-sec">
-            <div class="dg-sec-t">女优</div>
-            <input class="dg-sq" type="search" v-model="aq" placeholder="搜索女优" aria-label="搜索女优" maxlength="40" @input="actSearch()">
-            <div class="dg-chips">
-              <button v-for="a in (aq.trim() ? (aRes || []) : actTop)" :key="'sa-' + a.aid" type="button" class="dg-chip" :class="{ on: sel.actress === a.aid }" :aria-pressed="sel.actress === a.aid ? 'true' : 'false'" @click="go({ actress: sel.actress === a.aid ? '' : a.aid })">{{ a.name }}<span v-if="a.count || a.n" class="dg-c">{{ a.count || a.n }}</span></button>
-              <span v-if="aq.trim() && aRes && !aRes.length" class="dg-sec-n">没有找到</span>
-              <span v-if="!aq.trim() && !actTop.length" class="dg-sec-n">当前条件下没有可筛的女优</span>
+            <div class="dg-sec-t"><span>厂牌</span></div>
+            <div class="dg-sq-wrap"><i class="fas fa-search" aria-hidden="true"></i><input class="dg-sq" type="search" v-model="sq" placeholder="搜索厂牌" aria-label="搜索厂牌" maxlength="40" @focus="loadStudios()"></div>
+            <div v-if="sq.trim() ? studioHits.length : studioTop.length" class="dg-chips">
+              <button v-for="s in (sq.trim() ? studioHits : studioTop)" :key="'ss-' + s.id" type="button" class="dg-chip" :class="{ on: sel.studio === s.id }" :aria-pressed="sel.studio === s.id ? 'true' : 'false'" @click="go({ studio: sel.studio === s.id ? '' : s.id })">{{ s.label }}<span v-if="s.count" class="dg-c">{{ shortCount(s.count) }}</span></button>
             </div>
+            <div v-else-if="sq.trim() && studios" class="dg-sec-n">未找到匹配厂牌</div>
+          </section>
+          <section class="dg-sec">
+            <div class="dg-sec-t"><span>女优</span></div>
+            <div class="dg-sq-wrap"><i class="fas fa-search" aria-hidden="true"></i><input class="dg-sq" type="search" v-model="aq" placeholder="搜索女优" aria-label="搜索女优" maxlength="40" @input="actSearch()"></div>
+            <div v-if="aq.trim() ? (aRes && aRes.length) : actTop.length" class="dg-chips">
+              <button v-for="a in (aq.trim() ? (aRes || []) : actTop)" :key="'sa-' + a.aid" type="button" class="dg-chip" :class="{ on: sel.actress === a.aid }" :aria-pressed="sel.actress === a.aid ? 'true' : 'false'" @click="go({ actress: sel.actress === a.aid ? '' : a.aid })">{{ a.name }}<span v-if="a.count || a.n" class="dg-c">{{ shortCount(a.count || a.n) }}</span></button>
+            </div>
+            <div v-else-if="aq.trim() && aRes" class="dg-sec-n">未找到匹配女优</div>
+          </section>
+          <section v-if="visSheetGroups.length" class="dg-sec">
+            <div class="dg-sec-t">
+              <span>标签</span>
+              <div class="dg-seg" role="group" aria-label="标签模式">
+                <button type="button" :class="{ on: !xmode }" :aria-pressed="!xmode ? 'true' : 'false'" @click="xmode = false">包含</button>
+                <button type="button" :class="{ on: xmode, 'is-ex': xmode }" :aria-pressed="xmode ? 'true' : 'false'" @click="xmode = true">排除</button>
+              </div>
+            </div>
+            <template v-for="g in visSheetGroups" :key="'sg-' + g.id">
+              <div class="dg-sec-sub">{{ g.label }}</div>
+              <div class="dg-chips"><button v-for="t in g.tags" :key="'st-' + t.id" type="button" class="dg-chip" :class="{ on: t.st === 'in', ex: t.st === 'ex' }" :aria-pressed="t.st ? 'true' : 'false'" @click="tapSheet(t.id)">{{ t.st === 'ex' ? '−' : '' }}{{ t.label }}<span class="dg-c">{{ shortCount(t.count) }}</span></button></div>
+            </template>
           </section>
           <details v-if="more.length" class="dg-sec dg-more-sec" :open="moreOn">
-            <summary class="dg-sec-t">更多（只能筛选）</summary>
+            <summary class="dg-sec-t"><span>其他标签</span><i class="fas fa-angle-down dg-more-ico" aria-hidden="true"></i></summary>
             <div class="dg-chips"><button v-for="t in more" :key="'sm-' + t.id" type="button" class="dg-chip" :class="{ on: t.st === 'in', ex: t.st === 'ex' }" :aria-pressed="t.st ? 'true' : 'false'" @click="tapSheet(t.id)">{{ t.st === 'ex' ? '−' : '' }}{{ t.label }}</button></div>
           </details>
         </div>
@@ -4177,6 +4284,7 @@
                     //   labv = 学到新名字(标签/厂牌/女优)时 +1,让标题重算;routeOn = 地址栏路由已接管(启动时先按地址栏开页,再开始写)
                     //   startPage / curPage = 混合分页起始页与当前视口页(下滑跟着变,地址栏 ?p=N 同步)
                     facets: null, view: '', labv: 0, routeOn: false, startPage: 1, curPage: 1,
+                    backPos: null,                        // 从吸顶条点「筛选」或点「回到顶部」前记下的 { y, page, totalPages }
                     // p4:relWk = 播放页「相关推荐」这部(首帧之后才有);pv / feedAuto = 设置里的「封面悬停预览」「刷短片自动播放(移动网络)」
                     relWk: '', pv: pvOn(), pvReduced: reducedMotion(), cell: cellOk(),
                     // 首页分类行的顺序 / 开关 / 自己加的(homeRows);rowsMsg = 读屏播报
@@ -4286,6 +4394,21 @@
             // ---- p4 ----
             // 浏览页当前是「没有片单」的形态(女优索引):不出筛选行、网格、底栏
             adNoList() { return !!(this.adultMode && this.adult && noList(this.adult.view)); },
+            // 右下角「回到刚刚页数/位置」按钮:仅浏览页有效,放返回顶部下面、偏好设置上面
+            adShowBackPos() {
+                const b = this.browse;
+                return !!(this.adultMode && this.adult && this.adult.backPos && b && b.open && !this.searched && !noList(this.adult.view) && !this.showDetail && !this.isTVMode);
+            },
+            adBackPosShort() {
+                const p = this.adult && this.adult.backPos;
+                if (!p) return '';
+                return p.page > 1 ? '回第 ' + p.page + ' 页' : '回到原位';
+            },
+            adBackPosLabel() {
+                const p = this.adult && this.adult.backPos;
+                if (!p) return '';
+                return p.page > 1 ? '回到刚才浏览的第 ' + p.page + ' 页位置' : '回到刚才浏览的位置';
+            },
             // 刷短片入口:有目录、不是电视、feed.js 加载了
             adFeedOn() { return !!(this.adultMode && this.adult && this.adult.catalog && !this.isTVMode && root.dgAdultFeed && typeof root.dgAdultFeed.open === 'function'); },
             // 浏览页底栏「已经到底了 · 共 N 部」/ 空状态按网格现在出了几张算(封面加载不出来藏掉的不算;网格还没报 → 片单长度)
@@ -4596,6 +4719,8 @@
                     b.done = false; b.error = false; b.idle = 0; b.loading = false;
                     this.adult.startPage = sp;
                     this.adult.curPage = sp;
+                    this.adult.backPos = null;
+                    this._adBackPosArmed = false;
                     this._browseSeen = new Set();
                     this._adPrevPage = null;
                     this._browsePickId = null;
@@ -4758,7 +4883,67 @@
             },
             // 学到新名字(标签云 / 标签页 / 女优页回来)→ 标题重算
             adLearned() { this.adult.labv++; },
-            // 顶上摘要条的「筛选」:直接打开筛选面板(返回 true = 已处理;没有面板时调用方照旧滚回顶部)
+            // 记住当前浏览页滚动位置和页码(从吸顶条点「筛选」或点右下角「回到顶部」时调):保留更深的位置,防止半途再点回顶把深处页码覆盖掉
+            adRememberPos() {
+                const b = this.browse;
+                if (!this.adultMode || !this.adult || !b || !b.open || this.searched || noList(this.adult.view)) return false;
+                const y = Math.round(Number(root.scrollY) || Number(root.pageYOffset) || 0);
+                if (y < 260) return false;
+                const prev = this.adult.backPos;
+                if (prev && prev.y > y) { this._adBackPosArmed = false; return true; }
+                const cp = (this.adult.curPage > 0) ? this.adult.curPage : 1;
+                const tp = Number(b.totalPages) || 0;
+                this.adult.backPos = { y, page: cp, totalPages: tp };
+                this._adBackPosArmed = false;
+                return true;
+            },
+            // 顶上吸顶条的「筛选」:先记下当前页数和滚动位置,再平滑回到顶部筛选区(并轻轻闪烁筛选框提示落点)
+            adStickyToFilter() {
+                this.adRememberPos();
+                if (typeof this.browseToTop === 'function') this.browseToTop();
+                else { try { root.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { } }
+                try {
+                    const el = root.document && root.document.querySelector('.browse-filters');
+                    if (el && el.classList) {
+                        el.classList.remove('dg-flt-pulse');
+                        void el.offsetWidth;
+                        el.classList.add('dg-flt-pulse');
+                        clearTimeout(this._adFltPulseT);
+                        this._adFltPulseT = setTimeout(() => { try { el.classList.remove('dg-flt-pulse'); } catch (e) { } }, 950);
+                    }
+                } catch (e) { }
+            },
+            // 点击右下角「回第 N 页 / 回到原位」:一键平滑滚回刚才离开的位置并收起按钮
+            adBackToPos() {
+                const p = this.adult && this.adult.backPos;
+                if (!p) return false;
+                this.adult.backPos = null;
+                this._adBackPosArmed = false;
+                let target = Math.max(0, Number(p.y) || 0);
+                try {
+                    const doc = root.document && root.document.documentElement;
+                    const vh = Number(root.innerHeight) || (doc && doc.clientHeight) || 0;
+                    const sh = doc ? Number(doc.scrollHeight) || 0 : 0;
+                    if (sh > vh && vh > 0) target = Math.min(target, sh - vh);
+                } catch (e) { }
+                try { root.scrollTo({ top: target, behavior: 'smooth' }); } catch (e) { }
+                return true;
+            },
+            // 滚动时检查:先确认已经回到顶部附近(armed),之后用户若自己手动滑回刚才位置,自动收起「回第 N 页」按钮
+            _adOnScrollPos(y) {
+                const p = this.adult && this.adult.backPos;
+                if (!p) return;
+                const sy = Math.max(0, Number(y) || 0);
+                if (!this._adBackPosArmed) {
+                    if (sy <= Math.min(400, Math.max(0, p.y - 240))) this._adBackPosArmed = true;
+                    return;
+                }
+                if (sy >= p.y - 120) {
+                    this.adult.backPos = null;
+                    this._adBackPosArmed = false;
+                }
+            },
+            // 打开「更多筛选」面板(返回 true = 已打开;女优索引等无筛选面板的页返回 false)
             adOpenSheet() {
                 const f = this.$refs && this.$refs.adFilter;
                 if (!f || typeof f.openSheet !== 'function' || noList(this.adult.view)) return false;
@@ -4772,6 +4957,7 @@
                     if (this.adult.view) this.adult.view = '';   // 浏览页关了:下次从首页进来是普通浏览
                     if (this.adult.startPage !== 1) this.adult.startPage = 1;
                     if (this.adult.curPage !== 1) this.adult.curPage = 1;
+                    if (this.adult.backPos) { this.adult.backPos = null; this._adBackPosArmed = false; }
                 }
                 let cur = '';
                 try { cur = canonHash(root.location.hash); } catch (e) { return; }

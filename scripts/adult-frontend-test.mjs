@@ -1534,10 +1534,15 @@ function learnActressViaFacets() { A.normFacets({ actress: [{ aid: 'a:12345', na
     fi.tap('legs');
     ok(eq(fi._ev[0], ['go', { patch: { t: ['busty', 'legs'], x: [] } }]), '标签行点一下 → go(patch t)');
     fi.tapSheet('busty');
-    ok(eq(fi._ev[1], ['go', { patch: { t: [], x: ['busty'] } }]), '面板里再点已选的 → 排除');
+    ok(eq(fi._ev[1], ['go', { patch: { t: [], x: [] } }]), '面板包含模式再点已选的 → 取消选中(不再误切排除)');
     fi.xmode = true;
     fi.tapSheet('noncon');
-    ok(eq(fi._ev[2], ['go', { patch: { t: ['busty'], x: ['noncon'] } }]), '排除模式:点一下直接排除(更多里的审查类也能排除)');
+    ok(eq(fi._ev[2], ['go', { patch: { t: ['busty'], x: ['noncon'] } }]), '排除模式:点一下直接排除(其他标签里的审查类也能排除)');
+    ok(eq(fi.visChips.map(c => c.id), ['busty']) && eq(fi.inlineVars.map(d => d.k), ['', 'zh']) && eq(fi.inlineDurs.map(d => d.k), ['', 's', 'l'])
+        && fi.shortCount(42100) === '4.2万' && fi.shortCount(980) === '980',
+        '内联筛选区:过滤掉 0 计数死标签,直接露出版本/时长快捷筛选(内联默认不露时长未知),大数字格式化为「4.2万」');
+    ok(!/点一下选中|另有 .*时长未知|当前条件下没有可筛|只能筛选/.test(Fd.template),
+        '筛选面板模板已清理掉所有多余说明文字和空列表废话');
     const full = inst(Fd, { sel: { sort: 'new', t: ['a', 'b', 'c'] }, type: 'all', facets, total: 1, legacy: [] });
     full.tap('busty');
     ok(!full._ev.length && full.note === '最多同时选 3 个标签', '超过 3 个:不发请求,出提示');
@@ -1804,7 +1809,39 @@ function learnActressViaFacets() { A.normFacets({ actress: [{ aid: 'a:12345', na
     ok(A.components.DgAdGrid.emits.indexOf('vis') >= 0 && typeof A.components.DgAdGrid.methods.revealBack === 'function', '网格:报 vis;「显示」补滚动 / 焦点');
     ok(!/dg-ad-cloud/.test(HTML) && /<dg-ad-head v-if="adultMode" :view="adult\.view" :sel="browse\.sel" :total="browse\.total" @go="adGo" @learn="adLearned"><\/dg-ad-head>/.test(HTML),
         '标签页与女优页页头(没有单独的标签云页)');
-    ok(/<h2 class="browse-title">\{\{ adultMode \? adBrowseTitle : browseTitle \}\}<\/h2>/.test(HTML) && /\{\{ adultMode \? adBrowseSummary : browseSummary \}\}/.test(HTML) && /@click="\(adultMode && adOpenSheet\(\)\) \|\| browseToTop\(\)"/.test(HTML), '标题 / 顶上摘要条(点「筛选」直接开面板)');
+    ok(/<h2 class="browse-title">\{\{ adultMode \? adBrowseTitle : browseTitle \}\}<\/h2>/.test(HTML) && /\{\{ adultMode \? adBrowseSummary : browseSummary \}\}/.test(HTML)
+        && /@click="adultMode \? adStickyToFilter\(\) : browseToTop\(\)"/.test(HTML)
+        && /class="btn-top" :class="\{ 'has-backpos': adultMode && adShowBackPos \}"/.test(HTML)
+        && /<button v-if="adultMode && adShowBackPos" type="button" class="btn-backpos" @click="adBackToPos"/.test(HTML),
+        '标题 / 顶上摘要条(点「筛选」回到顶部筛选区并记位置)+ 返回顶部下面的「回第 N 页」悬浮钮');
+    // ---- 吸顶条回顶部筛选 + 右下角「回第 N 页」生命周期 ----
+    {
+        const appB = makeApp();
+        appB.browse.open = true; appB.browse.totalPages = 18; appB.adult.curPage = 3;
+        const scrolls = [];
+        const SY0 = globalThis.scrollY, ST0 = globalThis.scrollTo;
+        globalThis.scrollY = 2600;
+        globalThis.scrollTo = (arg) => scrolls.push(arg);
+        appB.browseToTop = () => scrolls.push({ top: 0, via: 'browseToTop' });
+        appB.adStickyToFilter();
+        ok(appB.adult.backPos && appB.adult.backPos.y === 2600 && appB.adult.backPos.page === 3
+            && appB.adShowBackPos === true && appB.adBackPosShort === '回第 3 页' && scrolls[0] && scrolls[0].top === 0,
+            '吸顶条点「筛选」:记住当前滚动位置与第 3 页并滚回顶部筛选区', { bp: appB.adult.backPos, scrolls });
+        appB._adOnScrollPos(2550);
+        ok(appB.adult.backPos && appB.adult.backPos.y === 2600, '向上平滑滚动途中不会误清 backPos');
+        appB._adOnScrollPos(120);
+        globalThis.scrollY = 600;
+        appB.adRememberPos();
+        ok(appB.adult.backPos && appB.adult.backPos.y === 2600 && appB.adult.backPos.page === 3, '半途再点回顶不会把更深的第 3 页位置盖成浅位置');
+        appB._adOnScrollPos(100);
+        appB._adOnScrollPos(2520);
+        ok(appB.adult.backPos === null && appB.adShowBackPos === false, '用户手动滑回原位附近时自动收起「回第 N 页」按钮');
+        globalThis.scrollY = 2600;
+        appB.adRememberPos();
+        appB.adBackToPos();
+        ok(appB.adult.backPos === null && scrolls[scrolls.length - 1] && scrolls[scrolls.length - 1].top === 2600, '点右下角「回第 N 页」:平滑滚回原位并收起按钮', scrolls);
+        globalThis.scrollY = SY0; globalThis.scrollTo = ST0;
+    }
     ok(/<div class="browse-foot" ref="browseFoot" aria-live="polite" v-show="!adNoList">/.test(HTML) && !/adOpenTags/.test(HTML) && typeof A.mixin.methods.adOpenTags === 'undefined', '女优索引页不出片单底栏(adNoList);首页没有单独的「标签」入口');
     ok(/@click="adultMode \? openBrowse\(\{ type: t\.k, sel: \{\} \}\) : catNavSelect\(t\.k\)"/.test(HTML) && /<div class="catnav-body" role="group" v-if="!adultMode"/.test(HTML) && /class="cat-tab cat-tab-all" @click="openCatDir\(\)" v-if="!adultMode"/.test(HTML),
         '成人版首页分类栏只有一排大类:点了直接进浏览页;没有「全部分类」(分类大全)和下面的细分块');
