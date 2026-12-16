@@ -2872,6 +2872,10 @@
         '.dg-sug-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #ffd479; margin-right: 6px; }',
         // ---- phase 3:浏览页标签行 / 排序 / 筛选面板 / 窗口化网格 / 标签云 / 标签页页头 / 信息条 ----
         '.browse-frow + .dg-af { border-top: 1px solid rgba(255, 255, 255, 0.055); }',
+        '.browse-fopt.dg-chan-opt { display: inline-flex; align-items: center; gap: 5px; }',
+        '.browse-fopt.dg-chan-opt i { font-size: 11px; opacity: 0.72; }',
+        '.browse-fopt.dg-chan-opt.active i { opacity: 1; }',
+        '@media (max-width: 480px) { .browse-fopt.dg-chan-opt i { display: none; } }',
         '.browse-fopt.dg-x { color: #9a9aa4; text-decoration: line-through; border-color: rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.04); }',
         '.browse-fopt[disabled] { opacity: 0.35; cursor: default; }',
         '.browse-fopt .dg-chip-x, .dg-chip .dg-chip-x { margin-left: 5px; font-size: 10px; opacity: 0.75; }',
@@ -3746,6 +3750,8 @@
         if (x >= 10000) return (x / 10000).toFixed(1).replace(/\.0$/, '') + '万';
         return String(x);
     }
+    // 已在「版本」行单独列出的规格标签:当版本行可见时,内联「标签」行自动去重掉未选中的这些词(避免「无码 / 中文字幕」连着出现两次)
+    const VARIANT_TAG_IDS = new Set(['subbed', 'uncensored', 'leak_unc', 'vr', 'uhd', 'vertical']);
     // 版本 / 时长 / 标签 / 排序 / 已选 + 更多筛选抽屉(厂牌、女优、排除标签、折叠其他标签)。所有改动 @go → 根的 adGo(立刻生效,计数同步刷新)
     const BACK_KEYS = new Set(['Escape', 'Esc', 'GoBack', 'BrowserBack']);
     const DgAdFilter = {
@@ -3759,7 +3765,18 @@
         data() { return { open: false, xmode: false, note: '', sq: '', aq: '', aRes: null, studios: null, cloud: false }; },
         computed: {
             chips() { return chipRow(this.facets, this.sel, this.legacy); },
-            visChips() { return this.chips.filter(c => c.st || !c.off); },
+            visChips() {
+                const dedup = this.inlineVars.length > 0;
+                const pool = dedup ? chipRow(this.facets, this.sel, this.legacy, 18) : this.chips;
+                const out = [];
+                for (const c of pool) {
+                    if (!c.st && c.off) continue;
+                    if (dedup && !c.st && VARIANT_TAG_IDS.has(c.id)) continue;
+                    out.push(c);
+                    if (out.length >= 12 && !c.st) break;
+                }
+                return out;
+            },
             // 「全部标签」展开:当前筛选下所有可选标签按分面组整齐排成药丸网格
             cloudGroups() { return cloudOf(this.facets, this.sel); },
             sorts() { return sortOpts(this.facets, this.sel); },

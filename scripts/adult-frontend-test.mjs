@@ -1541,6 +1541,19 @@ function learnActressViaFacets() { A.normFacets({ actress: [{ aid: 'a:12345', na
     ok(eq(fi.visChips.map(c => c.id), ['busty']) && eq(fi.inlineVars.map(d => d.k), ['', 'zh']) && eq(fi.inlineDurs.map(d => d.k), ['', 's', 'l'])
         && fi.shortCount(42100) === '4.2万' && fi.shortCount(980) === '980',
         '内联筛选区:过滤掉 0 计数死标签,直接露出版本/时长快捷筛选(内联默认不露时长未知),大数字格式化为「4.2万」');
+    {
+        const fDup = A.normFacets({
+            groups: [
+                { id: 'spec', label: '规格', tags: [{ id: 'uncensored', label: '无码', count: 99 }, { id: 'subbed', label: '中文字幕', count: 88 }] },
+                { id: 'body', label: '身材', tags: [{ id: 'busty', label: '巨乳', count: 50 }, { id: 'legs', label: '美腿', count: 40 }] },
+            ],
+            variant: [{ id: 'zh', count: 88 }, { id: 'unc', count: 99 }],
+        });
+        const fd1 = inst(Fd, { sel: { b: '', sort: 'new' }, type: 'all', facets: fDup, total: 100, tv: false, legacy: [] });
+        const fd2 = inst(Fd, { sel: { b: '', sort: 'new', t: ['subbed'] }, type: 'all', facets: fDup, total: 100, tv: false, legacy: [] });
+        ok(eq(fd1.visChips.map(c => c.id), ['busty', 'legs']) && eq(fd2.visChips.map(c => c.id), ['subbed', 'busty', 'legs']),
+            '版本行可见时,内联标签行自动去重掉未选中的「无码 / 中文字幕」等版本词(已选中的仍展示方便取消)', fd1.visChips);
+    }
     ok(!/点一下选中|另有 .*时长未知|当前条件下没有可筛|只能筛选/.test(Fd.template),
         '筛选面板模板已清理掉所有多余说明文字和空列表废话');
     const full = inst(Fd, { sel: { sort: 'new', t: ['a', 'b', 'c'] }, type: 'all', facets, total: 1, legacy: [] });
@@ -1591,7 +1604,9 @@ function learnActressViaFacets() { A.normFacets({ actress: [{ aid: 'a:12345', na
     ok(A.mixin.components === undefined || eq(Object.keys(A.mixin.components), ['DgAdGrid', 'DgAdPager', 'DgAdFilter', 'DgAdHead', 'DgAdRails', 'DgAdActresses', 'DgFold']), 'mixin 注册了这七个组件(index.html 用 <dg-ad-grid> / <dg-ad-pager> / <dg-ad-rails> / <dg-ad-actresses> / dg-fold 等)');
     ok(A.components.DgAdFilter.components && A.components.DgAdFilter.components.DgFold === A.components.DgFold && /<dg-fold class="browse-fopts">\s*<button type="button" class="browse-fopt dg-alltags"/.test(A.components.DgAdFilter.template),
         '标签行:手机换行 + 展开,「全部标签」排第一');
-    ok((HTML.match(/<component :is="adultMode \? 'dg-fold' : 'div'"/g) || []).length === 3 && (HTML.match(/v-for="t in \(adultMode \? adCatTypes : catTypes\)"/g) || []).length === 2, '首页 / 浏览页大类、浏览页筛选行都换成 dg-fold');
+    ok((HTML.match(/<component :is="adultMode \? 'dg-fold' : 'div'"/g) || []).length === 3 && (HTML.match(/v-for="t in \(adultMode \? adCatTypes : catTypes\)"/g) || []).length === 2
+        && /<div v-if="!adultMode" class="cat-tabs browse-types"/.test(HTML) && /<div class="browse-filters">[\s\S]{0,220}class="browse-frow dg-chan-row"/.test(HTML),
+        '首页大类、浏览页频道(已并入筛选框第一行)与筛选行均走 dg-fold');
     ok(A.mixin.computed.adCatTypes.call({})[0].k === 'all' && A.mixin.computed.adCatTypes.call({}).length === 11, '大类一排「全部」排第一(11 项含女同 / 伪娘·TS)');
     // ---- 分页网格(paged) + 分页条(DgAdPager) + 混合分页路由 ----
     {
