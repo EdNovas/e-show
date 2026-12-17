@@ -3618,6 +3618,15 @@
                         const rate = num(c.rate); if (rate != null) st.push(rate + ' 倍速');
                         if (c.sk === true) st.push('拖动中(seeking)');
                         if (c.cast === true) st.push('投屏中');
+                        else {
+                            // 📺 投屏信号位掩码(播放页 _castBits):1 AirPlay 视频在电视上 / 2 远程播放已连 / 4 远程播放连接中 / 8 事件记下的投屏标志 /
+                            //   16 刚点投屏的保护窗口 / 32 有信号但画面在本机解码(信号卡住,不算投屏)
+                            const cb = num(c.cast);
+                            if (cb) {
+                                const why = [[1, 'AirPlay'], [2, '远程已连'], [4, '远程连接中'], [8, '投屏标志'], [16, '刚点投屏']].filter(x => cb & x[0]).map(x => x[1]).join('+');
+                                st.push((cb & 32) ? '投屏信号卡住(' + why + ',其实在本机放)' : '投屏中(' + why + ')');
+                            }
+                        }
                         const pm = s(c.pm); if (pm) st.push(pm === 'picture-in-picture' ? '画中画' : pm === 'fullscreen' ? '全屏' : pm);
                         const fr = num(c.fr); if (fr != null) st.push('已解 ' + fmtNum(fr) + ' 帧');
                         if (s(c.bufr)) st.push('缓冲区间 ' + s(c.bufr));
