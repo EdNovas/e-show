@@ -16121,8 +16121,8 @@
                 if (!st.movedAt || s.now - st.movedAt > CLOCK.RECENT) return null;   // 画面也没在走 = 真卡了,交给 stallStep
                 return st.ms >= CLOCK.HOLD && st.nf >= CLOCK.FRAMES ? 'frozen' : 'wait';
             };
-            // 📺 投屏中收到的 ended 算不算这一集真放完了(算 = 照常接下一集)。2026-12-17 iPad 投 Apple TV 看《摩登家庭》:以前投屏中
-            //   ended 一律不理(防接管 MSE 流时的假 ended 连跳好几集),结果真放完了也停在那儿,每集都要回到 iPad 上手点下一集。
+            // 📺 投屏中收到的 ended 算不算这一集真放完了(算 = 照常接下一集)。以前投屏中 ended 一律不理(防接管 MSE 流时的假 ended
+            //   连跳好几集),真放完了也停在那儿;2026-12-17 iPad 没投屏却被误判成投屏中(见 _isCasting),看《摩登家庭》每集放完都停在片尾。
             //   s = { ours, now, guardUntil, t, dur, durMax, lastAt } → true / false
             //   · ours = 我们自己触发的(片尾「下一集」按钮 / 自动跳片尾 / 片尾插播)→ 算(用户 / 规则要下一集)
             //   · 投屏刚开始 / 投屏目标刚变的保护窗口里(guardUntil)不算:接管那几秒的 ended 是假的
@@ -17940,7 +17940,7 @@
             },
             // 这次播放要不要剪:播放层面的前提(非直播 / 非离线副本 / 非 MP4 / 非投屏)+ 站点(档案 clip 或已学会)
             //   opt.cast:原生通道(attachNative)投屏中照样剪 —— AirPlay 时电视自己去拉 src,占位地址它照样拉得到(2026-12-13/15/16
-            //   服务器上 Apple TV 都实拉过剪后清单);以前投屏中新开的一集不剪,如意的插播就在电视上照放(12-17 用户 iPad 投 Apple TV 看见)
+            //   服务器上都有 Apple TV 实拉剪后清单);以前投屏中(或被误判成投屏中,见 _isCasting)新开的一集不剪,如意的插播照放
             want(opt) {
                 try {
                     const v = this.vue();
@@ -34469,7 +34469,7 @@
                             if (this._liveActive) return;  // 📺 直播不会真正结束(断流误触发)：不清进度、不自动跳台
                             // 🛡️ 投屏(AirPlay/远程)接管 MSE 流时会发"伪 ended"(进度远没到结尾)，以前直接 playNextEpisode
                             //    → 连跳好几集(用户报 iOS 投屏从第6集跳到第10+集)。可投屏期间一律不理 ended,真放完了也停在那儿
-                            //    (2026-12-17 iPad 投 Apple TV 看《摩登家庭》每集放完都要回 iPad 手点下一集)→ 只拦不在片尾的(见 _castEndOk)
+                            //    (2026-12-17 iPad 被误判成投屏中,看《摩登家庭》每集放完都要手点下一集)→ 只拦不在片尾的(见 _castEndOk)
                             if (this._isCasting() && !this._castEndOk(info)) { console.log('[投屏] 投屏中收到不在片尾的 ended(接管时的假 ended)→ 不自动跳集'); return; }
                             localStorage.removeItem(getProgressKey());
                             console.log('[进度记忆] 播放完毕，清除记录');

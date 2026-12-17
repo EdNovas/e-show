@@ -1269,7 +1269,7 @@ console.log('[6b] 播放前剪清单端到端');
         ok(E.posts.length === 1 && E.posts[0].id === id && C.parseMedia(E.posts[0].m3u8, MEDIA).frags.length === 699, '扫描完把剪后清单(699 片)交给服务器,id 一致', E.posts.length);
         ok(E.cut.length === 1 && E.cut[0].owner === 'native' && E.cut[0].src === video.src && E.cut[0].cuts.length === 2, '原生:剪段交给 vue 做时间轴换算');
         // 📺 投屏(AirPlay)中新开的一集:原生通道照样换占位地址剪(电视自己去拉 src,12-13/15/16 Apple TV 实拉过剪后清单);
-        //   hls.js 会话 / 回到前台重新接上(want() 不带 cast)照旧不剪。12-17 用户 iPad 投 Apple TV:以前投屏中新开的集不剪,如意插播照放
+        //   hls.js 会话 / 回到前台重新接上(want() 不带 cast)照旧不剪。以前投屏中(12-17 iPad 是被误判成投屏中)新开的集不剪,如意插播照放
         {
             const Ec = mkEnv();
             Ec.vue._isCasting = () => true;
