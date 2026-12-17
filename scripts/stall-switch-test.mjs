@@ -92,7 +92,7 @@ ok(W.STALL.MAX_SW === 2 && W.STALL.POLL === 500, '最多换 2 次、0.5 秒一�
     eq(clk([[5000, {}], [20000, { hidden: true }], [2000, {}]]).last, 'wait', '时钟:后台不算');
     const r2 = clk([[10000, {}]], 2); ok(r2.pos >= 15 && r2.pos <= 20, '时钟:估计位置 = 画面走的时长 × 倍速(2 倍速 10 秒 ≈ 19 秒)', r2.pos);
 }
-// 📺 投屏中收到的 ended 算不算真放完(castEndOk):2026-12-17 iPad 投 Apple TV,以前投屏中 ended 一律不理 → 每集放完都停住
+// 📺 投屏中收到的 ended 算不算真放完(castEndOk):以前投屏中 ended 一律不理 → 真放完也停住(2026-12-17 iPad 被误判成投屏中,每集放完都停在片尾)
 {
     const N = 1e9, base = { ours: false, now: N, guardUntil: 0, t: 1300, dur: 1300.4, durMax: 1300.4, lastAt: 0 };
     const ce = (o) => W.castEndOk(Object.assign({}, base, o));
