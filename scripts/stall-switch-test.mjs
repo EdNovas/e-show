@@ -217,6 +217,47 @@ ok(/太卡了,换到/.test(swFn), '提示「太卡了,换到…」');
     ok(/DgStall\.castEndOk\(/.test(ceFn) && /ours: !!\(info && info\.dg\)/.test(ceFn) && /this\._durMax\.url === this\.currentUrl/.test(ceFn) && /if \(ok\) this\._castNextAt = now/.test(ceFn), '_castEndOk:按 <dg-stall-core> castEndOk 判,本集最长时长 / 上次接下一集的时间都带上');
     ok(/dp\.on\('durationchange', \(\) => \{[\s\S]{0,300}this\._durMax = \{ url: this\.currentUrl, d: 0 \}/.test(HTML), 'durationchange 记本集见过的最长时长(换集按 currentUrl 重来)');
 }
+{
+    // 📺 投屏信号卡住(2026-12-17 iPad 没投屏,后台 1.5 小时回来后一直被当成投屏中:不剪 / 不跳插播、放完不接下一集,刷新才好):
+    //   画面在本机解码(已解帧数 3 秒内在涨)= 没在投屏。_isCasting / _castBits / _localDecoding / _decSample 原文在沙箱里跑
+    const src = ['_isCasting', '_castBits', '_localDecoding', '_decSample'].map(n => m(n) + '\n                }').join(',\n');
+    ok(src.length > 500, '(抽到 _isCasting / _castBits / _localDecoding / _decSample)');
+    let now = 1e9;
+    const box = { dp: null, window: {}, Date: { now: () => now } };
+    const app = vm.runInNewContext('({' + src + '})', box);
+    const mkV = (o) => Object.assign({ paused: false, webkitCurrentPlaybackTargetIsWireless: false, remote: { state: 'disconnected' }, _fr: 0, getVideoPlaybackQuality() { return { totalVideoFrames: this._fr }; } }, o);
+    const run = (v, ms, fps) => { for (let k = 0; k < ms; k += 500) { now += 500; v._fr += fps / 2; app._decSample(v); } };
+    let v = mkV(); box.dp = { video: v };
+    run(v, 3000, 25);
+    ok(app._isCasting() === false && app._castBits() === 0, '没有投屏信号 → 不是投屏');
+    v.webkitCurrentPlaybackTargetIsWireless = true;
+    ok(app._isCasting() === false && app._castBits() === (1 | 32), '有 AirPlay 信号但画面在本机解码(帧数在涨)→ 不算投屏(bits 1+32)', app._castBits());
+    run(v, 4000, 0);
+    ok(app._isCasting() === true && app._castBits() === 1, 'AirPlay 真投屏:本机不解码(帧数 3 秒没动)→ 投屏中', app._castBits());
+    run(v, 1000, 25);
+    ok(app._isCasting() === false, '画面又在本机走了 → 不算投屏');
+    v = mkV({ remote: { state: 'connecting' } }); box.dp = { video: v }; box.window._castWireless = true;
+    run(v, 3000, 25);
+    ok(app._isCasting() === false && (app._castBits() & 4) && (app._castBits() & 8) && (app._castBits() & 32), '卡住的 connecting / _castWireless + 本机在解码 → 不算投屏(换了 <video> 重新采样)', app._castBits());
+    v.paused = true; run(v, 4000, 0);
+    ok(app._isCasting() === true, '同样的信号、画面不动了(暂停 / 真投屏)→ 照旧算投屏(保守)');
+    box.window._castWireless = false; v.remote.state = 'disconnected';
+    ok(app._isCasting() === false, '信号都没了 → 不是投屏');
+    box.window._castGuardUntil = now + 5000; v.paused = false; run(v, 1000, 25);
+    ok(app._isCasting() === true && (app._castBits() & 16), '刚点投屏 / 投屏目标刚变的保护窗口:本机在解码也算投屏(交接那几秒的假 ended)');
+    box.window._castGuardUntil = 0;
+    v = mkV({ webkitCurrentPlaybackTargetIsWireless: true, _fr: 40000 }); box.dp = { video: v };
+    app._decSample(v); v._fr = 50; now += 500; app._decSample(v); v._fr = 62; now += 500; app._decSample(v);
+    ok(app._isCasting() === false, '换了片源帧数从 0 重新数:比上一次多就算在解码(基线每次都更新)');
+    v = mkV({ webkitCurrentPlaybackTargetIsWireless: true, getVideoPlaybackQuality: undefined }); box.dp = { video: v };
+    run(v, 3000, 25);
+    ok(app._isCasting() === true, '取不到帧数 → 照旧信信号');
+    const tickFn = m('_stallTick');
+    ok(/const v = \(typeof dp !== 'undefined' && dp\) \? dp\.video : null;\s*this\._decSample\(v\);/.test(tickFn) && tickFn.indexOf('_decSample') < tickFn.indexOf('this._isCasting()'), '_stallTick 每 0.5 秒先采一次解码帧数(在投屏判断 return 之前)');
+    ok(/const cb = this\._castBits\(\); if \(cb\) o\.cast = cb;/.test(HTML), '反馈带投屏信号位掩码(cast),下次能看出是哪个信号');
+    const adm = fs.readFileSync(path.join(ROOT, 'public/admin.html'), 'utf8');
+    ok(/投屏信号卡住/.test(adm) && /cb & 32/.test(adm), '后台反馈页认得位掩码(有 32 = 信号卡住、其实在本机放)');
+}
 const probeFn = m('async _segProbe'), gateFn = m('async _segPick'), runFn = m('_segRun'), preFn = m('_segPrefetch'), cpFn = m('async _clientProbe');
 ok(/DgStall\.segVerdict\(bl - b1, tl - t1, need\)/.test(probeFn), '视频测速:结论明显了就提前停');
 ok(/this\._segPlGet\(/.test(probeFn) && /this\._segPlPut\(videoUrl, txt\)/.test(cpFn) && /this\._segPlPut\(proxyUrl, ptxt\)/.test(cpFn), '视频测速接着用测延迟拉到的清单(直连 / 代理两份都记)');
@@ -345,7 +386,7 @@ console.log('⑦ 卡顿换线回归(网页 _stall* 在沙箱里真跑)');
         _activePlaySeq: 1, _playToken: 1, loadingDetail: false, _activeOffCached: false, isAutoRetrying: false, _proxyRetrying: false, _liveActive: false,
         currentSource: A, currentGroup: { name: 'X' }, currentUrl: 'a5', episodeList: [{ name: '第5集', url: 'a5' }, { name: '第6集', url: 'a6' }],
         availableSources: [A, B, C], segs: [], switched: [], saved: 0,
-        _isKzSource: () => false, _isCasting: () => false, _sourceHasEpisode: () => true, _autoPick: c => c[0], _cutToBase: t => t,
+        _isKzSource: () => false, _isCasting: () => false, _decSample() { }, _sourceHasEpisode: () => true, _autoPick: c => c[0], _cutToBase: t => t,
         _segSet(k, r) { this.segs.push(k); }, _segApply() { }, _saveProgressOnUnload() { this.saved++; }, switchSource(s) { this.switched.push(s.site_key); }
     }, o);
     const playing = () => ({ key: 'k', st: W.stallNew(), startedAt: 1 });

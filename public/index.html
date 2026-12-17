@@ -25431,13 +25431,48 @@
                     if (typeof window.showLoginScreen === 'function') window.showLoginScreen();
                 },
                 // 是否正在投屏(AirPlay/远程)：接管 MSE 流时本地 <video> 会发伪 ended/error，据此停手不自动跳集/切线路
+                // 📺 投屏中(AirPlay / 远程播放):交接时 <video> 会发假 ended / error → 投屏期间不剪 / 不跳插播、不按卡顿 / 出错换线,
+                //   ended 只认真放完(_castEndOk)。信号见 _castBits;画面在本机解码(已解帧数 3 秒内还在涨)= 没在投屏,不管信号怎么说 ——
+                //   2026-12-17 iPad(iOS 版 Chrome)没投屏,后台放了 1.5 小时回来后这个页面一直被当成"投屏中":新开的集插播没剪也没跳、
+                //   放完停在片尾不接下一集,刷新才好(当时卡住的是哪个信号没抓到,反馈里的 cast 记 _castBits 位掩码)
                 _isCasting() {
+                    const b = this._castBits();
+                    return !!(b & 16) || (!!(b & 15) && !(b & 32));
+                },
+                // 投屏信号位掩码:1 webkitCurrentPlaybackTargetIsWireless(AirPlay 视频在电视上放)、2 RemotePlayback connected、
+                //   4 RemotePlayback connecting、8 事件里记下的 _castWireless、16 点投屏 / 投屏目标刚变的保护窗口(交接那几秒,一律算投屏)、
+                //   32 有 1~8 的信号但画面在本机解码(_localDecoding)→ 不算投屏
+                _castBits() {
                     const v = (typeof dp !== 'undefined' && dp) ? dp.video : null;
-                    if (!v) return false;
-                    return !!(v.webkitCurrentPlaybackTargetIsWireless ||
-                        (v.remote && (v.remote.state === 'connected' || v.remote.state === 'connecting')) ||
-                        window._castWireless ||
-                        (window._castGuardUntil && Date.now() < window._castGuardUntil));
+                    if (!v) return 0;
+                    let b = 0;
+                    try {
+                        if (v.webkitCurrentPlaybackTargetIsWireless) b |= 1;
+                        const rs = v.remote && v.remote.state;
+                        if (rs === 'connected') b |= 2; else if (rs === 'connecting') b |= 4;
+                        if (window._castWireless) b |= 8;
+                        if (window._castGuardUntil && Date.now() < window._castGuardUntil) b |= 16;
+                        if ((b & 15) && this._localDecoding(v)) b |= 32;
+                    } catch (e) { }
+                    return b;
+                },
+                // 这个 <video> 3 秒内还在本机解码画面(已解帧数在涨;投屏到电视时本机不解码,帧数不动)。取不到帧数 = false(照旧信信号)。
+                //   _stallTick 每 0.5 秒采一次样(_decSample),这里也顺手采一次
+                _localDecoding(v) {
+                    this._decSample(v);
+                    const L = this._decLast;
+                    return !!(L && L.el === v && L.moved && Date.now() - L.moved < 3000);
+                },
+                _decSample(v) {
+                    try {
+                        if (!v) return;
+                        const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
+                        const fr = Math.max((q && +q.totalVideoFrames) || 0, +v.webkitDecodedFrameCount || 0);
+                        const L = this._decLast;
+                        if (!L || L.el !== v) { this._decLast = { el: v, fr, moved: 0 }; return; }
+                        if (fr > L.fr && !v.paused) L.moved = Date.now();   // 换了片源帧数从 0 重新数:只看比上一次多,基线每次都更新
+                        L.fr = fr;
+                    } catch (e) { }
                 },
                 // 📺 投屏中收到的 ended 算不算这一集真放完了(算 = 照常接下一集)。规则在 <dg-stall-core> castEndOk(stall-switch-test 里测)
                 _castEndOk(info) {
@@ -28218,7 +28253,7 @@
                                     const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
                                     const fr = Math.max((q && +q.totalVideoFrames) || 0, +v.webkitDecodedFrameCount || 0);
                                     if (fr) o.fr = fr;
-                                    if (this._isCasting()) o.cast = true;
+                                    const cb = this._castBits(); if (cb) o.cast = cb;   // 📺 投屏信号位掩码(见 _castBits;有 32 = 信号卡住、其实在本机放)
                                     const pm = v.webkitPresentationMode || '';
                                     if (pm && pm !== 'inline') o.pm = pm;
                                     else if (document.pictureInPictureElement === v) o.pm = 'picture-in-picture';
@@ -30870,6 +30905,7 @@
                 },
                 _stallTick() {
                     const v = (typeof dp !== 'undefined' && dp) ? dp.video : null;
+                    this._decSample(v);   // 📺 本机还在解码画面没有(_isCasting 用它认出卡住的投屏信号),每 0.5 秒采一次
                     const src = this.currentSource, g = this.currentGroup;
                     if (!v || !src || !this.currentUrl || this._liveActive || (g && (g._isLive || g._offlineCtx)) || this._activeOffCached || this._activePlaySeq !== _navSeq ||
                         this.isAutoRetrying || this._proxyRetrying || this.loadingDetail || this._isCasting()) return;   // 📦 本集放的是离线副本:换线也还是放它
