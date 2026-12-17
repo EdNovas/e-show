@@ -92,6 +92,23 @@ ok(W.STALL.MAX_SW === 2 && W.STALL.POLL === 500, '最多换 2 次、0.5 秒一�
     eq(clk([[5000, {}], [20000, { hidden: true }], [2000, {}]]).last, 'wait', '时钟:后台不算');
     const r2 = clk([[10000, {}]], 2); ok(r2.pos >= 15 && r2.pos <= 20, '时钟:估计位置 = 画面走的时长 × 倍速(2 倍速 10 秒 ≈ 19 秒)', r2.pos);
 }
+// 📺 投屏中收到的 ended 算不算真放完(castEndOk):2026-12-17 iPad 投 Apple TV,以前投屏中 ended 一律不理 → 每集放完都停住
+{
+    const N = 1e9, base = { ours: false, now: N, guardUntil: 0, t: 1300, dur: 1300.4, durMax: 1300.4, lastAt: 0 };
+    const ce = (o) => W.castEndOk(Object.assign({}, base, o));
+    ok(ce({}) === true, '投屏:播放头到了片尾的 ended → 真放完,接下一集');
+    ok(ce({ t: 1296 }) === true, '投屏:离片尾 ≤5 秒也算(最后一片比清单短)');
+    ok(ce({ t: 612 }) === false, '投屏:播放头离片尾还远 = 接管时的假 ended → 不跳');
+    ok(ce({ t: 0.3 }) === false, '投屏:新一集刚换上就 ended(假的)→ 不跳');
+    ok(ce({ t: 612, dur: 612.5 }) === false, '投屏:接管时 duration 被改小成当前位置 → 按本集见过的最长时长比,不跳');
+    ok(ce({ guardUntil: N + 3000 }) === false, '投屏:刚点投屏 / 投屏目标刚变的保护窗口里不跳');
+    ok(ce({ lastAt: N - 8000 }) === false, '投屏:上次接下一集才 8 秒又来一个 → 不跳(防连跳)');
+    ok(ce({ lastAt: N - 25000 }) === true, '投屏:上次接下一集是 25 秒前 → 照常');
+    ok(ce({ t: 40, dur: 40.2, durMax: 40.2 }) === false, '投屏:一分钟以内的(不像一集)不算');
+    ok(ce({ t: NaN, dur: NaN, durMax: 0 }) === false, '投屏:时长 / 位置拿不到 → 不跳');
+    ok(ce({ ours: true, t: 600, guardUntil: N + 3000, lastAt: N - 1000 }) === true, '投屏:我们自己触发的(片尾「下一集」按钮 / 自动跳片尾 / 片尾插播)→ 照常下一集');
+    eq(W.CAST_END, { TAIL: 5, MIN: 60, GAP: 20000 }, 'CAST_END 常量');
+}
 
 console.log('② 分片速度');
 eq(W.fragRate({ loaded: 1048576, loading: { start: 0, first: 200, end: 4200 } }, 4), { kbps: 256, need: 256 }, 'fragRate:首字节之后的速度 + 这片码率(KB/s)');
@@ -190,6 +207,16 @@ ok(/STALL\.MAX_SW/.test(swFn) && /!s\._slow/.test(swFn) && /_sourceHasEpisode\(s
 ok(/_saveProgressOnUnload\(\)/.test(swFn) && swFn.indexOf('_saveProgressOnUnload') < swFn.indexOf('this.switchSource(next)'), '换线前先存进度(换过去从这里接着放)');
 ok(/_segSet\(cur\.site_key/.test(swFn), '换走的线路记成视频慢(1 小时)');
 ok(/太卡了,换到/.test(swFn), '提示「太卡了,换到…」');
+{
+    // 📺 投屏中放完照样接下一集(2026-12-17):ended 只拦不在片尾的;我们自己触发的 ended 都带 { dg },投屏中也照常下一集
+    const endAt = HTML.indexOf("dp.on('ended', (info) => {"), endH = endAt < 0 ? '' : HTML.slice(endAt, HTML.indexOf('playNextEpisode(true)', endAt) + 30);
+    ok(endH.length > 100 && /this\._isCasting\(\) && !this\._castEndOk\(info\)/.test(endH) && endH.indexOf('_castEndOk') < endH.indexOf('playNextEpisode(true)'), 'ended:投屏中只拦不在片尾的(_castEndOk),真放完照常 playNextEpisode');
+    const trig = HTML.match(/dp\.events\.trigger\('ended'[^)]*\)/g) || [];
+    ok(trig.length === 4 && trig.every(x => /\{ dg: '(outro|tailAd)' \}/.test(x)), '我们自己触发 ended 的 4 处(片尾按钮 / 预约跳片尾 / 自动跳片尾 / 片尾插播)都带 { dg }', trig);
+    const ceFn = m('_castEndOk');
+    ok(/DgStall\.castEndOk\(/.test(ceFn) && /ours: !!\(info && info\.dg\)/.test(ceFn) && /this\._durMax\.url === this\.currentUrl/.test(ceFn) && /if \(ok\) this\._castNextAt = now/.test(ceFn), '_castEndOk:按 <dg-stall-core> castEndOk 判,本集最长时长 / 上次接下一集的时间都带上');
+    ok(/dp\.on\('durationchange', \(\) => \{[\s\S]{0,300}this\._durMax = \{ url: this\.currentUrl, d: 0 \}/.test(HTML), 'durationchange 记本集见过的最长时长(换集按 currentUrl 重来)');
+}
 const probeFn = m('async _segProbe'), gateFn = m('async _segPick'), runFn = m('_segRun'), preFn = m('_segPrefetch'), cpFn = m('async _clientProbe');
 ok(/DgStall\.segVerdict\(bl - b1, tl - t1, need\)/.test(probeFn), '视频测速:结论明显了就提前停');
 ok(/this\._segPlGet\(/.test(probeFn) && /this\._segPlPut\(videoUrl, txt\)/.test(cpFn) && /this\._segPlPut\(proxyUrl, ptxt\)/.test(cpFn), '视频测速接着用测延迟拉到的清单(直连 / 代理两份都记)');
