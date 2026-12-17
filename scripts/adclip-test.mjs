@@ -1268,6 +1268,17 @@ console.log('[6b] 播放前剪清单端到端');
         await new Promise(res => setTimeout(res, 50)); for (let k = 0; k < 40 && !E.posts.length; k++) await new Promise(res => setTimeout(res, 20));
         ok(E.posts.length === 1 && E.posts[0].id === id && C.parseMedia(E.posts[0].m3u8, MEDIA).frags.length === 699, '扫描完把剪后清单(699 片)交给服务器,id 一致', E.posts.length);
         ok(E.cut.length === 1 && E.cut[0].owner === 'native' && E.cut[0].src === video.src && E.cut[0].cuts.length === 2, '原生:剪段交给 vue 做时间轴换算');
+        // 📺 投屏(AirPlay)中新开的一集:原生通道照样换占位地址剪(电视自己去拉 src,12-13/15/16 Apple TV 实拉过剪后清单);
+        //   hls.js 会话 / 回到前台重新接上(want() 不带 cast)照旧不剪。12-17 用户 iPad 投 Apple TV:以前投屏中新开的集不剪,如意插播照放
+        {
+            const Ec = mkEnv();
+            Ec.vue._isCasting = () => true;
+            ok(Ec.adCut.want() === null && !!Ec.adCut.want({ cast: true }), '投屏中:want() 不剪(hls.js 会话 / 重新接上),want({ cast: true }) 照剪');
+            const vc = vid({ src: MEDIA, paused: false, play() { return Promise.resolve(); } });
+            ok(Ec.adCut.attachNative(vc, {}) === true && /\/api\/hls\/cut\/[A-Za-z0-9_-]{24}\.m3u8$/.test(vc.src), '投屏(AirPlay)中新开的一集:原生通道照样换成占位地址', vc.src);
+            for (let k = 0; k < 60 && !Ec.posts.length; k++) await new Promise(res => setTimeout(res, 20));
+            ok(Ec.posts.length === 1 && C.parseMedia(Ec.posts[0].m3u8, MEDIA).frags.length === 699, '投屏中也把剪后清单(699 片)交给服务器,电视拉到的是剪过的', Ec.posts.length);
+        }
         ok(video.src.includes('/api/hls/cut/') && !video.played, '交付成功:src 不再变、不额外 play()');
         // 交付失败 → 换回原地址并继续播
         E = mkEnv({ postFail: true });

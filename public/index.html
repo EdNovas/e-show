@@ -16121,7 +16121,23 @@
                 if (!st.movedAt || s.now - st.movedAt > CLOCK.RECENT) return null;   // 画面也没在走 = 真卡了,交给 stallStep
                 return st.ms >= CLOCK.HOLD && st.nf >= CLOCK.FRAMES ? 'frozen' : 'wait';
             };
-            return { STALL, stallNew, stallStep, bufAhead, fragRate, fragSlow, fragMid, segVerdict, SEGBG, segBgGate, segBgKeep, segBgTrust, CLOCK, clockNew, clockStep };
+            // 📺 投屏中收到的 ended 算不算这一集真放完了(算 = 照常接下一集)。2026-12-17 iPad 投 Apple TV 看《摩登家庭》:以前投屏中
+            //   ended 一律不理(防接管 MSE 流时的假 ended 连跳好几集),结果真放完了也停在那儿,每集都要回到 iPad 上手点下一集。
+            //   s = { ours, now, guardUntil, t, dur, durMax, lastAt } → true / false
+            //   · ours = 我们自己触发的(片尾「下一集」按钮 / 自动跳片尾 / 片尾插播)→ 算(用户 / 规则要下一集)
+            //   · 投屏刚开始 / 投屏目标刚变的保护窗口里(guardUntil)不算:接管那几秒的 ended 是假的
+            //   · 播放头要真到了片尾:离本集见过的最长时长(durMax:接管时 duration 可能被改小)≤ TAIL 秒,且这一集长过 MIN 秒
+            //   · 上一次投屏中接下一集不到 GAP 毫秒又来一个(lastAt)不算:新一集刚换上就"放完"= 假的,防连跳
+            const CAST_END = { TAIL: 5, MIN: 60, GAP: 20000 };
+            const castEndOk = (s) => {
+                if (!s) return false;
+                if (s.ours) return true;
+                if (s.guardUntil && s.now < s.guardUntil) return false;
+                if (s.lastAt && s.now - s.lastAt >= 0 && s.now - s.lastAt < CAST_END.GAP) return false;
+                const ref = Math.max(isFinite(s.dur) ? s.dur : 0, s.durMax > 0 ? s.durMax : 0);
+                return ref > CAST_END.MIN && isFinite(s.t) && s.t >= ref - CAST_END.TAIL;
+            };
+            return { STALL, stallNew, stallStep, bufAhead, fragRate, fragSlow, fragMid, segVerdict, SEGBG, segBgGate, segBgKeep, segBgTrust, CLOCK, clockNew, clockStep, CAST_END, castEndOk };
         })();
         // </dg-stall-core>
         // ⏭️ 跳过片头的判定核心(纯函数,包络是 10Hz RMS):续接(中段掉窗)/尾部判定(静音、越界)/静音延伸/定位命中和尾部核对/标记迁移的取舍。
@@ -17859,7 +17875,7 @@
                         st.endedFired = true; st.actions++; st.lastActAt = now;
                         vue._outroSkipped = true; vue._introArm = null;
                         this._learn(vue);
-                        if (dp.events) dp.events.trigger('ended');
+                        if (dp.events) dp.events.trigger('ended', { dg: 'tailAd' });   // dg = 我们自己判定这一集到头了(投屏中也照样接下一集,见 _castEndOk)
                         return true;
                     }
                 } catch (e) { }
@@ -17923,11 +17939,14 @@
                     window.fetch && window.AbortController && window.adClipSkip && window.adClipSkip.enabled());
             },
             // 这次播放要不要剪:播放层面的前提(非直播 / 非离线副本 / 非 MP4 / 非投屏)+ 站点(档案 clip 或已学会)
-            want() {
+            //   opt.cast:原生通道(attachNative)投屏中照样剪 —— AirPlay 时电视自己去拉 src,占位地址它照样拉得到(2026-12-13/15/16
+            //   服务器上 Apple TV 都实拉过剪后清单);以前投屏中新开的一集不剪,如意的插播就在电视上照放(12-17 用户 iPad 投 Apple TV 看见)
+            want(opt) {
                 try {
                     const v = this.vue();
                     if (!v || !this.ready()) return null;
-                    if (v._liveActive || v._activeOffCached || (v._activeKz && v._activeKz.type === 'mp4') || (v._isCasting && v._isCasting())) return null;
+                    const casting = !!(v._isCasting && v._isCasting());
+                    if (v._liveActive || v._activeOffCached || (v._activeKz && v._activeKz.type === 'mp4') || (casting && !(opt && opt.cast))) return null;
                     const src = v.currentSource, site = src && src.site_key;
                     if (!site || this._blocked[site] > Date.now()) return null;
                     const prof = v.srcProfile ? v.srcProfile(src) : null;
@@ -18164,7 +18183,7 @@
                     if (video) video._adCutLost = null;   // 换了新地址:上一次"剪后清单丢了"的记录作废
                     const v = this.vue();
                     if (!video || !video.src || !v || !v.hlsCutEnabled || !(window.crypto && crypto.getRandomValues)) return false;
-                    const w = this.want();
+                    const w = this.want({ cast: true });   // 📺 投屏(AirPlay)中新开的一集照样剪:电视拉的就是这个占位地址
                     if (!w) return false;
                     if (this._nativeBad(w.site) || (v._clipNativeBad && v._clipNativeBad(w.site))) return false;   // 这站在本机原生剪不了 → 别换占位地址
                     const base = video.src;
@@ -25420,6 +25439,21 @@
                         window._castWireless ||
                         (window._castGuardUntil && Date.now() < window._castGuardUntil));
                 },
+                // 📺 投屏中收到的 ended 算不算这一集真放完了(算 = 照常接下一集)。规则在 <dg-stall-core> castEndOk(stall-switch-test 里测)
+                _castEndOk(info) {
+                    try {
+                        const v = (typeof dp !== 'undefined' && dp) ? dp.video : null;
+                        const now = Date.now();
+                        const ok = DgStall.castEndOk({
+                            ours: !!(info && info.dg), now, guardUntil: window._castGuardUntil || 0,
+                            t: v ? +v.currentTime : NaN, dur: v ? +v.duration : NaN,
+                            durMax: (this._durMax && this._durMax.url === this.currentUrl) ? this._durMax.d : 0,
+                            lastAt: this._castNextAt || 0
+                        });
+                        if (ok) this._castNextAt = now;
+                        return ok;
+                    } catch (e) { return false; }
+                },
                 async castVideo() {
                     const videoEl = (typeof dp !== 'undefined' && dp && dp.video) || document.querySelector('.dplayer-video');
                     if (!videoEl) return alert('请先播放视频');
@@ -30037,7 +30071,7 @@
                         this[flag] = true;   // 开头贴片/片头曲/片尾各自只触发一次
                         if (this.introBtn.kind === 'outro') {
                             // 走 ended:记 100% 进度 + 切下一集(自带"即将播放下一集"提示,下一集按钮不再多弹"已跳过片尾")
-                            if (typeof dp !== 'undefined' && dp) { if (!nextNow) dp.notice('已跳过片尾'); if (dp.events) dp.events.trigger('ended'); }
+                            if (typeof dp !== 'undefined' && dp) { if (!nextNow) dp.notice('已跳过片尾'); if (dp.events) dp.events.trigger('ended', { dg: 'outro' }); }
                         } else if (typeof dp !== 'undefined' && dp && isFinite(to)) {
                             dp.seek(this._cutToPlay(to)); dp.notice(flag === '_bumpSkipped' ? '已跳过开头' : '已跳过片头');
                         }
@@ -31765,7 +31799,7 @@
                                             if ((arm.kind !== 'outro' && time >= arm.to) || time < arm.start - this.LEAD - 2) { v._introArm = null; }   // 用户拖过区间/拖回更早处 → 作废(片尾 to=0 不能用 to 判)
                                             else if (time >= arm.start - 0.15) {
                                                 v._introArm = null; v[arm.flag] = true;
-                                                if (arm.kind === 'outro') { dp.notice('已跳过片尾'); if (dp.events) dp.events.trigger('ended'); }
+                                                if (arm.kind === 'outro') { dp.notice('已跳过片尾'); if (dp.events) dp.events.trigger('ended', { dg: 'outro' }); }
                                                 else { dp.seek(toPlay(arm.to)); dp.notice(arm.flag === '_bumpSkipped' ? '已跳过开头' : '已跳过片头'); }
                                                 return;
                                             } else {
@@ -31798,7 +31832,7 @@
                                                     // 提前期不亮按钮也不跳(马上就会自动接管,亮一下反而闪烁);到点自动跳
                                                     if (!reg.in) { if (v.introBtn.show) { v.introBtn.show = false; v._introRenderBtn(); } return; }
                                                     v[reg.flag] = true; if (v.introBtn.show) { v.introBtn.show = false; v._introRenderBtn(); }
-                                                    if (reg.kind === 'outro') { dp.notice(reg.notice); if (dp.events) dp.events.trigger('ended'); }
+                                                    if (reg.kind === 'outro') { dp.notice(reg.notice); if (dp.events) dp.events.trigger('ended', { dg: 'outro' }); }
                                                     else { dp.seek(toPlay(reg.to)); dp.notice(reg.notice); }
                                                     return;
                                                 }
@@ -34384,12 +34418,23 @@
                             });
                         }
 
-                        // 播放结束时清除进度记录
-                        dp.on('ended', () => {
+                        // 📺 本集见过的最长时长(投屏中判断 ended 是不是真放完用,见 _castEndOk):接管时时长可能被改小,不能只看此刻的 duration
+                        dp.on('durationchange', () => {
+                            try {
+                                const d = +dp.video.duration;
+                                if (!(isFinite(d) && d > 0)) return;
+                                if (!this._durMax || this._durMax.url !== this.currentUrl) this._durMax = { url: this.currentUrl, d: 0 };
+                                if (d > this._durMax.d) this._durMax.d = d;
+                            } catch (e) { }
+                        });
+
+                        // 播放结束时清除进度记录(info.dg = 我们自己触发的:片尾「下一集」按钮 / 自动跳片尾 / 片尾插播;<video> 自己放完时没有 info)
+                        dp.on('ended', (info) => {
                             if (this._liveActive) return;  // 📺 直播不会真正结束(断流误触发)：不清进度、不自动跳台
-                            // 🛡️ 投屏(AirPlay/远程)接管 MSE 流时会发"伪 ended"(进度远没到结尾)，旧逻辑直接 playNextEpisode
-                            //    → 连跳好几集(用户报 iOS 投屏从第6集跳到第10+集)。投屏期间一律不处理 ended、不自动跳集。
-                            if (this._isCasting()) { console.log('[投屏] 投屏中忽略 ended，不自动跳集'); return; }
+                            // 🛡️ 投屏(AirPlay/远程)接管 MSE 流时会发"伪 ended"(进度远没到结尾)，以前直接 playNextEpisode
+                            //    → 连跳好几集(用户报 iOS 投屏从第6集跳到第10+集)。可投屏期间一律不理 ended,真放完了也停在那儿
+                            //    (2026-12-17 iPad 投 Apple TV 看《摩登家庭》每集放完都要回 iPad 手点下一集)→ 只拦不在片尾的(见 _castEndOk)
+                            if (this._isCasting() && !this._castEndOk(info)) { console.log('[投屏] 投屏中收到不在片尾的 ended(接管时的假 ended)→ 不自动跳集'); return; }
                             localStorage.removeItem(getProgressKey());
                             console.log('[进度记忆] 播放完毕，清除记录');
                             // 更新观看历史（进度100%）
