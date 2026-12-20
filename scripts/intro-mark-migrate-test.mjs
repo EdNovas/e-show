@@ -233,18 +233,27 @@ const makeVue = (marks, ch = 'r', epNow = 5, partNow = 0) => {
 // 真实 skipManager.check:把一集从头播到 900 秒,记下 dp.seek 和亮过的按钮(开着自动跳过)
 const smI0 = HTML.indexOf('window.skipManager = {'), smI1 = HTML.indexOf('\n                                };', smI0);
 if (smI0 < 0 || smI1 < 0) { console.log('✗ index.html 里找不到 skipManager 段'); process.exit(1); }
+// opts: auto(自动跳过,默认开) / show(跳过按钮,默认开) / next(有下一集,默认有) / anon(没登录) / times(按这串播放时间喂 check,模拟暂停和拖动)
+//   返回 endedAt = 切集时的播放时间,cds = 片尾倒数亮过的秒数,label = 最后亮的按钮字
 function playCheck(cur, opts = {}) {
     const C = opts.core || makeClient().IntroCore;
-    const seeks = [], btn = new Set();
-    let ended = 0;
+    const seeks = [], btn = new Set(), cds = [];
+    let ended = 0, endedAt = null, label = '';
     const video = { duration: 2700, seeking: false, currentTime: 0 };
-    const dp = { video, seek(t) { seeks.push(t); video.currentTime = t; }, notice() { }, events: { trigger(e) { if (e === 'ended') ended++; } } };
-    const vue = { _introCur: cur, introSkipAuto: opts.auto !== false, introSkipShow: true, introBtn: { show: false }, _introRenderBtn() { if (vue.introBtn.show) btn.add(vue.introBtn.kind); }, _outroNextEp() { return true; } };
+    const dp = { video, seek(t) { seeks.push(t); video.currentTime = t; }, notice() { }, events: { trigger(e) { if (e === 'ended') { ended++; endedAt = video.currentTime; } } } };
+    const vue = {
+        _introCur: cur, introSkipAuto: opts.auto !== false, introSkipShow: opts.show !== false, dgAnon: !!opts.anon, introBtn: { show: false },
+        _introRenderBtn() { const b = vue.introBtn; if (!b.show) return; btn.add(b.kind); label = b.label; if (b.cd != null && cds[cds.length - 1] !== b.cd) cds.push(b.cd); },
+        _outroNextEp() { return opts.next !== false; },
+    };
+    Object.assign(vue, opts.vue || {});
     const win = {};
     new Function('window', 'dp', 'console', 'IntroCore', HTML.slice(smI0, smI1) + '\n};').call(vue, win, dp, { log() { } }, C);
-    for (let t = 0; t <= (opts.to || 900); t += 0.25) { if (ended) break; if (video.currentTime > t) t = video.currentTime; video.currentTime = t; win.skipManager.check(t); }
-    return { seeks, btn: [...btn].sort().join(), ended };
+    if (opts.times) { for (const t of opts.times) { if (ended) break; video.currentTime = t; win.skipManager.check(t); } }
+    else for (let t = 0; t <= (opts.to || 900); t += 0.25) { if (ended) break; if (video.currentTime > t) t = video.currentTime; video.currentTime = t; win.skipManager.check(t); }
+    return { seeks, btn: [...btn].sort().join(), ended, endedAt, cds: cds.join(), label, vue };
 }
+const span = (a, b) => { const r = []; for (let t = a; t <= b + 1e-9; t += 0.25) r.push(Math.round(t * 100) / 100); return r; };
 // _introOnEpisode 按标记点亮当前集的写法
 const curOf = (mk) => makeClient().IntroCore.curOf(mk);
 
@@ -282,23 +291,57 @@ console.log('② 什么标记要重算');
     for (const [name, c] of [['旧标记', { os: 0, oe: 100 }], ['旧标记多票', { os: 0, oe: 100, v: 9, bv: 9 }], ['旧 src:manual', { os: 0, oe: 100, src: 'manual', v: 9, bv: 9 }], ['待确认', { mv: 2, bmv: 3, pend: 1 }], ['墓碑留着的旧值', { mv: 2, bmv: 3, miss: 1 }], ['边看边学引擎', { os: 0, oe: 100, ed: 0 }]]) {
         ok(G(c) === '0,0', '闸门:' + name + '不跳', c);
     }
-    ok(C.OUTRO_AUTO === false, '片尾自动切集:抽样没过判定线,现在是关的(放开要重新抽样,见 index.html 注释)');
-    for (const c of [{ ed: 2000 }, { ed: 2000, ev: 9 }, { ed: 2000, edSrc: 'afp' }, { ed: 2000, emv: 2 }]) ok(C.outroAuto(c) === false, '常量关着:片尾只亮按钮', c);
+    // 片尾自动切下一集(2026-12-20 放开):只信带新算法标记的片尾(emv:2),票数、edSrc 都不算;到 ed 后倒数 OUTRO_CD 秒再切
+    ok(C.OUTRO_AUTO === true && C.OUTRO_CD === 10, '片尾自动切集开着,倒数 10 秒', [C.OUTRO_AUTO, C.OUTRO_CD]);
+    ok(C.outroAuto({ ed: 2000, emv: 2 }) === true, '带 emv 的片尾自动切');
+    for (const c of [{ ed: 2000 }, { ed: 2000, ev: 9 }, { ed: 2000, edSrc: 'afp' }]) ok(C.outroAuto(c) === false, '旧片尾、票数、edSrc 都不算', c);
     {
-        // 常量打开:只信带新算法标记的片尾,票数、edSrc 都不算
-        const off = coreM[1]; const on = off.replace('const OUTRO_AUTO = false;', 'const OUTRO_AUTO = true;');
+        let pc = playCheck({ ed: 600, emv: 2 });
+        ok(pc.ended === 1 && pc.endedAt === 610 && pc.seeks.length === 0, '真实 check():到 ed 不当场切,倒数 10 秒后切(片尾曲早响的那几秒正片留着)', pc);
+        ok(pc.btn === 'outro' && pc.label === '下一集' && pc.cds === '10,9,8,7,6,5,4,3,2,1', '倒数时亮「下一集」,秒数从 10 数到 1', pc);
+        pc = playCheck({ ed: 600, emv: 2 }, { to: 599.75 });
+        ok(pc.btn === '' && pc.ended === 0, '提前期(ed 前 6 秒)不亮按钮、不切(马上就自动接管)', pc);
+        pc = playCheck(C.curOf({ os: 0, oe: 0, ed: 600, emv: 2 }));
+        ok(pc.ended === 1 && pc.endedAt === 610, '共享标记经 curOf 点亮后也倒数切集(emv 不丢)', pc);
+        pc = playCheck({ ed: 600, ev: 9 });
+        ok(pc.ended === 0 && pc.btn === 'outro' && pc.cds === '', '旧片尾还是只亮按钮,不倒数', pc);
+        pc = playCheck({ ed: 600, emv: 2 }, { next: false });
+        ok(pc.ended === 0 && pc.btn === 'outro' && pc.label === '跳过片尾' && pc.cds === '', '最后一集 / 循环:不自动切,只亮「跳过片尾」', pc);
+        pc = playCheck({ ed: 600, emv: 2 }, { auto: false });
+        ok(pc.ended === 0 && pc.btn === 'outro' && pc.cds === '', '没开自动跳过:只亮「下一集」按钮', pc);
+        pc = playCheck({ ed: 600, emv: 2 }, { show: false });
+        ok(pc.ended === 1 && pc.endedAt === 610 && pc.btn === '', '跳过按钮关着:不亮倒数,到点照样切', pc);
+        // 暂停:播放时间不走,倒数也不走
+        pc = playCheck({ ed: 600, emv: 2 }, { times: [...span(590, 605), ...Array(200).fill(605)] });
+        ok(pc.ended === 0 && pc.cds.endsWith(',5'), '暂停在倒数里:不切,停在剩 5 秒', pc);
+        pc = playCheck({ ed: 600, emv: 2 }, { times: [...span(590, 605), ...Array(50).fill(605), ...span(605, 620)] });
+        ok(pc.ended === 1 && pc.endedAt === 610, '暂停后接着放:按播放时间数满 10 秒才切', pc);
+        // 往前拖进片尾:从拖到的地方重新数(不会一拖进去就切)
+        pc = playCheck({ ed: 600, emv: 2 }, { times: [...span(590, 603), ...span(650, 670)] });
+        ok(pc.ended === 1 && pc.endedAt === 660, '倒数中往前拖 47 秒:从 650 重新数,660 才切', pc);
+        pc = playCheck({ ed: 600, emv: 2 }, { times: [...span(0, 2), ...span(700, 720)] });
+        ok(pc.ended === 1 && pc.endedAt === 710, '从正片直接拖到片尾里:从拖到的地方数 10 秒', pc);
+        // 往回拖出片尾再放回来:重新数
+        pc = playCheck({ ed: 600, emv: 2 }, { times: [...span(590, 605), ...span(560, 620)] });
+        ok(pc.ended === 1 && pc.endedAt === 610, '倒数中拖回片尾之前:回到 ed 时重新数满 10 秒', pc);
+        // 片尾比倒数还短(ed 离结尾 <12 秒):区间先结束,倒数不切,交给视频自己放完的 ended
+        pc = playCheck({ ed: 2692, emv: 2 }, { to: 2700 });
+        ok(pc.ended === 0, '片尾不到 12 秒:倒数没数完不切(放完照常 ended 接下一集)', pc);
+        // 这一集点过 ×(_outroCdCancel 记 _outroSkipped):不再倒数、不再亮、不切
+        pc = playCheck({ ed: 600, emv: 2 }, { vue: { _outroSkipped: true } });
+        ok(pc.ended === 0 && pc.btn === '', '点过 × 的这一集:不倒数、不亮、不切', pc);
+        const cancel = /\n {16}_outroCdCancel\(\) \{[\s\S]*?\n {16}\},/.exec(HTML);
+        ok(!!cancel && /this\._outroSkipped = true/.test(cancel[0]) && /this\.introBtn\.show = false/.test(cancel[0]), '× 的处理:记这一集已处理并收起按钮', cancel && cancel[0].length);
+        ok(/e\.target\.closest\('\.dg-cd-x'\)\) this\._outroCdCancel\(\)/.test(HTML), '按钮上点 × 走取消,点别处走立刻跳');
+    }
+    {
+        // 常量关上(以后要收回时):片尾只亮按钮
+        const on = coreM[1]; const off = on.replace('const OUTRO_AUTO = true;', 'const OUTRO_AUTO = false;');
         ok(on !== off, '常量在注释说明的位置');
-        const cx = vm.createContext({}); vm.runInContext(on + '\n;globalThis.__c = IntroCore;', cx); const CO = cx.__c;
-        ok(CO.outroAuto({ ed: 2000, emv: 2 }) === true, '常量打开:带 emv 的片尾自动切');
-        for (const c of [{ ed: 2000 }, { ed: 2000, ev: 9 }, { ed: 2000, edSrc: 'afp' }]) ok(CO.outroAuto(c) === false, '常量打开:旧片尾、票数、edSrc 都不算', c);
-        let pc = playCheck({ ed: 600, emv: 2 }, { core: CO });
-        ok(pc.ended === 1, '常量打开:真实 check() 到点切集', pc);
-        pc = playCheck(CO.curOf({ os: 0, oe: 0, ed: 600, emv: 2 }), { core: CO });
-        ok(pc.ended === 1, '常量打开:共享标记经 curOf 点亮后也切集(emv 不丢)', pc);
-        pc = playCheck({ ed: 600, ev: 9 }, { core: CO });
-        ok(pc.ended === 0 && pc.btn === 'outro', '常量打开:旧片尾还是只亮按钮', pc);
-        pc = playCheck({ ed: 600, emv: 2 });
-        ok(pc.ended === 0 && pc.btn === 'outro', '常量关着:真实 check() 只亮按钮', pc);
+        const cx = vm.createContext({}); vm.runInContext(off + '\n;globalThis.__c = IntroCore;', cx); const CF = cx.__c;
+        ok(CF.outroAuto({ ed: 2000, emv: 2 }) === false, '常量关上:带 emv 的片尾也只亮按钮');
+        const pc = playCheck({ ed: 600, emv: 2 }, { core: CF });
+        ok(pc.ended === 0 && pc.btn === 'outro' && pc.cds === '', '常量关上:真实 check() 只亮按钮', pc);
     }
     // 按钮不看闸门:有标记就给所有观众显示
     for (const c of [{ os: 100, oe: 200 }, { os: 100, oe: 200, mv: 2, pend: 1 }, { os: 100, oe: 200, mv: 2, miss: 1 }]) {
@@ -1207,11 +1250,12 @@ await withServer(async ({ post, mark, marks }) => {
     const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
     ok(!/投票|至少 2 票|被佐证|片尾直接下一集|直接叫「下一集」/.test(readme), 'README:不再写投票和片尾直接下一集');
     const sec = /### 跳过片头片尾\r\n([\s\S]*?)\r\n### /.exec(readme);
-    ok(!!sec && /只信已确认的新算法标记/.test(sec[1]) && /默认关/.test(sec[1]) && /片尾只亮按钮/.test(sec[1]) && /「跳过按钮」/.test(sec[1]), 'README:写明按钮、默认关、只信已确认的新算法标记、片尾只亮按钮');
-    ok(/\| 自动跳过片头\/片尾 \| 关 \| [^|\r\n]*片尾还是显示按钮 \|/.test(readme), 'README 设置表:片尾还是显示按钮');
+    ok(!!sec && /确认后才自动跳/.test(sec[1]) && /倒数 10 秒/.test(sec[1]) && /最后一集、循环不自动切/.test(sec[1]), 'README:写明第三集确认后才自动跳、片尾倒数 10 秒、最后一集和循环不自动切');
+    ok(/\| 自动跳过片头\/片尾 \| 关 \| [^|\r\n]*片尾倒数 10 秒自动下一集 \|/.test(readme), 'README 设置表:默认关,片尾倒数 10 秒自动下一集');
     ok(!/(^|[^\r])\n/.test(readme), 'README:还是纯 CRLF');
-    const outro = HTML.slice(HTML.indexOf('// 片尾自动切下一集的总开关'), HTML.indexOf('const OUTRO_AUTO = false;'));
-    ok(/魔道祖师/.test(outro) && /司藤/.test(outro) && /狂飙 yzzy/.test(outro), 'OUTRO_AUTO 注释:抽样写全魔道祖师、司藤、狂飙 yzzy', outro.length);
+    const outro = HTML.slice(HTML.indexOf('// 片尾自动切下一集的总开关'), HTML.indexOf('const OUTRO_AUTO = true;'));
+    ok(/魔道祖师/.test(outro) && /司藤/.test(outro) && /狂飙 yzzy/.test(outro) && /倒数 OUTRO_CD 秒/.test(outro), 'OUTRO_AUTO 注释:抽样写全魔道祖师、司藤、狂飙 yzzy,写明倒数', outro.length);
+    ok(/片尾倒数 10 秒自动播下一集/.test(HTML), '设置里的说明:片尾倒数 10 秒自动播下一集');
 }
 
 console.log(`\n${fail ? '✗' : '✓'} ${pass} 通过, ${fail} 失败`);
