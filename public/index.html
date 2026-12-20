@@ -4967,6 +4967,13 @@
             border-color: var(--text-1);
         }
 
+        /* 🆕 选集里别的线路有、当前线路还没有的新集(epExtras):各风格的格子画法差得多(描边 / 底色 / 胶片),
+           只用不占位置的虚线 outline 和淡一点来区分;倒序的选集放最前 */
+        .ep-grid .ep-btn.ep-extra { opacity: 0.7; outline: 1px dashed rgba(var(--fg-rgb), 0.5); outline-offset: -4px; }
+        .ep-grid .ep-btn.ep-extra:hover { opacity: 1; }
+        .ep-grid .ep-btn.ep-extra-first { order: -1; }
+        .ep-extra-note { margin-top: 8px; font-size: 11px; line-height: 1.5; color: var(--src-group-text); }
+
         /* 状态灯 */
         .latency-dot {
             width: 6px;
@@ -5189,6 +5196,7 @@
         html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-pill.active .src-res.uhd { color: #f5c518; border-color: rgba(245, 197, 24, 0.6); }
         html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-pill.active .src-geo { color: var(--src-unknown); background: none; border-color: var(--src-chip-border); }
         html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-pill.active .src-vip { color: var(--gold); background: rgba(var(--gold-rgb), 0.14); border-color: rgba(var(--gold-rgb), 0.55); }
+        html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-pill.active .src-tag.src-fresh { color: var(--src-clean); background: var(--src-clean-bg); border-color: var(--src-clean-bg); }
         html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-pill.active .spd-g { color: var(--src-clean); }
         html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-pill.active .spd-y { color: var(--src-insert); }
         html[data-style="default"] body:not(.tv-mode) .player-layout.dg-vod .source-pill.active .spd-r { color: var(--src-unreach); }
@@ -11860,6 +11868,8 @@
                                     <span class="latency-dot" :class="getLatencyClass(source.latency)"></span>
                                     <span style="font-size:10px;"><span style="opacity:0.6;">{{ source.latency }}ms</span><template v-if="srcSpeedText(source)"><span style="opacity:0.6;"> · </span><span :class="srcSpeedClass(source)">{{ srcSpeedText(source) }}</span></template><span v-else-if="source._segNa" style="opacity:0.45;"> · 视频测不通</span></span>
                                     <span v-if="srcResLabel(source)" class="src-res" :class="{ hd: srcResRank(source) >= 2, uhd: srcResRank(source) >= 3 }">{{ srcResLabel(source) }}</span>
+                                    <!-- 🆕 更新到哪(epFresh):各线路不一样新时,落后的标「到12-18上」;有最新一集的是少数时再标「最新」(借「无广告」的绿底小标);只有花絮预告的标「没有正片」 -->
+                                    <span v-if="srcFresh(source)" class="src-fresh" :class="srcFresh(source).c === 'new' ? 'src-tag t-clean' : 'src-geo'" :title="srcFresh(source).tip">{{ srcFresh(source).t }}</span>
                                     <!-- 线路上不再挂分级(无广告 / 有水印 / 未评测)和「海外受限」角标:三个分组标题已经说明了;各条的分级、海外受限说明在悬停提示里(srcTitle)。
                                          「可能有广告」不同:是按本集时长比出来的,照旧标 -->
                                     <span v-if="srcLongSec(source)" class="src-geo">可能有广告</span>
@@ -11991,10 +12001,21 @@
                                     <span class="ep-name">{{ ep.name }}</span>
                                     <span v-if="epShortLabel(ep.name)" class="ep-num">{{ epShortLabel(ep.name) }}</span>
                                 </div>
+                                <!-- 🆕 别的线路有、当前线路还没有的新集(epExtras):虚线框,点了换到有这一集的线路(playEpExtra)。倒序的列表放最前(ep-extra-first);
+                                     超过 100 集分段时只跟着最后一段(倒序是第一段)出来 -->
+                                <template v-if="epExtras">
+                                    <div v-for="x in epExtras.list" :key="'epx-' + x.key" class="ep-btn ep-extra"
+                                        :class="{ 'has-num': !!epShortLabel(x.name), 'ep-extra-first': epExtras.first, 'dg-ep-out': epRng && epRng.k !== (epExtras.first ? 0 : epRng.cnt - 1) }"
+                                        :title="x.name + '：这条线路还没有，' + x.at.size + ' 条别的线路有，点一下换过去'" @click="playEpExtra(x)">
+                                        <span class="ep-name">{{ x.name }}</span>
+                                        <span v-if="epShortLabel(x.name)" class="ep-num">{{ epShortLabel(x.name) }}</span>
+                                    </div>
+                                </template>
                                 <!-- 📱 横滑那一行右头吸住的「全部」(展开以后 / 电脑 / 其他风格不显示) -->
                                 <div v-if="episodeList.length > 6" class="dg-ep-more" role="button" tabindex="0" title="展开全部选集"
                                     @click="toggleEpAll" @keydown.enter="toggleEpAll"><span><i class="fas fa-table-cells-large" aria-hidden="true"></i>全部</span></div>
                             </div>
+                            <div v-if="epExtras && !loadingDetail" class="ep-extra-note">虚线框的几集这条线路还没有，别的线路已经更新了，点一下自动换过去</div>
                             <!-- 📱 展开的网格底下再放一个「收起」,不用滚回标题 -->
                             <button v-if="epAllOpen && !loadingDetail && episodeList.length > 6" type="button" class="dg-ep-fold" @click="toggleEpAll"><i class="fas fa-chevron-up" aria-hidden="true"></i>收起</button>
                         </template>
@@ -16576,6 +16597,218 @@
             return { EHZ, SIL, HIT_CONF, MARK_V, BUMP_V, BUMP_HEAD, BUMP_MIN, ENV_DV, MAX_OP, MISS_TTL, LEARN_BLOCK, OUTRO_AUTO, OUTRO_CD, VAR_WORDS, pearson, coverage, levelWalk, locate, bumpLocate, bumpLearn, tailCut, silenceExt, introNeed, learnMissCount, parseEpName, epInfos, epInfoOf, pickPair, opAuto, bumpAuto, bumpShow, outroAuto, curOf, newPid, epScheme, pairWitness };
         })();
         // </dg-intro-core>
+
+        // <dg-ep-fresh-core>
+        // 🆕 各线路更新到哪一集(纯函数,依赖 IntroCore;scripts/ep-fresh-test.mjs 有回归)。热更的剧有的线路已经有新一期、有的还没有,
+        //   以前只能一条条切过去找。这里比出每条线路的最新一集正片:线路上标「最新」/「到12-18上」,选集里列出别的线路有、当前线路还没有的新集。
+        //   · 集名按 IntroCore.epInfos 拆(集号 / 上中下 / 变体词):纯享、花絮、陪看、展演、课间游戏、预告这些不算正片(喜人奇妙夜3 的芒果只有花絮)
+        //   · 集号三种写法只在同一种里直接比:d = 日期(20261219下、第20261219期下)、q = 第 N 期(第2期下)、j = 第 N 集 / 纯数字。
+        //     一张卡里混着两种(极速系「第2期下」和 360「第20261219期下」)时靠两种证据对上:① 桥 —— 同时写了日期和期号的集名(20261219第2期下);
+        //     ② 对齐 —— 期号那边从第 1 期起连续、日期那边不比它短、两边正片的上 / 下顺序一样,第 k 集对第 k 集。比不出谁新就整张卡不标(宁可不说,不说错)
+        //   · 日期式的两种噪声:有的站把加更 / 花絮写成光日期(第20261217期 = 别家的 20261217加更)—— 同一天同一部分,只当花絮的线路不比当正片的少 → 不算正片;
+        //     同一集在不同站差一天(lzi 20220911上 = ikun 20220910 第2期上)—— 前后一天、同一部分、没有哪条线路两天都有 → 算同一集
+        //   · 不参加比较的线路:年份和多数线路差两年以上的、比多数线路新出一大截的(同名的另一部:爱情来了 2016 年 122 集混在 2026 年 40 集的卡里)
+        //   · 日期式的最新一集是两个月前的(完结的综艺)不标:那时各站的差别多半是起名不同,不是更新慢
+        const DgEpFresh = (() => {
+            const PART = ['', '上', '中', '下'];
+            const STALE_DAYS = 60, FAR_DAYS = 14, MAX_EXTRA = 200;
+            const ord = e => e.num * 4 + e.part;
+            // 20261219 → 天序号(比前后一天);不是日期 → NaN
+            const dayOf = n => {
+                const y = Math.floor(n / 1e4), m = Math.floor(n / 100) % 100, d = n % 100;
+                return (y >= 1900 && y < 2100 && m >= 1 && m <= 12 && d >= 1 && d <= 31) ? Math.round(Date.UTC(y, m - 1, d) / 864e5) : NaN;
+            };
+            // 「到」后面那几个字:12-19下 / 第2期下 / 第20集
+            const label = e => !e ? '' : e.sc === 'd'
+                ? (isNaN(dayOf(e.num)) ? String(e.num) : String(Math.floor(e.num / 100) % 100).padStart(2, '0') + '-' + String(e.num % 100).padStart(2, '0')) + PART[e.part]
+                : '第' + e.num + (e.sc === 'q' ? '期' : '集') + PART[e.part];
+            // 一条线路的集名 → [{ i, name, sc, num, part, main, br }]。sc:d / q / j / ''(认不出);main = 正片;br = 日期式集名里顺带写着的期号(桥)
+            const cache = new Map();
+            const parse = (names) => {
+                const ck = names.join('\n');
+                let v = cache.get(ck);
+                if (v) return v;
+                // 地址都给成一样的:同一集号对应多个地址时 IntroCore 会把两条都当变体(片头学习要的),这里只问有没有这一集
+                const infos = IntroCore.epInfos(names.map(name => ({ name, url: '' })));
+                v = infos.map((x, i) => {
+                    const sc = x.kind === 'date' ? 'd' : x.kind === 'qi' ? 'q' : x.kind === 'ji' ? 'j' : '';
+                    let br = null;
+                    if (sc === 'd' && !x.variant) {
+                        const m = /第\s*0*(\d{1,3})\s*([期集话話])/.exec(names[i].replace(/(?:19|20)\d{6}/g, ' '));
+                        if (m && +m[1] > 0) br = { sc: m[2] === '期' ? 'q' : 'j', num: +m[1] };
+                    }
+                    return { i, name: names[i], sc, num: x.ep, part: x.part, main: !x.variant && !!sc, br };
+                });
+                if (cache.size > 300) cache.clear();
+                cache.set(ck, v);
+                return v;
+            };
+            const NONE = { by: new Map(), anyOld: false, latest: null, extras: () => null };
+            // lines = [{ id, names, year }](id 原样带回;names = 这条线路要播的那一路的集名;year = vod_year);now = 毫秒。
+            //   → { by: Map(id → { st, label, name }), anyOld, latest: { label, name }, extras(id) }。
+            //     st:'new' 有最新一集 / 'old' 落后(label = 它的最新一集「12-18上」)/ 'none' 只有花絮预告;不在 by 里 = 不知道(不标)
+            const analyze = (input, now) => {
+                const all = (input || []).map(x => {
+                    const eps = parse((x && Array.isArray(x.names)) ? x.names.map(n => String(n == null ? '' : n)) : []);
+                    const c = { d: 0, q: 0, j: 0 };
+                    eps.forEach(e => { if (e.main) c[e.sc]++; });
+                    const sc = c.d && c.d >= c.q && c.d >= c.j ? 'd' : c.q && c.q >= c.j ? 'q' : c.j ? 'j' : '';
+                    const mains = [], ords = new Set();
+                    eps.forEach(e => { if (e.main && e.sc === sc && !ords.has(ord(e))) { ords.add(ord(e)); mains.push(e); } });
+                    const mk = new Map(), vk = new Map();   // 日期 → 当正片的部分 / 当花絮的部分
+                    eps.forEach(e => { if (e.sc !== 'd') return; const m = e.main ? mk : vk; if (!m.has(e.num)) m.set(e.num, new Set()); m.get(e.num).add(e.part); });
+                    const y = parseInt(String((x && x.year) || ''), 10);
+                    return { id: x && x.id, eps, sc, mains, mk, vk, ords, conf: mains, last: null, year: y > 1900 ? y : 0 };
+                });
+                // 年份和多数线路差两年以上的不比(打平取新的那年)
+                const yc = new Map();
+                all.forEach(l => { if (l.year) yc.set(l.year, (yc.get(l.year) || 0) + 1); });
+                let my = 0, mn = 0;
+                yc.forEach((n, y) => { if (n > mn || (n === mn && y > my)) { mn = n; my = y; } });
+                let lines = all.filter(l => !(my && l.year && Math.abs(l.year - my) >= 2));
+                // 日期式:同一天同一部分,只当花絮的线路不比当正片的少 → 这一条不算正片
+                const dl = lines.filter(l => l.sc === 'd');
+                const mainOn = (l, num, part) => { const s = l.mk.get(num); return !!s && (s.has(part) || s.has(0) || (!part && s.size > 0)); };
+                dl.forEach(l => {
+                    l.conf = l.mains.filter(m => {
+                        let mh = 0, vh = 0;
+                        dl.forEach(o => { if (mainOn(o, m.num, m.part)) mh++; else if (o.vk.has(m.num) && o.vk.get(m.num).has(m.part)) vh++; });
+                        return vh < mh;
+                    });
+                });
+                lines.forEach(l => { l.conf = l.conf.slice().sort((a, b) => ord(a) - ord(b)); l.last = l.conf[l.conf.length - 1] || null; });
+                // 比多数线路新出一大截的不比:集号多出 max(6, 四成),日期晚两周以上(只在它们是少数时)
+                ['d', 'q', 'j'].forEach(s => {
+                    const ls = lines.filter(l => l.sc === s && l.last).sort((a, b) => ord(a.last) - ord(b.last));
+                    if (ls.length < 3) return;
+                    const med = ls[(ls.length - 1) >> 1].last;
+                    const far = ls.filter(l => s === 'd' ? dayOf(l.last.num) - dayOf(med.num) > FAR_DAYS : l.last.num - med.num > Math.max(6, Math.ceil(med.num * 0.4)));
+                    if (far.length && far.length * 2 < ls.length) far.forEach(l => { l.off = true; });
+                });
+                lines = lines.filter(l => !l.off);
+                // 同一集:同一个集号且部分相同(或有一边没分上下);日期式前后差一天、同一部分、没有哪条线路两天都当正片 → 也算
+                const eqv = (a, b) => {
+                    if (!a || !b || a.sc !== b.sc) return false;
+                    if (a.num === b.num) return a.part === b.part || !a.part || !b.part;
+                    if (a.sc !== 'd' || a.part !== b.part || Math.abs(dayOf(a.num) - dayOf(b.num)) !== 1) return false;
+                    const ka = ord(a), kb = ord(b);
+                    return !lines.some(l => l.ords.has(ka) && l.ords.has(kb));
+                };
+                const cmp = (a, b) => eqv(a, b) ? 0 : ord(a) > ord(b) ? 1 : -1;
+                const has = (l, e) => l.conf.some(m => eqv(m, e));
+                const S = [...new Set(lines.filter(l => l.last).map(l => l.sc))];
+                if (!S.length) return NONE;
+                const nOf = s => lines.filter(l => l.last && l.sc === s).length;
+                const R = S.slice().sort((a, b) => (nOf(b) - nOf(a)) || ('dqj'.indexOf(a) - 'dqj'.indexOf(b)))[0];
+                const G = {};
+                lines.forEach(l => { if (l.last && (!G[l.sc] || ord(l.last) > ord(G[l.sc]))) G[l.sc] = l.last; });
+                // 另一种写法 s 的集 x ↔ 基准写法 R 的集 y:桥 + 对齐,每个 x 按票数取 y(打平不要)
+                const pairsOf = {};
+                const pairsFor = (s) => {
+                    const votes = new Map();
+                    const vote = (x, y) => {
+                        const k = ord(x);
+                        if (!votes.has(k)) votes.set(k, { x, ys: new Map() });
+                        const ys = votes.get(k).ys, ky = ord(y);
+                        ys.set(ky, { y, n: ((ys.get(ky) || {}).n || 0) + 1 });
+                    };
+                    if (s === 'd' || R === 'd') {
+                        const o = s === 'd' ? R : s;
+                        lines.forEach(l => l.conf.forEach(e => {
+                            if (e.sc !== 'd' || !e.br || e.br.sc !== o) return;
+                            const d = { sc: 'd', num: e.num, part: e.part }, q = { sc: o, num: e.br.num, part: e.part };
+                            if (s === 'd') vote(d, q); else vote(q, d);
+                        }));
+                    }
+                    const from1 = m => m.length >= 2 && m[0].sc !== 'd' && m[0].num === 1 && m.every((x, k) => !k || x.num - m[k - 1].num === 0 || x.num - m[k - 1].num === 1);
+                    lines.forEach(a => {
+                        if (a.sc !== s || !a.last) return;
+                        lines.forEach(b => {
+                            if (b.sc !== R || !b.last) return;
+                            const A = a.conf, B = b.conf;
+                            const n = (from1(A) && B.length >= A.length) ? A.length : (from1(B) && A.length >= B.length) ? B.length : 0;
+                            if (!n) return;
+                            for (let k = 0; k < n; k++) if (A[k].part !== B[k].part) return;
+                            for (let k = 0; k < n; k++) vote(A[k], B[k]);
+                        });
+                    });
+                    const out = [];
+                    votes.forEach(({ x, ys }) => {
+                        const arr = [...ys.values()].sort((p, q) => q.n - p.n);
+                        if (arr.length === 1 || arr[0].n > arr[1].n) out.push({ x, y: arr[0].y });
+                    });
+                    return out;
+                };
+                // s 的最新(gs)比 R 的最新(gr):1 = s 新 / 0 = 一样 / -1 = R 新 / null = 比不出
+                const cross = (gs, gr, pairs) => {
+                    const px = pairs.filter(p => eqv(p.x, gs));
+                    if (px.length) { const c = new Set(px.map(p => cmp(p.y, gr))); return c.size === 1 ? [...c][0] : null; }
+                    const py = pairs.filter(p => eqv(p.y, gr));
+                    if (py.length) { const c = new Set(py.map(p => cmp(gs, p.x))); return c.size === 1 ? [...c][0] : null; }
+                    let sNew = false, rNew = false;
+                    pairs.forEach(({ x, y }) => { const cx = cmp(gs, x), cy = cmp(y, gr); if (cx <= 0 && cy <= 0) rNew = true; else if (cx >= 0 && cy >= 0) sNew = true; });
+                    return sNew === rNew ? null : sNew ? 1 : -1;
+                };
+                const rel = { [R]: 0 };
+                for (const s of S) {
+                    if (s === R) continue;
+                    pairsOf[s] = pairsFor(s);
+                    const c = cross(G[s], G[R], pairsOf[s]);
+                    if (c === null) return NONE;
+                    rel[s] = c;
+                }
+                const ahead = S.filter(s => rel[s] > 0);
+                if (ahead.length > 1) return NONE;
+                const top = ahead.length ? ahead : S.filter(s => rel[s] === 0);
+                if (top.includes('d') && now > 0) {
+                    const d = dayOf(G.d.num);
+                    if (!isNaN(d) && now / 864e5 - d > STALE_DAYS) return NONE;
+                }
+                const by = new Map();
+                let anyOld = false;
+                lines.forEach(l => {
+                    if (!l.last) { if (l.eps.some(e => e.sc)) by.set(l.id, { st: 'none', label: '', name: '' }); return; }
+                    const st = top.includes(l.sc) && has(l, G[l.sc]) ? 'new' : 'old';
+                    if (st === 'old') anyOld = true;
+                    by.set(l.id, { st, label: label(l.last), name: l.last.name });
+                });
+                const g0 = G[top[0]], gl = lines.find(l => l.sc === top[0] && has(l, g0));
+                const latest = { label: label(g0), name: (gl && (gl.conf.find(m => eqv(m, g0)) || {}).name) || g0.name };
+                // 把集 e 换成 t 写法(经基准写法 R 的配对);换不了 → null
+                const conv = (e, t) => {
+                    if (e.sc === t) return e;
+                    let p = null;
+                    if (t === R && pairsOf[e.sc]) { p = pairsOf[e.sc].find(q => eqv(q.x, e)); p = p && p.y; }
+                    else if (e.sc === R && pairsOf[t]) { p = pairsOf[t].find(q => eqv(q.y, e)); p = p && p.x; }
+                    return p || null;
+                };
+                // 当前线路(id)还没有、别的线路有的新集:比它的最新一集新;它只有花絮 → 别的线路的全部正片。
+                //   → { list: [{ key, name, label, at: Map(线路 id → 那条线路上的集名) }], first: 放在最前(它的选集是倒序的) } 或 null
+                const extras = (id) => {
+                    const c = lines.find(l => l.id === id), st = c && by.get(id);
+                    if (!st || st.st === 'new') return null;
+                    const t = c.last ? c.sc : top[0];
+                    const acc = [];
+                    // 同一种写法的线路先过:集名用和当前线路一样的写法
+                    const from = lines.filter(l => l !== c && l.last && l.sc === t).concat(lines.filter(l => l !== c && l.last && l.sc !== t));
+                    from.forEach(l => l.conf.forEach(m => {
+                        const e = conv(m, t);
+                        if (!e || (c.last && cmp(e, c.last) <= 0) || has(c, e)) return;
+                        let x = acc.find(a => eqv(a.e, e));
+                        if (!x) acc.push(x = { e, name: m.name, at: new Map() });
+                        if (!x.at.has(l.id)) x.at.set(l.id, m.name);
+                    }));
+                    if (!acc.length) return null;
+                    acc.sort((a, b) => ord(a.e) - ord(b.e));
+                    const list = acc.slice(-MAX_EXTRA).map(a => ({ key: t + ord(a.e), name: a.name, label: label(a.e), at: a.at }));
+                    const asc = c.conf.length < 2 || c.conf[c.conf.length - 1].i >= c.conf[0].i;
+                    return { list: asc ? list : list.reverse(), first: !asc };
+                };
+                return { by, anyOld, latest, extras };
+            };
+            return { analyze, parse, label, dayOf };
+        })();
+        // </dg-ep-fresh-core>
         // 🎛️ 播放器小功能里的纯函数(scripts/player-ctl-test.mjs 拿出来跑):编码名、码率 / 速度怎么写、线路信息一行字、按分片估码率、进度条标记的位置
         // <dg-player-ctl-core>
         // hls.js 给的编码串(CODECS / videoCodec / 解封装出来的 'avc1.64001f,mp4a.40.2')→ 'H.264' 这类名字;认不出 ''
@@ -21614,6 +21847,33 @@
                 },
                 slowSources() {
                     return this.availableSources.filter(s => s.latency >= 600);
+                },
+                // 🆕 各线路更新到哪(DgEpFresh):只比列表里显示出来的线路;当前线路用选集列表(「刷新集数」后的那份)。
+                //   「继续观看」恢复的是当时的快照(_epOld),新出的集它没有:等补齐线路拿这次搜到的选集比过了才算,不然整排线路都像落后。
+                //   ui:线路 → 小标。各线路一样新时不标(只标「没有正片」的);不一样时落后的标「到12-18上」,
+                //   有最新一集的是少数(不比落后的多)时再标「最新」—— 27 条里只有一条落后(驯养守则的茅台)时,26 个「最新」只是添乱
+                epFresh() {
+                    const g = this.currentGroup;
+                    if (!g || g._isLive || g._offlineCtx || this.previewLocked) return null;
+                    const list = this.availableSources.filter(s => !s._epOld && !s._kzMismatch);
+                    if (list.length < 2) return null;
+                    const cs = this.currentSource, eps = this.episodeList || [];
+                    const r = DgEpFresh.analyze(list.map(s => ({ id: s, year: s.vod_year, names: (s === cs && eps.length) ? eps.map(e => e.name) : this._srcEpNames(s) })), Date.now());
+                    const ui = new Map(), lt = r.latest;
+                    let nNew = 0, nOld = 0;
+                    r.by.forEach(x => { if (x.st === 'new') nNew++; else if (x.st === 'old') nOld++; });
+                    r.by.forEach((x, s) => {
+                        if (x.st === 'none') ui.set(s, { c: 'none', t: '没有正片', tip: '这条线路只有花絮、纯享、预告这些，没有正片' });
+                        else if (x.st === 'old') ui.set(s, { c: 'old', t: '到' + x.label, tip: '这条线路只更新到「' + x.name + '」，别的线路已经有' + lt.label });
+                        else if (nOld && nNew <= nOld) ui.set(s, { c: 'new', t: '最新', tip: '这条线路有最新一集「' + x.name + '」' });
+                    });
+                    return { r, ui };
+                },
+                // 🆕 选集里补上的新集:别的线路有、当前线路还没有的(当前线路落后 / 只有花絮时才有,见 DgEpFresh.extras;点了 playEpExtra 换线路)
+                epExtras() {
+                    const f = this.epFresh, cs = this.currentSource;
+                    if (!f || !cs || this.loadingDetail || !(this.episodeList || []).length) return null;
+                    return f.r.extras(cs);
                 }
             },
             watch: {
@@ -23078,10 +23338,12 @@
                         console.log('[观看历史] 使用保存的数据直接播放');
 
                         // 确保所有 sources 有 site_key
+                        // _epOld:选集是当时的快照,新出的集没有 → 「更新到哪」先不比它(epFresh),补齐线路拿到这次搜到的选集 / 刷新集数以后才算
                         const sourcesWithKey = item.groupData.sources.map((s, idx) => ({
                             ...s,
                             site_key: s.site_key || (s.site_name + '_' + idx),
-                            latency: s.latency || 500
+                            latency: s.latency || 500,
+                            _epOld: true
                         }));
 
                         try { this._segSharedLoad(); } catch (e) { }
@@ -29261,6 +29523,7 @@
                             source._cachedDetail = detail;
                             source.vod_play_url = detail.vod_play_url;
                             source.vod_content = detail.vod_content || detail.vod_blurb || '';
+                            source._epOld = false;   // 选集是刚拉的:「更新到哪」可以比它了(见 epFresh)
                             // 记住当前正在播放的集数
                             const currentEpName = this.episodeList?.find(ep => ep.url === this.currentUrl)?.name;
                             const oldUrl = this.currentUrl;
@@ -29302,6 +29565,7 @@
                                     groupSource.vod_play_url = detail.vod_play_url;
                                     groupSource._cachedDetail = detail;
                                     groupSource.vod_id = vodId;  // 保存 vod_id
+                                    groupSource._epOld = false;
                                 }
                             }
                         } else {
@@ -29350,9 +29614,29 @@
                             });
                         }
                     };
+                    // 选集串里要播的那一路有几集(同 _favEpCountOf 的口径)
+                    const epN = pu => {
+                        let s = String(pu || '');
+                        if (s.includes('$$$')) { const sets = s.split('$$$'); s = sets.find(x => x.toLowerCase().includes('m3u8')) || sets[0]; }
+                        return s ? s.split('#').filter(x => x.trim()).length : 0;
+                    };
                     const merge = () => {
                         if (!alive()) { close(); return; }
                         const have = g.sources.slice(), siteHas = new Set(have.map(s => s.site_key));
+                        // 已有的线路这次也搜到了(同站同编号 = 同一条):集数更多 → 换上新的选集串 —— 「继续观看」恢复的是当时的快照,新出的集没有
+                        //   (线路上的「更新到哪」会看错、换线也找不到新集);搜到的没它多(搜索缓存比快照旧)就不动。比过了就不算旧快照(_epOld,见 epFresh)。
+                        //   在播的那条也换,但还算旧快照:选集列表不跟着变,等「刷新集数」把选集列表也换了才算(不然它会先被标成落后)
+                        const cs0 = this.currentSource;
+                        have.forEach(e => {
+                            const it = acc.find(x => x.site_key === e.site_key && String(x.vod_id) === String(e.vod_id) && x.vod_play_url);
+                            if (!it) return;
+                            if (epN(it.vod_play_url) > epN((e._cachedDetail && e._cachedDetail.vod_play_url) || e.vod_play_url)) {
+                                e.vod_play_url = it.vod_play_url;
+                                if (e._cachedDetail && e._cachedDetail.vod_play_url) e._cachedDetail = Object.assign({}, e._cachedDetail, { vod_play_url: it.vod_play_url });
+                                if (it.vod_remarks) e.vod_remarks = it.vod_remarks;
+                            }
+                            if (e._epOld && e !== cs0) e._epOld = false;
+                        });
                         // 现有线路排前面:同站 / 同片源去重时留卡上原来那条
                         const pool = have.concat(acc);
                         const works = splitSameNameWorks(DgTitle.pick(pool, name, it => have.includes(it)));
@@ -29671,6 +29955,19 @@
                     if (names.some(n => this._epMatchKey(n) === want)) return true;
                     if (core && names.some(n => this._epMatchKey(n).split('|')[0] === core)) return true;
                     return false;
+                },
+                // 线路要播的那一路的集名(地址来源同 _sourceHasEpisode,集名规则同 parseEpisodes;空项不要)。给「更新到哪」用(epFresh)
+                _srcEpNames(s) {
+                    const pu = (s && s._cachedDetail && s._cachedDetail.vod_play_url) || (s && s.vod_play_url) || '';
+                    if (!pu) return [];
+                    let seg = pu;
+                    if (pu.includes('$$$')) { const sets = pu.split('$$$'); seg = sets.find(x => x.toLowerCase().includes('m3u8')) || sets[0]; }
+                    return seg.split('#').filter(e => e.trim()).map(e => { const p = e.split('$'); return p.length > 1 ? p[0] : '正片'; });
+                },
+                // 🆕 线路上那个「最新 / 到12-18上 / 没有正片」小标(见 epFresh);没有就 null
+                srcFresh(s) {
+                    const f = this.epFresh;
+                    return (f && f.ui.get(s)) || null;
                 },
                 // 解析剧集列表，尝试匹配指定集数
                 parseEpisodes(urlStr, targetEpName) {
@@ -30741,6 +31038,23 @@
                     try { if (this._saveProgressOnUnload) this._saveProgressOnUnload(); } catch (e) { }
                     this._deepLinkTargetEp = ep.name;   // switchSource 按这个集名在新线路上定位(用一次就清)
                     const msg = `换到更快的线路「${s.site_name}」`;
+                    this.autoRetryMessage = msg;
+                    setTimeout(() => { if (this.autoRetryMessage === msg) this.autoRetryMessage = ''; }, 4000);
+                    this.switchSource(s);
+                },
+                // 🆕 点了选集里虚线框的新集(epExtras:当前线路还没有、别的线路有):按线路列表的顺序(= 出错换线的顺序)换到第一条有这一集、能用的线路。
+                //   这次打开放失败过的、年份对不上的番剧源跳过
+                playEpExtra(x) {
+                    if (!x || !x.at) return;
+                    const cs = this.currentSource;
+                    const s = (this.availableSources || []).find(s => s !== cs && x.at.has(s) && s._failNav !== _navSeq && !s._kzMismatch);
+                    if (!s) { this.showMiniToast('暂时没有能播这一集的线路'); return; }
+                    const name = x.at.get(s);
+                    console.log(`[新集] 「${cs ? cs.site_name : ''}」还没有《${name}》→ 换到「${s.site_name}」`);
+                    try { if (this._saveProgressOnUnload) this._saveProgressOnUnload(); } catch (e) { }
+                    this._manualPickNav = _navSeq;   // 用户点的:还没收尾的自动选线别再把它换掉
+                    this._deepLinkTargetEp = name;   // switchSource 按这个集名在新线路上定位(用一次就清)
+                    const msg = `这一集在「${s.site_name}」线路，正在换过去`;
                     this.autoRetryMessage = msg;
                     setTimeout(() => { if (this.autoRetryMessage === msg) this.autoRetryMessage = ''; }, 4000);
                     this.switchSource(s);
