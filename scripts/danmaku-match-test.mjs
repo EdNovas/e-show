@@ -231,6 +231,16 @@ console.log('⑤ 腾讯综艺日期式集名(发布日期 + 时长 + 类别)');
     const V = t => JSON.stringify(M.danmakuTitleVariants(t));
     ok(V('现在就出发第四季') === '["现在就出发第4季","现在就出发 第4季"]' && V('奔跑吧第十季') === '["奔跑吧第10季","奔跑吧 第10季"]'
         && V('开始推理吧 第4季') === '["开始推理吧第四季"]' && V('种地吧4') === '["种地吧第4季"]' && V('毛雪汪') === '[]' && V('第一季') === '[]', '季号换写法');
+    // 片名末尾带年份(资源站把年份写进片名,单独成一张卡):搜不到时去掉年份再搜;纯年份片名 / 单字名不动
+    ok(V('新聊斋2026') === '["新聊斋"]' && V('王牌对王牌2024') === '["王牌对王牌"]' && V('狂飙 2023') === '["狂飙"]' && V('2046') === '[]' && V('1917') === '[]' && V('家2020') === '[]' && V('新聊斋') === '[]', '末尾年份:去掉年份再搜', [V('新聊斋2026'), V('狂飙 2023'), V('家2020')]);
+    {
+        // 用原名「新聊斋2026」给去年份搜到的候选排序:2026 版排第一、高贴合,2005 年的《新聊斋志异》不当正主
+        const ep = [{ episodeId: 1, episodeTitle: '第1集', url: 'https://v.qq.com/x/cover/a/b.html' }];
+        const r = rank([{ animeTitle: '新聊斋志异(2005)【国产剧】from iqiyi', episodes: ep }, { animeTitle: '新聊斋(2026)【国产剧】from tencent', episodes: ep }], '新聊斋2026', { kind: 'tv', year: 2026 });
+        ok(r.pool.length >= 1 && r.pool[0].animeTitle === '新聊斋(2026)【国产剧】from tencent' && r.bestTier <= 1, '「新聊斋2026」配到《新聊斋(2026)》', { titles: pickTitles(r), bestTier: r.bestTier });
+        const old = rank([{ animeTitle: '新聊斋(1985)【国产剧】from iqiyi', episodes: ep }], '新聊斋2026', { kind: 'tv', year: 2026 });
+        ok(!old.pool.length || old.bestTier >= 2 || old.pool[0].animeTitle.indexOf('2026') >= 0, '只有别的年份的同名剧:不当高贴合正主', { titles: pickTitles(old), bestTier: old.bestTier });
+    }
     // 要找哪一天
     const TG = M.danmakuAirDateTarget;
     ok(TG('第20261010期', '2026') === '20261010' && TG('2026-10-17', null) === '20261017' && TG('第261018期', null) === '20261018' && TG('2026年10月11日', null) === '20261011'
