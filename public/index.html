@@ -10255,6 +10255,38 @@ try {
             transition: background-color 0.15s ease, border-color 0.15s ease;
         }
         html #dplayer .intro-skip-btn svg.dgi { width: 18px; height: 18px; }
+        /* ⏳ 片尾自动切下一集的倒数(JS 见 skipManager.check / _introRenderBtn):底边一条进度(主色只表示进度),右边剩几秒 + ×(这一集不自动切) */
+        html #dplayer .intro-skip-btn.dg-cd { overflow: hidden; padding-right: 6px; }
+        html #dplayer .intro-skip-btn.dg-cd::after {
+            content: '';
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            height: 3px;
+            background: var(--pl-played);
+            transform: scaleX(var(--dg-cd, 0));
+            transform-origin: left center;
+            transition: transform 0.3s linear;
+            pointer-events: none;
+        }
+        html #dplayer .intro-skip-btn .dg-cd-n { min-width: 2.2em; color: var(--pl-ink-2); font-family: var(--pl-font-num); font-style: normal; font-weight: 500; font-variant-numeric: tabular-nums; }
+        html #dplayer .intro-skip-btn .dg-cd-x {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 30px;
+            height: 30px;
+            margin: -6px -2px -6px 0;
+            border-left: 1px solid var(--pl-sep);
+            color: var(--pl-ink-2);
+            font-size: 18px;
+            font-weight: 400;
+            line-height: 1;
+        }
+        @media (hover: hover) {
+            html #dplayer .intro-skip-btn .dg-cd-x:hover { background: var(--pl-hover); color: var(--pl-ink-hi); }
+        }
         /* 🔇 浏览器拦了有声自动播放、网页先静音播时,画面顶上常驻的「点一下打开声音」(JS 见 <dg-auto-mute>);一直留到开了声音 */
         html #dplayer .dg-unmute-tip {
             position: absolute;
@@ -12268,7 +12300,7 @@ try {
                     <div class="set-row">
                         <div>
                             <div class="set-title">自动跳过片头/片尾</div>
-                            <div class="set-desc">{{ dgAnon ? '登录后可用：识别到片头直接跳过，不用自己点' : '不弹按钮，识别到片头直接跳过；片尾还是显示按钮，自己点' }}</div>
+                            <div class="set-desc">{{ dgAnon ? '登录后可用：识别到片头直接跳过，不用自己点' : '识别到片头直接跳过；片尾倒数 10 秒自动播下一集（点 × 取消）' }}</div>
                         </div>
                         <!-- 🔓 开放访问没登录:自动跳过是登录后的功能(跳过按钮照常弹、点了照常跳) -->
                         <button v-if="dgAnon" type="button" class="btn btn-outline-light btn-sm" @click="showSettingsModal = false; promptLogin()">登录</button>
@@ -17858,7 +17890,10 @@ try {
             //   2026-11 抽样 13 部剧 47 集(其中 4 部综艺;真实 m3u8 跑真实 _learnOutro/_detectOutro,按播放器时间轴抽帧,精度 1 秒):魔道祖师 3/3 集都早 5~6 秒(片尾曲第 7 秒才响,前面是正片最后一个镜头),
             //   算系统性切掉正片,所以只亮按钮。其余 44 集切掉 0~4 秒。阈值或片尾算法改了要重新抽样再放开;放开前片尾还要补第三集确认,现在学习对算出的片尾也带 emv。
             //   之后两轮验证又抽到同样的情况,都不在上面 44 集里:司藤第 13~15 集切掉 5~6 秒(按 1 秒抽帧,ed+5 还是正片,ed+6 才是片尾画面,片尾曲先响);狂飙 yzzy 的 ed=2588.3,第 1 集 2594s 还是正片、2596s 才出字幕,早约 6~8 秒,第 2 集 2592s 还是正片、2600s 已是字幕,至少早约 4 秒。
-            const OUTRO_AUTO = false;
+            //   2026-12-20 放开(用户反馈「开了自动跳过,片尾只亮下一集按钮」):不在 ed 当场切,而是到 ed 后「下一集」按钮倒数 OUTRO_CD 秒再切(按播放时间数,暂停就停;点按钮立刻切,点 × 取消)。
+            //   早响的片尾曲都在 ed 后 8 秒内让位给片尾画面(上面三部剧最多早约 8 秒),倒数 10 秒把这几秒留给正片,抽样里没有一集再切到正片。
+            const OUTRO_AUTO = true;
+            const OUTRO_CD = 10;         // 片尾自动切下一集前倒数的秒数(从 ed 起按播放时间数)
             const LV_TOL = 0.25;         // 响度比容差(|ln 比值|,约 ±28%)
             const LV_LOW = 0.002;        // 两边都低于它算一样(静音附近比值没意义)
             const LV_GOOD = 0.6;         // 1s 块里 ≥60% 的帧贴合算这一秒对得上
@@ -18229,7 +18264,7 @@ try {
                 }
                 return n;
             };
-            return { EHZ, SIL, HIT_CONF, MARK_V, BUMP_V, BUMP_HEAD, BUMP_MIN, ENV_DV, MAX_OP, MISS_TTL, LEARN_BLOCK, OUTRO_AUTO, VAR_WORDS, pearson, coverage, levelWalk, locate, bumpLocate, bumpLearn, tailCut, silenceExt, introNeed, learnMissCount, parseEpName, epInfos, epInfoOf, pickPair, opAuto, bumpAuto, bumpShow, outroAuto, curOf, newPid, epScheme, pairWitness };
+            return { EHZ, SIL, HIT_CONF, MARK_V, BUMP_V, BUMP_HEAD, BUMP_MIN, ENV_DV, MAX_OP, MISS_TTL, LEARN_BLOCK, OUTRO_AUTO, OUTRO_CD, VAR_WORDS, pearson, coverage, levelWalk, locate, bumpLocate, bumpLearn, tailCut, silenceExt, introNeed, learnMissCount, parseEpName, epInfos, epInfoOf, pickPair, opAuto, bumpAuto, bumpShow, outroAuto, curOf, newPid, epScheme, pairWitness };
         })();
         // </dg-intro-core>
         // 🎛️ 播放器小功能里的纯函数(scripts/player-ctl-test.mjs 拿出来跑):编码名、码率 / 速度怎么写、线路信息一行字、按分片估码率、进度条标记的位置
@@ -22660,7 +22695,7 @@ try {
                     autoFastest: (function () { try { return localStorage.getItem('donggua_auto_fastest') === 'true'; } catch (e) { return false; } })(),
                     fastestPicking: false,   // 正在找最快的线路(标题旁显示)
                     autoPicking: false,      // ⏳ 自动选中的线路起播前还在过视频测速闸(_segPick):播放器接着盖「正在加载」
-                    introBtn: { show: false, label: '跳过片头', to: 0, start: 0, kind: 'op', flag: '_introSkipped' },   // 悬浮按钮状态(由 skipManager.check 驱动)
+                    introBtn: { show: false, label: '跳过片头', to: 0, start: 0, kind: 'op', flag: '_introSkipped', cd: null, cdp: 0 },   // 悬浮按钮状态(由 skipManager.check 驱动);cd/cdp = 片尾自动切下一集的倒数(剩几秒 / 走了多少)
                     coverScale: (function () { try { return parseFloat(localStorage.getItem('donggua_cover_scale')) || 1; } catch (e) { return 1; } })(),  // 📐 封面+文字等比缩放(几档,跨设备)
                     coverScaleLevels: [{ v: 0.9, label: '小' }, { v: 1.0, label: '标准' }, { v: 1.15, label: '大' }, { v: 1.35, label: '特大' }],
                     // 🔘 按钮大小:s / m / l(m = 原样);<html data-btn> 由 head 里的脚本一进页面就挂好,这里只记住现在是哪档
@@ -32495,6 +32530,8 @@ try {
                         this._introSkipped = false;
                         this._bumpSkipped = false;
                         this._outroSkipped = false;
+                        this._outroCd = null;    // 换集:片尾自动切下一集的倒数从头来
+                        this.introBtn.cd = null;
                         this._introArm = null;   // 换集:作废提前期的"预约跳过"
                         this._introChkLogged = false;   // 让 check() 对新集重新打印一次"可跳区间 vs 起播位置"诊断
                         this.introBtn.show = false; this._introRenderBtn();
@@ -32627,7 +32664,7 @@ try {
                     try {
                         if (!this.introBtn.show) return;
                         const to = this.introBtn.to, flag = this.introBtn.flag || '_introSkipped';
-                        this.introBtn.show = false; this._introRenderBtn();
+                        this.introBtn.show = false; this.introBtn.cd = null; this._outroCd = null; this._introRenderBtn();
                         // ⏳ 按钮提前 LEAD 秒亮出;提前期点击以前是"立刻跳到区间终点"——把区间前那几秒正片也一起跳掉了(用户反馈"多跳了几秒")。
                         //    现在提前期点击只"预约":到区间起点那一刻再跳(check() 里执行),一秒正片都不多切。
                         // ✂️ introBtn.start/to 在原时间轴上(见 skipManager.check):播放头换回原时间轴比,seek 时换成剪后时间
@@ -32659,12 +32696,33 @@ try {
                             if (!el) {
                                 el = document.createElement('div');
                                 el.className = 'intro-skip-btn';
-                                el.addEventListener('click', (e) => { e.stopPropagation(); this.introSkipNow(); });
+                                // 倒数时右边的 × = 这一集不自动切(片尾照常放完,放完照常接下一集);点按钮其余地方 = 立刻跳
+                                el.addEventListener('click', (e) => { e.stopPropagation(); if (e.target && e.target.closest && e.target.closest('.dg-cd-x')) this._outroCdCancel(); else this.introSkipNow(); });
                                 c.appendChild(el);
                             }
-                            const lb = this.introBtn.label || '跳过片头';
-                            el.innerHTML = dgPlayerSkin.svg(lb === '下一集' ? 'next' : 'skip') + '<span></span>'; el.lastChild.textContent = lb;
+                            const lb = this.introBtn.label || '跳过片头', cd = this.introBtn.cd;
+                            // 倒数每秒变好几次:同一个按钮只改数字和进度条,不重建(重建会让进度条的过渡动画每次从头来)
+                            const sig = lb + (cd != null ? '|cd' : '');
+                            if (el._dgSig !== sig) {
+                                el._dgSig = sig;
+                                el.classList.toggle('dg-cd', cd != null);
+                                el.innerHTML = dgPlayerSkin.svg(lb === '下一集' ? 'next' : 'skip') + '<span></span>' + (cd != null ? '<em class="dg-cd-n"></em><b class="dg-cd-x" role="button" aria-label="不自动播放下一集" title="不自动播放下一集">×</b>' : '');
+                                el.querySelector('span').textContent = lb;
+                            }
+                            if (cd != null) {
+                                const n = el.querySelector('.dg-cd-n');
+                                if (n) n.textContent = cd + 's';
+                                el.style.setProperty('--dg-cd', String(this.introBtn.cdp || 0));
+                            }
                         } else if (el) { el.remove(); }
+                    } catch (e) { }
+                },
+                // 片尾倒数时点 ×:这一集不自动切,按钮收起(片尾照常放;真放完了 ended 照常接下一集)
+                _outroCdCancel() {
+                    try {
+                        this._outroSkipped = true; this._outroCd = null; this._introArm = null;
+                        this.introBtn.show = false; this.introBtn.cd = null; this._introRenderBtn();
+                        if (typeof dp !== 'undefined' && dp && dp.notice) dp.notice('已取消自动播放下一集,片尾放完再接下一集');
                     } catch (e) { }
                 },
                 // 片尾按钮是否显示成「下一集」:有下一集且不是单集循环(循环/最后一集仍叫「跳过片尾」,行为不变)
@@ -34467,15 +34525,38 @@ try {
                                             if (reg) {
                                                 // 自动跳过只信新算法的标记(闸门见 IntroCore.opAuto),旧标记和待确认的只亮按钮
                                                 // 🔓 开放访问没登录:自动跳过是登录后的功能 —— 只亮按钮(点了照样跳)
-                                                if (v.introSkipAuto && reg.ok && !v.dgAnon) {
+                                                // 片尾只在有下一集时自动切:最后一集 / 单集循环照旧只亮「跳过片尾」(切过去也没有下一集可放)
+                                                if (v.introSkipAuto && reg.ok && !v.dgAnon && (reg.kind !== 'outro' || reg.label === '下一集')) {
                                                     // 提前期不亮按钮也不跳(马上就会自动接管,亮一下反而闪烁);到点自动跳
-                                                    if (!reg.in) { if (v.introBtn.show) { v.introBtn.show = false; v._introRenderBtn(); } return; }
+                                                    if (!reg.in) { v._outroCd = null; if (v.introBtn.show) { v.introBtn.show = false; v._introRenderBtn(); } return; }
+                                                    if (reg.kind === 'outro') {
+                                                        // ⏳ 片尾:到 ed 后「下一集」按钮倒数 OUTRO_CD 秒再切 —— ed 是片尾曲响起的地方,有的剧片尾曲压着正片最后一个镜头先响 5~8 秒,
+                                                        //    当场切会切掉这几秒正片(见 IntroCore.OUTRO_AUTO 注释)。按播放时间数:暂停就停;往回拖或往前拖 >3 秒 → 从拖到的地方重新数
+                                                        const cd = v._outroCd;
+                                                        if (!cd || time < cd.last - 0.5 || time > cd.last + 3) v._outroCd = { at: time, last: time };
+                                                        else cd.last = time;
+                                                        const gone = time - v._outroCd.at, left = IntroCore.OUTRO_CD - gone;
+                                                        if (left <= 0) {
+                                                            v[reg.flag] = true; v._outroCd = null;
+                                                            if (v.introBtn.show) { v.introBtn.show = false; v.introBtn.cd = null; v._introRenderBtn(); }
+                                                            if (dp.events) dp.events.trigger('ended', { dg: 'outro' });   // 走 ended:记 100% 进度 + 「即将播放下一集」+ 切集
+                                                            return;
+                                                        }
+                                                        // 「跳过按钮」关着:不亮倒数,到点照样切
+                                                        if (v.introSkipShow) {
+                                                            const n = Math.ceil(left), p = Math.min(1, Math.max(0, gone / IntroCore.OUTRO_CD)), b = v.introBtn;
+                                                            if (!b.show || b.kind !== 'outro' || b.cd !== n || Math.abs((b.cdp || 0) - p) >= 0.02) {
+                                                                b.label = reg.label; b.to = reg.to; b.flag = reg.flag; b.kind = reg.kind; b.start = reg.start; b.cd = n; b.cdp = p; b.show = true;
+                                                                v._introRenderBtn();
+                                                            }
+                                                        }
+                                                        return;
+                                                    }
                                                     v[reg.flag] = true; if (v.introBtn.show) { v.introBtn.show = false; v._introRenderBtn(); }
-                                                    if (reg.kind === 'outro') { dp.notice(reg.notice); if (dp.events) dp.events.trigger('ended', { dg: 'outro' }); }
-                                                    else { dp.seek(toPlay(reg.to)); dp.notice(reg.notice); }
+                                                    dp.seek(toPlay(reg.to)); dp.notice(reg.notice);
                                                     return;
                                                 }
-                                                if (v.introSkipShow && (!v.introBtn.show || v.introBtn.to !== reg.to || v.introBtn.kind !== reg.kind)) { v.introBtn.label = reg.label; v.introBtn.to = reg.to; v.introBtn.flag = reg.flag; v.introBtn.kind = reg.kind; v.introBtn.start = reg.start; v.introBtn.show = true; v._introRenderBtn(); }
+                                                if (v.introSkipShow && (!v.introBtn.show || v.introBtn.to !== reg.to || v.introBtn.kind !== reg.kind || v.introBtn.cd != null)) { v.introBtn.label = reg.label; v.introBtn.to = reg.to; v.introBtn.flag = reg.flag; v.introBtn.kind = reg.kind; v.introBtn.start = reg.start; v.introBtn.cd = null; v.introBtn.show = true; v._introRenderBtn(); }
                                             } else if (v.introBtn.show) {
                                                 v.introBtn.show = false; v._introRenderBtn();   // 出了可跳区间(拖过/看完) → 收起
                                             }

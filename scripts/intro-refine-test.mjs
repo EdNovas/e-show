@@ -37,7 +37,7 @@ function makeEnv() {
     const dp = { video: { paused: false, readyState: 4, currentTime: 20, buffered: { length: 1, start: () => 0, end: () => 9999 } }, notice() { } };
     const conLog = [];
     const fetchStub = async (u, init) => { posts.push({ u: String(u), body: init && init.body ? JSON.parse(init.body) : null }); return { ok: true, status: 200, json: async () => ({ env: null }), text: async () => '' }; };
-    const ctx = vm.createContext({ window: win, dp, console: { log: (...a) => conLog.push(a.join(' ')), warn: (...a) => conLog.push(a.join(' ')) }, localStorage, navigator: { onLine: true }, fetch: fetchStub, atob: s => Buffer.from(s, 'base64').toString('latin1'), btoa: s => Buffer.from(s, 'latin1').toString('base64'), MessageChannel, setTimeout: (f) => setImmediate(f), URL, Promise, Uint8Array, Float32Array, DataView, Math, Date, JSON, parseInt, parseFloat, isFinite, encodeURIComponent, String, Object, Array, RegExp, Error });
+    const ctx = vm.createContext({ window: win, dp, console: { log: (...a) => conLog.push(a.join(' ')), warn: (...a) => conLog.push(a.join(' ')) }, localStorage, navigator: { onLine: true }, fetch: fetchStub, atob: s => Buffer.from(s, 'base64').toString('latin1'), btoa: s => Buffer.from(s, 'latin1').toString('base64'), MessageChannel, setTimeout: (f) => setImmediate(f), performance, URL, Promise, Uint8Array, Float32Array, DataView, Math, Date, JSON, parseInt, parseFloat, isFinite, encodeURIComponent, String, Object, Array, RegExp, Error });
     vm.runInContext(coreM[1] + '\n;globalThis.__core = IntroCore;', ctx);
     vm.runInContext(HTML.slice(i0, i1), ctx);
     return { A: win.afpOffline, C: ctx.__core, posts, localStorage, conLog, dp };
