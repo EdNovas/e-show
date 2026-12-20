@@ -4743,6 +4743,9 @@ function danmakuTitleVariants(title) {
     if (m && m[1].trim()) { const cn = '零一二三四五六七八九十'; const n = +m[2]; if (n >= 1 && n <= 19) add(m[1] + '第' + (n <= 10 ? cn[n] : '十' + cn[n - 10]) + '季' + m[3]); }
     m = t.match(/^(.*[^\d\s])\s*([2-9])$/);
     if (m && !/第\s*\d+\s*季/.test(t)) add(m[1] + '第' + m[2] + '季');
+    // 资源站把年份写进片名(新聊斋2026,单独成一张卡):danmu_api 上叫「新聊斋」,带年份搜不到 → 去掉年份再搜。排序照旧拿原名比(去年份同名 + 片名里的年份当年份偏好)
+    m = t.match(/^(.*[^\d\s])\s*(?:19|20)\d{2}$/);
+    if (m && m[1].trim().length >= 2) add(m[1]);
     return out.slice(0, 2);
 }
 // episodes: [{episodeId,episodeTitle}]。epName=资源站集名。preferYear='2026'(可选,跨年同月日消歧)。
