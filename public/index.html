@@ -11020,7 +11020,7 @@ try {
                         <button v-for="c in calCats" :key="c.k" type="button" :class="{ on: c.k === cal.cat }" @click="calPickCat(c.k)">{{ c.l }}<small>{{ c.n }}</small></button>
                     </div>
                     <ul v-if="calItems.length" class="mag-cal-list">
-                        <li v-for="it in calItems" :key="'mc-' + it.title" @click="autoSearch(it.title)"><b>{{ it.title }}</b><span v-if="it.remarks">{{ it.remarks }}</span><em v-if="calBadge(it)">{{ calBadge(it) }}</em></li>
+                        <li v-for="it in calItems" :key="'mc-' + it.title" @click="calOpen(it)"><b>{{ it.title }}</b><span v-if="it.remarks">{{ it.remarks }}</span><em v-if="calBadge(it)">{{ calBadge(it) }}</em></li>
                     </ul>
                     <div v-else class="mag-empty">{{ calEmptyText }}</div>
                 </section>
@@ -11401,7 +11401,7 @@ try {
                     <button class="scroll-btn left" v-show="calCanScrollLeft" @click="scrollRowBy('calRow', -1)"
                         aria-label="向左滚动追剧日历"><i class="fas fa-chevron-left" aria-hidden="true"></i></button>
                     <div class="hot-row" ref="calRow" @scroll="onFavPopRowScroll('calRow', 'cal')">
-                        <div class="hot-card cal-card" v-for="it in calItems" :key="'cal-' + it.title" @click="autoSearch(it.title)"
+                        <div class="hot-card cal-card" v-for="it in calItems" :key="'cal-' + it.title" @click="calOpen(it)"
                             :title="it.title + (it.remarks ? ' · ' + it.remarks : '')">
                             <div class="poster-wrap">
                                 <img :src="calPic(it)" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt=""
@@ -11427,7 +11427,7 @@ try {
                         aria-label="向右滚动追剧日历"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
                 </div>
                 <div v-else class="grid-expanded cal-grid">
-                    <div class="hot-card cal-card" v-for="it in calMore.items" :key="'calg-' + it.title" @click="autoSearch(it.title)"
+                    <div class="hot-card cal-card" v-for="it in calMore.items" :key="'calg-' + it.title" @click="calOpen(it)"
                         :title="it.title + (it.remarks ? ' · ' + it.remarks : '')">
                         <div class="poster-wrap">
                             <img :src="calPic(it)" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt=""
@@ -25375,6 +25375,8 @@ try {
 
                         // 设置 rawList（用于显示资源站列表和允许切换）
                         this.rawList = sourcesWithKey;
+                        // 🆕 从收藏点进来:快照看不出谁有新集,照旧先接着上次那条放;刷新集数 / 补齐线路回来再看它落没落后(_newestCheck)
+                        try { this._newestBegin(this.currentGroup); } catch (e) { }
 
                         // 选择最佳资源：优先使用用户上次选择的资源站
                         let bestSource = null;
@@ -29075,6 +29077,13 @@ try {
                     }
                 },
                 calPickDay(day) { if (day !== this.cal.day) this.loadCalendar(day); },
+                // 📅 点追剧日历里的剧:照旧按片名搜;从搜索结果打开这部时,自动选线挑有最新一集的线路(见 _newestBegin)
+                calOpen(it) {
+                    const t = it && it.title;
+                    if (!t) return;
+                    this._newestWant = { name: String(t), at: Date.now() };
+                    this.autoSearch(t);
+                },
                 calPickCat(k) {
                     if (k === this.cal.cat) return;
                     this.cal.cat = k;
@@ -29529,11 +29538,13 @@ try {
                     }
                     this.$nextTick(() => this.onFavPopRowScroll('favRow', 'fav'));
                 },
-                // 点收藏卡片:有观看历史就和"继续观看"完全一样(续播上次的集数/进度/线路);没看过就按片名搜索打开
+                // 点收藏卡片:有观看历史就和"继续观看"完全一样(续播上次的集数/进度/线路);没看过就按片名搜索打开。
+                //   追更的剧要看新集:这次打开要「有最新一集」的线路(上次那条落后就换,见 _newestBegin)
                 openFavorite(item) {
                     const d = (item && item.data) || {};
                     const name = d.name || (item && item.fav_id) || '';
                     if (!name) return;
+                    this._newestWant = { name: String(name), at: Date.now() };
                     const h = (this.watchHistory || []).find(x => x && x.name === name &&
                         (!d.workSig || !x.groupData || !x.groupData._workSig || x.groupData._workSig === d.workSig));
                     if (h) { this.playFromHistory(h); return; }
@@ -31424,6 +31435,7 @@ try {
                     // 🧭 进入新剧详情：自增导航令牌并记录，用于作废本次测速期间被切换走的残留回调
                     _navSeq++;
                     const _openSeq = _navSeq;
+                    try { this._newestBegin(group); } catch (e) { }   // 🆕 从收藏 / 追剧日历点进来:自动选线只在有最新一集的线路里挑(_newestPool)
                     this.previewLocked = false;  // 🔒 真实流程接管，解除未登录预览锁定态
                     this.deepLinkLoading = false;  // ⏳ 真实详情接管，解除深链加载态
                     this.refreshingEpisodes = false;
@@ -31452,7 +31464,7 @@ try {
                         gatePending = true;
                         const alive = () => _openSeq === _navSeq && this._manualPickNav !== _openSeq;
                         let final = pick;
-                        const getS = () => this.currentGroup && this.currentGroup.sources;
+                        const getS = () => this._newestPool(this.currentGroup && this.currentGroup.sources);
                         // 🚀 开了「自动选最快」:同一档里没测过、可能更快的线路都测(最多 6 条);没开:只测挑出来的那条(没测过时)
                         const fastest = this.autoFastOn();
                         // ⏳ 闸在等:播放器上接着盖「正在加载」(测延迟已完、还没 switchSource 时别黑着)。标志记在这次打开名下:
@@ -31472,7 +31484,7 @@ try {
                     // 📺 国内会员自动选腾讯4K(条件见 _fyAutoPick)。wait:还在探(地区 / 次数 / 这条线路)时先等,最多等到打开后 2.5 秒;
                     //   返回 true = 已选上,'wait' = 先等,false = 不选它
                     const tryFyAuto = (wait, tag) => {
-                        const fyp = this._fyAutoPick(this.currentGroup.sources, this._deepLinkTargetEp);
+                        const fyp = this._fyAutoPick(this._newestPool(this.currentGroup.sources), this._deepLinkTargetEp);
                         if (fyp === 'wait') return (wait && Date.now() - _openT0 < 2500) ? 'wait' : false;
                         if (!fyp) return false;
                         hasAutoSelected = true;
@@ -31486,8 +31498,10 @@ try {
                         if (_openSeq !== _navSeq) return;  // 🧭 已切换到别的剧，停止自动选源
                         if (hasAutoSelected || this._manualPickNav === _openSeq) return;   // 用户已手动选了线路:自动选源让路
                         if (!this.currentGroup || !this.currentGroup.sources) return;
+                        // 🆕 候选线路:要最新一集(从收藏 / 追剧日历进来)/ 深链指定了集(分享、更新提醒)时,先不挑落后的 / 没有那一集的线路(见 _newestPool)
+                        const pool = this._newestPool(this.currentGroup.sources);
                         if (prefK) {
-                            const ps = this.currentGroup.sources.find(s => s.site_key === prefK && (!this._isKzSource(s) || this._isFyLine(s)));
+                            const ps = pool.find(s => s.site_key === prefK && (!this._isKzSource(s) || this._isFyLine(s)));
                             if (ps && ps.latency === '...' && Date.now() - _openT0 < 2500) return;
                             const pc = ps ? (this._isFyLine(ps) ? ((typeof ps.latency === 'number' && ps.latency < 9000 && !ps._kzMismatch) ? 0 : -1) : this._srcReachClass(ps)) : -1;
                             if (ps && (pc === 0 || pc === 1) && !ps._segNa && !(this.dgAnon && this.srcHdLocked(ps))) {
@@ -31498,7 +31512,7 @@ try {
                             }
                         }
                         if (tryFyAuto(true, '[快速返回]')) return;
-                        const r = this._earlyPick(this.currentGroup.sources, Date.now() - _openT0, FAST_THRESHOLD, EARLY_RETURN_COUNT);
+                        const r = this._earlyPick(pool, Date.now() - _openT0, FAST_THRESHOLD, EARLY_RETURN_COUNT);
                         if (!r) return;   // 空手不烧标志:等下一个测速回调 / 1.2s 复查 / 3s 定时器 / 测速完成路径
                         hasAutoSelected = true;
                         autoSwitch(r.src, 1, `[快速返回] ${r.why}，自动选择: ${r.src.site_name} (${r.src.latency}ms ${this._srcLogTag(r.src)})`);
@@ -31526,8 +31540,9 @@ try {
                         //    否则直连/代理还在测、先选上一条注定播不了的,起播反而更慢(实测兰香如故生产环境 3s 选中 dyttzy)。
                         //    还在测时交给 6.5s 的晚定时器 / 测速完成路径(都不烧空标志)。
                         if (tryFyAuto(false, '[超时返回]') === true) return;
-                        const testing = this.currentGroup.sources.some(s => s.latency === '...');
-                        const pick = this._autoPick(this.currentGroup.sources, testing ? 1 : 2);
+                        const pool = this._newestPool(this.currentGroup.sources);
+                        const testing = pool.some(s => s.latency === '...');
+                        const pick = this._autoPick(pool, testing ? 1 : 2);
                         if (pick) {
                             hasAutoSelected = true;
                             autoSwitch(pick, testing ? 1 : 2, `[超时返回] ${MAX_WAIT_TIME}ms后自动选择: ${pick.site_name} (${pick.latency}ms ${this._srcLogTag(pick)})`);
@@ -31540,7 +31555,7 @@ try {
                         if (hasAutoSelected || this._manualPickNav === _openSeq) return;   // 用户已手动选了线路:自动选源让路
                         if (!this.currentGroup || !this.currentGroup.sources) return;
                         if (tryFyAuto(false, '[超时返回]') === true) return;
-                        const pick = this._autoPick(this.currentGroup.sources, 2);
+                        const pick = this._autoPick(this._newestPool(this.currentGroup.sources), 2);
                         if (pick) {
                             hasAutoSelected = true;
                             autoSwitch(pick, 2, `[超时返回] 6.5s 兜底自动选择: ${pick.site_name} (${pick.latency}ms ${this._srcLogTag(pick)})`);
@@ -31753,7 +31768,7 @@ try {
                     if (!gatePending && (!hasAutoSelected || !this.currentSource)) {
                         // 可达性分档依次找:直连(+无广告 kz) → 代理(CF Worker 能拉到、用户端能播) → 服务器测速(可能播不了，靠自动换源兜底)
                         //   → 🎌 maccms 全不可用才轮到其余 Kazumi 源(年份对不上的不自动选)。档内按广告分级挑(_pickPreferred)
-                        const pick = tryFyAuto(false, '[测速完成]') === true ? null : this._autoPick(this.currentGroup.sources, 3);
+                        const pick = tryFyAuto(false, '[测速完成]') === true ? null : this._autoPick(this._newestPool(this.currentGroup.sources), 3);
                         if (pick) {
                             await autoSwitch(pick, 3, `[测速完成] 自动选择线路: ${pick.site_name} (${pick.latency}ms ${this._srcLogTag(pick)})`);
                         }
@@ -33611,6 +33626,102 @@ try {
                     this.autoRetryMessage = msg;
                     setTimeout(() => { if (this.autoRetryMessage === msg) this.autoRetryMessage = ''; }, 4000);
                     this.switchSource(s);
+                },
+                // 🆕 从「我的收藏」/ 追剧日历点进来(openFavorite / calOpen 记下 _newestWant;10 分钟内打开同名的那部才算,用一次):
+                //   追更的人是来看新集的 → 这次打开要「有最新一集」的线路。自动选线时落后的 / 只有花絮的线路先不挑(_newestPool);
+                //   继续观看用的是当时的快照,打开时看不出谁落后 → 起播后每 0.8 秒看一眼(_newestCheck),在播那条落后就换一次
+                _newestBegin(g) {
+                    const w = this._newestWant;
+                    this._newestNav = null;
+                    if (!w || !g || !g.name || g._isLive || g._offlineCtx || Date.now() - w.at > 600000) return;
+                    if (w.name !== g.name && !DgTitle.same(w.name, g.name)) return;
+                    this._newestWant = null;
+                    const st = this._newestNav = { nav: _navSeq, t0: Date.now(), done: false };
+                    const tick = () => {
+                        if (this._newestNav !== st || st.done) return;
+                        if (st.nav !== _navSeq) { st.done = true; return; }
+                        try { this._newestCheck(); } catch (e) { st.done = true; }
+                        if (!st.done) setTimeout(tick, 800);
+                    };
+                    setTimeout(tick, 800);
+                },
+                _newestOn() { const w = this._newestNav; return !!(w && w.nav === _navSeq); },
+                // 要最新一集时各线路比一比(DgEpFresh.analyze;by 里 st = new / old / none,不在里面 = 不知道)。和线路上的小标(epFresh)看的线路不一样:
+                //   还在测的也算(提前起播时它们还没进线路列表);测出来不通的、这次放失败过的不算(不然没法播的那条会把能播的全比成落后);
+                //   旧快照(_epOld)还没比过的不算。线路和选集都没变就用上一次的结果(测速时每个回调都会问)
+                _newestR() {
+                    const w = this._newestNav, g = this.currentGroup;
+                    if (!w || w.nav !== _navSeq || !g || !Array.isArray(g.sources) || g._isLive || g._offlineCtx || this.previewLocked) return null;
+                    const pu = s => (s._cachedDetail && s._cachedDetail.vod_play_url) || s.vod_play_url || '';
+                    const list = g.sources.filter(s => s && !s._epOld && !s._kzMismatch && s._failNav !== _navSeq && !(typeof s.latency === 'number' && s.latency >= 9000));
+                    const same = w.list && w.list.length === list.length && list.every((s, i) => s === w.list[i] && w.lens[i] === pu(s).length);
+                    if (!same) {
+                        w.list = list;
+                        w.lens = list.map(s => pu(s).length);
+                        w.r = list.length < 2 ? null : DgEpFresh.analyze(list.map(s => ({ id: s, year: s.vod_year, names: this._srcEpNames(s) })), Date.now());
+                    }
+                    return w.r;
+                },
+                // 自动选线的候选(openDetail 里挑线路的各处都先过这里):
+                //   ① 要最新一集时(_newestOn)去掉落后的 / 只有花絮的线路;没比过的照旧留着(番剧源测完才有选集)
+                //   ② 深链指定了集(分享、收藏的更新提醒 ?play=&ep=)时去掉明知没有这一集的线路 —— 以前挑到没有的就「回退第一集」
+                //   确定合要求(有最新一集 / 有那一集)又能用(在测,或本机测得通)的线路一条都没有 → 原样返回,不挡能播的线路
+                _newestPool(srcs) {
+                    if (!srcs || !srcs.length) return srcs;
+                    try {
+                        const tgt = this._deepLinkTargetEp || '';
+                        const r = this._newestOn() ? this._newestR() : null;
+                        const lag = !!r && [...r.by.values()].some(x => x.st !== 'new');   // 都一样新:不用挑
+                        if (!tgt && !lag) return srcs;
+                        const st = s => { const x = lag && r.by.get(s); return x ? x.st : ''; };
+                        const has = new Map(), hasEp = s => { if (!tgt) return true; if (!has.has(s)) has.set(s, this._sourceHasEpisode(s, tgt)); return has.get(s); };
+                        const out = s => st(s) === 'old' || st(s) === 'none' || hasEp(s) === false;
+                        const good = s => (!lag || st(s) === 'new') && hasEp(s) === true;
+                        const can = s => s._failNav !== _navSeq && !s._kzMismatch && !(this.dgAnon && this.srcHdLocked(s)) &&
+                            (s.latency === '...' || this._srcReachClass(s) === 0 || this._srcReachClass(s) === 1);
+                        if (!srcs.some(out) || !srcs.some(s => good(s) && can(s))) return srcs;
+                        return srcs.filter(s => !out(s));
+                    } catch (e) { return srcs; }   // 这里出错也不能挡住选线
+                },
+                // 起播后复查(要最新一集时,见 _newestBegin):在播那条落后(old / none),有最新一集、也有正在放的这一集、本机测得通的线路 → 换过去接着这里放。
+                //   只在打开后 30 秒内、用户没手动换线路 / 没换集时换,只换一次。在播那条还没比过(旧快照等刷新集数)、补齐线路还在搜、
+                //   还在测速 / 选线 / 换线、有最新一集的线路还在测 → 这一轮先不动
+                _newestCheck() {
+                    const w = this._newestNav;
+                    if (!w || w.nav !== _navSeq || w.done) return;
+                    if (Date.now() - w.t0 > 30000 || this._manualPickNav === _navSeq || !this.showDetail) { w.done = true; return; }
+                    const cs = this.currentSource, url = this.currentUrl, g = this.currentGroup;
+                    const cur = (cs && url && g) ? (this.episodeList || []).find(e => e.url === url) : null;
+                    if (!cur) return;   // 还没放起来 / 正在换线路(选集列表清空了)
+                    // 第一次看到在放的是哪一集就记下:之后集不一样了 = 用户自己换了集 → 不替他换线路(自动换线路接着放同一集不算)
+                    const ek = this._epMatchKey(cur.name);
+                    if (w.ek === undefined) w.ek = ek;
+                    else if (w.ek !== ek) { w.done = true; return; }
+                    if (this.loadingDetail || this.isTestingSources || this.autoPicking || this.srcFilling || this.refreshingEpisodes || this.isAutoRetrying || this._proxyRetrying) return;
+                    const r = this._newestR();
+                    if (!r) return;
+                    // 「刷新线路」会换掉整个线路列表(在播的那条是旧对象):按同站同编号认
+                    const me = r.by.has(cs) ? cs : (g.sources || []).find(s => s.site_key === cs.site_key && String(s.vod_id) === String(cs.vod_id));
+                    const x = me && r.by.get(me);
+                    if (!x || x.st === 'new' || this._isCasting()) return;
+                    const epName = cur.name;
+                    const cands = (this.availableSources || []).filter(s => s !== cs && s !== me && s.site_key !== cs.site_key && (r.by.get(s) || {}).st === 'new' &&
+                        !s._kzMismatch && s._failNav !== _navSeq && (this._srcReachClass(s) === 0 || this._srcReachClass(s) === 1) &&
+                        !(this.dgAnon && this.srcHdLocked(s)) && this._sourceHasEpisode(s, epName) !== false);
+                    if (!cands.length) return;
+                    // 接着这里放(同卡顿换线:进度记忆按集名存,两条线路写法不同就对不上 → 记下确切位置,新线路起播时用一次)。
+                    //   这条还没放起来(进度记忆还没接上,currentTime 还是 0)就先等它放起来再换,最多等到打开后 12 秒
+                    const v = (typeof dp !== 'undefined' && dp) ? dp.video : null;
+                    if (v && !(v.currentTime > 1) && Date.now() - w.t0 < 12000) return;
+                    const next = this._autoPick(cands, 1) || cands[0];
+                    w.done = true;
+                    try { if (this._saveProgressOnUnload) this._saveProgressOnUnload(); } catch (e) { }
+                    this._stallResume = (v && v.currentTime > 1) ? { nav: _navSeq, ep: epName, one: (this.episodeList || []).length === 1, t: this._cutToBase(v.currentTime) } : null;
+                    const msg = x.st === 'old' ? `「${cs.site_name}」只更新到${x.label}，换到有${r.latest.label}的「${next.site_name}」` : `「${cs.site_name}」没有正片，换到「${next.site_name}」`;
+                    console.log('[最新一集] ' + msg);
+                    this.autoRetryMessage = msg;
+                    setTimeout(() => { if (this.autoRetryMessage === msg) this.autoRetryMessage = ''; }, 4000);
+                    this.switchSource(next);
                 },
                 _segPlaying() {
                     try { return this._activePlaySeq === _navSeq && !!(dp && dp.video && !dp.video.paused && dp.video.readyState >= 3 && dp.video.currentTime > 0.5); } catch (e) { return false; }
