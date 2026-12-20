@@ -747,6 +747,22 @@ console.log('[11] 补齐线路 _srcFill(别的词顺带搜出来的卡 / 没搜�
         ok(app.tested.length === 7 && app.maxLive === 4, '一条测完补下一条,全部测完', app.tested);
     }
     {
+        // 继续观看的旧快照(_epOld):同站同编号这次也搜到了 → 集数更多就换上新的选集串;不比它多的不动。比过了都不再算旧快照(「更新到哪」才比它)
+        const app = mkApp([Object.assign(it('bfzy', 6544), { vod_play_url: eps('bfzy', 70), _epOld: true }), Object.assign(it('lzi', 6881), { _epOld: true }), Object.assign(it('ikun', 5), { _epOld: true }),
+            Object.assign(it('ffzy', 7), { vod_play_url: eps('ffzy', 70), _epOld: true })]);
+        const [b, l, k, c] = app.currentGroup.sources;
+        b._cachedDetail = { vod_play_url: eps('bfzy', 70), vod_content: '简介' };
+        app.currentSource = c;
+        app._srcFill('history');
+        const es = esList[esList.length - 1];
+        es.send([it('bfzy', 6544), Object.assign(it('lzi', 6881), { vod_play_url: eps('lzi', 60) }), it('ikun', 999), it('ffzy', 7)]);
+        ok(b.vod_play_url === eps('bfzy', 78) && b._cachedDetail.vod_play_url === eps('bfzy', 78) && b._cachedDetail.vod_content === '简介' && b._epOld === false, '搜到的同一条(站 + 编号)集数更多:换上新的选集串(详情缓存里的也换),不再算旧快照');
+        ok(l.vod_play_url === eps('lzi', 78) && l._epOld === false, '搜到的集数没它多(搜索缓存比快照旧):选集不动,也不再算旧快照');
+        ok(k._epOld === true && k.vod_play_url === eps('ikun', 78), '同站另一个编号(不是同一条):不算比过');
+        ok(c.vod_play_url === eps('ffzy', 78) && c._epOld === true, '在播的那条:选集串也换,但等「刷新集数」换了选集列表才不算旧快照');
+        ok(app.currentGroup.sources.length === 4 && app.currentGroup.sources[0] === b && app.tested.length === 0, '没有新线路:还是原来那几个对象,不重测');
+    }
+    {
         const od = extractMember('openDetail').body, ph = extractMember('playFromHistory').body;
         ok(/const fillWanted = !!\(group && group\.name && !group\._isLive && !group\._offlineCtx &&\s*\(String\(group\.name\)\.trim\(\) !== String\(this\.keyword \|\| ''\)\.trim\(\) \|\| this\._evtSource\)\)/.test(od) &&
             od.indexOf('const fillWanted') < od.indexOf('this._cancelDeepLink(true)'), 'openDetail:卡片名和搜索词不一样、或搜索还没到齐 → 要补齐(在作废深链之前判)');
