@@ -365,7 +365,10 @@ console.log('[8] openDetail 守卫静态检查');
     ok(/if \(\(hasAutoSelected \|\| this\._manualPickNav === _openSeq\) && this\.currentSource && this\.currentUrl\)/.test(od), '完成路径不打断正在播放的线路(自动选的或用户手选的)');
     ok((od.match(/if \(hasAutoSelected \|\| this\._manualPickNav === _openSeq\) return;/g) || []).length === 3, '提前起播 / 3s / 6.5s 三处都给用户手选让路');
     ok(/@click="pickSourceManual\(source\)" @keydown\.enter="pickSourceManual\(source\)"/.test(html), '线路按钮走 pickSourceManual(记下本次导航的手选)');
-    ok(/this\._autoPick\(this\.currentGroup\.sources, 3\)/.test(od) && /this\._autoPick\(this\.currentGroup\.sources, testing \? 1 : 2\)/.test(od) && /this\._autoPick\(this\.currentGroup\.sources, 2\)/.test(od),
+    // 候选先过 _newestPool(从收藏 / 追剧日历进来要最新一集、深链指定了集时去掉落后的 / 没有那一集的线路;不要求时原样返回)
+    ok(/this\._autoPick\(this\._newestPool\(this\.currentGroup\.sources\), 3\)/.test(od) &&
+        /const pool = this\._newestPool\(this\.currentGroup\.sources\);\s*\n\s*const testing = pool\.some\(s => s\.latency === '\.\.\.'\);\s*\n\s*const pick = this\._autoPick\(pool, testing \? 1 : 2\)/.test(od) &&
+        /this\._autoPick\(this\._newestPool\(this\.currentGroup\.sources\), 2\)/.test(od),
         '3s 定时器:还有线路在测时只选直连/代理(服务器档注定播不了)/ 6.5s 晚定时器 maxClass=2 / 完成路径 maxClass=3');
     // 测速缓存:命中项在进测速池之前一次性套用;服务器档可缓存;一部剧自己的失败不写死亡缓存
     ok(/const misses = \[\];/.test(od) && /await runWithConcurrency\(misses, 6, testWorker\);/.test(od), '缓存命中不进测速池(回访 0 等待)');
