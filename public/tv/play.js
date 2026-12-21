@@ -16,6 +16,7 @@
  *   · 出错分诊:worker 通道先经 worker 再取一次本集清单(跟到子清单数 EXTINF)→ 正常重试一次 / 被过滤清空走 nofilter /
  *     worker 故障换备用 worker 或直连(不记账)/ 源站封 worker 记账后直连或换线。
  *   · 换线只在"这条线路这一集还没播起来"时做;播起来之后才断的原地重来一次,还不行就交给播放页弹失败框(半路悄悄换线最招人烦)。
+ *   · 播起来之后一直卡 → 换线(stallSwitch),换之前先问备用线此刻打不打得开(firstAlive),问的时候旧线路不停;都打不开 = 自己网络断了,不换。
  */
 (function () {
     'use strict';
@@ -1037,7 +1038,7 @@
             video: video, opts: opts, work: work, lines: lines, lineIdx: lineIdx, epIdx: Math.max(0, opts.ep | 0),
             tok: 0, hls: null, cur: null, wd: 0, wdHidden: false, dead: false, halted: false, triage: 0, failed: {},
             epStarted: false, epName: '', single: false, unbind: [], ic: null, endedFired: false, rate: 0, autoMuted: false, at: +opts.at || 0,
-            stall: stallNew(), stallSw: 0, stallT: 0
+            stall: stallNew(), stallSw: 0, stallT: 0, ask: 0, deadAt: {}, left: {}
         };
         S.ident = function () {
             var line = S.lines[S.lineIdx], ep = line && line.eps && line.eps[S.epIdx];
@@ -1188,7 +1189,7 @@
             return;
         }
         if (!ep || !ep.url) { lineFailed(S, o.seekTo || 0, 'noep'); return; }
-        if (!isKzUrl(ep.url)) { playAttempt(S, { raw: ep.url, seekTo: o.seekTo }); return; }
+        if (!isKzUrl(ep.url)) { playAttempt(S, { raw: ep.url, seekTo: o.seekTo, route: o.route }); return; }
         stopMedia(S);
         var tok = ++S.tok;   // 解析要几秒到几十秒:先作废上一个地址的看门狗 / 分诊
         status(S, '正在解析视频地址');
@@ -1224,6 +1225,10 @@
         }, fail); }
     }
 
+    // 这个地址现在该走哪条路(起播、换线前问备用线都用它)
+    function routeNow(line, raw, proxy, kz) {
+        return routeOf({ raw: raw, kz: kz ? kz.type : '', fy: !!(kz && kz.fy), line: line, proxy: proxy, adOn: adOn(), adBad: adBad(line.key), kzOk: kzWorkerOk(location.hostname), https: pageHttps(), noAd: guest() });
+    }
     // 起播一个地址(一次 = 一个令牌 + 一个 hls 实例)。o = { raw, kz, route, proxy, retried, fragRetried, seekTo, switched }
     function playAttempt(S, o) {
         var v = S.video;
@@ -1233,7 +1238,7 @@
         var proxy = o.proxy || curProxy(), route = o.route, url;
         var kzType = o.kz ? o.kz.type : '';
         if (!route) {
-            var r = routeOf({ raw: o.raw, kz: kzType, fy: !!(o.kz && o.kz.fy), line: line, proxy: proxy, adOn: adOn(), adBad: adBad(line.key), kzOk: kzWorkerOk(location.hostname), https: pageHttps(), noAd: guest() });
+            var r = routeNow(line, o.raw, proxy, o.kz);
             route = r.route; url = r.url;
         } else url = urlFor(route, o.raw, proxy, line, guest());
         var native = kzType === 'mp4' || !!(o.kz && o.kz.hls17) || !useHlsJs();   // 腾讯4K 的 HEVC:hls.js 1.1.5 解不了,交给系统 HLS
@@ -1436,30 +1441,173 @@
         });
         return out;
     }
+    // 换线的先后(下标)。这次打开里因为卡住离开的、3 分钟内问过打不开的(firstAlive)排到后面:别的都不行了再回头试
+    function lineOrder(S, stall) {
+        var t = now();
+        function later(i) { return !!S.left[i] || t - (S.deadAt[i] || 0) < ASK.DEAD; }
+        var order = failoverOrder(S.lines.length, S.lineIdx, S.failed, rankOf(S)).filter(function (i) {
+            var l = S.lines[i];
+            return l && !(l.latency >= 9998) && !l.kzMismatch && !(l.raw && l.raw._kzMismatch) && (!stall || stallOk(l));
+        });
+        order = order.filter(function (i) { return !later(i); }).concat(order.filter(later));
+        order = hdLast(S.lines, order);   // 开放访问没登录:2K / 4K 线路排到最后
+        order = fyLast(S.lines, order);   // 福盈 4K 官方线路按次扣额度:别的都不行才轮到
+        return order;
+    }
+
+    // ---------- 卡住要换线:先问备用线此刻打不打得开(和网页版 _lineNow / _firstAlive 同一套规则) ----------
+    //   它们的测速是打开剧时测的,可能是一两个小时前:换到一条此刻正好打不开的,要黑着屏等起播看门狗到点才轮到下一条。
+    //   问 = 清单(和播放时同一条路,该走 worker 的照样走)→ 主清单跟到子清单 → 播放位置那一片,收到第一块数据就算通。
+    //   一条最多问 5 秒;平时就慢的(测速的延迟)按三次往返放宽,最多 7 秒 —— 别把好线路当成打不开
+    var ASK = { LINES: 8, GROUP: 4, MORE: 1000, MIN: 5000, MAX: 7000, DIRECT: 2500, DEAD: 180000 };
+    // 媒体清单里盖住第 t 秒的那一片的地址(t 超出总时长 → 最后一片;没有分片 → '')
+    function segAt(text, base, t) {
+        var rows = String(text || '').split('\n'), dur = -1, at = 0, last = '';
+        for (var i = 0; i < rows.length; i++) {
+            var x = rows[i].replace(/^\s+|\s+$/g, '');
+            if (x.indexOf('#EXTINF:') === 0) dur = parseFloat(x.slice(8)) || 0;
+            else if (x && x.charAt(0) !== '#' && dur >= 0) {   // 前面没有 EXTINF 的不是分片(200 的错误页)
+                last = x; at += dur; dur = -1;
+                if (at > t) break;
+            }
+        }
+        return last ? resolveUrl(last, base) : '';
+    }
+    // 一片此刻拉不拉得动:收到第一块数据就停,不下整片。net = 一点回应都没拿到(连不上,或跨域不给读 —— XHR 里两样长得一样)
+    function firstByte(url, ms) {
+        return new Promise(function (resolve) {
+            var x = new XMLHttpRequest(), done = false, timer = 0;
+            function fin(r) { if (done) return; done = true; clearTimeout(timer); try { x.abort(); } catch (e) { } resolve(r); }
+            timer = setTimeout(function () { fin({ ok: false, why: '分片超时没回应' }); }, ms);
+            x.onreadystatechange = function () {
+                if (done || x.readyState < 3) return;   // 3 = 开始收到数据
+                var st = x.status, b = x.response;
+                if (!st) fin({ ok: false, why: '分片连不上', net: true });
+                else if (st < 200 || st >= 300) fin({ ok: false, why: '分片 HTTP ' + st });
+                else if (x.readyState === 4 && b && b.byteLength === 0) fin({ ok: false, why: '空分片' });
+                else fin({ ok: true });
+            };
+            try { x.open('GET', url, true); x.responseType = 'arraybuffer'; x.send(null); } catch (e) { fin({ ok: false, why: '分片连不上', net: true }); }
+        });
+    }
+    // 一个清单地址此刻打不打得开第 t 秒 → { ok, why, list(清单这一步就不行), net };null = 查不了
+    function askUrl(u, t, ms) {
+        var end = now() + ms;
+        return probeChain(u, end, 0).then(function (pr) {
+            var su = pr.ok ? segAt(pr.txt, pr.url || u, t) : '';
+            if (!su) return { ok: false, list: true, why: pr.ok ? '空清单' : '清单 HTTP ' + pr.status };
+            if (pageHttps() && /^http:\/\//i.test(su)) {   // 和 hls.js 拉分片同一条路(hlsConfig 的 xhrSetup)
+                if (!curProxy()) return null;
+                su = wrapUrl(curProxy(), su, true);
+            }
+            return firstByte(su, end - now());
+        }, function (e) { return { ok: false, list: true, why: e && e.timeout ? '清单超时没回应' : '清单连不上' }; });
+    }
+    function epsP(l) { try { return loadEps(l); } catch (e) { return Promise.resolve([]); } }
+    // 线路 l 此刻打不打得开这一集 → { ok:true, direct } / { ok:false, why };
+    //   null = 查不了,不当成打不开:要先解析的番剧源、不是清单的直链、分片跨域不给读(以前量到过这条的视频速度 = 本来读得到,那就是真连不上);
+    //   { none:true } = 换不过去:没有这一集,或选集地址这会儿读不到(unread)
+    function askLine(S, l, t) {
+        return epsWithin(epsP(l), EPS_WAIT).then(function () {
+            var k = pickEp(S, l), raw = k >= 0 ? String(l.eps[k].url || '') : '';
+            if (!raw) return { ok: false, none: true, unread: !(l.eps && l.eps.length) };
+            if (isKzUrl(raw) || !/m3u8/i.test(raw)) return null;
+            var r = routeNow(l, raw, curProxy()), ms = Math.min(ASK.MAX, Math.max(ASK.MIN, 3 * (+l.latency || 0) + 1500)), end = now() + ms;
+            return askUrl(r.url, t, ms).then(function (x) {
+                // 经 worker 拿不到清单、这条平时直连就通:可能只是 worker 不通 / 源站封 worker(国内晚上 worker 常常很慢),不能算线路打不开 → 直接问一次;
+                //   通的话换过去就直连放(播放时分诊最后也是退到直连,那要多黑十几秒)
+                if (!x || x.ok || !x.list || r.route !== 'worker' || !directOK(l) || !canDirect(raw)) return x;
+                return askUrl(raw, t, Math.max(ASK.DIRECT, end - now())).then(function (y) { if (y && y.ok) y.direct = true; return y; });
+            }).then(function (x) { return x && x.net && typeof l.segKBps !== 'number' ? null : x; });
+        });
+    }
+    // 排好序的几条里哪条此刻打得开这一集:前 4 条一起问,都不行再问后 4 条。排前面的先通就用它;排后面的先通,再等前面的 1 秒
+    //   → { i(选中的,-1 = 没有), direct, dead / unk / unread(打不开 / 查不了 / 选集地址读不到的各几条) }
+    function firstAlive(S, order, t, live) {
+        var out = { i: -1, direct: false, dead: 0, unk: 0, unread: 0 };
+        function group(from) {
+            var g = order.slice(from, from + ASK.GROUP), res = [], left = g.length, timer = 0, over = false;
+            if (!left) return out;
+            return new Promise(function (resolve) {
+                function done() {
+                    over = true;
+                    clearTimeout(timer);
+                    for (var k = 0; k < g.length; k++) if (res[k] && res[k].ok) { out.i = g[k]; out.direct = !!res[k].direct; break; }
+                    resolve();
+                }
+                TV.each(g, function (i, k) {
+                    function got(x) {
+                        if (x && !x.none) S.deadAt[i] = x.ok ? 0 : now();
+                        if (x && x.why) log('问备用线 ' + (S.lines[i].key || i) + ':' + x.why);
+                        if (over) return;
+                        res[k] = x || {}; left--;
+                        if (!x) out.unk++;
+                        else if (x.none) { if (x.unread) out.unread++; }
+                        else if (!x.ok) out.dead++;
+                        var b = 0;   // 从最前面数,第一条「还没回来」或「通」的
+                        while (res[b] && !res[b].ok) b++;
+                        if (!left || res[b]) done();
+                        else if (x && x.ok && !timer) timer = setTimeout(done, ASK.MORE);
+                    }
+                    askLine(S, S.lines[i], t).then(got, function () { got(null); });
+                });
+            }).then(function () { return out.i >= 0 || !live() ? out : group(from + ASK.GROUP); });
+        }
+        return Promise.resolve(group(0));
+    }
+    // 卡住时问谁:能换的线路按换线的先后。没登录:有不用登录的线路,就不问要登录才能看的
+    function stallOrder(S) {
+        var can = stallCands(S), a = api();
+        var out = lineOrder(S, true).filter(function (i) { return can.indexOf(i) >= 0; });
+        if (guest() && has(a, 'hdLocked')) {
+            var un = out.filter(function (i) { return !a.hdLocked(S.lines[i]); });
+            if (un.length) out = un;
+        }
+        return out;
+    }
+    P._pure.ASK = ASK;
+    P._pure.segAt = segAt;
     P._pure.stallCands = stallCands;
     P._pure.clockWatch = clockWatch;
     P._pure.toList = toList;
     P._pure.toPlay = toPlay;
     P._pure.listDur = listDur;
-    // 一直卡:这条线路记成「视频慢」(1 小时),换一条能换的;没有能换的就接着放
+    // 一直卡:先问别的线路此刻打不打得开(旧线路不停,画面留着),换到第一条打得开的,这条记成「视频慢」(1 小时);没有能换的就接着放
     function stallSwitch(S, why) {
-        var c = S.cur, v = S.video;
-        if (!c || S.dead || S.halted || S.triage) return;
+        var c = S.cur, v = S.video, tok = S.tok, t0 = v.currentTime;
+        if (!c || S.dead || S.halted || S.triage || S.ask === tok) return;
         S.stall = stallNew();   // 判过一次就从头数:换不成也别每 0.5 秒再判
         if (S.stallSw >= STALL.MAX_SW) return;
-        if (!stallCands(S).length) { log('卡顿(' + why + '),但没有别的能换的线路'); return; }
-        S.stallSw++;
-        var at = v.currentTime > 1 ? toList(S.hls, v.currentTime) : (S.pos || c.resumeAt || 0);   // 清单时间
-        var m = fragMid(c.frags), need = m ? m.need : 250;
-        if (!c.kz) { try { var a = api(); if (has(a, 'noteSpeed')) a.noteSpeed(c.line, { kbps: Math.min(m ? m.kbps : 0, need), need: need }); } catch (e) { } }
-        log('卡顿(' + why + ') ' + (c.line.key || '') + ' → 换线');
-        lineFailed(S, at, 'stall');
+        var order = stallOrder(S);
+        if (!order.length) { log('卡顿(' + why + '),但没有别的能换的线路'); return; }
+        function pos() { return v.currentTime > 1 ? toList(S.hls, v.currentTime) : (S.pos || c.resumeAt || 0); }   // 清单时间
+        function same() { return tok === S.tok && !S.dead && !S.halted && !S.triage && !v.paused && !v.ended && !docHidden(); }
+        S.ask = tok;
+        firstAlive(S, order.slice(0, ASK.LINES), pos(), same).then(function (r) {
+            if (S.ask === tok) S.ask = 0;
+            if (!same()) return;   // 问的这一两秒里:换了集 / 线路、退出了、出错重连了、暂停了、切到后台
+            S.stall = stallNew();
+            if (why !== 'slowfrag' && v.readyState >= 3 && Math.abs(v.currentTime - t0) > 0.3) { log('卡顿(' + why + '),问备用线时自己缓过来了,不换'); return; }
+            // 问到的都打不开 = 多半是自己的网络断了,换谁都一样;一条都没确认打不开、只是查不了 → 照旧按原来的顺序换
+            if (r.i < 0 && (r.dead || !r.unk)) {
+                log('卡顿(' + why + '),没有此刻打得开的线路(打不开 ' + r.dead + ' 条,读不到选集 ' + r.unread + ' 条)→ 不换,原处等');
+                c.frags = [];   // 慢分片也从头数:别每来一片就再问一遍
+                if (r.dead || r.unread) status(S, '别的线路也都连不上，可能是网络断了，先在原处等');
+                return;
+            }
+            S.stallSw++;
+            var m = fragMid(c.frags), need = m ? m.need : 250;
+            if (!c.kz) { try { var a = api(); if (has(a, 'noteSpeed')) a.noteSpeed(c.line, { kbps: Math.min(m ? m.kbps : 0, need), need: need }); } catch (e) { } }
+            log('卡顿(' + why + ') ' + (c.line.key || '') + ' → 换线');
+            lineFailed(S, pos(), 'stall', r.i >= 0 ? r : null);
+        }, function () { if (S.ask === tok) S.ask = 0; });
     }
 
     // 这条线路放不了:没播起来过 → 换下一条有这一集的线路;播起来过 → 交给播放页(不悄悄换线)
     //   why = 'dead':继续观看接着上次的线路,但本机测速早就测出它连不上 —— 没真试过,不记失败,放到最后兜底
-    //   why = 'stall':播起来了但一直卡(stallSwitch)—— 只换到卡顿候选(stallOk),不记失败,自己放到最后兜底
-    function lineFailed(S, at, why) {
+    //   why = 'stall':播起来了但一直卡(stallSwitch)—— 只换到卡顿候选(stallOk),不记失败,自己放到最后兜底;
+    //     pick = 刚问过此刻打得开的那条({ i, direct }),先换它
+    function lineFailed(S, at, why, pick) {
         if (S.dead || S.halted) return;
         var stall = why === 'stall';
         if (!stall && (S.epStarted || (S.cur && S.cur.started))) { halt(S, '播放中断了,网络可能不太好'); return; }
@@ -1469,15 +1617,11 @@
             S.failed[cur] = 1;
             if (from) from.latency = 9998;   // 本机这次放不了(网页同样记 9998,排序沉底)
         }
-        var order = failoverOrder(S.lines.length, cur, S.failed, rankOf(S)).filter(function (i) {
-            var l = S.lines[i];
-            return l && !(l.latency >= 9998) && !l.kzMismatch && !(l.raw && l.raw._kzMismatch) && (!stall || stallOk(l));
-        });
-        order = hdLast(S.lines, order);   // 开放访问没登录:2K / 4K 线路排到最后
-        order = fyLast(S.lines, order);   // 福盈 4K 官方线路按次扣额度:别的都不行才轮到
+        if (stall) S.left[cur] = 1;
+        var order = lineOrder(S, stall);
+        if (pick) order = [pick.i].concat(order.filter(function (i) { return i !== pick.i; }));
         if (skipped || stall) order.push(cur);
         var tok = ++S.tok, pre = {}, late = {};
-        function epsP(l) { try { return loadEps(l); } catch (e) { return Promise.resolve([]); } }
         stopMedia(S);
         status(S, '正在换线路');
         TV.each(order.slice(0, EPS_PREFETCH), function (i) { pre[i] = epsP(S.lines[i]); });
@@ -1496,7 +1640,7 @@
                 if (ei < 0) { tryNext(k + 1); return; }   // 这条线路没有这一集
                 S.lineIdx = i; S.epIdx = ei;
                 if (i !== cur) call(S.opts.onSwitchLine, i, '「' + ((from && from.name) || '这条线路') + '」' + (stall ? '太卡了' : skipped ? '现在连不上' : '放不了') + ',换到「' + (ln.name || '下一条') + '」', ei);
-                startEp(S, { seekTo: at });
+                startEp(S, { seekTo: at, route: pick && pick.i === i && pick.direct ? 'direct' : '' });
             });
         })(0);
     }
