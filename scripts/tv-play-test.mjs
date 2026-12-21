@@ -1006,7 +1006,7 @@ T('清单时钟:接线(新建 hls 后 loadSource 前包好;换线 / 出错 / 存
     eq((PLAY.match(/v\.currentTime > 1 \? toList\(S\.hls, v\.currentTime\)/g) || []).length, 2, '出错重来 / 卡顿换线的接着放位置是清单时间');
     eq((PLAY.match(/safeSeek\(v, toPlay\(S\.hls, reg\.to\)\)/g) || []).length, 2, '自动跳 / 手动跳都换回播放时间');
     const PLAYER = fs.readFileSync(path.join(ROOT, 'public/tv/player.js'), 'utf8');
-    ok(/t = session\.listTime\(t\); d = session\.listDur\(d\);[^\n]*\n\s*try \{ TV\.api\.saveProgress\(work, lineIdx, epIdx, ended \? d : t, d\);/.test(PLAYER), '播放器存进度前换成清单时间 / 清单总长');
+    ok(/t = session\.listTime\(t\); d = session\.listDur\(d\);[^\n]*\n\s*try \{ TV\.api\.saveProgress\(work, lineIdx, epIdx, ended \? d : t, d, ads\);/.test(PLAYER), '播放器存进度前换成清单时间 / 清单总长');
     ok(PLAYER.includes('c = lt(c);') && PLAYER.includes('d = session.listDur(d)') && PLAYER.includes('lt(v.buffered.end('), '进度条当前时间 / 总长 / 缓冲按清单时间显示');
     ok(PLAYER.includes("TV.fmtTime(lt(seekTarget)) + ' / ' + TV.fmtTime(dl)"), '快进快退提示的目标 / 总长按清单时间');
 });
@@ -1226,6 +1226,57 @@ T('换线前先问:segAt 找播放位置那一片;和网页版 _segAt 一致', a
     ok(P.ASK.MIN + P.ASK.DIRECT < P.STALL.LONG, '一条最多问的时间比卡顿判定短', P.ASK);
     const web = member('_segAt(text, base, t) {');   // 网页版那次改动合进来以后两边一起对
     if (web) { const W = new Function('text', 'base', 't', web.slice(1, -1)); eq([0, 9.9, 10, 25, 9999].map(t => W(txt, base, t).url), [0, 9.9, 10, 25, 9999].map(t => P.segAt(txt, base, t)), '和网页版 _segAt 一致'); }
+});
+
+// ---------- ⑤ 换线路接着放:扣掉前面的插播(插播是各线路自己加的;网页同一套,见 line-pos-test.mjs) ----------
+// 在播的清单:正片 600 秒 + 插播 20 秒(换分辨率、时间戳重新开始)+ 正片;known = 已经加载过、认得出来的组
+const adList = (e, known = [0, 1, 2]) => {
+    const h = e.lastHls(), frags = []; let t = 0, sn = 0;
+    for (const [cc, n] of [[0, 120], [1, 4], [2, 396]]) for (let i = 0; i < n; i++) { frags.push({ sn: sn++, cc, start: t, duration: 5 }); t += 5; }
+    h.trigger(EV.LEVEL_LOADED, { details: { live: false, fragments: frags } });
+    const res = { 0: [1080, 810], 1: [1280, 720], 2: [1080, 810] }, off = { 0: 1.4, 1: 1.45 - 600, 2: 1.4 - 20 };
+    for (const cc of known) {
+        const f = frags.find(x => x.cc === cc);
+        h.trigger(EV.FRAG_LOADING, { frag: f });
+        h.trigger(EV.FRAG_PARSING_INIT_SEGMENT, { id: 'main', frag: f, tracks: { video: { metadata: { width: res[cc][0], height: res[cc][1] } } } });
+        h.trigger(EV.INIT_PTS_FOUND, { id: 'main', frag: f, initPTS: off[cc] * 90000, timescale: 90000 });
+    }
+};
+const goTo = (e, t) => { e.video.readyState = 4; e.video.currentTime = t; e.video.buffered = ranges([[0, t + 60]]); e.video.fire('timeupdate'); };
+T('换线路接着放:卡住自动换线,扣掉前面跳过的插播', async () => {
+    const { e, s, S } = await askEnv({}, { keys: 'AB', env: { clip: true } });
+    adList(e);
+    goTo(e, 300); eq(s.ads(), 0, '插播还没到:0');
+    goTo(e, 900); eq([s.ads(), s.time()], [20, 900], '过了 600~620 的插播:前面有 20 秒');
+    e.stall(); await e.until(); await e.advance(300);
+    eq([e.to(), S.cur.resumeAt], [[1], 880], '换到 B → 从正片 880 秒接着放(以前 900,多跳 20 秒)');
+    eq(s.ads(), 0, '…B 自己前面有没有插播还不知道,从 0 数');
+});
+T('换线路接着放:从中间续看,前面那段插播这次没加载过 → 靠上次存的;又绕回原线路时加回去', async () => {
+    const open = async (o) => { const e = makeEnv({ clip: true }), w = mkWork(); const s = e.P.open(e.video, e.opts(Object.assign({ work: w, lineIdx: 0, ep: 0 }, o))); await settle(); return { e, s, w, S: s._state }; };
+    let x = await open({ at: 920, ads: 20 });
+    eq([x.S.cur.resumeAt, x.s.ads()], [920, 20], '同一条线路续看:920,前面有 20 秒');
+    adList(x.e, [2]); x.e.play(920, 2600); goTo(x.e, 935);
+    eq(x.s.ads(), 20, '播起来了、插播那组没加载过 → 还是 20');
+    goTo(x.e, 500); eq(x.s.ads(), 0, '倒回到续看位置之前:不拿它算');
+    adList(x.e, [1]); goTo(x.e, 1200); eq(x.s.ads(), 20, '插播这回认出来了:不重复扣');
+    x = await open({ at: 920, ads: 20 });
+    x.e.lastHls().trigger(EV.ERROR, { fatal: true, type: 'networkError', details: 'fragLoadError' }); await settle(); await x.e.advance(20000); await settle();
+    ok(x.e.switches.length >= 1 && x.e.switches[0][0] === 1 && x.S.cur.resumeAt === 900, '还没播起来就放不了 → 换到 B 从正片 900 放', [x.e.switches, x.S.cur && x.S.cur.resumeAt]);
+    x = await open({ at: 300 }); adList(x.e); x.e.play(300, 2600); goTo(x.e, 700); eq(x.s.ads(), 20, '续看以后才经过插播:照样算上');
+});
+T('换线路接着放:插播总长和网页弹幕那套一致;播放器手动换线 / 重试 / 存进度都带上', async () => {
+    const C = vm.runInNewContext('(function(){var window={};' + CLIPCORE + ';return window.AdClipCore||(typeof AdClipCore!=="undefined"?AdClipCore:null)})()', { module: undefined });
+    const HT = HTML.replace(/\r\n/g, '\n'), a = HT.indexOf('const DM_OFF_MAX'), b = HT.indexOf('const dmOffClamp', a);
+    const D = new Function(HT.slice(a, b) + '\nreturn { dmStripAds, dmAdRuns };')();
+    const { e, S } = await askEnv({}, { keys: 'AB', env: { clip: true } }); adList(e);
+    const st = S.cur.clip, runs = D.dmAdRuns(st, C, null), P = e.P._pure;
+    const ts = [0, 300, 600, 610, 620, 621, 900, 2500];
+    eq(ts.map(t => +P.clipAds(st, t).toFixed(3)), ts.map(t => +(t - D.dmStripAds(t, runs)).toFixed(3)), '各处算出来的一样'); ok(runs.length === 2 && P.clipAds(st, 900) === 20, '…那段插播确实认出来了', runs);
+    const PLAYER = fs.readFileSync(path.join(ROOT, 'public/tv/player.js'), 'utf8'), DET = fs.readFileSync(path.join(ROOT, 'public/tv/detail.js'), 'utf8');
+    ok(/var at = Math\.max\(0, \(\(session && session\.time && session\.time\(\)\) \|\| v\.currentTime \|\| 0\) - adsNow\(\)\);/.test(PLAYER), '手动换线路:扣掉前面的插播');
+    ok(/it\.retry\) start\([^\n]*, adsNow\(\)\);/.test(PLAYER) && /else start\(params\.at \|\| 0, params\.ads\);/.test(PLAYER) && /at: at \|\| 0, ads: ads \|\| 0,/.test(PLAYER), '重试 / 续看:原位置,并告诉播放器前面有多少插播');
+    ok(/TV\.api\.resumeOn\(work, eps\[epIdx\]\.name, eps\.length === 1, line\);/.test(DET) && /at: r\.at, ads: r\.ads,/.test(DET), '详情页开播:按这条线路算续看位置');
 });
 
 for (const [name, fn] of tests) {

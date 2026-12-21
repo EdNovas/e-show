@@ -375,7 +375,7 @@ console.log('⑥ 打开剧一律自动开播');
 console.log('⑦ 卡顿换线回归(网页 _stall* 在沙箱里真跑)');
 {
     const meth = (name) => { const s = m(name); return s ? s + '\n                }' : ''; };
-    const NAMES = ['_stallEnsure', '_stallKey', '_midPos', '_stallTick', '_stallFrag', 'async _stallSwitch', '_viaSet', '_stallResumeTake', '_epMatchKey'];
+    const NAMES = ['_stallEnsure', '_stallKey', '_midPos', '_stallTick', '_stallFrag', 'async _stallSwitch', '_viaSet', '_stallResumeTake', '_epMatchKey', '_posNow'];
     const idle = () => new Promise(r => setImmediate(r));   // 换线前要先问备用线(异步)
     ok(NAMES.every(n => meth(n).trim().startsWith(n + '(')), '抽得出 ' + NAMES.join(' / '));
     let nInterval = 0;
@@ -387,7 +387,7 @@ console.log('⑦ 卡顿换线回归(网页 _stall* 在沙箱里真跑)');
         _activePlaySeq: 1, _playToken: 1, loadingDetail: false, _activeOffCached: false, isAutoRetrying: false, _proxyRetrying: false, _liveActive: false,
         currentSource: A, currentGroup: { name: 'X' }, currentUrl: 'a5', episodeList: [{ name: '第5集', url: 'a5' }, { name: '第6集', url: 'a6' }],
         availableSources: [A, B, C], segs: [], switched: [], saved: 0,
-        _isKzSource: () => false, _isCasting: () => false, _decSample() { }, _sourceHasEpisode: () => true, _autoPick: c => c[0], _cutToBase: t => t,
+        _isKzSource: () => false, _isCasting: () => false, _decSample() { }, _sourceHasEpisode: () => true, _autoPick: c => c[0], _cutToBase: t => t, _playToMain: t => t - 20, _activeSite: 'a',   // 前面有 20 秒插播
         _segSet(k, r) { this.segs.push(k); }, _segApply() { }, _saveProgressOnUnload() { this.saved++; }, switchSource(s) { this.switched.push(s.site_key); },
         _firstAlive: async (list) => ({ src: list[0], dead: [], unk: [] })   // 这一段只看换线本身:备用线都当成此刻打得开(问的规则见 ⑩)
     }, o);
@@ -421,7 +421,7 @@ console.log('⑦ 卡顿换线回归(网页 _stall* 在沙箱里真跑)');
         eq(app._stallResume && app._stallResume.t, 42.5, '换线前记下确切位置(开头 1 分钟进度记忆不存)');
         ok(app.saved === 1, '历史 / 进度记忆照常存一次');
         app.currentSource = B; app.episodeList = [{ name: '05', url: 'b5' }, { name: '06', url: 'b6' }];
-        eq(app._stallResumeTake('b5'), 42.5, '新线路同一集(集名写法不同也认)→ 接着 42.5 秒放');
+        eq((({ t, c, s }) => [t, c, s])(app._stallResumeTake('b5') || {}), [42.5, 22.5, 'a'], '新线路同一集(集名写法不同也认)→ 接着 42.5 秒放;正片时间和原来是哪条线路也带着(换算见 line-pos-test)');
         eq(app._stallResumeTake('b5'), null, '只用一次');
     }
     {
@@ -429,7 +429,7 @@ console.log('⑦ 卡顿换线回归(网页 _stall* 在沙箱里真跑)');
         const app = mkApp({ _stallS: playing() });
         await app._stallSwitch('often');
         app.episodeList = [{ name: '第5集', url: 'b5' }, { name: '第6集', url: 'b6' }];
-        eq(app._stallResumeTake('b5'), 2610, '最后 2 分钟卡(进度记忆当看完清掉了)也接得上');
+        eq((app._stallResumeTake('b5') || {}).t, 2610, '最后 2 分钟卡(进度记忆当看完清掉了)也接得上');
     }
     {
         const h = { _dgSrc: 'a' }; setDp(h, mkVid({ currentTime: 300 }));
@@ -447,12 +447,12 @@ console.log('⑦ 卡顿换线回归(网页 _stall* 在沙箱里真跑)');
         const h = { _dgSrc: 'a' }; setDp(h, mkVid({ currentTime: 30 }));
         const app = mkApp({ _stallS: playing(), currentUrl: 'm1', episodeList: [{ name: 'HD', url: 'm1' }] }); await app._stallSwitch('long');
         app.episodeList = [{ name: '正片', url: 'n1' }];
-        eq(app._stallResumeTake('n1'), 30, '电影(只有一集,各线路集名不同):照样接');
+        eq((app._stallResumeTake('n1') || {}).t, 30, '电影(只有一集,各线路集名不同):照样接');
     }
     { const h = { _dgSrc: 'a' }; setDp(h, mkVid({ currentTime: 0.4 })); const app = mkApp({ _stallS: playing() }); await app._stallSwitch('long'); eq(app._stallResume, null, '还没播出 1 秒:不记(照常起播)'); }
     {
-        const fresh = /if \(progressRestored\) return;\n\s*\/\/ 🐢[^\n]*\n\s*const _sr = this\._stallResumeTake\(this\.currentUrl\);\n\s*if \(_sr != null\) \{ progressRestored = true; safeSeek\(this\._cutToPlay\(_sr\)\); [^\n]*return; \}\n(?:\s*\/\/ 👑[^\n]*\n\s*if \(this\.dgAnon\) [^\n]*\n)?\n\s*try \{\n\s*const currentKey = getProgressKey\(\);/.test(HTML);
-        const swi = /progressRestored = true;\n\s*\/\/ 🐢[^\n]*\n\s*const _sr = this\._stallResumeTake\(url\);\n\s*if \(_sr != null\) \{\n\s*setTimeout\(\(\) => \{ if \(this\._playToken !== playToken\) return; safeSeek\(this\._cutToPlay\(_sr\)\);[^\n]*\}, 500\);\n\s*return;\n\s*\}\n[\s\S]{0,400}const saved = localStorage\.getItem\(progressKey\);/.test(HTML);
+        const fresh = /if \(progressRestored\) return;\n\s*\/\/ 🐢[^\n]*\n\s*const _sr = this\._stallResumeTake\(this\.currentUrl\);\n\s*if \(_sr != null\) \{ progressRestored = true; safeSeek\(this\._posToPlay\(_sr\)\); [^\n]*return; \}\n(?:\s*\/\/ 👑[^\n]*\n\s*if \(this\.dgAnon\) [^\n]*\n)?\n\s*try \{\n\s*const currentKey = getProgressKey\(\);/.test(HTML);
+        const swi = /progressRestored = true;\n\s*\/\/ 🐢[^\n]*\n\s*const _sr = this\._stallResumeTake\(url\);\n\s*if \(_sr != null\) \{\n\s*setTimeout\(\(\) => \{ if \(this\._playToken !== playToken\) return; safeSeek\(this\._posToPlay\(_sr\)\);[^\n]*\}, 500\);\n\s*return;\n\s*\}\n[\s\S]{0,400}const saved = localStorage\.getItem\(progressKey\);/.test(HTML);
         ok(fresh && swi, '起播恢复进度(新建播放器 / 复用播放器两处)先看卡顿换线的位置,用上了就不再按进度记忆跳', { fresh, swi });
     }
 
@@ -513,7 +513,7 @@ console.log('⑦ 卡顿换线回归(网页 _stall* 在沙箱里真跑)');
     {
         let frames = 0, clock = 1e6;
         const box2 = Object.assign({}, box, { console: { log() { }, warn() { } }, Date: { now: () => clock } });
-        const P2 = vm.runInNewContext('({' + ['_stallKey', '_midPos', '_stallTick', 'async _stallSwitch', '_viaSet', '_stallResumeTake', '_epMatchKey', '_clockRescue'].map(meth).join(',\n') + '})', box2);
+        const P2 = vm.runInNewContext('({' + ['_stallKey', '_midPos', '_stallTick', 'async _stallSwitch', '_viaSet', '_stallResumeTake', '_epMatchKey', '_posNow', '_clockRescue'].map(meth).join(',\n') + '})', box2);
         ok(meth('_clockRescue').trim().startsWith('_clockRescue('), '抽得出 _clockRescue');
         const v = mkVid({ currentTime: 0, duration: 1190, playbackRate: 2, getVideoPlaybackQuality: () => ({ totalVideoFrames: frames }) });
         box2.dp = { plugins: {}, video: v, notice() { } };

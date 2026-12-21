@@ -347,7 +347,8 @@
         function clock() { var d = new Date(); clockEl.textContent = TV.pad2(d.getHours()) + ':' + TV.pad2(d.getMinutes()); }
 
         // ---------- 开播 ----------
-        function start(at) {
+        // ads = at 前面已知的插播秒数(这条线路自己加的;会话换到别的线路时要扣掉,见 play.js adsNow)
+        function start(at, ads) {
             if (session) { session.destroy(); session = null; }
             started = false; halted = false;
             closeNext();
@@ -355,7 +356,7 @@
             waitEl.style.display = ''; waitT.textContent = '正在连接';
             var skipDead = skipDeadOnce; skipDeadOnce = false;
             session = TV.play.open(v, {
-                work: work, line: line(), lineIdx: lineIdx, ep: epIdx, at: at || 0, skipDead: skipDead,
+                work: work, line: line(), lineIdx: lineIdx, ep: epIdx, at: at || 0, ads: ads || 0, skipDead: skipDead,
                 onStatus: function (t) { if (!destroyed) waitT.textContent = t; },
                 onSwitchLine: function (idx, why, newEp) {
                     if (destroyed) return;
@@ -379,10 +380,11 @@
             TV.menu('播放失败' + (why ? ':' + why : ''), items, function (it) {
                 if (it.quit) TV.back();
                 else if (it.all) openLines(function () { if (!destroyed && halted) failBox(why); });
-                else if (it.retry) start((session && session.time && session.time()) || v.currentTime || params.at || 0);
+                else if (it.retry) start((session && session.time && session.time()) || v.currentTime || params.at || 0, adsNow());
                 else switchLine(it.line);
             }, { wide: true });
         }
+        function adsNow() { return (session && session.ads && session.ads()) || 0; }
         // 开放访问没登录:2K / 4K 线路是登录福利(TV.api.hdLocked)
         function hdLocked(l) { return !!(TV.api && TV.api.hdLocked && TV.api.hdLocked(l)); }
         function switchLine(i) {
@@ -392,7 +394,8 @@
             if (TV.api.setPrefLine) TV.api.setPrefLine(work.lines[i]);
             var oldName = eps()[epIdx] ? eps()[epIdx].name : '';
             // 位置用会话记的(还没播起来 / 失败菜单里换线路时 currentTime 已经是 0,src 被清掉了)
-            var at = (session && session.time && session.time()) || v.currentTime || 0;
+            //   扣掉前面的插播:那是原来那条线路自己加的,不扣的话新线路会多跳这么长
+            var at = Math.max(0, ((session && session.time && session.time()) || v.currentTime || 0) - adsNow());
             var L = work.lines[i], my = ++lineSeq;
             save(false);
             waitEl.style.display = ''; waitT.textContent = '正在切换线路';
@@ -473,13 +476,19 @@
                 if (j >= 0) {
                     msg('换到更快的线路「' + work.lines[fl].name + '」', 4000);
                     lineIdx = fl; epIdx = j;
-                    start(at != null ? at : TV.api.getResume(work, nm, eps().length === 1));
+                    startEpAt(at, nm);   // 上次的位置按原来那条线路的集名存的
                     return true;
                 }
             }
             epIdx = i;
-            start(at != null ? at : TV.api.getResume(work, eps()[i].name, eps().length === 1));   // 单集与否按这条线路算(同 saveProgress),别让 api 去猜
+            startEpAt(at, nm);
             return true;
+        }
+        // 开播现在这条线路的这一集(nm 集名):at 没给 → 上次看到的位置(单集与否按这条线路算,同 saveProgress,别让 api 去猜)
+        function startEpAt(at, nm) {
+            if (at != null) { start(at); return; }
+            var r = TV.api.resumeOn(work, nm, eps().length === 1, line());
+            start(r.at, r.ads);
         }
         function nextEp() {
             if (epIdx + 1 < eps().length) { msg('下一集:' + eps()[epIdx + 1].name); gotoEp(epIdx + 1, 0); return true; }
@@ -629,15 +638,15 @@
         function save(ended) {
             var d = v.duration;
             if (!d || !isFinite(d) || !started) return;
-            var t = v.currentTime;
+            var t = v.currentTime, ads = adsNow();
             // 按清单时间存(hls.js 连着播会把时间轴拉长,网页同一口径;见 play.js clockWatch)
             if (session && session.listTime) { try { t = session.listTime(t); d = session.listDur(d); } catch (e) { } }
-            try { TV.api.saveProgress(work, lineIdx, epIdx, ended ? d : t, d); } catch (e) { TV.log('save', e); }
+            try { TV.api.saveProgress(work, lineIdx, epIdx, ended ? d : t, d, ads); } catch (e) { TV.log('save', e); }
         }
 
         dInit();
         if (dGate(epIdx, params.at || 0)) ttlEl.textContent = title();   // 今天的免费时间用完了:不开播,盖登录卡片
-        else start(params.at || 0);
+        else start(params.at || 0, params.ads);
         clock();
         clockT = setInterval(clock, 15000);
         saveT = setInterval(function () { if (!v.paused) save(false); }, 15000);

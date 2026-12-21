@@ -124,7 +124,7 @@ ok(/daily: '[^']+'/.test(HTML), '网页:登录提示有 daily 这一条');
 ok(/class="trial-bar daily-bar"/.test(HTML) && /class="dg-daily-left"/.test(HTML), '网页:播放页标题下面的倒计时条');
 const TVP = read('public/tv/player.js');
 ok(/function gotoEp\(i, at\) \{\n[^\n]*\n\s*if \(dGate\(i, at\)\) return true;/.test(TVP), '电视版:换集先问 dGate');
-ok(/if \(dGate\(epIdx, params\.at \|\| 0\)\)[^\n]*\n\s*else start\(params\.at \|\| 0\);/.test(TVP), '电视版:打开播放页先问 dGate');
+ok(/if \(dGate\(epIdx, params\.at \|\| 0\)\)[^\n]*\n\s*else start\(params\.at \|\| 0, params\.ads\);/.test(TVP), '电视版:打开播放页先问 dGate');
 ok(/save\(true\); if \(dEnded\(\)\) return; askNext\(\);/.test(TVP), '电视版:一集放完用完了 → 不出「即将播放」');
 ok(/<div class="ply-daily"><\/div>/.test(TVP), '电视版:信息栏里的剩余时间');
 

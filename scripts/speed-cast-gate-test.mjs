@@ -253,7 +253,7 @@ console.log('④ 电视版 player.js 沙箱');
         const W = { confirms: [], logins: [], closed: 0, focus: [], els: [] };
         const video = Object.assign(mkEl(), { playbackRate: 1, paused: false, currentTime: 0, duration: 600, readyState: 4, buffered: { length: 0 }, plays: 0, play() { this.plays++; this.paused = false; }, pause() { this.paused = true; } });
         const TV = {
-            api: { isGuest: () => W.guest, markWatching() { }, getResume: () => 0, saveProgress() { }, flushHistory() { }, adNeedsLogin: () => false, loadEps: () => ({ then() { } }), matchEp: () => 0 },
+            api: { isGuest: () => W.guest, markWatching() { }, getResume: () => 0, resumeOn: () => ({ at: 0, ads: 0 }), saveProgress() { }, flushHistory() { }, adNeedsLogin: () => false, loadEps: () => ({ then() { } }), matchEp: () => 0 },
             play: { open: () => ({ destroy() { }, seek() { }, time: () => 0 }) },
             store: { get: (k, d) => d, set() { } },
             screen(name, f) { if (name === 'player') W.factory = f; },

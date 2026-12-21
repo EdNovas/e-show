@@ -284,11 +284,11 @@
             if (!line) { TV.toast('没有可用的线路'); return; }
             if (!eps.length) { TV.toast('这条线路读不到集数,换一条试试'); openLines(); return; }
             epIdx = Math.max(0, Math.min(eps.length - 1, i));
-            var at = TV.api.getResume(work, eps[epIdx].name, eps.length === 1);   // 单集与否按这条线路算(同 saveProgress)
+            var r = TV.api.resumeOn(work, eps[epIdx].name, eps.length === 1, line);   // 单集与否按这条线路算(同 saveProgress)
             fastWait = null;   // 已经开播:测完前记下的那次(等的时候自己挑了线路、直接播了)别等测完再开一个播放器
             autoGo = false;    // 同理:等起播线路的 waitPick 还在轮询,别到 3.5 秒再开一个(返回到这页也不再自动开)
             // autoLine:线路不是用户自己挑的(继续观看接着上次那条 / 测速自动选的)→ 播放器发现本机早测出它连不上就直接换,不先等超时
-            TV.go('player', { work: work, line: lineIdx, ep: epIdx, at: at, autoLine: !lineChosenByUser });
+            TV.go('player', { work: work, line: lineIdx, ep: epIdx, at: r.at, ads: r.ads, autoLine: !lineChosenByUser });
         }
         function playResume() {
             if (!work) return;
