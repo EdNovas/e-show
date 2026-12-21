@@ -85,7 +85,7 @@
     -->
     <!-- [adult] 成人站前端(window.DgAdult):年龄确认门 / 站名 / 内容接口 401 补核验 / 目录首页与分类 / Vue mixin。
          必须同步加载、先于下面的 Vue 主脚本;改了要升 ?v= 和 sw.js 版本 -->
-    <script data-cfasync="false" src="adult/adult.js?v=33"></script>
+    <script data-cfasync="false" src="adult/adult.js?v=34"></script>
 
     <!-- PWA Setup -->
     <link rel="manifest" href="manifest.json">
@@ -5622,7 +5622,7 @@
              返回时筛选、已加载的片单和滚动位置都还在 -->
         <div class="browse-page" v-if="browse.open" v-show="!searched">
             <div class="browse-head" ref="browseHead">
-                <!-- 宽屏:主站标题和大类标签并成一行;成人站大类已并入下方统一筛选框第一行「频道」,顶栏只留极简标题与总数 -->
+                <!-- 宽屏:主站标题和大类标签并成一行;成人站以标签筛选为主,顶栏只留极简标题与总数 -->
                 <div class="browse-top">
                     <div class="browse-titlebar">
                         <button type="button" ref="browseBack" class="btn btn-outline-secondary rounded-pill px-3 px-md-4 py-2 browse-back"
@@ -5641,22 +5641,13 @@
                 <!-- [adult] 标签页 / 女优页页头:分面组、按分类细分、相关标签;女优名 + 别名(DgAdHead) -->
                 <dg-ad-head v-if="adultMode" :view="adult.view" :sel="browse.sel" :total="browse.total" @go="adGo" @learn="adLearned"></dg-ad-head>   <!-- [adult] p4:女优页带作品数 / 最新发行 -->
                 <div class="browse-filters">
-                    <!-- [adult] 频道(大类)收进统一筛选框第一行,与子分类 / 版本 / 时长 / 标签 / 排序对齐一体;手机换行 + 展开 -->
-                    <div v-if="adultMode" class="browse-frow dg-chan-row" role="group" aria-label="频道">
-                        <span class="browse-flabel">频道</span>
-                        <component :is="adultMode ? 'dg-fold' : 'div'" class="browse-fopts">
-                            <button v-for="t in (adultMode ? adCatTypes : catTypes)" :key="t.k" type="button" class="browse-fopt dg-chan-opt"
-                                :class="{ active: browse.type === t.k }" :aria-pressed="browse.type === t.k ? 'true' : 'false'"
-                                @click="setBrowseType(t.k)"><i :class="['fas', t.icon]" aria-hidden="true"></i>{{ t.l }}</button>
-                        </component>
-                    </div>
                     <div class="browse-frow" v-for="g in browseGroups" :key="browse.type + '-' + g.k" role="group" :aria-label="g.l">
                         <span class="browse-flabel">{{ g.l }}</span>
-                        <component :is="adultMode ? 'dg-fold' : 'div'" class="browse-fopts">   <!-- [adult] 手机换行 + 展开 -->
+                        <div class="browse-fopts">
                             <button v-for="op in g.opts" :key="op.k" type="button" class="browse-fopt"
                                 :class="{ active: browse.sel[g.k] === op.k }" :aria-pressed="browse.sel[g.k] === op.k ? 'true' : 'false'"
                                 @click="setBrowseFilter(g.k, op.k)">{{ op.l }}</button>
-                        </component>
+                        </div>
                     </div>
                     <!-- [adult] 标签行(featured,≤3 个同时满足)+ 排序(只列这次可用的)/ 筛选面板(分组标签带数、更多(审查类,只能筛)、
                          排除、时长含「时长未知」、版本、厂牌、女优)/ 已选条件;组件在 adult/adult.js(DgAdFilter),标签云页不出 -->

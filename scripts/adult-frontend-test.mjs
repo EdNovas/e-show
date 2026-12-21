@@ -1602,11 +1602,14 @@ function learnActressViaFacets() { A.normFacets({ actress: [{ aid: 'a:12345', na
     }
     ok(Object.keys(A.components).length === 7 && !A.components.DgAdCloud && !cerr.length, '七个组件(网格 / 分页条 / 筛选 / 页头 / p4 相关推荐 / 女优索引 / 手机换行展开)的模板都能被 Vue 编译;单独的标签云页已删', cerr);
     ok(A.mixin.components === undefined || eq(Object.keys(A.mixin.components), ['DgAdGrid', 'DgAdPager', 'DgAdFilter', 'DgAdHead', 'DgAdRails', 'DgAdActresses', 'DgFold']), 'mixin 注册了这七个组件(index.html 用 <dg-ad-grid> / <dg-ad-pager> / <dg-ad-rails> / <dg-ad-actresses> / dg-fold 等)');
-    ok(A.components.DgAdFilter.components && A.components.DgAdFilter.components.DgFold === A.components.DgFold && /<dg-fold class="browse-fopts">\s*<button type="button" class="browse-fopt dg-alltags"/.test(A.components.DgAdFilter.template),
-        '标签行:手机换行 + 展开,「全部标签」排第一');
-    ok((HTML.match(/<component :is="adultMode \? 'dg-fold' : 'div'"/g) || []).length === 3 && (HTML.match(/v-for="t in \(adultMode \? adCatTypes : catTypes\)"/g) || []).length === 2
-        && /<div v-if="!adultMode" class="cat-tabs browse-types"/.test(HTML) && /<div class="browse-filters">[\s\S]{0,220}class="browse-frow dg-chan-row"/.test(HTML),
-        '首页大类、浏览页频道(已并入筛选框第一行)与筛选行均走 dg-fold');
+    ok(/class="browse-frow dg-tag-row"/.test(A.components.DgAdFilter.template)
+        && !/<dg-fold/.test(A.components.DgAdFilter.template)
+        && /dg-alltags"[\s\S]*?展开全部/.test(A.components.DgAdFilter.template),
+        '标签行:统一单行样式 + 唯一「展开全部 / 收起」按钮(去掉重复的 dg-fold 展开按钮)');
+    ok((HTML.match(/<component :is="adultMode \? 'dg-fold' : 'div'"/g) || []).length === 1
+        && (HTML.match(/v-for="t in \(adultMode \? adCatTypes : catTypes\)"/g) || []).length === 1
+        && /<div v-if="!adultMode" class="cat-tabs browse-types"/.test(HTML) && !/dg-chan-row/.test(HTML),
+        '首页保留大类 dg-fold 入口;浏览页去掉固定频道栏,以标签/版本/时长/排序统一筛选');
     ok(A.mixin.computed.adCatTypes.call({})[0].k === 'all' && A.mixin.computed.adCatTypes.call({}).length === 11, '大类一排「全部」排第一(11 项含女同 / 伪娘·TS)');
     // ---- 分页网格(paged) + 分页条(DgAdPager) + 混合分页路由 ----
     {
@@ -2167,7 +2170,7 @@ function fakeVideo() {
     ok(na && na.latest === '2025-06-30' && na.aid === '12', 'normActress:latest = 第 1 页里最晚的真实发行日期');
     const Hd = A.components.DgAdHead;
     ok(Hd.props.total && /共 \{\{ countLabel\(total\) \}\} 部/.test(Hd.template) && /最新 \{\{ info\.latest \}\} 发行/.test(Hd.template) && /\$emit\('go', \{ view: 'actresses' \}\)/.test(Hd.template), '女优页头:共 N 部 · 最新 YYYY-MM-DD 发行 · 女优索引入口');
-    ok(/\$emit\('go', \{ view: 'actresses' \}\)/.test(A.components.DgAdFilter.template) && /@click="cloud = !cloud">全部标签/.test(A.components.DgAdFilter.template), '筛选行「全部标签」就地展开,里面有「女优索引」入口');
+    ok(/\$emit\('go', \{ view: 'actresses' \}\)/.test(A.components.DgAdFilter.template) && /@click="cloud = !cloud">\{\{ cloud \? '收起' : '展开全部' \}\}/.test(A.components.DgAdFilter.template), '筛选行「展开全部」就地展开全部标签,带「女优」索引入口');
     // 索引组件:全部 + 日本三个分类的 facets.actress
     const urls = A.actIndexUrls();
     ok(eq(urls, ['/api/catalog/browse?sort=new&page=1&facets=1', '/api/catalog/browse?b=jp_censored&sort=new&page=1&facets=1', '/api/catalog/browse?b=jp_uncensored&sort=new&page=1&facets=1', '/api/catalog/browse?b=jp_subbed&sort=new&page=1&facets=1']), '索引用浏览接口的 facets(快照现算)', urls);

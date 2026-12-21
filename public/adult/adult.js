@@ -2872,18 +2872,14 @@
         '.dg-sug-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #ffd479; margin-right: 6px; }',
         // ---- phase 3:浏览页标签行 / 排序 / 筛选面板 / 窗口化网格 / 标签云 / 标签页页头 / 信息条 ----
         '.browse-frow + .dg-af { border-top: 1px solid rgba(255, 255, 255, 0.055); }',
-        '.browse-fopt.dg-chan-opt { display: inline-flex; align-items: center; gap: 5px; }',
-        '.browse-fopt.dg-chan-opt i { font-size: 11px; opacity: 0.72; }',
-        '.browse-fopt.dg-chan-opt.active i { opacity: 1; }',
-        '@media (max-width: 480px) { .browse-fopt.dg-chan-opt i { display: none; } }',
         '.browse-fopt.dg-x { color: #9a9aa4; text-decoration: line-through; border-color: rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.04); }',
         '.browse-fopt[disabled] { opacity: 0.35; cursor: default; }',
         '.browse-fopt .dg-chip-x, .dg-chip .dg-chip-x { margin-left: 5px; font-size: 10px; opacity: 0.75; }',
         '.browse-fopt .dg-c, .dg-chip .dg-c, .dg-cloud-t .dg-c { margin-left: 4px; font-size: 11px; font-weight: normal; color: #787882; font-variant-numeric: tabular-nums; }',
-        '.browse-fopt.dg-alltags { color: #eee; background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.14); font-weight: 500; }',
-        '.browse-fopt.dg-alltags:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.28); }',
-        '.browse-fopt.dg-alltags.is-open { color: #fff; background: rgba(229, 9, 20, 0.22); border-color: rgba(229, 9, 20, 0.6); }',
-        '.browse-fopt.dg-alltags i { font-size: 11px; margin-left: 2px; opacity: 0.85; }',
+        '.dg-tag-row .dg-tag-wrap { flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 12px; }',
+        '.dg-tag-pills { flex: 1 1 auto; min-width: 0; }',
+        '.dg-alltags.is-open { color: #fff; background: rgba(229, 9, 20, 0.22); border-color: rgba(229, 9, 20, 0.6); }',
+        '.dg-alltags i { font-size: 11px; opacity: 0.85; }',
         '.browse-fopt.dg-clear { color: #ff8a80; font-size: 12px; padding: 0 10px; }',
         '.browse-fopt.dg-clear:hover { color: #fff; background: rgba(229, 9, 20, 0.18); }',
         // 已选条件的小药丸:样子同选中的选项,但不用 .active(根组件的 _browseRevealActive 会把每行第一个 .active 滚到中间)
@@ -2906,6 +2902,9 @@
         '.dg-active-row .browse-fopts { align-items: center; gap: 6px; }',
         '.dg-note { margin: 4px 0 6px; color: #ffb347; font-size: 12px; }',
         '@media (max-width: 768px) {'
+        + ' .dg-tag-row .dg-tag-wrap { flex: 1 1 0%; width: 0; min-width: 0; align-items: center; gap: 6px; overflow: hidden; }'
+        + ' .dg-tag-pills { flex: 1 1 0%; width: 0; min-width: 0; }'
+        + ' .dg-alltags { height: 28px; padding: 0 10px; font-size: 12px; }'
         + ' .dg-sort-row { align-items: flex-start; }'
         + ' .dg-sort-row .dg-sort-wrap { flex: 1 1 0%; flex-direction: column; align-items: stretch; gap: 8px; min-width: 0; width: 0; max-width: 100%; overflow: hidden; }'
         + ' .dg-sort-pills { width: 100%; max-width: 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); }'
@@ -3777,10 +3776,18 @@
                 }
                 return out;
             },
-            // 「全部标签」展开:当前筛选下所有可选标签按分面组整齐排成药丸网格
+            // 「全部标签」展开:当前筛选下所有可选标签按分面组整齐排成药丸网格(版本行可见时同样去重未选中的版本词)
             cloudGroups() { return cloudOf(this.facets, this.sel); },
+            visCloudGroups() {
+                const dedup = this.inlineVars.length > 0;
+                if (!dedup) return this.cloudGroups;
+                return this.cloudGroups
+                    .map(g => ({ id: g.id, label: g.label, tags: g.tags.filter(t => t.st || !VARIANT_TAG_IDS.has(t.id)) }))
+                    .filter(g => g.tags.length > 0);
+            },
             sorts() { return sortOpts(this.facets, this.sel); },
             n() { return filterCount(this.sel); },
+            hasTags() { const s = this.sel || {}; return !!((s.t && s.t.length) || (s.x && s.x.length)); },
             pills() { return activePills(this.sel); },
             activeTags() {
                 const s = this.sel || {}, out = [];
@@ -3863,6 +3870,7 @@
                 this.go({ t: r.t, x: r.x });
             },
             tap(id) { this.tapTag(id, 'toggle'); },
+            clearTags() { if (this.hasTags) this.go({ t: [], x: [] }); },
             tapSheet(id) { this.tapTag(id, this.xmode ? 'x' : 'toggle'); },
             drop(k) {
                 const s = this.sel || {};
@@ -3955,15 +3963,18 @@
       <button v-for="d in inlineDurs" :key="'id-' + d.k" type="button" class="browse-fopt" :class="{ active: (sel.dur || '') === d.k }" :aria-pressed="(sel.dur || '') === d.k ? 'true' : 'false'" @click="go({ dur: d.k })">{{ d.l }}</button>
     </div>
   </div>
-  <div v-if="visChips.length" class="browse-frow" role="group" aria-label="标签">
+  <div v-if="visChips.length || cloudGroups.length" class="browse-frow dg-tag-row" role="group" aria-label="标签">
     <span class="browse-flabel">标签</span>
-    <dg-fold class="browse-fopts">
-      <button type="button" class="browse-fopt dg-alltags" :class="{ 'is-open': cloud }" :aria-expanded="cloud ? 'true' : 'false'" @click="cloud = !cloud">全部标签 <i :class="['fas', cloud ? 'fa-angle-up' : 'fa-angle-down']" aria-hidden="true"></i></button>
-      <button v-for="c in visChips" :key="'c-' + c.id" type="button" class="browse-fopt" :class="{ active: c.st === 'in', 'dg-x': c.st === 'ex' }" :aria-pressed="c.st ? 'true' : 'false'" :title="chipTitle(c)" @click="tap(c.id)">{{ c.st === 'ex' ? '−' : '' }}{{ c.label }}<i v-if="c.st" class="fas fa-xmark dg-chip-x" aria-hidden="true"></i></button>
-    </dg-fold>
+    <div class="dg-tag-wrap">
+      <div class="browse-fopts dg-tag-pills">
+        <button type="button" class="browse-fopt" :class="{ active: !hasTags }" :aria-pressed="!hasTags ? 'true' : 'false'" @click="clearTags()">全部</button>
+        <button v-for="c in visChips" :key="'c-' + c.id" type="button" class="browse-fopt" :class="{ active: c.st === 'in', 'dg-x': c.st === 'ex' }" :aria-pressed="c.st ? 'true' : 'false'" :title="chipTitle(c)" @click="tap(c.id)">{{ c.st === 'ex' ? '−' : '' }}{{ c.label }}<i v-if="c.st" class="fas fa-xmark dg-chip-x" aria-hidden="true"></i></button>
+      </div>
+      <button v-if="visCloudGroups.length" type="button" class="dg-act-btn dg-alltags" :class="{ 'is-open': cloud }" :aria-expanded="cloud ? 'true' : 'false'" @click="cloud = !cloud">{{ cloud ? '收起' : '展开全部' }} <i :class="['fas', cloud ? 'fa-angle-up' : 'fa-angle-down']" aria-hidden="true"></i></button>
+    </div>
   </div>
-  <div v-if="cloud && cloudGroups.length" class="dg-cloud dg-cloud-in" role="group" aria-label="全部标签">
-    <section v-for="g in cloudGroups" :key="'cg-' + g.id" class="dg-cloud-g">
+  <div v-if="cloud && visCloudGroups.length" class="dg-cloud dg-cloud-in" role="group" aria-label="全部标签">
+    <section v-for="g in visCloudGroups" :key="'cg-' + g.id" class="dg-cloud-g">
       <div class="dg-cloud-gt">{{ g.label }}</div>
       <div class="dg-cloud-ts"><button v-for="t in g.tags" :key="'ct-' + t.id" type="button" class="dg-cloud-t" :class="{ active: t.st === 'in', 'dg-x': t.st === 'ex' }" :aria-pressed="t.st ? 'true' : 'false'" :title="t.label + ' · ' + shortCount(t.count) + ' 部'" @click="tap(t.id)">{{ t.st === 'ex' ? '−' : '' }}{{ t.label }}<span class="dg-c">{{ shortCount(t.count) }}</span></button></div>
     </section>
