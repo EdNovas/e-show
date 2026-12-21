@@ -375,7 +375,7 @@ console.log('⑥ 打开剧一律自动开播');
 console.log('⑦ 卡顿换线回归(网页 _stall* 在沙箱里真跑)');
 {
     const meth = (name) => { const s = m(name); return s ? s + '\n                }' : ''; };
-    const NAMES = ['_stallEnsure', '_stallKey', '_midPos', '_stallTick', '_stallFrag', 'async _stallSwitch', '_stallResumeTake', '_epMatchKey'];
+    const NAMES = ['_stallEnsure', '_stallKey', '_midPos', '_stallTick', '_stallFrag', 'async _stallSwitch', '_viaSet', '_stallResumeTake', '_epMatchKey'];
     const idle = () => new Promise(r => setImmediate(r));   // 换线前要先问备用线(异步)
     ok(NAMES.every(n => meth(n).trim().startsWith(n + '(')), '抽得出 ' + NAMES.join(' / '));
     let nInterval = 0;
@@ -513,7 +513,7 @@ console.log('⑦ 卡顿换线回归(网页 _stall* 在沙箱里真跑)');
     {
         let frames = 0, clock = 1e6;
         const box2 = Object.assign({}, box, { console: { log() { }, warn() { } }, Date: { now: () => clock } });
-        const P2 = vm.runInNewContext('({' + ['_stallKey', '_midPos', '_stallTick', 'async _stallSwitch', '_stallResumeTake', '_epMatchKey', '_clockRescue'].map(meth).join(',\n') + '})', box2);
+        const P2 = vm.runInNewContext('({' + ['_stallKey', '_midPos', '_stallTick', 'async _stallSwitch', '_viaSet', '_stallResumeTake', '_epMatchKey', '_clockRescue'].map(meth).join(',\n') + '})', box2);
         ok(meth('_clockRescue').trim().startsWith('_clockRescue('), '抽得出 _clockRescue');
         const v = mkVid({ currentTime: 0, duration: 1190, playbackRate: 2, getVideoPlaybackQuality: () => ({ totalVideoFrames: frames }) });
         box2.dp = { plugins: {}, video: v, notice() { } };

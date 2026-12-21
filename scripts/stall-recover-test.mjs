@@ -42,7 +42,11 @@ const mkLine = (net, o = {}) => {
         reqs.push({ url, mode: opt.mode || 'cors', cache: opt.cache, cred: opt.credentials });
         const r = net[url], sig = opt.signal;
         if (!r || r.err) { if (r && r.opaque && opt.mode === 'no-cors') return { type: 'opaque' }; throw new TypeError('Load failed'); }
-        if (r.hang) { setImmediate(() => { vt += 4000; fire(); }); return new Promise((_, rej) => sig.addEventListener('abort', () => rej(abortErr()))); }
+        if (r.hang) {   // 一直没回应:虚拟时钟一格一格往前走,直到这个请求被中止
+            const tickOn = () => { if (sig.aborted) return; vt += 250; fire(); setImmediate(tickOn); };
+            setImmediate(tickOn);
+            return new Promise((_, rej) => sig.addEventListener('abort', () => rej(abortErr())));
+        }
         vt += r.ms || 5; fire();
         if (sig.aborted) throw abortErr();
         let i = 0;
@@ -56,15 +60,15 @@ const mkLine = (net, o = {}) => {
         return { ok: r.st >= 200 && r.st < 300, status: r.st, url: r.url || url, text: async () => r.body, headers: { get: k => (k === 'content-length' && r.total ? String(r.total) : null) }, body: { getReader: () => ({ read }) } };
     };
     const self = new Function('DgStall', 'fetch', 'performance', 'location', 'setTimeout', 'clearTimeout', 'window',
-        'return {\n' + ['async _lineNow', '_epUrlIn', '_lineUrl', '_segAt', '_segTopVariant', '_epMatchKey'].map(meth).join(',\n') + '\n};')(
+        'return {\n' + ['async _lineNow', 'async _lineProbe', '_lineRoutes', '_pickOk', '_epUrlIn', '_lineUrl', '_segAt', '_segTopVariant', '_epMatchKey'].map(meth).join(',\n') + '\n};')(
         W, fetch, { now: () => vt }, { protocol: o.proto || 'https:' }, (f, ms) => { const x = { at: vt + ms, f }; timers.add(x); return x; }, (x) => timers.delete(x), { AdFilter: { isEnabled: () => o.filter !== false } });
-    Object.assign(self, { dgAnon: !!o.anon, corsProxyUrl: 'https://w.example', _adProxyBad: (k) => !!(o.bad && o.bad[k]) });
-    return { self, reqs };
+    Object.assign(self, { dgAnon: !!o.anon, corsProxyUrl: 'https://w.example', corsProxyUrls: ['https://w.example', ...(o.spare || [])], _adProxyBad: (k) => !!(o.bad && o.bad[k]) });
+    return { self, reqs, now: () => vt };
 };
 {
     const MEDIA = '#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10,\n0.ts\n#EXTINF:10,\n1.ts\n#EXTINF:10,\n2.ts\n#EXT-X-ENDLIST\n';
     const U = 'https://a.example/v/i.m3u8', seg = n => 'https://a.example/v/' + n + '.ts';
-    const go = async (net, q, o) => { const X = mkLine(net, o); const r = await X.self._lineNow({ site_key: 'a' }, Object.assign({ url: U, t: 15 }, q)); return { r, reqs: X.reqs }; };
+    const go = async (net, q, o) => { const X = mkLine(net, o); const r = await X.self._lineNow({ site_key: 'a' }, Object.assign({ url: U, t: 15 }, q)); if (r) delete r.list; return { r, reqs: X.reqs }; };
     const pl = { st: 200, body: MEDIA };
     const fast = { [U]: pl, [seg(1)]: { st: 200, total: 1048576, chunks: [[100, 65536], [150, 65536], [220, 131072], [260, 131072]] } };
     let x = await go(fast, { speed: true });
@@ -119,19 +123,59 @@ console.log('③ 备用线的地址和 play() 真放的同一条路');
     eq(L({ site_key: 'k', vod_play_url: '1$/api/kz/ep/x/1' }, '1'), '', '番剧源(要先解析)→ 查不了');
 }
 
+console.log('③\' 去广告代理自己不通:不等于线路打不开(2026-12-21 上线当天的漏洞)');
+{
+    const RAW = 'https://b.example/5.m3u8', w = p => p + '/?url=' + encodeURIComponent(RAW), MAIN = w('https://w.example'), SPARE = w('https://w2.example');
+    const body = '#EXTM3U\n#EXTINF:10,\nhttps://b.example/0.ts\n#EXTINF:10,\nhttps://b.example/1.ts\n', okPl = { st: 200, body }, okSeg = { st: 200, total: 1048576, chunks: [[50, 65536], [80, 200000]] };
+    const good = { [RAW]: okPl, 'https://b.example/1.ts': okSeg };
+    const ask = async (net, src, o) => { const X = mkLine(net, o); const r = await X.self._lineNow(Object.assign({ site_key: 'b', latency: 200, _testType: 'direct', vod_play_url: '第5集$' + RAW }, src), { ep: '第5集', t: 15 }); return { r, urls: X.reqs.map(q => q.url), ms: X.now() }; };
+    let x = await ask(Object.assign({ [MAIN]: okPl }, good));
+    ok(x.r.ok && !x.r.via && !x.urls.includes(RAW), '代理好好的:只走代理那条路,不多问', x);
+    x = await ask(Object.assign({ [MAIN]: { st: 530 } }, good));
+    eq([x.r.ok, x.r.via], [true, { u: RAW, direct: true }], '代理报错、直连通 → 通,换过去走直连');
+    x = await ask(Object.assign({ [MAIN]: { hang: 1 } }, good));
+    ok(x.r.ok && x.r.via && x.r.via.direct && x.ms < 4500, '代理挂住 → 2.5 秒起同时问直连,不等代理超时', [x.r, x.ms]);
+    x = await ask(Object.assign({ [MAIN]: { st: 200, body: '#EXTM3U\n#EXT-X-ENDLIST\n' } }, good));
+    ok(x.r.ok && x.r.via && x.r.via.direct, '代理把整集清空(空清单)→ 直连照样能放', x.r);
+    x = await ask(Object.assign({ [MAIN]: { st: 503 }, [SPARE]: okPl }, good), {}, { spare: ['https://w2.example'] });
+    eq(x.r.via, { u: SPARE, proxy: 'https://w2.example' }, '有备用代理 → 优先用它(还能去广告),直连排最后');
+    x = await ask({ [MAIN]: { st: 503 }, [RAW]: okPl, 'https://b.example/1.ts': { st: 503 } });
+    ok(!x.r.ok, '代理不通、直连清单拿得到但视频打不开 → 真打不开', x.r);
+    x = await ask({ [MAIN]: okPl, [RAW]: okPl, 'https://b.example/1.ts': { st: 503 } });
+    ok(!x.r.ok && !x.urls.includes(RAW), '清单拿得到、视频打不开 → 换条路拿清单也一样,不再问', x.urls);
+    x = await ask({ [MAIN]: { st: 503 }, [RAW]: { st: 503 } });
+    ok(!x.r.ok, '哪条路都不通 → 打不开', x.r);
+    x = await ask({ [MAIN]: { st: 503 }, [RAW]: { err: 1, opaque: 1 } });
+    eq(x.r, null, '代理不通、直连只是跨域不给读 → 查不了,不断定打不开');
+    x = await ask(Object.assign({ [MAIN]: { st: 503 } }, good), { _testType: 'proxy', _useProxy: true, _proxyUrl: 'https://w.example' });
+    ok(!x.r.ok && !x.urls.includes(RAW), '只有走代理才通的线路:代理不通就是打不开,不去问直连', x);
+    x = await ask(Object.assign({ [MAIN]: { st: 503 }, [SPARE]: okPl }, good), { _testType: 'proxy', _useProxy: true, _proxyUrl: 'https://w.example' }, { spare: ['https://w2.example'] });
+    ok(x.r.ok && x.r.via.proxy === 'https://w2.example', '…有备用代理就试备用的', x.r);
+    // 在播这条(url + raw)
+    const X = mkLine(Object.assign({ [MAIN]: { st: 503 } }, good)); const r = await X.self._lineNow({ site_key: 'b', _testType: 'direct' }, { url: MAIN, raw: RAW, t: 15, speed: true });
+    ok(r.ok && r.kbps > 0 && r.via.direct, '在播这条:代理不通也看直连,不误判成线路打不开', r);
+    // 换过去怎么走
+    const V = vm.runInNewContext('({' + meth('_viaSet') + '})', { _navSeq: 7, Date }), app = Object.assign(Object.create(V), { corsProxyUrl: 'https://w.example', _directOnce: { nav: 1 } });
+    app._viaSet({ site_key: 'b' }, null); eq([app._directOnce, app.corsProxyUrl], [null, 'https://w.example'], '平时那条路通 → 什么都不改(上一次留下的直连标记清掉)');
+    app._viaSet({ site_key: 'b' }, { u: RAW, direct: true }); eq([app._directOnce.nav, app._directOnce.site, app.corsProxyUrl], [7, 'b', 'https://w.example'], '只有直连通 → 接下来这一次直连,不动代理设置');
+    const ps = { site_key: 'c', _useProxy: true, _proxyUrl: 'https://w.example' }; app._viaSet(ps, { u: SPARE, proxy: 'https://w2.example' });
+    eq([app._directOnce, app.corsProxyUrl, ps._proxyUrl], [null, 'https://w2.example', 'https://w2.example'], '备用代理通 → 本会话换用它');
+}
+
 console.log('④ 挑一条此刻打得开的(_firstAlive)');
 {
     const box = { Date, setTimeout: (f, ms) => setTimeout(f, ms / 20), clearTimeout };   // 1 秒 → 50 毫秒
-    const F = vm.runInNewContext('({' + meth('async _firstAlive') + '})', box);
+    const F = vm.runInNewContext('({' + ['async _firstAlive', '_pickOk'].map(meth).join(',\n') + '})', box);
     const run = async (plan, live) => {
         let asked = 0;
         const list = plan.map((p, i) => ({ site_key: 's' + i, p }));
-        const self = Object.assign(Object.create(F), { _lineNow: (s) => { asked++; return new Promise(r => setTimeout(() => r(s.p[1] === null ? null : { ok: s.p[1] }), s.p[0])); } });
+        const self = Object.assign(Object.create(F), { _lineNow: (s) => { asked++; return new Promise(r => setTimeout(() => r(s.p[1] === null ? null : { ok: s.p[1], via: s.p[2] }), s.p[0])); } });
         const r = await self._firstAlive(list, 'e', 1, live);
-        return { got: r.src && r.src.site_key, dead: r.dead.map(s => s.site_key), unk: r.unk.map(s => s.site_key), asked, marked: list.filter(s => s._deadAt).length };
+        return { got: r.src && r.src.site_key, via: r.via, dead: r.dead.map(s => s.site_key), unk: r.unk.map(s => s.site_key), asked, marked: list.filter(s => s._deadAt).length };
     };
     eq((await run([[20, true], [1, true]])).got, 's0', '排前面的稍慢一点(1 秒内)→ 还是用它');
     eq((await run([[400, true], [1, true]])).got, 's1', '排前面的 1 秒还没回 → 用先通的,不干等');
+    eq([(await run([[1, true, 'D']])).via, (await run([[1, true]])).via], ['D', null], '选中的那条是走哪条路通的,带出来');
     let x = await run([[1, false], [1, false], [1, true], [1, true]]);
     eq([x.got, x.dead, x.marked], ['s2', ['s0', 's1'], 2], '前两条打不开 → 第三条;打不开的记下时间(出错换线时排后)');
     x = await run([[1, false], [1, false], [1, false], [1, false], [1, true]]);
@@ -143,7 +187,7 @@ console.log('④ 挑一条此刻打得开的(_firstAlive)');
 }
 
 console.log('⑤ 整条链');
-const CHAIN = ['_stallKey', '_midPos', '_stallTick', 'async _stallSwitch', '_stuckCheck', '_stuckReload', '_stuckFixTick', '_stallResumeTake', '_epMatchKey'];
+const CHAIN = ['_stallKey', '_midPos', '_stallTick', 'async _stallSwitch', '_viaSet', '_stuckCheck', '_stuckReload', '_stuckFixTick', '_stallResumeTake', '_epMatchKey'];
 ok(CHAIN.every(n => meth(n).trim().startsWith(n + '(')), '抽得出 ' + CHAIN.join(' / '));
 const mkWorld = (o = {}) => {
     let clock = 1e6, playing = true;
@@ -222,6 +266,8 @@ for (const [r, name] of [[{ ok: true, kbps: 120, need: 100 }, '慢'], [null, '�
     eq(X.app.switched.map(s => s[0]), ['zuid'], '备用线「索尼」此刻打不开 → 跳过它,直接换到「最大资源」');
     X = mkWorld({ line: () => ({ ok: false, why: '连不上' }), alt: () => false }); await X.step(12000); X.stall(); await X.step(30000);
     ok(X.app.switched.length === 0 && X.app._stallSwNav === undefined && X.A._stallNav === undefined && X.app.saved === 0, '全都打不开(自己网络断了)→ 不换线、不占换线次数、不动进度', X.app.switched);
+    X = mkWorld({ line: () => ({ ok: false, why: '分片 HTTP 503' }) }); X.app._firstAlive = async l => ({ src: l[0], via: { direct: true }, dead: [], unk: [] }); await X.step(12000); X.stall(); await X.step(12000);
+    ok(X.app.switched.length === 1 && X.app._directOnce && X.app._directOnce.site === 'suonizy', '备用线只有直连通 → 换过去这一次直连', [X.app.switched, X.app._directOnce]);
     X = mkWorld({ line: () => null, alt: () => null }); await X.step(12000); X.stall(); await X.step(18000);
     eq(X.app.switched.map(s => s[0]), ['suonizy'], '备用线都查不了(继续观看的快照没有选集地址)、又没有确认打不开的 → 照旧换第一条');
 }
@@ -295,10 +341,10 @@ console.log('⑥ 出错换线(handlePlaybackError)');
         const S = k => ({ site_key: k, site_name: k });
         const list = ['a', 'b', 'c', 'd'].map(S);
         const box = { _navSeq: 3, console: { log() { } }, performance: { now: () => 1e6 }, setTimeout: (f, ms) => { timers.push([ms, f]); return 1; }, clearTimeout() { }, dp: { video: { error: { code: 4 }, readyState: 0, buffered: { length: 0 } } }, Date };
-        const app = Object.assign(Object.create(vm.runInNewContext('({' + ['_failoverNext', 'handlePlaybackError'].map(meth).join(',\n') + '})', box)), {
+        const app = Object.assign(Object.create(vm.runInNewContext('({' + ['_failoverNext', 'handlePlaybackError', '_viaSet'].map(meth).join(',\n') + '})', box)), {
             playbackErrorCount: 0, isAutoRetrying: false, availableSources: list, currentSource: list[0], currentGroup: { name: 'X' }, currentUrl: 'u', episodeList: [{ name: '第4集', url: 'u' }], dgAnon: false, _detailOpenAt: o.fresh ? 1e6 - 60000 : 0, switched: [],
             _isCasting: () => false, _sourceHasEpisode: () => true, _isFyLine: () => false, srcHdLocked: () => false, _offMarkBadCache() { }, _srcLenKeep() { }, _midPos: () => 2040,
-            _firstAlive: async (q) => { asked.push(q.map(s => s.site_key)); return o.alive === undefined ? new Promise(() => { }) : { src: list.find(s => s.site_key === o.alive) || null, dead: [], unk: [] }; },
+            _firstAlive: async (q) => { asked.push(q.map(s => s.site_key)); return o.alive === undefined ? new Promise(() => { }) : { src: list.find(s => s.site_key === o.alive) || null, via: o.via || null, dead: [], unk: [] }; },
             switchSource(s) { this.switched.push(s.site_key); }
         });
         if (o.before) o.before(list, app);
@@ -309,6 +355,8 @@ console.log('⑥ 出错换线(handlePlaybackError)');
     let x = await mk({ alive: 'c' });
     eq([x.asked, x.app.switched], [[['b', 'c', 'd']], ['c']], '打开很久了:按顺序问,b 打不开 → 直接换 c');
     eq([x.app._stallResume && x.app._stallResume.t, x.app._stallResume && x.app._stallResume.ep], [2040, '第4集'], '…接着确切位置');
+    x = await mk({ alive: 'c', via: { direct: true } });
+    eq(x.app._directOnce && x.app._directOnce.site, 'c', '…c 只有直连通 → 这一次直连');
     x = await mk({});
     eq(x.app.switched, ['b'], '1.5 秒里没问出来 → 照旧按顺序换下一条,不多等');
     x = await mk({ alive: 'zzz' });
@@ -328,6 +376,9 @@ console.log('⑦ 接线');
     const tick = m('_stallTick'), sw = m('async _stallSwitch'), hp = m('handlePlaybackError');
     ok(/if \(S\.fix\) \{ this\._stuckFixTick\(S, v\); return; \}/.test(tick) && /else if \(native && S\.st\.cur\) this\._stuckCheck\(S, v\);/.test(tick), '_stallTick:重装中先等它;原生通道卡着就查');
     ok(sw.indexOf('this._firstAlive(order, epName') > 0 && sw.indexOf('this._firstAlive(order') < sw.indexOf('this.switchSource(next)'), '_stallSwitch:先问再换');
+    const pl = m('play');
+    ok(/const once = this\._directOnce; this\._directOnce = null;/.test(pl) && /if \(directNow && isDirectM3U8\) \{/.test(pl) && pl.indexOf('if (directNow && isDirectM3U8)') < pl.indexOf("finalUrl = this.corsProxyUrl + '/?url='"), 'play():只有直连通的那一次不套去广告代理,用一次就清');
+    ok(/raw: this\._activeAdFilterProxyUsed \? this\._activeOriginalUrl : ''/.test(m('_stuckCheck')), '_stuckCheck:查在播这条时带上原地址(代理不通也看直连)');
     ok(/performance\.now\(\) - \(this\._detailOpenAt \|\| 0\) > 180000/.test(hp), '出错换线:打开超过 3 分钟(测速旧了)才问');
     const tri = HTML.slice(HTML.indexOf('const back = this._midPos();'), HTML.indexOf("console.warn('[播放器] 代理分诊异常"));
     ok(tri.length > 3000 && /dp\.video\.currentTime = backAt = this\._cutToPlay\(back\)/.test(tri), '分诊重试接着原位置(以前从 0 秒重新开始)');
