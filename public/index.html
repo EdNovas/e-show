@@ -32667,7 +32667,7 @@
                                 //   与线路时间轴无关,A 线路学的片头曲在 B 线路滑动定位照样命中(marks 是时间坐标,绑死线路,借不了;包络能借)。
                                 //   借用语义:非本线路的包络必须实测定位命中才转正登记到本线路;失配自动丢弃回退冷启动——坏数据自灭不占坑。
                                 if (!window.afpOffline) window.afpOffline = {
-                                    _ac: null, _busy: false, _st: {}, _epDone: {}, _outroDone: {}, _mb: 0,
+                                    _ac: null, _busy: false, _st: {}, _epDone: {}, _outroDone: {}, _outroRetry: {}, _outroWait: {}, _mb: 0,
                                     EHZ: 10,                      // 包络采样率 10Hz(100ms)
                                     STAGES: [240, 480, 600],      // 渐进分析窗口(秒)
                                     TAIL_WIN: 240,                // 片尾只抓尾部4分钟,避免全片下载
@@ -33192,6 +33192,14 @@
                                     _doneKey(o, ep) { return o.title + '|' + o.site + '|' + ep + (o.part ? '|' + o.part : ''); },
                                     _ex(o, x) { return Object.assign(o.part ? { part: o.part } : {}, x); },
                                     _isCurEp(o, ep) { return o.vue._introEpNum() === ep && o.vue._introEpPart() === (o.part || 0); },
+                                    // 正在放的位置已经过了片头可能在的地方(学习时见过的最晚片头起点 + 片头长;老记录没有起点按 600s 分析窗口算)
+                                    _pastIntro(saved) {
+                                        try {
+                                            const t = (typeof dp !== 'undefined' && dp && dp.video) ? dp.video.currentTime || 0 : 0;
+                                            const ms = saved && Number.isFinite(saved.maxStart) ? saved.maxStart : this.STAGES[this.STAGES.length - 1];
+                                            return t > ms + ((saved && (saved.dur || saved.sec)) || 0) + 30;
+                                        } catch (e) { return false; }
+                                    },
                                     // 这个学习对是不是已经被确认过(本线路有不待确认的新算法值带着它的 id)
                                     _pidConfirmed(V, pid) {
                                         const m = V._introMarks && V._introMarks.marks;
@@ -33282,21 +33290,23 @@
                                         } catch (e) { }
                                         V._introUpload(o.title, o.site, ep, null, null, null, ed, duration, this._ex(o, { emv: IntroCore.MARK_V }));
                                     },
-                                    async _detectOutro(o, F, saved) {
+                                    // url:不给就是正在放的这集;预定位下一集时给下一集的地址(这时 o.ep 是下一集)
+                                    async _detectOutro(o, F, saved, url) {
                                         if (!saved || !saved.oenv || !saved.oenv.length) return false;
-                                        const sess = this._mkTailSess(o.vue.currentUrl);
+                                        const sess = this._mkTailSess(url || o.vue.currentUrl);
                                         const ok = await this._fetchTailEnv(sess, F);
                                         if (!ok) return false;
                                         const hit = this._xcorrDetect(saved.oenv, sess.env, sess.n);
                                         // 抓取成功后不管中没中都记"本集本会话已试过"(网络失败不记,允许重试)——中了自然有 ed 标记短路,
                                         // 没中就别在同一会话反复回到这集时一遍遍重抓 4 分钟尾部白烧流量
                                         this._outroDone[this._doneKey(o, o.ep)] = 1;
-                                        if (!hit) { console.log('[AFP离线] 定位: 第' + o.ep + '集尾部未找到已知片尾' + (saved.oB ? '(包络借自' + (saved.from || '其它线路') + ',可能版本不符)' : '')); return false; }
+                                        const tag = url ? '预定位第' + o.ep + '集: ' : '定位: 第' + o.ep + '集';
+                                        if (!hit) { console.log('[AFP离线] ' + tag + '尾部未找到已知片尾' + (saved.oB ? '(包络借自' + (saved.from || '其它线路') + ',可能版本不符)' : '')); return false; }
                                         const ed = sess.baseStart + hit.at / this.EHZ;
                                         this._applyOutro(o, o.ep, ed, sess.duration);
                                         if (saved.oB) { saved.oB = 0; this._envPromote(o, saved); }   // 借用片尾实测命中:转正登记到本线路
                                         try { if (typeof dp !== 'undefined' && dp && this._isCurEp(o, o.ep)) dp.notice('✓ 已定位本集片尾', 2000); } catch (e) { }
-                                        console.log('[AFP离线] 定位: 第' + o.ep + '集片尾 @' + ed.toFixed(1) + 's (conf ' + hit.conf.toFixed(2) + ',会话流量 ' + this._mb.toFixed(0) + 'MB)');
+                                        console.log('[AFP离线] ' + tag + '片尾 @' + ed.toFixed(1) + 's (conf ' + hit.conf.toFixed(2) + ',会话流量 ' + this._mb.toFixed(0) + 'MB)');
                                         return true;
                                     },
                                     async _learnOutro(o, F, curUrl, sib, st, saved) {
@@ -33371,9 +33381,46 @@
                                         for (let i = 0; i < 30 && this._pre; i++) await new Promise(r => setTimeout(r, 500));
                                         return !this._pre;
                                     },
-                                    // ⏭️ 预定位下一集:本集的分析做完、播放稳着的时候,先用本线路已有的片头包络把【下一集】的片头位置算好,写进共享标记(也上报服务器)——
-                                    //   下一集一开播按钮就在(开着自动跳过就直接跳),片头在最开头的集不用再等二三十秒(本来要等播稳 10s + 抓开头一两分钟)。
-                                    //   只定位不学习:本线路没有可信包络(还没学过 / 借来还没验证)就不做;下一集已有新算法的值、墓碑、本会话算过都不做。
+                                    // ⏳ 本集片尾这次没找成(让路 / 网络断 / 没播稳 / 另一轮分析占着):等播放稳住、缓冲够了再只找片尾,每集最多 3 次。
+                                    //   以前一次没成这集就再也不找了 —— 中途换线路、网络差的时候整段片尾曲照常放(新聊斋第 4 集)。
+                                    //   换集换线路(_playToken 变了)、找过了(_outroDone)、有了片尾值、本线路学不出片尾、快放完了就不再试。
+                                    //   tok = 这次分析开始时的 _playToken(失败那一刻可能已经换了集,不能拿那时的)
+                                    async _outroLater(o, epK, tok) {
+                                        const V = o.vue, K = o.title + '|' + o.site, n = this._outroRetry[epK] || 0;
+                                        if (tok == null) tok = V._playToken;
+                                        if (this._outroWait[epK] || n >= 3) return;
+                                        const stale = () => {
+                                            if (V._playToken !== tok || this._outroDone[epK]) return true;
+                                            const st = this._st[K];
+                                            if (st && (st.noDecode || (st.outroTries >= 1 && !(st.intro && st.intro.oenv)))) return true;
+                                            try { const m = V._introMarkGet(o.ep, o.part); if (m && m.ed > 0) return true; } catch (e) { }
+                                            return false;
+                                        };
+                                        if (stale()) return;
+                                        this._outroRetry[epK] = n + 1; this._outroWait[epK] = 1;
+                                        try {
+                                            await new Promise(r => setTimeout(r, 20000));   // 刚失败马上重来多半还是失败,先缓一缓
+                                            let ok = false;
+                                            for (let i = 0; i < 600 && !stale(); i++) {
+                                                try {
+                                                    const v = (typeof dp !== 'undefined' && dp && dp.video) ? dp.video : null;
+                                                    if (v && isFinite(v.duration) && v.duration > 0 && v.currentTime > v.duration - 20) return;   // 已经放到最后,来不及了
+                                                    let ahead = 0;
+                                                    if (v) for (let bi = 0; bi < v.buffered.length; bi++) { if (v.currentTime >= v.buffered.start(bi) - 0.5 && v.currentTime <= v.buffered.end(bi) + 0.5) { ahead = v.buffered.end(bi) - v.currentTime; break; } }
+                                                    // 预定位下一集占着也行:本集的分析会叫停它
+                                                    if (v && !v.paused && v.readyState >= 3 && ahead >= 12 && (!this._busy || this._pre)) { ok = true; break; }
+                                                } catch (e) { }
+                                                await new Promise(r => setTimeout(r, 3000));
+                                            }
+                                            if (!ok || stale()) return;
+                                        } finally { delete this._outroWait[epK]; }
+                                        console.log('[AFP离线] 第' + o.ep + '集片尾上次没找成,再试一次(第 ' + (n + 1) + ' 次)');
+                                        await this.learnOrDetect(Object.assign({}, o, { outroOnly: true }));
+                                    },
+                                    // ⏭️ 预定位下一集:本集的分析做完、播放稳着的时候,先用本线路已有的包络把【下一集】的片头、片尾位置算好,写进共享标记(也上报服务器)——
+                                    //   下一集一开播按钮就在(开着自动跳过就直接跳),片头在最开头的集不用再等二三十秒(本来要等播稳 10s + 抓开头一两分钟);
+                                    //   片尾也已经有了,到点直接倒数切下一集。片头片尾各管各的:哪样已有值 / 墓碑 / 本会话算过就不做哪样。
+                                    //   只定位不学习:本线路没有可信包络(还没学过 / 借来还没验证)就不做。
                                     //   和本集分析共用 _busy、流量上限、省流量 / 蜂窝不跑、逐段让路;换集换源(play() 置 _abort)就停,停了下一集开播时照旧自己定位。
                                     //   o = { vue, title, site, ep, epList, token }(token = 排这次预定位时的 _playToken)
                                     async preNext(o) {
@@ -33389,10 +33436,13 @@
                                         const K = o.title + '|' + o.site, epK = this._doneKey(o2, me.ep);
                                         const st = this._st[K] || (this._st[K] = { phase: 'idle', tries: 0, intro: null, outroTries: 0, mb: 0 });   // 本集有标记没分析过:这里建
                                         if (st.mb == null) st.mb = 0;
-                                        if (st.phase === 'nointro' || st.phase === 'pending' || st.noDecode || this._epDone[epK]) return;
+                                        if (st.phase === 'pending' || st.noDecode) return;
                                         const why = (s) => console.log('[AFP离线] 预定位第' + me.ep + '集: ' + s);
-                                        const mark = V._introMarks && V._introMarks.key === K ? V._introMarkGet(me.ep, o2.part) : null;
-                                        if (!this._introNeed(o2, mark).intro) return;   // 下一集已有新算法的值 / 墓碑还有效
+                                        const markOf = () => V._introMarks && V._introMarks.key === K ? V._introMarkGet(me.ep, o2.part) : null;
+                                        // 下一集还缺什么:片头(没有新算法的值 / 墓碑过期、本会话没算过、本线路学得出)、片尾(没有值、本会话没找过)
+                                        const needI = () => this._introNeed(o2, markOf()).intro && !this._epDone[epK] && st.phase !== 'nointro';
+                                        const needO = () => { const m = markOf(); return !(m && m.ed > 0) && !this._outroDone[epK]; };
+                                        if (!needI() && !needO()) return;
                                         if (navigator.onLine === false) return;
                                         try { const c = navigator.connection; if (c && (c.saveData || /(^|\b)2g/.test(c.effectiveType || '') || c.type === 'cellular')) return; } catch (e) { }
                                         if (st.mb > 700 || this._mb > 2000) return;
@@ -33409,32 +33459,39 @@
                                             } catch (e) { }
                                             await new Promise(r => setTimeout(r, 3000));
                                         }
-                                        if (!ok || !same() || this._busy || this._epDone[epK] || st.phase === 'pending') return;
-                                        // 本线路可信的片头包络:本机的,或云端本线路的(每剧每会话查一次,几 KB);借来没验证的不用 —— 不为下一集冷启动学习
+                                        if (!ok || !same() || this._busy || st.phase === 'pending') return;
+                                        // 本线路可信的包络:本机的,或云端本线路的(每剧每会话查一次,几 KB);借来没验证的不用 —— 不为下一集冷启动学习
                                         let saved = st.intro || (st.intro = this._envTag(this._envLoadAny(o2)));
-                                        if ((!saved || !saved.env) && !st.envFetched) {
+                                        if ((!saved || (needI() && !saved.env) || (needO() && !saved.oenv)) && !st.envFetched) {
                                             st.envFetched = 1;
                                             try { const remote = this._envTag(await this._envFetchRemote(o2)); if (remote) saved = st.intro = this._envFill(saved, remote); } catch (e) { }
                                             if (!same() || this._busy) return;
                                         }
-                                        if (!saved || !saved.env || saved.iB) return;
+                                        const doI = needI() && !!saved && !!saved.env && !saved.iB;
+                                        const doO = needO() && !!saved && !!saved.oenv && saved.oenv.length > 0 && !saved.oB;
+                                        if (!doI && !doO) return;
                                         this._busy = true; this._pre = true;
                                         this._abort = false; this._token = o.token;
                                         const mbBefore = this._mb;
                                         try {
                                             if (V._liveActive || !V.currentSource || V.currentSource.site_key !== o.site) return;
                                             const F = this._mkFetch(V);
-                                            const L = await this._locateIn(F, saved, nx.url);
-                                            if (!same()) return;   // 算完已经换集:结论不写,下一集开播时自己定位
-                                            this._epDone[epK] = 1;
-                                            if (L.hit) {
-                                                this._envPromote(o2, saved);
-                                                this._apply(o2, me.ep, L.os, L.end + L.ext, false, L.bump, { pid: saved.pid, confirmed: IntroCore.pairWitness(saved, me, o.site) });
-                                                why('片头 @' + L.os.toFixed(1) + '→' + (L.end + L.ext).toFixed(1) + 's' + (L.bump ? ' + 开头贴片 @' + L.bump.bs + '→' + L.bump.be + 's' : '') + ',下一集开播按钮就在 (conf ' + L.hit.conf.toFixed(2) + ',会话流量 ' + this._mb.toFixed(0) + 'MB)');
-                                            } else {
-                                                why('前' + L.sess.filled + 's未找到已知片头');
-                                                if (this._decodeOk(L.sess)) this._tomb(o2, me.ep, 1);
+                                            if (doI) {
+                                                const L = await this._locateIn(F, saved, nx.url);
+                                                if (!same()) return;   // 算完已经换集:结论不写,下一集开播时自己定位
+                                                this._epDone[epK] = 1;
+                                                if (L.hit) {
+                                                    this._envPromote(o2, saved);
+                                                    this._apply(o2, me.ep, L.os, L.end + L.ext, false, L.bump, { pid: saved.pid, confirmed: IntroCore.pairWitness(saved, me, o.site) });
+                                                    why('片头 @' + L.os.toFixed(1) + '→' + (L.end + L.ext).toFixed(1) + 's' + (L.bump ? ' + 开头贴片 @' + L.bump.bs + '→' + L.bump.be + 's' : '') + ',下一集开播按钮就在 (conf ' + L.hit.conf.toFixed(2) + ',会话流量 ' + this._mb.toFixed(0) + 'MB)');
+                                                } else {
+                                                    why('前' + L.sess.filled + 's未找到已知片头');
+                                                    if (this._decodeOk(L.sess)) this._tomb(o2, me.ep, 1);
+                                                }
                                             }
+                                            // 🎬 下一集的片尾也先找好(只抓尾部 4 分钟):下一集一到片尾就倒数切集,不靠下一集开播后再抓 ——
+                                            //   开播时网络差、中途换线路,来不及找片尾就整段片尾曲照常放(新聊斋第 4 集)
+                                            if (doO && same()) await this._detectOutro(o2, F, saved, nx.url);
                                         } catch (e) {
                                             if (same()) why('没做完(' + (e && e.message) + '),下一集开播时再定位');
                                         } finally {
@@ -33462,11 +33519,12 @@
                                         if (st.mb == null) st.mb = 0;
                                         const mark = o.vue._introMarks && o.vue._introMarks.key === K ? o.vue._introMarkGet(o.ep, o.part) : null;
                                         const need = this._introNeed(o, mark);   // 旧算法的标记要重算;有值的 mv:2 标记不算;算不出来的集有墓碑(见 IntroCore.introNeed)
-                                        let needIntro = need.intro && !this._epDone[epK] && st.phase !== 'nointro';
+                                        // outroOnly = 片尾重试(_outroLater):只找片尾,片头这次不管
+                                        let needIntro = !o.outroOnly && need.intro && !this._epDone[epK] && st.phase !== 'nointro';
                                         let needOutro = !(mark && mark.ed > 0) && !this._outroDone[epK];
                                         if (st.noDecode) { console.log('[AFP离线] 第' + o.ep + '集不分析: 本机解不出这条线路的音频'); return; }   // 本机一段音频都解不出来:这次会话不再分析这条线路
                                         if (this._pre) await this._yieldPre();   // 上一集排的「预定位下一集」还在收尾:叫停,本集自己的分析优先
-                                        if (this._busy || st.phase === 'pending') { console.log('[AFP离线] 第' + o.ep + '集不分析: 另一轮分析还没结束'); return; }
+                                        if (this._busy || st.phase === 'pending') { console.log('[AFP离线] 第' + o.ep + '集不分析: 另一轮分析还没结束'); if (needOutro) this._outroLater(o, epK); return; }
                                         if (needIntro && st.phase === 'idle' && st.tries >= 2) needIntro = false;
                                         // 片尾【学习】每会话只试一次;已经有片尾包络(本会话刚学出来的)就只是定位,不受这条限制 —— 以前连定位也挡了,
                                         //   同一会话里冷启动学过以后,第 3 集起都没有片尾按钮(要刷新页面才有)。同一集不重复定位由 _outroDone 管
@@ -33493,9 +33551,10 @@
                                                 if (v && !v.paused && v.readyState >= 3 && (v.currentTime || 0) > 10) { stable = true; break; }
                                             } catch (e) { }
                                         }
-                                        if (!stable) { if (!this._unstableLogged) { this._unstableLogged = true; console.log('[AFP离线] 播放未稳定(卡顿/暂停/已切源),本次不分析——优先保证播放'); } return; }
+                                        if (!stable) { if (!this._unstableLogged) { this._unstableLogged = true; console.log('[AFP离线] 播放未稳定(卡顿/暂停/已切源),本次不分析——优先保证播放'); } if (needOutro) this._outroLater(o, epK, myToken); return; }
                                         if (this._pre) await this._yieldPre();
-                                        if (this._busy || st.phase === 'pending') { console.log('[AFP离线] 第' + o.ep + '集不分析: 另一轮分析还没结束'); return; }   // 等待期间可能已有别的分析开跑
+                                        if (this._busy || st.phase === 'pending') { console.log('[AFP离线] 第' + o.ep + '集不分析: 另一轮分析还没结束'); if (needOutro) this._outroLater(o, epK, myToken); return; }   // 等待期间可能已有别的分析开跑
+                                        const wantOutro = needOutro;
                                         this._busy = true; const back = st.phase; st.phase = 'pending';
                                         this._abort = false; this._token = myToken;
                                         const mbBefore = this._mb;
@@ -33518,6 +33577,23 @@
                                             let preSessA = null;   // 借用包络失配回退学习时,复用定位已抓的本集包络(不花二遍流量)
                                             if (saved) {
                                                 // —— 定位模式 ——
+                                                // 片尾:有包络就定位(借来的失配就地按本线路重学一次,有自己的 outroTries 预算);没包络、有邻集就学。
+                                                //   处理完(不管命中与否)就清 needOutro——否则 saved.env 缺失时会 fallthrough 到下面"学习模式"再触发一次 _learnOutro,
+                                                //   对刚用 _detectOutro 复用过的已知 oenv 做重复抓取+烧 outroTries+对同一集重复上报
+                                                const doOutro = async () => {
+                                                    if (saved.oenv) {
+                                                        const ok = await this._detectOutro(o, F, saved);
+                                                        if (!ok && saved.oB) {
+                                                            saved.oenv = null; saved.odur = 0; saved.oB = 0;
+                                                            if (sib) { const l = await this._learnOutro(o, F, curUrl, sib, st, saved); if (l) saved = st.intro || saved; }
+                                                        }
+                                                        needOutro = false;
+                                                    }
+                                                    else if (sib) { const ok = await this._learnOutro(o, F, curUrl, sib, st, saved); saved = st.intro || saved; if (ok) needOutro = false; }
+                                                };
+                                                // ⏩ 已经过了片头(中途换线路、续看到后半集):先找片尾 —— 这时赶时间的是片尾,片头只是顺手给后来人。
+                                                //   以前先抓开头定位片头,网络差时还没轮到片尾这集就放完了(新聊斋第 4 集 34 分钟换到最大资源,片尾曲整段照放)
+                                                if (needOutro && saved.oenv && saved.oenv.length && this._pastIntro(saved)) await doOutro();
                                                 if (saved.env && needIntro) {
                                                     // 定位本集片头要赶在片头放完前出按钮:这段时间后台视频测速先让它(_urgent,最多 60 秒,见 vueApp._segBgSnap)
                                                     this._urgent = { at: performance.now(), until: 240 };
@@ -33545,20 +33621,7 @@
                                                         if (this._decodeOk(sess)) this._tomb(o, o.ep, 1);   // 记下来,后来人不再重抓;解码失败太多只算本会话没中(_epDone 在内存里)
                                                     }
                                                 } else if (saved.env) { done = true; st.phase = 'learned'; }
-                                                if (needOutro) {
-                                                    // 处理完(不管命中与否)就清 needOutro——否则 saved.env 缺失时会 fallthrough 到下面"学习模式"再触发一次 _learnOutro,
-                                                    // 对刚用 _detectOutro 复用过的已知 oenv 做重复抓取+烧 outroTries+对同一集重复上报
-                                                    if (saved.oenv) {
-                                                        const ok = await this._detectOutro(o, F, saved);
-                                                        if (!ok && saved.oB) {
-                                                            // 借用的片尾包络失配:丢弃,就地按本线路重学一次(有自己的 outroTries 预算)
-                                                            saved.oenv = null; saved.odur = 0; saved.oB = 0;
-                                                            if (sib) { const l = await this._learnOutro(o, F, curUrl, sib, st, saved); if (l) saved = st.intro || saved; }
-                                                        }
-                                                        needOutro = false;
-                                                    }
-                                                    else if (sib) { const ok = await this._learnOutro(o, F, curUrl, sib, st, saved); saved = st.intro || saved; if (ok) needOutro = false; }
-                                                }
+                                                if (needOutro) await doOutro();
                                                 if (saved.env || !needIntro) return;
                                             }
                                             // —— 学习模式 ——
@@ -33628,6 +33691,7 @@
                                         } catch (e) {
                                             if (e && /解不了/.test(e.message)) st.noDecode = 1;
                                             console.warn('[AFP离线] 失败(最多再自动试' + Math.max(0, 2 - st.tries) + '次),本次回退边看边学:', e && e.message);
+                                            if (wantOutro) this._outroLater(o, epK, myToken);   // 片尾还没找成(让路 / 网络断):本集放着的时候再试
                                         } finally {
                                             if (!done && st.phase === 'pending') st.phase = back === 'learned' ? 'learned' : 'idle';
                                             st.mb += this._mb - mbBefore;   // 本次调用消耗的流量记进本剧账,供上面单剧上限用

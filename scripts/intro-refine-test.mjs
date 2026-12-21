@@ -12,6 +12,7 @@
 //  ⑨ 开头贴片(真实包络切片 + 真 learnOrDetect + 真 check()):假贴片不中不写(乘风2024 ikun、隐秘的角落 1080zyk、咒术回战 zy360、奔跑吧第八季 jisu);真贴片保住且落点不切正片;只在集首 30s;bmv:2 的旧贴片只亮按钮,集首之外的不亮,不为它重算
 //  ⑩ 小档先抓 + 预定位下一集:片头在开头的集只抓两分钟上下;正在看的这集做完分析就把下一集的片头先算好,下一集开播按钮就在
 //  ⑪ 学过一次片尾以后,同一会话后面的集照样定位片尾(以前要刷新页面)
+//  ⑫ 片尾来不及找的三种补救(新聊斋第 4 集中途换线路,片尾曲整段照放):预定位下一集时片尾也先找好;已经过了片头先找片尾;没找成(让路 / 网络)本集放着时再试,最多 3 次、换集作废
 // 改片头精修、定位阈值、包络格式后必跑。阈值变动要再回放真实 m3u8(见 memory 的 skip-intro 笔记),这里只防回退。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1538,6 +1539,110 @@ console.log('⑪ 本会话学过片尾,后面的集照样定位片尾');
     ot2.A._detectOutro = async () => { det2++; return true; };
     await ot2.run(23, 'c');
     ok(det2 === 0 && !ot2.fetchCalls.length && ot2.conLog.some(s => /片尾本线路这次会话试过一次/.test(s)), '学过一次没学出(没有片尾包络):本会话不再为片尾抓', ot2.conLog.slice(-2));
+}
+
+console.log('⑫ 片尾来不及找的补救');
+{
+    const lf = makeFlow({ a: J.A, b: J.B });
+    await lf.run(21, 'a', 22, 'b');
+    const learned = lf.A._st['T|S'].intro;
+    // 片尾包络(30s)+ 一集尾部 240s 的包络,片尾在窗口第 150s(= 2460 + 150 = 2610s);响度不同照样认
+    const lcg = (seed) => () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const r1 = lcg(11), r2 = lcg(29);
+    const OENV = Float32Array.from({ length: 300 }, () => 0.05 + 0.1 * r1());
+    const TAIL = Float32Array.from({ length: 2400 }, () => 0.05 + 0.1 * r2());
+    for (let i = 0; i < 300; i++) TAIL[1500 + i] = OENV[i] * 1.3 + 0.01;
+    const saved = { ...learned, oenv: OENV, odur: 30, oB: 0 };
+    const tailStub = (calls) => async (sess) => { calls.push(sess.url); sess.duration = 2700; sess.baseStart = 2460; sess.env = Float32Array.from(TAIL); sess.n = TAIL.length; sess.filled = 240; return true; };
+    const epList = [{ name: '第21集', url: 'u:a' }, { name: '第22集', url: 'u:b' }, { name: '第23集', url: 'u:c' }];
+
+    // ① 预定位下一集:片尾也先找好
+    const pre = (opts = {}) => {
+        const fl = makeFlow({ a: J.A, b: J.B, c: J.C }, { marks: opts.marks });
+        fl.A._st['T|S'] = { phase: 'learned', tries: 0, intro: opts.intro || saved, outroTries: 0, mb: 0 };
+        fl.dp.video.currentTime = 200;
+        const tails = [];
+        fl.A._fetchTailEnv = tailStub(tails);
+        const V = {
+            _playToken: 7, _liveActive: false, currentSource: { site_key: 'S' }, currentGroup: { name: 'T' }, currentUrl: 'u:b', _introCur: null,
+            _introMarks: { key: 'T|S', at: Date.now(), marks: fl.marks },
+            _introMarkGet(e, p) { return fl.marks[e + '|r' + (p ? '|' + p : '')] || null; }, _introMarkSet(e, r, p) { fl.marks[e + '|r' + (p ? '|' + p : '')] = r; },
+            _introEpNum() { return 22; }, _introEpPart() { return 0; }, _introChannel() { return 'r'; }, _isKzUrl: () => false,
+            _introUpload(t, s, e, os, oe, bump, ed, dur, extra) { fl.ups.push({ ep: e, os, oe, ...(ed ? { ed } : {}), ...(extra ? JSON.parse(JSON.stringify(extra)) : {}) }); },
+        };
+        return { fl, V, tails, go: () => fl.A.preNext({ vue: V, title: 'T', site: 'S', ep: 22, epList, token: 7 }) };
+    };
+    const q1 = pre({ marks: { '23|r': { os: 0, oe: 101, mv: 2 } } });
+    await q1.go();
+    const m23 = q1.fl.marks['23|r'];
+    ok(m23 && near(m23.ed, 2610, 0.05) && m23.emv === 2 && m23.oe === 101, '下一集有片头没片尾:预定位把第 23 集片尾先找好(2610s,emv:2),片头不动', m23);
+    ok(q1.tails.join() === 'u:c' && !q1.fl.fetchCalls.length, '只抓下一集的尾部,片头已有值不抓开头', { tails: q1.tails, head: q1.fl.fetchCalls });
+    ok(q1.fl.ups.some(u => u.ep === 23 && near(u.ed, 2610, 0.05) && u.emv === 2), '片尾上报服务器', q1.fl.ups);
+    ok(q1.fl.A._outroDone['T|S|23'] === 1 && q1.V._introCur === null && !q1.fl.A._busy && !q1.fl.A._pre, '记下第 23 集片尾本会话找过;不动当前集按钮;收尾干净');
+    ok(q1.fl.conLog.some(s => /预定位第23集: 片尾 @2610\.0s/.test(s)), '控制台写了预定位片尾', q1.fl.conLog.slice(-2));
+    // 第 23 集开播:片头片尾都有值,不再分析
+    const n1 = q1.tails.length;
+    const V23 = { ...q1.V, currentUrl: 'u:c', _introEpNum() { return 23; } };
+    await q1.fl.A.learnOrDetect({ vue: V23, title: 'T', site: 'S', ep: 23, epList });
+    ok(q1.tails.length === n1 && q1.fl.conLog.some(s => /第23集不分析: 片头有新算法的值,片尾有值/.test(s)), '第 23 集开播:不再抓尾部', q1.fl.conLog.slice(-1));
+
+    const q2 = pre();
+    await q2.go();
+    const m23b = q2.fl.marks['23|r'];
+    ok(m23b && near(m23b.oe, 101.02, 0.25) && near(m23b.ed, 2610, 0.05), '下一集片头片尾都没有:两样都先算好', m23b);
+    ok(q2.tails.join() === 'u:c' && q2.fl.fetchCalls.length > 0 && q2.fl.fetchCalls.every(c => c.url === 'u:c'), '抓的都是下一集', { tails: q2.tails, head: q2.fl.fetchCalls.length });
+
+    const q3 = pre({ marks: { '23|r': { os: 0, oe: 101, mv: 2 } }, intro: { ...saved, oB: 1 } });
+    await q3.go();
+    ok(!q3.tails.length && !(q3.fl.marks['23|r'].ed > 0), '片尾包络是借来还没验证的:不为下一集找片尾', q3.tails);
+    const q4 = pre({ marks: { '23|r': { os: 0, oe: 101, mv: 2, ed: 2500, emv: 2 } } });
+    await q4.go();
+    ok(!q4.tails.length && !q4.fl.fetchCalls.length, '下一集片头片尾都有值:不做');
+    const q5 = pre({ marks: { '23|r': { os: 0, oe: 101, mv: 2 } } });
+    q5.fl.A._outroDone['T|S|23'] = 1;
+    await q5.go();
+    ok(!q5.tails.length, '下一集片尾本会话找过(没中):不再抓');
+
+    // ② 已经过了片头:先找片尾
+    const order = async (t) => {
+        const fl = makeFlow({ c: J.C }, { needOutro: true });
+        fl.A._st['T|S'] = { phase: 'learned', tries: 0, intro: saved, outroTries: 0, mb: 0 };
+        fl.dp.video.currentTime = t;
+        const seq = [], realLoc = fl.A._locateIn.bind(fl.A);
+        fl.A._locateIn = async (...a) => { seq.push('片头'); return realLoc(...a); };
+        fl.A._detectOutro = async (o) => { seq.push('片尾'); fl.A._outroDone[fl.A._doneKey(o, o.ep)] = 1; return false; };
+        await fl.run(23, 'c');
+        return seq.join('→');
+    };
+    ok(await order(20) === '片头→片尾', '刚开播:还是先片头后片尾', await order(20));
+    ok(await order(2040) === '片尾→片头', '34 分钟中途换线路(已过片头):先找片尾', await order(2040));
+
+    // ③ 没找成:本集放着的时候再试(只找片尾),换集作废,最多 3 次
+    const retry = async (mode) => {
+        const fl = makeFlow({ c: J.C }, { needOutro: true, marks: { '23|r': { os: 0, oe: 101, mv: 2 } } });
+        fl.A._st['T|S'] = { phase: 'learned', tries: 0, intro: saved, outroTries: 0, mb: 0 };
+        fl.dp.video.currentTime = 2040;
+        let calls = 0, locs = 0, V = null;
+        const realLoc = fl.A._locateIn.bind(fl.A);
+        fl.A._locateIn = async (...a) => { locs++; return realLoc(...a); };
+        fl.A._detectOutro = async (o) => {
+            calls++; V = o.vue;
+            if (mode === 'switch') { o.vue._playToken = 99; throw new Error('播放需要带宽,分析已让路'); }
+            if (mode === 'always' || calls === 1) throw new Error('播放缓冲不足,分析让路');
+            fl.A._applyOutro(o, o.ep, 2610, 2700); fl.A._outroDone[fl.A._doneKey(o, o.ep)] = 1; return true;
+        };
+        await fl.run(23, 'c');
+        for (let i = 0; i < 4000 && (fl.A._outroWait['T|S|23'] || fl.A._busy); i++) await new Promise(r => setImmediate(r));
+        for (let i = 0; i < 200; i++) await new Promise(r => setImmediate(r));
+        return { fl, calls, locs, V };
+    };
+    const r1x = await retry('once');
+    ok(r1x.calls === 2 && near(r1x.fl.marks['23|r'].ed, 2610, 0.05), '第一次让路没找成:缓一缓再试,第二次找到片尾', { calls: r1x.calls, m: r1x.fl.marks['23|r'] });
+    ok(r1x.locs === 0 && r1x.fl.conLog.some(s => /第23集片尾上次没找成,再试一次\(第 1 次\)/.test(s)), '重试只找片尾(片头已有值不抓),控制台说了在重试', r1x.fl.conLog.filter(s => /片尾/.test(s)).slice(-3));
+    const r2x = await retry('always');
+    ok(r2x.calls === 4 && r2x.fl.A._outroRetry['T|S|23'] === 3, '一直没找成:最多再试 3 次就停', { calls: r2x.calls, n: r2x.fl.A._outroRetry['T|S|23'] });
+    const r3x = await retry('switch');
+    ok(r3x.calls === 1 && !r3x.fl.A._outroRetry['T|S|23'], '失败时已经换了集:不再为上一集重试', { calls: r3x.calls, n: r3x.fl.A._outroRetry });
 }
 
 console.log(`\n${fail ? '✗' : '✓'} ${pass} 通过, ${fail} 失败`);
