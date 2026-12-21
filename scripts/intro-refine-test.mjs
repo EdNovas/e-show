@@ -12,7 +12,8 @@
 //  ⑨ 开头贴片(真实包络切片 + 真 learnOrDetect + 真 check()):假贴片不中不写(乘风2024 ikun、隐秘的角落 1080zyk、咒术回战 zy360、奔跑吧第八季 jisu);真贴片保住且落点不切正片;只在集首 30s;bmv:2 的旧贴片只亮按钮,集首之外的不亮,不为它重算
 //  ⑩ 小档先抓 + 预定位下一集:片头在开头的集只抓两分钟上下;正在看的这集做完分析就把下一集的片头先算好,下一集开播按钮就在
 //  ⑪ 学过一次片尾以后,同一会话后面的集照样定位片尾(以前要刷新页面)
-//  ⑫ 片尾来不及找的三种补救(新聊斋第 4 集中途换线路,片尾曲整段照放):预定位下一集时片尾也先找好;已经过了片头先找片尾;没找成(让路 / 网络)本集放着时再试,最多 3 次、换集作废
+//  ⑫ 片尾来不及找的补救(新聊斋第 4 集中途换线路,片尾曲整段照放):预定位下一集时片尾也先找好;已经过了片头先找片尾;没找成(让路 / 网络)本集放着时再试,最多 3 次、换集作废;
+//     片尾离结尾多远各集各线路几乎一样(实测差 1 秒内):先只抓那附近 70 秒,猜错退回整段尾部,通道不同不猜,连错两次不再猜
 // 改片头精修、定位阈值、包络格式后必跑。阈值变动要再回放真实 m3u8(见 memory 的 skip-intro 笔记),这里只防回退。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1552,14 +1553,14 @@ console.log('⑫ 片尾来不及找的补救');
     const OENV = Float32Array.from({ length: 300 }, () => 0.05 + 0.1 * r1());
     const TAIL = Float32Array.from({ length: 2400 }, () => 0.05 + 0.1 * r2());
     for (let i = 0; i < 300; i++) TAIL[1500 + i] = OENV[i] * 1.3 + 0.01;
-    const saved = { ...learned, oenv: OENV, odur: 30, oB: 0 };
+    const clean = Object.freeze({ ...learned, oenv: OENV, odur: 30, oB: 0 });   // 真代码会往包络里记距离 / 清标记,每个用例拿一份新的
     const tailStub = (calls) => async (sess) => { calls.push(sess.url); sess.duration = 2700; sess.baseStart = 2460; sess.env = Float32Array.from(TAIL); sess.n = TAIL.length; sess.filled = 240; return true; };
     const epList = [{ name: '第21集', url: 'u:a' }, { name: '第22集', url: 'u:b' }, { name: '第23集', url: 'u:c' }];
 
     // ① 预定位下一集:片尾也先找好
     const pre = (opts = {}) => {
         const fl = makeFlow({ a: J.A, b: J.B, c: J.C }, { marks: opts.marks });
-        fl.A._st['T|S'] = { phase: 'learned', tries: 0, intro: opts.intro || saved, outroTries: 0, mb: 0 };
+        fl.A._st['T|S'] = { phase: 'learned', tries: 0, intro: opts.intro || { ...clean }, outroTries: 0, mb: 0 };
         fl.dp.video.currentTime = 200;
         const tails = [];
         fl.A._fetchTailEnv = tailStub(tails);
@@ -1592,7 +1593,7 @@ console.log('⑫ 片尾来不及找的补救');
     ok(m23b && near(m23b.oe, 101.02, 0.25) && near(m23b.ed, 2610, 0.05), '下一集片头片尾都没有:两样都先算好', m23b);
     ok(q2.tails.join() === 'u:c' && q2.fl.fetchCalls.length > 0 && q2.fl.fetchCalls.every(c => c.url === 'u:c'), '抓的都是下一集', { tails: q2.tails, head: q2.fl.fetchCalls.length });
 
-    const q3 = pre({ marks: { '23|r': { os: 0, oe: 101, mv: 2 } }, intro: { ...saved, oB: 1 } });
+    const q3 = pre({ marks: { '23|r': { os: 0, oe: 101, mv: 2 } }, intro: { ...clean, oB: 1 } });
     await q3.go();
     ok(!q3.tails.length && !(q3.fl.marks['23|r'].ed > 0), '片尾包络是借来还没验证的:不为下一集找片尾', q3.tails);
     const q4 = pre({ marks: { '23|r': { os: 0, oe: 101, mv: 2, ed: 2500, emv: 2 } } });
@@ -1606,7 +1607,7 @@ console.log('⑫ 片尾来不及找的补救');
     // ② 已经过了片头:先找片尾
     const order = async (t) => {
         const fl = makeFlow({ c: J.C }, { needOutro: true });
-        fl.A._st['T|S'] = { phase: 'learned', tries: 0, intro: saved, outroTries: 0, mb: 0 };
+        fl.A._st['T|S'] = { phase: 'learned', tries: 0, intro: { ...clean }, outroTries: 0, mb: 0 };
         fl.dp.video.currentTime = t;
         const seq = [], realLoc = fl.A._locateIn.bind(fl.A);
         fl.A._locateIn = async (...a) => { seq.push('片头'); return realLoc(...a); };
@@ -1620,7 +1621,7 @@ console.log('⑫ 片尾来不及找的补救');
     // ③ 没找成:本集放着的时候再试(只找片尾),换集作废,最多 3 次
     const retry = async (mode) => {
         const fl = makeFlow({ c: J.C }, { needOutro: true, marks: { '23|r': { os: 0, oe: 101, mv: 2 } } });
-        fl.A._st['T|S'] = { phase: 'learned', tries: 0, intro: saved, outroTries: 0, mb: 0 };
+        fl.A._st['T|S'] = { phase: 'learned', tries: 0, intro: { ...clean }, outroTries: 0, mb: 0 };
         fl.dp.video.currentTime = 2040;
         let calls = 0, locs = 0, V = null;
         const realLoc = fl.A._locateIn.bind(fl.A);
@@ -1643,6 +1644,48 @@ console.log('⑫ 片尾来不及找的补救');
     ok(r2x.calls === 4 && r2x.fl.A._outroRetry['T|S|23'] === 3, '一直没找成:最多再试 3 次就停', { calls: r2x.calls, n: r2x.fl.A._outroRetry['T|S|23'] });
     const r3x = await retry('switch');
     ok(r3x.calls === 1 && !r3x.fl.A._outroRetry['T|S|23'], '失败时已经换了集:不再为上一集重试', { calls: r3x.calls, n: r3x.fl.A._outroRetry });
+
+    // ④ 片尾离结尾一样远(各集 / 各线路):先只抓那附近 1 分钟;猜错退回整段尾部;通道不同不猜;连着猜错两次不再猜
+    const noise = t => ((Math.round(t * 10) * 7919) % 1013) / 1013;
+    const epAt = (edAt) => t => { const i = Math.round((t - edAt) * 10); return i >= 0 && i < 300 ? OENV[i] * 1.3 + 0.01 : 0.05 + 0.1 * noise(t); };
+    const nearRun = async (extra, edAt = 2610) => {
+        const fl = makeFlow({ c: J.C }, { needOutro: true, marks: { '23|r': { os: 0, oe: 101, mv: 2 } } });
+        const sv = { ...clean, ...extra };
+        fl.A._st['T|S'] = { phase: 'learned', tries: 0, intro: sv, outroTries: 0, mb: 0 };
+        fl.dp.video.currentTime = 2040;
+        const wins = [], tails = [], at = epAt(edAt);
+        fl.A._playlistDuration = () => 2700;
+        fl.A._fetchEnvRange = async (sess, F, from, to) => { wins.push([+from.toFixed(1), +to.toFixed(1)]); sess.n = Math.round((to - from) * 10); for (let i = 0; i < sess.n; i++) sess.env[i] = at(from + i / 10); return true; };
+        fl.A._fetchTailEnv = async (sess) => { tails.push(sess.url); sess.duration = 2700; sess.baseStart = 2460; sess.env = Float32Array.from({ length: 2400 }, (_, i) => at(2460 + i / 10)); sess.n = 2400; sess.filled = 240; return true; };
+        await fl.run(23, 'c');
+        return { fl, sv, wins, tails, m: fl.marks['23|r'] };
+    };
+    const g1 = await nearRun({ oend: 90, oech: 'r' });
+    ok(g1.m && Math.abs(g1.m.ed - 2610) <= 0.1 && g1.wins.length === 1 && g1.wins[0][1] - g1.wins[0][0] <= 61 && !g1.tails.length, '猜对:只抓片尾附近 1 分钟就定出来,不抓整段尾部', { m: g1.m, w: g1.wins, t: g1.tails.length });
+    ok(g1.fl.conLog.some(s => /片尾 @2610\.0s.*按离结尾 90s 只抓附近/.test(s)), '控制台说了只抓附近', g1.fl.conLog.filter(s => /片尾/.test(s)).slice(-2));
+    const g2 = await nearRun({ oend: 200, oech: 'r' });
+    ok(Math.abs(g2.m.ed - 2610) <= 0.1 && g2.wins.length === 1 && g2.tails.length === 1 && g2.sv.oend === 90 && g2.sv.oendBad === 1, '猜错:退回整段尾部,位置照样对,改记新距离', { m: g2.m, w: g2.wins, t: g2.tails.length, oend: g2.sv.oend, bad: g2.sv.oendBad });
+    const g3 = await nearRun({ oend: 90, oech: 'f' });
+    ok(!g3.wins.length && g3.tails.length === 1 && g3.sv.oech === 'r' && g3.sv.oend === 90, '去广告通道记的距离不拿来猜原始通道', { w: g3.wins, oech: g3.sv.oech });
+    const g4 = await nearRun({ oend: 200, oech: 'r', oendBad: 2 });
+    ok(!g4.wins.length && g4.tails.length === 1, '连着猜错两次:不再猜,直接抓整段尾部', g4.wins);
+    const g5 = await nearRun({});
+    ok(!g5.wins.length && g5.tails.length === 1 && g5.sv.oend === 90, '没记过距离(老记录):照旧抓整段,定出来后记下距离', g5.sv.oend);
+    const back = g5.fl.A._envLoad({ title: 'T', site: 'S' });
+    ok(back && back.oend === 90 && back.oech === 'r' && back.oenv && back.oenv.length === 300, '距离和包络一起存进本机,下次直接用', back && { oend: back.oend, oech: back.oech });
+    // 学片尾:两集离结尾一样远才记距离
+    const learnO = async (bStart) => {
+        const fl = makeFlow({ a: J.A, b: J.B });
+        const st = fl.A._st['T|S'] = { phase: 'learned', tries: 0, intro: null, outroTries: 0, mb: 0 };
+        fl.A._fetchTailEnv = async (sess) => { sess.duration = 2700; sess.baseStart = 2460; sess.env = new Float32Array(2400); sess.n = 2400; return true; };
+        fl.A._xcorrLearn = async () => ({ aStart: 1500, bStart, len: 600, conf: 0.95 });
+        const V = { _introMarks: { key: 'T|S', marks: {} }, _introMarkGet: () => null, _introMarkSet() { }, _introEpNum: () => 1, _introEpPart: () => 0, _introUpload() { } };
+        await fl.A._learnOutro({ vue: V, title: 'T', site: 'S', ep: 1, part: 0 }, { channel: 'f' }, 'u:a', { url: 'u:b', ep: 2 }, st, null);
+        return st.intro;
+    };
+    const l1 = await learnO(1510), l2 = await learnO(1400);
+    ok(l1 && l1.oend === 90 && l1.oech === 'f', '两集片尾离结尾只差 1 秒:记下 90s(去广告通道)', l1 && { oend: l1.oend, oech: l1.oech });
+    ok(l2 && !(l2.oend > 0) && l2.oenv && l2.oenv.length === 600, '两集离结尾差 10 秒(尾巴长短不一):不记距离,片尾照样学出来', l2 && l2.oend);
 }
 
 console.log(`\n${fail ? '✗' : '✓'} ${pass} 通过, ${fail} 失败`);
