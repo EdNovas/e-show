@@ -33091,7 +33091,7 @@
                                         if (!j || j.v !== 2) return null;
                                         // 只认新算法的片头组件(dv);片尾算法没变,照常用(否则多出每集尾部 4 分钟重学)。贴片包络照常用,bdv 记它是不是新算法学的(没有的定位出来只亮按钮,见 _apply)。记录级 v 不动,老页面照样能读
                                         const dOk = !!j.d && j.dv === IntroCore.ENV_DV;
-                                        return { env: dOk ? this._dq(j.d) : null, sec: dOk ? j.sec || 0 : 0, maxStart: dOk ? j.maxStart || 0 : 0, dur: dOk ? j.dur || j.sec || 0 : 0, pid: (dOk && j.pid) || '', peps: (dOk && j.peps) || null, psite: (dOk && j.psite) || '', pk: (dOk && j.pk) || '', benv: j.bd ? this._dq(j.bd) : null, bdur: j.bdur || 0, bdv: j.bd && j.bdv === IntroCore.BUMP_V ? IntroCore.BUMP_V : 0, oenv: j.od ? this._dq(j.od) : null, odur: j.odur || 0 };
+                                        return { env: dOk ? this._dq(j.d) : null, sec: dOk ? j.sec || 0 : 0, maxStart: dOk ? j.maxStart || 0 : 0, dur: dOk ? j.dur || j.sec || 0 : 0, pid: (dOk && j.pid) || '', peps: (dOk && j.peps) || null, psite: (dOk && j.psite) || '', pk: (dOk && j.pk) || '', benv: j.bd ? this._dq(j.bd) : null, bdur: j.bdur || 0, bdv: j.bd && j.bdv === IntroCore.BUMP_V ? IntroCore.BUMP_V : 0, oenv: j.od ? this._dq(j.od) : null, odur: j.odur || 0, oend: j.od && j.oend > 0 ? j.oend : 0, oech: (j.od && j.oech) || '' };
                                     },
                                     // pair = { pid, peps, psite, pk }:学出这条片头包络的学习对 id、那两集、学习线路、集号体系,第三集确认只认它(见 _apply、IntroCore.pairWitness)
                                     _envSave(o, intro, sec, maxStart, dur, benv, bdur, outroEnv, outroDur, pair) {
@@ -33099,7 +33099,7 @@
                                             const rec = { v: 2 };   // v2:v1 可能学到片源头部贴片,作废重学
                                             if (intro && intro.length) { rec.dv = IntroCore.ENV_DV; rec.sec = sec; rec.maxStart = maxStart; rec.dur = dur; rec.d = this._q(intro); if (pair && pair.pid) { rec.pid = pair.pid; rec.peps = pair.peps; if (pair.psite) rec.psite = pair.psite; if (pair.pk) rec.pk = pair.pk; } }
                                             if (benv && benv.length) { rec.bd = this._q(benv); rec.bdur = bdur; if (pair && pair.bdv === IntroCore.BUMP_V) rec.bdv = IntroCore.BUMP_V; }
-                                            if (outroEnv && outroEnv.length) { rec.od = this._q(outroEnv); rec.odur = outroDur; }
+                                            if (outroEnv && outroEnv.length) { rec.od = this._q(outroEnv); rec.odur = outroDur; if (pair && pair.oend > 0) { rec.oend = pair.oend; rec.oech = pair.oech || ''; } }   // oend/oech 只存本机(服务器不收),换设备第一次照旧抓整段尾部
                                             if (!rec.d && !rec.od) return;
                                             this._envUpload(o, rec);   // ☁️ 学习成果顺手备份云端(先传后存:隐私模式 setItem 会抛,别把云备份陪葬)
                                             localStorage.setItem(this._envKey(o), JSON.stringify(rec));
@@ -33145,7 +33145,7 @@
                                         if (!base) return extra;
                                         if (!base.env && extra.env) { base.env = extra.env; base.sec = extra.sec; base.dur = extra.dur; base.maxStart = extra.maxStart; base.pid = extra.pid; base.peps = extra.peps; base.psite = extra.psite; base.pk = extra.pk; base.iB = extra.iB; base.from = extra.from; }
                                         if (!base.benv && extra.benv) { base.benv = extra.benv; base.bdur = extra.bdur; base.bdv = extra.bdv; base.bB = extra.bB; }
-                                        if (!base.oenv && extra.oenv) { base.oenv = extra.oenv; base.odur = extra.odur; base.oB = extra.oB; }
+                                        if (!base.oenv && extra.oenv) { base.oenv = extra.oenv; base.odur = extra.odur; base.oB = extra.oB; base.oend = extra.oend || 0; base.oech = extra.oech || ''; base.oendBad = 0; }
                                         return base;
                                     },
                                     // 内容归一 JSON(上传去重比对用;server 的 at 等额外字段不参与)
@@ -33290,23 +33290,49 @@
                                         } catch (e) { }
                                         V._introUpload(o.title, o.site, ep, null, null, null, ed, duration, this._ex(o, { emv: IntroCore.MARK_V }));
                                     },
+                                    // 🎯 同一部剧的片尾离结尾多远,各集、各条线路几乎一样(新聊斋 7 条线路 11 集实测都在 146.8~146.9s;离开头就差得多,如意第 4 集比最大晚 21.6s):
+                                    //   先只抓那附近 70 秒,拿片尾开头 40s 去对,对上就不用抓整段尾部 4 分钟(最大资源 1080P 约 58MB → 约 17MB),换线路、下一集都快。
+                                    //   真实数据:对的位置相似度 0.74~0.96,错开 1~15 分钟的位置最高 0.43(40s 模板),门槛 0.7。
+                                    //   距离是学 / 定位片尾时记在包络里的(oend,按通道 oech 分:原始清单尾巴可能有没剪掉的贴片)。尾巴长短不一的(下集预告、没剪掉的贴片)对不上就退回抓整段,不会切错;
+                                    //   连着两次猜错就不再猜。→ { sess, hit }(hit 为 null = 没对上);null = 没有可用的距离
+                                    async _outroNear(F, saved, url) {
+                                        if (!(saved.oend > 0) || saved.oech !== F.channel || saved.oendBad >= 2) return null;
+                                        const sess = this._mkTailSess(url), r = await this._resolveMedia(sess.url, F);
+                                        sess.base = r.origBase; sess.text = r.text;
+                                        const total = this._playlistDuration(sess.text), M = 15, T = Math.min(40 * this.EHZ, saved.oenv.length), at = total - saved.oend;
+                                        if (!total || total < 300 || at <= 0) return null;
+                                        const from = Math.max(0, at - M), to = Math.min(total, at + T / this.EHZ + M);
+                                        sess.duration = total; sess.baseStart = from; sess.filled = to - from;
+                                        sess.env = new Float32Array(Math.ceil((to - from) * this.EHZ) + 80);
+                                        if (!(await this._fetchEnvRange(sess, F, from, to))) return null;
+                                        return { sess, hit: this._xcorrDetect(saved.oenv.slice(0, T), sess.env, sess.n, 0.7) };
+                                    },
                                     // url:不给就是正在放的这集;预定位下一集时给下一集的地址(这时 o.ep 是下一集)
                                     async _detectOutro(o, F, saved, url) {
                                         if (!saved || !saved.oenv || !saved.oenv.length) return false;
-                                        const sess = this._mkTailSess(url || o.vue.currentUrl);
-                                        const ok = await this._fetchTailEnv(sess, F);
-                                        if (!ok) return false;
-                                        const hit = this._xcorrDetect(saved.oenv, sess.env, sess.n);
+                                        const u = url || o.vue.currentUrl, near = await this._outroNear(F, saved, u);
+                                        let sess, hit;
+                                        if (near && near.hit) { sess = near.sess; hit = near.hit; }
+                                        else {
+                                            sess = this._mkTailSess(u);
+                                            if (near) { sess.base = near.sess.base; sess.text = near.sess.text; }   // 清单刚拉过
+                                            const ok = await this._fetchTailEnv(sess, F);
+                                            if (!ok) return false;
+                                            hit = this._xcorrDetect(saved.oenv, sess.env, sess.n);
+                                        }
                                         // 抓取成功后不管中没中都记"本集本会话已试过"(网络失败不记,允许重试)——中了自然有 ed 标记短路,
                                         // 没中就别在同一会话反复回到这集时一遍遍重抓 4 分钟尾部白烧流量
                                         this._outroDone[this._doneKey(o, o.ep)] = 1;
                                         const tag = url ? '预定位第' + o.ep + '集: ' : '定位: 第' + o.ep + '集';
                                         if (!hit) { console.log('[AFP离线] ' + tag + '尾部未找到已知片尾' + (saved.oB ? '(包络借自' + (saved.from || '其它线路') + ',可能版本不符)' : '')); return false; }
-                                        const ed = sess.baseStart + hit.at / this.EHZ;
+                                        const ed = sess.baseStart + hit.at / this.EHZ, dist = Math.round((sess.duration - ed) * 10) / 10;
+                                        if (near && !near.hit) saved.oendBad = (saved.oendBad || 0) + 1;   // 猜的地方没对上、整段尾部里却有:这部剧尾巴长短不一
+                                        const moved = !(saved.oend > 0) || saved.oech !== F.channel || Math.abs(dist - saved.oend) > 3;
+                                        if (moved && dist > 5 && dist < 900) { saved.oend = dist; saved.oech = F.channel; }
                                         this._applyOutro(o, o.ep, ed, sess.duration);
-                                        if (saved.oB) { saved.oB = 0; this._envPromote(o, saved); }   // 借用片尾实测命中:转正登记到本线路
+                                        if (saved.oB || moved) { saved.oB = 0; this._envPromote(o, saved); }   // 借用片尾实测命中:转正登记到本线路;离结尾的距离变了:一起存下来
                                         try { if (typeof dp !== 'undefined' && dp && this._isCurEp(o, o.ep)) dp.notice('✓ 已定位本集片尾', 2000); } catch (e) { }
-                                        console.log('[AFP离线] ' + tag + '片尾 @' + ed.toFixed(1) + 's (conf ' + hit.conf.toFixed(2) + ',会话流量 ' + this._mb.toFixed(0) + 'MB)');
+                                        console.log('[AFP离线] ' + tag + '片尾 @' + ed.toFixed(1) + 's (conf ' + hit.conf.toFixed(2) + (near && near.hit ? ',按离结尾 ' + saved.oend + 's 只抓附近' : '') + ',会话流量 ' + this._mb.toFixed(0) + 'MB)');
                                         return true;
                                     },
                                     async _learnOutro(o, F, curUrl, sib, st, saved) {
@@ -33325,7 +33351,9 @@
                                         const oenv = sA.env.slice(r.aStart, r.aStart + r.len);
                                         this._applyOutro(o, o.ep, edA, sA.duration);
                                         this._applyOutro(o, sib.ep, edB, sB.duration);
-                                        const next = Object.assign({}, saved || {}, { oenv, odur, oB: 0 });
+                                        // 两集片尾离结尾一样远(差 ≤3s)才记下距离,给下一集 / 别的线路先猜(见 _outroNear)
+                                        const dA = sA.duration - edA, dB = sB.duration - edB;
+                                        const next = Object.assign({}, saved || {}, { oenv, odur, oB: 0, oend: Math.abs(dA - dB) <= 3 ? Math.round(dA * 10) / 10 : 0, oech: F.channel, oendBad: 0 });
                                         // 落库过滤未验证的借用组件(iB/bB):借来还没实测命中的片头/贴片包络绝不能持久化成"本线路可信"——
                                         // 一旦落库,标记丢失,失配时就再也不会回退冷启动学习,这剧本线路的片头就永久卡死了
                                         this._envSave(o, next.iB ? null : next.env, next.sec, next.maxStart, next.dur, next.bB ? null : next.benv, next.bdur, oenv, odur, next);
@@ -33584,7 +33612,7 @@
                                                     if (saved.oenv) {
                                                         const ok = await this._detectOutro(o, F, saved);
                                                         if (!ok && saved.oB) {
-                                                            saved.oenv = null; saved.odur = 0; saved.oB = 0;
+                                                            saved.oenv = null; saved.odur = 0; saved.oB = 0; saved.oend = 0;
                                                             if (sib) { const l = await this._learnOutro(o, F, curUrl, sib, st, saved); if (l) saved = st.intro || saved; }
                                                         }
                                                         needOutro = false;
@@ -33680,8 +33708,8 @@
                                             this._apply(o, sib.ep, os2, oe2, false, bumpB, { pid });      // 邻集:共享缓存 + 上报(修"下一集不出按钮")
                                             const benv = bp ? sA.env.slice(bp.aStart, bp.aStart + bp.len) : null;
                                             // 云端来的已验证片尾包络别丢:借用片头失配回退学习的场景里,片尾可能已实测命中转正,新记录要带着它
-                                            const keepO = saved && saved.oenv && !saved.oB ? { oenv: saved.oenv, odur: saved.odur } : { oenv: null, odur: 0 };
-                                            const learned = { env: headEnv, sec: headSec, dur, maxStart: Math.max(os1, os2), pid, peps, psite: o.site, pk, benv, bdur: bp ? bp.len / this.EHZ : 0, bdv: bp ? IntroCore.BUMP_V : 0, oenv: keepO.oenv, odur: keepO.odur };
+                                            const keepO = saved && saved.oenv && !saved.oB ? { oenv: saved.oenv, odur: saved.odur, oend: saved.oend || 0, oech: saved.oech || '' } : { oenv: null, odur: 0, oend: 0, oech: '' };
+                                            const learned = { env: headEnv, sec: headSec, dur, maxStart: Math.max(os1, os2), pid, peps, psite: o.site, pk, benv, bdur: bp ? bp.len / this.EHZ : 0, bdv: bp ? IntroCore.BUMP_V : 0, oenv: keepO.oenv, odur: keepO.odur, oend: keepO.oend, oech: keepO.oech };
                                             st.phase = 'learned'; done = true;
                                             this._epDone[epK] = 1; this._epDone[this._doneKey(o, sib.ep)] = 1;
                                             const outroLearned = needOutro ? await this._learnOutro(o, F, curUrl, sib, st, learned) : false;
