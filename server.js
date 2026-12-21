@@ -1377,9 +1377,9 @@ function injectAdultSeoHome(html, siteUrl) {
     const fMax = openAccessOn() ? anonFeedMax() : 0;
     const trialTag = dMin > 0 ? `每日免费试看 ${dMin} 分钟` : '多源极速在线观看';
     const host = siteUrl.replace(/^https?:\/\//i, '');
-    const title = `${brand} — 多源高清在线聚合 · ${trialTag}`;
-    const desc = `${brand}（${host}）多源高清视频聚合站，支持手机、平板、电脑多端浏览与智能测速自动切换线路${dMin > 0 ? `，免注册每日免费试看 ${dMin} 分钟（含竖屏短片 ${fMax} 条/天）` : ''}；开通合作 VPN 即赠全站不限时会员，解锁 4K/VR、TG 独家频道同步、智能去广告与云端多端同步。仅限年满 18 周岁成年人访问。`;
-    const kw = `${brand},${host},高清聚合,在线观看,多源切换,4K高清,VR视频,TG频道,手机竖屏短片`;
+    const title = `${brand} — 18+ 成人视频多源高清聚合 · ${trialTag}`;
+    const desc = `${brand}（${host}）18+ 成人视频多源高清聚合站，覆盖国产自拍传媒、网红福利姬、日本有码/无码 AV、中文字幕、欧美成人、动漫里番、三级伦理、女同、伪娘 TS、竖屏成人短视频及 4K/VR 片源，支持番号与女优检索及多线路智能测速${dMin > 0 ? `，免注册每日免费试看 ${dMin} 分钟（含竖屏短片 ${fMax} 条/天）` : ''}；开通合作 VPN 即赠全站不限时会员，解锁 TG 独家成人频道、4K/VR 高画质、智能去广告与云端同步。仅限年满 18 周岁成年人访问。`;
+    const kw = `${brand},${host},成人视频,成人网站,AV在线观看,国产自拍,国产传媒,日本AV,日本无码,中文字幕,欧美成人,动漫里番,三级伦理,女同,伪娘TS,4K高清,VR成人,Telegram成人频道`;
     const canonical = `${siteUrl}/`;
     const gVer = String(process.env.GOOGLE_SITE_VERIFICATION || '').replace(/[^\w.-]/g, '').slice(0, 128);
     const bVer = String(process.env.BING_SITE_VERIFICATION || '').replace(/[^\w.-]/g, '').slice(0, 128);
