@@ -1580,6 +1580,54 @@ console.log('[6b] 播放前剪清单端到端');
                 await sleep(E20.adCut.RELOAD_META_MS + 50);
                 ok(toMedia() === 1, '…不会再换一次地址', toMedia());
             }
+            // (2e) 🔄 卡住了、线路是好的 → 原位重新装载(vue._stuckReload 调 reloadInPlace):同一个 id 重交同一份、同一个地址重新装载、回到原位置接着放。
+            //   和出错路径不同:重交失败 / 拿不到元数据都【不】换回原地址(广告会回到进度条里),交给卡顿换线
+            {
+                const E30 = mkEnv();
+                const mkv = () => vidS({ src: MEDIA, paused: false, error: null, readyState: 0, seeking: false, play() { this.played = (this.played || 0) + 1; this.paused = false; return Promise.resolve(); }, pause() { this.paused = true; this.emit('pause'); } });
+                const E29 = mkEnv({ slow: 200 }), v29 = mkv();
+                E29.adCut.attachNative(v29, {});
+                ok(E29.adCut.reloadInPlace(v29, 10) === false && E29.posts.length === 0, '(2e) 还没交付 → 不重装');
+                const v30 = mkv();
+                await deliver(E30, v30);
+                const cut30 = v30.src;
+                v30.emit('loadedmetadata');
+                v30.readyState = 4; v30.currentTime = 600; v30.emit('timeupdate');
+                v30.readyState = 2;   // 卡住:没有 error
+                const n30 = E30.posts.length, s30 = v30.srcSets.length;
+                ok(E30.adCut.reloadInPlace(v30, 600) === true && E30.adCut.reloadInPlace(v30, 600) === false, '卡住 → 接手;重交途中再叫不重复做');
+                for (let k = 0; k < 40 && v30.srcSets.length === s30; k++) await sleep(10);
+                ok(E30.posts.length === n30 + 1 && E30.posts[n30].id === E30.posts[n30 - 1].id && E30.posts[n30].m3u8 === E30.posts[n30 - 1].m3u8 && cut30.includes(E30.posts[n30].id), '…同一个 id 重交同一份剪后清单', E30.posts.length);
+                ok(v30.srcSets.length === s30 + 1 && v30.src === cut30 && v30.played === 1, '…同一个地址重新装载、接着放', { sets: v30.srcSets.length, played: v30.played });
+                v30.currentTime = 0; v30.readyState = 1; v30.emit('loadedmetadata');
+                ok(Math.abs(v30.currentTime - 600) < 0.01, '…回到原位置(剪后 600s)', v30.currentTime);
+                ok(!v30._adCutNative.retryAt, '…不占「出错只救一次」的名额');
+                // 重交途中用户点了暂停 → 不自动播
+                v30.readyState = 4; v30.emit('timeupdate'); v30.played = 0; E30.advance(20e3); E30.opts.postSlow = 60;
+                const s30b = v30.srcSets.length;
+                E30.adCut.reloadInPlace(v30, 600); v30.pause();
+                for (let k = 0; k < 40 && v30.srcSets.length === s30b; k++) await sleep(10);
+                ok(v30.srcSets.length === s30b + 1 && !v30.played, '…重交途中用户暂停 → 装载好但不自动播', v30.played);
+                v30.emit('loadedmetadata');
+                // 重交失败 / 元数据一直不来 → 留在剪后清单
+                const E31 = mkEnv(); const v31 = mkv();
+                await deliver(E31, v31);
+                v31.emit('loadedmetadata'); v31.readyState = 4; v31.currentTime = 600; v31.emit('timeupdate'); v31.readyState = 2;
+                E31.opts.postFailAfter = 1;
+                const cut31 = v31.src;
+                E31.adCut.reloadInPlace(v31, 600); await sleep(60);
+                ok(v31.src === cut31 && !v31._adCutLost && !E31.lsMap.has('donggua_adcut_nativebad'), '重交失败 → 不换回原地址、不记账', { src: v31.src, lost: v31._adCutLost });
+                E31.opts.postFailAfter = null; E31.advance(20e3);
+                E31.adCut.reloadInPlace(v31, 600); await sleep(E31.adCut.RELOAD_META_MS + 120);
+                ok(v31.src === cut31 && !v31._adCutLost && v31._adCutNative && !v31._adCutNative.dead, '重装后一直没有元数据 → 也不换回(由卡顿换线接手)', { src: v31.src });
+                // 没剪过的(原地址):直接重新装载
+                const v32 = mkv(); v32.currentTime = 300;
+                const n32 = E31.posts.length, s32 = v32.srcSets.length;
+                ok(E31.adCut.reloadInPlace(v32, 300) === true && v32.srcSets.length === s32 + 1 && v32.src === MEDIA && v32.played === 1 && E31.posts.length === n32, '没剪过的 → 原地址重新装载、不发重交', { sets: v32.srcSets.length, played: v32.played });
+                v32.currentTime = 0; v32.emit('loadedmetadata');
+                ok(v32.currentTime === 300, '…回到原位置', v32.currentTime);
+                ok(E31.adCut.reloadInPlace(vidS({ src: 'blob:https://x/1' }), 5) === false && E31.adCut.reloadInPlace(null, 5) === false, 'blob(hls.js)/ 没有播放器 → 不做');
+            }
             // (7c) 重新接上后一直拿不到元数据 → 到期限换回原地址(原时间轴续播),不新记 lost(不循环重接);
             //   (7d) 重新接上的任务在元数据前出 MEDIA_ERR_NETWORK(Wi-Fi 还没真通)→ 不记"本站剪不了"
             {

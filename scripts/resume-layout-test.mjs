@@ -337,7 +337,7 @@ console.log('④ 接线(静态)');
     ok(/this\._playToken !== playToken\) return;\s*\n\s*try \{ cls = classify/.test(tri), '…等完先查播放令牌(换集/换源了就作废)');
     // 令牌对不上就直接 return、不碰 _proxyRetrying(新的 play() 已复位;再清会把新一次播放正在分诊的闸门清掉)
     const iife = HTML.slice(HTML.indexOf('// 通过 worker 重取本集 m3u8,分类'), HTML.indexOf("} catch (e) { this._proxyRetrying = false; console.warn('[播放器] 代理分诊异常"));
-    ok(iife.length > 2000 && (iife.match(/this\._playToken !== playToken\) return;/g) || []).length === 4 && !/this\._playToken !== playToken\) \{ this\._proxyRetrying = false;/.test(iife), '分诊里 4 处令牌检查都只 return,不清别人的闸门');
+    ok(iife.length > 2000 && (iife.match(/this\._playToken !== playToken\) return;/g) || []).length === 5 && !/this\._playToken !== playToken\) \{ this\._proxyRetrying = false;/.test(iife), '分诊里 5 处令牌检查都只 return,不清别人的闸门');
     const reprobeAt = HTML.indexOf("try { cls = classify(await probeM3u8(wrapped)); } catch (e2) { cls = 'workerdown'; }");
     ok(reprobeAt > 0 && reprobeAt < HTML.indexOf('const others = (this.corsProxyUrls') && reprobeAt < HTML.indexOf("switchTo(fb, '过滤代理临时故障→直连兜底')"), '…重探在备用代理探测 / 直连兜底之前');
     // 离线缓存切换:原生通道读不到 IndexedDB
