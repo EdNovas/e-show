@@ -6921,18 +6921,23 @@ try {
 } catch (e) { console.warn('[SEO] 模块加载失败,落地页 / sitemap 已停用:', e.message); seo = null; }
 
 // ==================== 🔔 IndexNow(见 lib/seo-indexnow):落地页新出 / 变了几分钟内告诉必应、Yandex 等(Google 不参加,靠站点地图) ====================
-//   lib/seo 的 onUrls 推来的地址排队,最多每 5 分钟 POST 一次到 api.indexnow.org;列表页每天交一次。
+//   lib/seo 的 onUrls 推来的地址排队(存 cache.db,重启不丢),最多每 5 分钟 POST 一次到 api.indexnow.org;列表页每天交一次。
 //   只在 SITE_URL 是公网域名时提交;INDEXNOW_DISABLE=1 或 Vercel 上不交(/<key>.txt 照回)。密钥:INDEXNOW_KEY,没设就自动生成存 site_settings
-// 每天交一次的列表页:首页、今日更新、有片子的分类(lib/seo 的 status() 读不到就四个都交)
+// 每天交一次的列表页:首页、今日更新、有片子的分类(lib/seo 的 status() 读不到就四个都交)+ 最近一天半有片子更新的榜单 / 地区 / 类型 / 年份页
+//   (必应来的人近一半落在这些页上,以前只在「新冒出来」那次交过)。刚重启、入口页还没整理完 → 回 null 让它下一分钟再问;半小时还没好就先交前面那几个
 function _indexNowHubs() {
+    let lists = [];
+    if (seo && typeof seo.hubPaths === 'function') { try { lists = seo.hubPaths(36 * 3600e3); } catch (e) { lists = []; } }
+    if (!lists && process.uptime() < 1800) return null;
     let st = null;
     if (seo) { try { st = seo.status(); } catch (e) { st = null; } }
     const has = st && Array.isArray(st.titles) ? st.titles.filter((r) => r && +r.n > 0).map((r) => String(r.cat)) : null;
-    return ['/', '/today'].concat(['tv', 'movie', 'anime', 'variety'].filter((c) => !has || has.indexOf(c) >= 0).map((c) => '/category/' + c));
+    return ['/', '/today'].concat(['tv', 'movie', 'anime', 'variety'].filter((c) => !has || has.indexOf(c) >= 0).map((c) => '/category/' + c), lists || []);
 }
 try {
     indexNow = require('./lib/seo-indexnow').createIndexNow({
         settings: siteSettings,
+        db: () => REQ_DB_OK() ? cacheManager.db : null,
         envKey: process.env.INDEXNOW_KEY || '',
         siteUrl: () => String(process.env.SITE_URL || ''),
         disabled: envFlag('INDEXNOW_DISABLE') ? 'env' : process.env.VERCEL ? 'vercel' : '',

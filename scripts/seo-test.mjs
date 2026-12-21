@@ -11,7 +11,7 @@
 //     季页(好几季才有、没内容的 noindex);分集页(标题带「剧情」、面包屑带季、片长、剧照)
 //  ④ 列表页 /today、/category 翻页;⑤ 站点地图索引 + 子图(格式、条数、主机、海报 image:loc、季页分片、lastmod = 内容变了的时刻);
 //  ⑤½ 片库里没有的 id 现查(能播 → 200 + 进下一次站点地图;不能播 → 404 且再来不花 TMDB;额度用完 / TMDB 出错 → 503;同名别的版本 / 类型对不上不认);
-//  ⑥ canonicalForPlaySync(冷缓存也当场查)/ footerHtml / homeHtml;⑥½ onUrls(新页面 / 集数变了 / 新分集页,一批去重、每批上限);
+//  ⑥ canonicalForPlaySync(冷缓存也当场查)/ footerHtml / homeHtml;⑥½ onUrls(新页面 / 集数变了 / 新分集页,一批去重、每批上限;线路数变了不算、老指纹换新写法不算);
 //  ⑥¾ 下架 block / unblock / blocked(410、哪儿都不列、现查不认回来、持久化);⑦ 过期的详情先用着、TMDB 出错 6 小时后重试;⑧ 没有 sqlite / TMDB 时退化
 //  ⑨ 入口页接线(lib/seo/hubs 经 createSeo):trimDetail 留演员 id / 热度;/list /top /genre /person 经 seo.install 能打开;站点地图索引列出 lists / persons 分片;
 //     落地页信息行 / 演员表链到入口 / 演员页、面包屑多一级「国产剧」(季页 / 分集页也是)、JSON-LD 演员带 url;相关推荐先同产地同类型;
@@ -153,6 +153,19 @@ console.log('① 纯函数');
     ok(F.altNames(['繁花', 'Blossoms Shanghai', '繁花（港版）', 'blossoms  shanghai', '', '繁 花'], '繁花').join('|') === 'Blossoms Shanghai|繁花（港版）', '又名:和片名 / 彼此归一化后相同的去掉');
     ok(F.weekdays(['2026-11-02', '2026-11-04', '2026-11-09', '2026-11-11', '2026-11-16', '2026-11-18']) === '每周一、周三' && F.weekdays(['2026-11-02', '2026-11-04']) === ''
         && F.weekdays(['2026-11-02', '2026-11-03', '2026-11-05', '2026-11-08', '2026-11-12']) === '', '每周几更新:要有规律才写');
+    ok(F.kindShort({ type: 'movie', cat: 'movie', countries: ['SE'], genres: ['剧情'] }) === '瑞典剧情片' && F.kindShort({ type: 'tv', cat: 'tv', countries: ['KR'], genres: [], year: 2025 }) === '韩剧'
+        && [['movie', 'movie'], ['tv', 'tv'], ['tv', 'anime'], ['tv', 'variety']].every(([type, cat]) => F.kindShort({ type, cat, countries: [], genres: [] }) === ''), '标题后半截的类型:不带年份;只有「电影 / 电视剧」这种没内容的不写');
+    const dA = F.descText('免费在线观看《甲》高清完整版。', '讲的是一座城', ['导演乙。', '', '丙'.repeat(150) + '。', '全网免费。', '片长90分钟。']);
+    ok(dA === '免费在线观看《甲》高清完整版。讲的是一座城。导演乙。片长90分钟。', 'descText:简介没句号先补上;放不下的 / 带「免费」的那句跳过,后面的照补', dA);
+    const dB = F.descText('免费在线观看《甲》。', '城'.repeat(300), ['导演乙。']), dC = F.descText('免费在线观看《甲》。', '她问：“你是谁？”', ['片长90分钟。']);
+    ok(len(dB) === F.DESC_MAX && dB.endsWith('…') && !dB.includes('导演') && dC === '免费在线观看《甲》。她问：“你是谁？”片长90分钟。', 'descText:简介长就截到 DESC_MAX;以引号收尾的不重复加句号', [len(dB), dC]);
+    ok(F.readable('陈可辛') && F.readable('Ruben Östlund') && F.readable('CROSS ANGE 天使与龙的轮舞') && !['모완일', 'レイプハンター 狙われた女', 'Андрей Терентьев', ''].some(F.readable), '描述里的名字:只要中文 / 拉丁字母的');
+    ok(['Zhi Dui Ni Zhuang Guai', 'Gong He Guo Yi Zhe', "Xi'an Shi Er Shi Chen"].every(F.isPinyin) && !['Love Actually', 'Blossoms Shanghai', 'The Square', '繁花', ''].some(F.isPinyin), '认出拼音别名');
+    const t0 = Date.now();
+    ok(F.isPinyin('ai'.repeat(3000) + 'v') === false && Date.now() - t0 < 500, '怪名字也一遍扫完(不会越试越久)', Date.now() - t0);
+    const lA = F.listDesc('共3部韩剧。', '刚更新的有', ['甲', '乙', '甲', '免费的剧', '丙']), lB = F.listDesc('共60部韩剧。', '刚更新的有', Array.from({ length: 60 }, (x, i) => '第' + i + '部的片名')), lC = F.listDesc('字'.repeat(150) + '。', '有', ['放不下的片名']);
+    ok(lA === '共3部韩剧。刚更新的有《甲》《乙》《丙》。' && lB.split('《').length === 9 && lB.endsWith('等。') && len(lB) <= F.DESC_MAX && lC === '字'.repeat(150) + '。' && F.listDesc('说明。', '有', []) === '说明。',
+        'listDesc:去重、最多 8 部、没列完写「等」、放不下 / 没有片名就只留说明', [lA, lB]);
     ok(F.dateCn('2026-11-28') === '2026年11月28日' && F.mdCn('2026-01-05') === '1月5日' && F.dateCn('x') === '', '日期写法');
 }
 
@@ -167,6 +180,14 @@ console.log('①½ 渲染(纯):标题字数预算 / 各类写法');
     ok(h1Of(mid) === '斗罗大陆Ⅱ绝世唐门（2023）全集在线观看' && mid.includes('<p class="upd">更新至第100集</p>'), 'H1 + 副标题写同样的卖点(H1 里年份照留)', h1Of(mid));
     const mv = R.landing(Object.assign({}, base, { type: 'movie', cat: 'movie', name: '流浪地球2', year: 2023, st: { text: '' }, runtime: 173 }));
     ok(titleOf(mv) === '流浪地球2（2023）高清完整版在线观看 | E视界' && h1Of(mv) === '流浪地球2（2023）高清完整版在线观看', '电影:「名（年）高清完整版在线观看」', titleOf(mv));
+    const mk = R.landing(Object.assign({}, base, { type: 'movie', cat: 'movie', name: '方形', year: 2017, st: { text: '' }, countryCodes: ['SE'], genres: ['剧情'], runtime: 151, cast: ['克拉斯·邦', '伊丽莎白·莫斯', '多米尼克·韦斯特', '特里·诺塔里'].map((name) => ({ name })),
+        directors: ['루벤', '鲁本·奥斯特伦德'], alt: ['ザ・スクエア', '自由广场', 'The Square'], overview: '一位策展人的手机被偷了。', lines: 9, updDay: '2026-11-27' }));
+    ok(titleOf(mk) === '方形（2017）高清完整版在线观看 - 瑞典剧情片 | E视界' && titleOf(R.landing(Object.assign({}, base, { type: 'movie', cat: 'movie', name: '一二三四五六七八九', year: 2017, st: { text: '' }, countryCodes: ['SE'], genres: ['剧情'] }))) === '一二三四五六七八九（2017）高清完整版在线观看 | E视界',
+        '电影片名短:标题后面接「瑞典剧情片」;加上就超过 30 个字的不接', titleOf(mk));
+    ok(descOf(mk) === '免费在线观看《方形》高清完整版。2017年瑞典剧情片，克拉斯·邦、伊丽莎白·莫斯主演。一位策展人的手机被偷了。导演鲁本·奥斯特伦德。片长151分钟。演员还有多米尼克·韦斯特、特里·诺塔里。又名：自由广场、The Square。E视界目前有9条线路可以在线播放，最近更新于2026年11月27日。',
+        '简介短的:用这部片自己的事实补(导演 / 片长 / 别的演员 / 又名 / 线路数)', descOf(mk));
+    const nk = R.landing(Object.assign({}, base, { name: '某韩剧', year: 2025, st: { text: '' }, countryCodes: ['KR'], genres: ['悬疑'] }));
+    ok(titleOf(nk) === '某韩剧（2025）全集在线观看 - 韩国悬疑剧 | E视界', '剧集不知道更新到哪:标题后面写类型', titleOf(nk));
     const vr = R.landing(Object.assign({}, base, { cat: 'variety', name: '奔跑吧', year: 2014, st: { text: '', fresh: true } }));
     const vr0 = R.landing(Object.assign({}, base, { cat: 'variety', name: '奔跑吧', year: 2014, st: { text: '', fresh: false } }));
     ok(titleOf(vr) === '奔跑吧（2014）在线观看 - 最新一期 | E视界' && titleOf(vr0) === '奔跑吧（2014）在线观看 | E视界' && !/第\d+期|全集/.test(titleOf(vr)), '综艺:「名（年）在线观看 - 最新一期」,不写期数 / 全集', [titleOf(vr), titleOf(vr0)]);
@@ -174,6 +195,9 @@ console.log('①½ 渲染(纯):标题字数预算 / 各类写法');
     ok(titleOf(sp) === '庆余年 第二季（2024）全集在线观看 - 全36集 | E视界' && h1Of(sp) === '庆余年 第二季（2024）全集在线观看', '季页标题用中文季号', titleOf(sp));
     const ep = R.episode({ site: SITE, canonical: SITE + '/tv/2/2/3', path: '/tv/2/2/3', seriesPath: '/tv/2', seasonPath: '/tv/2/season/2', cat: 'tv', name: '庆余年', season: 2, ep: 3, overview: '范闲回京。', play: 'x' });
     ok(titleOf(ep) === '庆余年 第二季 第3集剧情 在线观看 | E视界' && h1Of(ep) === '庆余年 第二季 第3集剧情', '分集页标题:「名 第二季 第N集剧情 在线观看」', titleOf(ep));
+    const epT = (x) => titleOf(R.episode(Object.assign({ site: SITE, canonical: SITE + '/tv/2/1/3', path: '/tv/2/1/3', seriesPath: '/tv/2', cat: 'tv', name: '繁花', season: 1, ep: 3, overview: '阿宝回来了。', play: 'x', countryCodes: ['CN'], genres: [] }, x)));
+    ok(epT({ epName: '黄河路' }) === '繁花 第3集剧情「黄河路」在线观看 - 国产剧 | E视界' && epT({ epName: '一二三四五六七八九十一' }) === '繁花 第3集剧情「一二三四五六七八九十一」在线观看 | E视界' && epT({ epName: '全场免费' }) === '繁花 第3集剧情 在线观看 - 国产剧 | E视界',
+        '分集页标题:有集名写集名、放得下再接类型;带「免费」的集名不写', [epT({ epName: '黄河路' }), epT({ epName: '全场免费' })]);
     const lite = R.landing(Object.assign({}, base, { name: '某剧', overview: '', lite: true }));
     ok(!lite.includes('剧情简介') && lite.includes('▶ 立即播放'), '没简介:不出空的「剧情简介」');
 }
@@ -341,7 +365,7 @@ try {
     const qyn = title('tv', 102);
     ok(qyn && qyn.play === '庆余年第二季' && qyn.cat === 'tv' && qyn.name === '庆余年', 'seo_title:主播放名 = 最近更新的那条', qyn);
     ok(qyn && qyn.ns === 2 && qyn.area === 'CN' && qyn.g === '18' && title('tv', 101).lines === 2, 'seo_title:几季 / 产地 / 类型 / 线路数也记下来', [qyn, title('tv', 101)]);
-    ok(title('tv', 101).mt === NOW && /^[0-9a-f]{8}$/.test(title('tv', 101).mh), 'seo_title:内容指纹 + 内容变了的时刻', title('tv', 101));
+    ok(title('tv', 101).mt === NOW && /^2:[0-9a-f]{8}$/.test(title('tv', 101).mh), 'seo_title:内容指纹 + 内容变了的时刻', title('tv', 101));
     ok(title('tv', 103) && title('tv', 103).cat === 'variety', '奔跑吧分类 = 综艺');
     ok(title('tv', 601) && title('tv', 601).name === '雪中悍刀行<>&"', '名字原样存(输出时再转义)');
     ok(T.calls.includes('/tv/101/season/1') && T.calls.includes('/tv/102/season/2') && T.calls.includes('/movie/201'), '剩下的额度预热详情 + 最新两季', T.calls);
@@ -497,8 +521,9 @@ try {
         ok(canonOf(h) === SITE + '/tv/101', 'canonical = SITE_URL 主机', canonOf(h));
         ok(fh.headers.get('cache-control') === 'public, max-age=600, s-maxage=3600, stale-while-revalidate=86400', 'Cache-Control(CDN 最多 1 小时)', fh.headers.get('cache-control'));
         const d = descOf(h);
-        ok(!/免费|无广告/.test(titleOf(h)) && d.startsWith('免费在线观看《繁花》全集，更新至第12集。2023年国产剧，胡歌、马伊琍主演。九十年代初的上海') && !/免费/.test(d.slice(6)) && !/无广告/.test(d) && len(d) <= 120,
-            'title 没有「免费 / 无广告」;description:「免费在线观看《名》全集，更新至第N集。」+ 年份产地类型主演 + 滤过的简介,≤ 120 字', d);
+        ok(!/免费|无广告/.test(titleOf(h)) && d.startsWith('免费在线观看《繁花》全集，更新至第12集。2023年国产剧，胡歌、马伊琍主演。九十年代初的上海') && !/免费/.test(d.slice(6)) && !/无广告/.test(d) && len(d) <= F.DESC_MAX && len(d) >= 100,
+            'title 没有「免费 / 无广告」;description:「免费在线观看《名》全集，更新至第N集。」+ 年份产地类型主演 + 滤过的简介,100 字以上、不超过 DESC_MAX', d);
+        ok(d.includes('下一集（第13集）预计11月30日播出。主创王家卫。每集约45分钟。'), 'description:简介不长,后面补排期 / 主创 / 每集多长', d);
         const ld = ldOf(h);
         const g = ld[0] && ld[0]['@graph'];
         ok(g && g[0]['@type'] === 'TVSeries' && g[0].numberOfEpisodes === 30 && g[0].numberOfSeasons === 1 && g[0].url === SITE + '/tv/101', 'JSON-LD TVSeries', g && g[0]);
@@ -561,7 +586,7 @@ try {
     {
         const r = await get('/movie/201');
         const g = ldOf(r.body)[0]['@graph'][0];
-        ok(r.status === 200 && titleOf(r.body) === '流浪地球2（2023）高清完整版在线观看 | E视界', '电影 title', titleOf(r.body));
+        ok(r.status === 200 && titleOf(r.body) === '流浪地球2（2023）高清完整版在线观看 - 国产科幻片 | E视界', '电影 title', titleOf(r.body));
         ok(g['@type'] === 'Movie' && g.duration === 'PT173M' && g.director[0].name === '郭帆' && g.director.length === 1 && g.dateCreated === '2023-01-22', 'JSON-LD Movie(director / dateCreated)');
         ok(r.body.includes('片长 173 分钟') && r.body.includes('中国大陆') && !r.body.includes('id="eps"'), '电影:片长、产地、没有分集');
         ok(descOf(r.body).startsWith('免费在线观看《流浪地球2》高清完整版。2023年国产科幻片，吴京主演。太阳即将毁灭'), '电影 description', descOf(r.body));
@@ -569,7 +594,7 @@ try {
     }
     {
         const r = await get('/tv/103');
-        ok(r.status === 200 && titleOf(r.body) === '奔跑吧（2014）在线观看 - 最新一期 | E视界' && r.body.includes('最近更新：2026年11月28日') && !r.body.includes('id="eps"'), '综艺:标题「最新一期」、期号写成日期、不列分集', titleOf(r.body));
+        ok(r.status === 200 && titleOf(r.body) === '奔跑吧（2014）在线观看 - 国产综艺最新一期 | E视界' && r.body.includes('最近更新：2026年11月28日') && !r.body.includes('id="eps"'), '综艺:标题「最新一期」、期号写成日期、不列分集', titleOf(r.body));
         ok(qaOf(r.body).some(([q, a]) => q === '《奔跑吧》最新一期是哪天？' && a === '最近一期是2026年11月28日更新的；下一期预计11月29日播出。'), '综艺问答:最新一期 + TMDB 排期', qaOf(r.body));
         ok(r.body.includes('下一期预计11月29日播出'), '开头一段带排期');
     }
@@ -699,15 +724,15 @@ try {
     {
         const r = await get('/tv/101/1/1');
         const g = ldOf(r.body)[0]['@graph'];
-        ok(r.status === 200 && titleOf(r.body) === '繁花 第1集剧情 在线观看 | E视界', '分集页 title', titleOf(r.body));
-        ok(canonOf(r.body) === SITE + '/tv/101/1/1' && descOf(r.body).startsWith('免费在线观看《繁花》第1集。九十年代初的上海'), '分集页 canonical / description');
+        ok(r.status === 200 && titleOf(r.body) === '繁花 第1集剧情 在线观看 - 国产剧 | E视界', '分集页 title', titleOf(r.body));
+        ok(canonOf(r.body) === SITE + '/tv/101/1/1' && descOf(r.body).startsWith('免费在线观看《繁花》第1集。九十年代初的上海') && descOf(r.body).includes('播出，片长45分钟。《繁花》是2023年国产剧，胡歌、马伊琍主演。'), '分集页 canonical / description(简介后面补播出日期、是什么剧、谁演的)', descOf(r.body));
         ok(g[0]['@type'] === 'TVEpisode' && g[0].episodeNumber === 1 && g[0].partOfSeries['@type'] === 'TVSeries' && g[0].partOfSeries.url === SITE + '/tv/101' && g[0].partOfSeason.seasonNumber === 1 && g[0].duration === 'PT45M', 'JSON-LD TVEpisode + partOfSeries + 片长', g[0]);
         ok(r.body.includes('href="/tv/101/1/3"') && r.body.includes('href="/tv/101#eps"') && r.body.includes('href="/?play=' + enc('繁花') + '&amp;ep=' + enc('第1集') + '"'), '下一集(跳过没简介的第 2 集)/ 回落地页 / 播放这一集');
         ok(r.body.includes('片长 45 分钟') && r.body.includes('src="/api/tmdb-image/w300/still1.jpg"') && g[0].image === SITE + '/api/tmdb-image/w300/still1.jpg' && g[1].itemListElement.length === 4, '分集页:片长、剧照;单季剧面包屑没有季那一级');
         ok(r.body.includes('第3集 黄河路 ›'), '下一集带集名');
         const s2 = await get('/tv/102/2/2');
         const g2 = ldOf(s2.body)[0]['@graph'];
-        ok(s2.status === 200 && titleOf(s2.body) === '庆余年 第二季 第2集剧情 在线观看 | E视界' && s2.body.includes(enc('庆余年第二季')) && s2.body.includes('href="/tv/102/2/1"'), '第二季分集页:标题带「第二季」、用第二季片名播、有上一集', titleOf(s2.body));
+        ok(s2.status === 200 && titleOf(s2.body) === '庆余年 第二季 第2集剧情 在线观看 - 国产剧 | E视界' && s2.body.includes(enc('庆余年第二季')) && s2.body.includes('href="/tv/102/2/1"'), '第二季分集页:标题带「第二季」、用第二季片名播、有上一集', titleOf(s2.body));
         ok(g2[1].itemListElement.map((x) => x.name).join('›') === '首页›电视剧›庆余年›第二季›第2集' && g2[1].itemListElement[3].item === SITE + '/tv/102/season/2' && g2[0].partOfSeason.url === SITE + '/tv/102/season/2', '面包屑带季那一级(链到季页)', g2[1]);
         const x = await get('/tv/101/1/2'), y = await get('/tv/101/1/99'), z = await get('/tv/103/10/1'), w = await get('/tv/101/0/1');
         ok(x.status === 404 && y.status === 404 && z.status === 404 && w.status === 404, '没简介 / 没这集 / 综艺 / 第 0 季 → 404', [x.status, y.status, z.status, w.status]);
@@ -747,7 +772,7 @@ try {
         ok(r.body.includes('href="/tv/101">繁花</a>') && r.body.includes('href="/?play=' + enc('某新剧') + '" rel="nofollow">某新剧</a>') && !r.body.includes('某短剧'), '/today:认出来的链落地页,没认出来的 /?play=(nofollow),短剧不列');
         ok(r.body.includes('<small>2026年11月28日</small>') && ldOf(r.body)[0]['@graph'][0].mainEntity.itemListElement.some((x) => x.url === SITE + '/tv/101'), '/today:期号写成日期、ItemList 只列落地页');
         const c = await get('/category/tv');
-        ok(c.status === 200 && titleOf(c.body) === '最新电视剧在线观看 - 电视剧大全 | E视界' && canonOf(c.body) === SITE + '/category/tv', '/category/tv(标题不再和今日更新撞)', titleOf(c.body));
+        ok(c.status === 200 && titleOf(c.body) === '最新电视剧在线观看 - 2026电视剧大全、每日更新 | E视界' && canonOf(c.body) === SITE + '/category/tv', '/category/tv(标题不再和今日更新撞)', titleOf(c.body));
         ok(c.body.includes('href="/tv/101"') && !c.body.includes('href="/tv/401"') && !c.body.includes('href="/movie/201"'), '分类页只列这个分类、不列 gone 的');
         ok(ldOf(c.body)[0]['@graph'][0].mainEntity.itemListElement[0].position === 1 && !c.body.includes('按资源站'), '分类页 ItemList;不写「资源站」这种行话');
         const s3 = createSeo({ db: () => db, tmdbGet, getSiteUrl: () => SITE, updateCalendar: cal, now: () => now, opts: Object.assign({}, OPTS, { pageSize: 2 }) });
@@ -893,6 +918,24 @@ try {
         sB.stop();
         seo._clearCaches();
         urlsNow();
+    }
+
+    console.log('⑥½ onUrls:线路数变了不算「内容变了」;老指纹(里面算了线路数)换成新写法不算');
+    {
+        const at = (n) => db.prepare("UPDATE seo_title SET mt = 5, mh = COALESCE(?, mh) WHERE type = 'tv' AND id = 101").run(n);
+        const bump = async (n, i) => { db.prepare("UPDATE cal_items SET n = ?, t = ? WHERE nk = ? AND day = '2026-11-29'").run(n, NOW + 2000 + i, tiNorm('繁花')); await seo.tick(); return urlsNow().includes(SITE + '/tv/101'); };
+        at(null);
+        ok(await bump(9, 1) === false && title('tv', 101).lines === 9 && title('tv', 101).mt === 5, '多接了几个资源站(2 → 9 条线路):不通知、lastmod 不动', title('tv', 101));
+        // 线上老库里的指纹是这么算的(线路数夹在中间,而且可能不是现在的数)
+        const v = JSON.parse(db.prepare("SELECT v FROM seo_tmdb WHERE k = 'tv:101'").get().v), t = title('tv', 101);
+        const old = (lines, ep) => F.hash32(JSON.stringify([t.name, t.year, t.poster, t.cat, t.play, lines, [ep, false],
+            [String(v.overview || '').length, String(v.overview || '').slice(0, 40), v.nSeasons, v.nEpisodes, v.status, v.last ? v.last.e : 0, (v.cast || []).slice(0, 3).map((c) => c.name), (v.alt || []).length]]));
+        at(old(9, 13));
+        ok(await bump(9, 2) === false && title('tv', 101).mh === t.mh && title('tv', 101).mt === 5, '老指纹、内容没变 → 悄悄换成新写法', title('tv', 101));
+        at(old(3, 13));
+        ok(await bump(10, 3) === false && title('tv', 101).mh === t.mh, '老指纹、只有线路数对不上 → 也悄悄换(不然一升级又是几万部「变了」)', title('tv', 101));
+        at(old(9, 12));
+        ok(await bump(9, 4) === true && title('tv', 101).mh === t.mh && title('tv', 101).mt === NOW, '老指纹、集数真的变了 → 照样通知', title('tv', 101));
     }
 
     console.log('⑥¾ 下架 block / unblock / blocked');
@@ -1122,11 +1165,16 @@ try {
             s9.unblock({ type: 'tv', id: 3002 });
             ok((await g9('/list/cn-tv')).body.includes('href="/tv/3002"') && (await g9('/person/7001')).status === 200, '恢复:又列出来了');
 
-            // onUrls:第一次看到的入口只记下来;后来新变成能被收录的入口 / 演员页才通知
+            // onUrls:第一次看到的入口只记下来(每天另外交一次,hubPaths);后来新变成能被收录的入口才通知;演员页从 seo_person_new 里一轮拿几个
+            ok(s9.hubPaths(1e15).includes('/list/cn-tv') && s9.hubPaths(1e15).includes('/top') && !s9.hubPaths(1e15).some((p) => /person|kr-tv/.test(p)) && s9.hubPaths(1).length === 0, 'hubPaths:最近有更新的入口页(不含演员页 / 不够格的)', s9.hubPaths(1e15));
             await s9.tick();
             s9._flushUrls();
-            ok(!U9.some((x) => /\/(?:list|genre|top|person)\b/.test(x)), '第一次看到的入口页 / 演员页不通知(存量靠站点地图)', U9);
+            ok(!U9.some((x) => /\/(?:list|genre|top)\b/.test(x)) && U9.includes(SITE + '/person/7001') && !U9.includes(SITE + '/person/7002') && U9.includes(SITE + '/tv/3000') && U9.length === new Set(U9).size,
+                '第一次看到的入口页不通知;没通知过的演员页通知;精选那批补交一次', U9);
             U9.length = 0;
+            await s9.tick();
+            s9._flushUrls();
+            ok(!U9.length && db9.prepare('SELECT count(*) AS n FROM seo_person_new').get().n === 0, '第二轮:精选 / 演员页都不重复交', U9);
             for (let i = 3; i < 15; i++) T9(3100 + i, '首尔故事' + i, 'KR', [18], NOW - 60e3 * (i + 1), { cast: i < 6 ? [{ id: 7003, name: '韩演员', role: '' }] : [] });
             ok(await s9.hubs.rebuild() === true, '片库多了 12 部韩剧,入口页重算');
             await s9.tick();

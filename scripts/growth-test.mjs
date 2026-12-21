@@ -269,6 +269,13 @@ console.log('③ server.js 接线');
     ok(/disabled: envFlag\('INDEXNOW_DISABLE'\) \? 'env' : process\.env\.VERCEL \? 'vercel' : ''/.test(inSec) && /if \(!process\.env\.VERCEL\) indexNow\.start\(\);/.test(inSec)
         && /seo\.onUrls\(\(urls\) => \{ if \(indexNow\) indexNow\.add\(urls\); \}\)/.test(inSec) && /indexNow = null; \}/.test(inSec) && /validateStatus: \(\) => true/.test(inSec), 'IndexNow:INDEXNOW_DISABLE(envFlag)/ Vercel 关、包在 try 里、订阅 seo.onUrls、HTTP 错误不抛', inSec.slice(0, 300));
     ok(!/seo-indexnow|indexnow/i.test(AJ), 'Vercel 那份没有 IndexNow');
+    ok(/db: \(\) => REQ_DB_OK\(\) \? cacheManager\.db : null,/.test(inSec), 'IndexNow 接上 cache.db(排队的地址重启不丢)');
+    // 每天交的列表页:把 _indexNowHubs 单独拿出来跑
+    const hi = SJ.indexOf('function _indexNowHubs() {'), hubFn = (seo, up) => new Function('seo', 'process', SJ.slice(hi, SJ.indexOf('\n}', hi) + 2) + '\nreturn _indexNowHubs();')(seo, { uptime: () => up });
+    const seoOf = (lists) => ({ hubPaths: () => lists, status: () => ({ titles: [{ cat: 'tv', n: 3 }] }) });
+    ok(hi > 0 && same(hubFn(seoOf(['/top', '/list/kr-tv']), 60), ['/', '/today', '/category/tv', '/top', '/list/kr-tv']), '列表页:首页 / 今日更新 / 有片子的分类 + 有更新的榜单、地区页');
+    ok(hubFn(seoOf(null), 60) === null && same(hubFn(seoOf(null), 3600), ['/', '/today', '/category/tv']) && same(hubFn(null, 60), ['/', '/today', '/category/tv', '/category/movie', '/category/anime', '/category/variety'])
+        && hubFn({ hubPaths: () => { throw new Error('boom'); } }, 60).length === 6, '刚重启、入口页没整理完 → null(下一分钟再问);半小时还没好 / 没有 lib/seo / 出错 → 照交前面那几个');
 }
 
 console.log('④ 真服务器端到端(sqlite)');
@@ -657,6 +664,39 @@ console.log('⑥ lib/seo-indexnow(离线)');
     mem.set('indexnow_state', '{"nextAt":99999999999999,"sent":"x"}');
     const G3 = mk({ T: G.T, deps: { settings: mem } });
     ok(!r1 && r2 && st(G2).today.sent === 2 && G2.m.key() === G.m.key() && st(G3).nextAt === G.T + 300e3 && st(G3).today.sent === 0, '"重启"后接着守 5 分钟、今天的数接着算、密钥不变;存的状态坏了不当真');
+    // 列表页名单还没好(null):不算今天交过,好了再交;别的照常交
+    let ready = null;
+    const N = mk({ deps: { hubs: () => ready } });
+    N.m.add(['https://e.show/tv/1']); await N.m.tick(); N.T += 60e3; await N.m.tick();
+    ready = ['/', '/top']; N.T += 240e3; await N.m.tick(); N.T += 300e3; await N.m.tick();
+    ok(same(N.calls.map(c => c.body.urlList), [['https://e.show/tv/1'], ['https://e.show/', 'https://e.show/top']]), '名单还没好 → 先交别的,好了当天补交、只交一次', N.calls.map(c => c.body.urlList));
+    // 排队的地址存库:重启接着交;交上 / 丢掉才删,失败的留着;超过上限丢最早的
+    if (Database) {
+        const d = new Database(':memory:'), P = (o) => mk({ T: o && o.T, replies: o && o.replies, deps: { db: () => d, hubs: () => [], opts: { queueMax: 4, batchMax: 2 } } });
+        const rows = () => d.prepare('SELECT u FROM indexnow_queue ORDER BY n').all().map(r => r.u.slice(18));
+        const u = (...n) => n.map(i => 'https://e.show/tv/' + i);
+        const P1 = P(); P1.m.add(u(1, 2)); P1.m.add(u(2, 3));
+        const P2 = P(); P2.m.add(u(4));
+        ok(same(rows(), ['1', '2', '3', '4']) && st(P2).queued === 4, '"重启"后:上次没交完的还在、排在前面', [rows(), st(P2).queued]);
+        await P2.m.tick();
+        ok(same(P2.calls[0].body.urlList, u(1, 2)) && same(rows(), ['3', '4']), '交上了 → 从库里删');
+        const P3 = P({ T: P2.T, replies: [503, 422] });
+        await P3.m.tick();
+        ok(same(P3.calls[0].body.urlList, u(3, 4)) && same(rows(), ['3', '4']) && st(P3).queued === 2, '503:放回去,库里也留着');
+        P3.T = st(P3).nextAt; await P3.m.tick();
+        ok(rows().length === 0 && st(P3).dropped === 2 && st(P3).queued === 0, '422:丢掉,库里也删');
+        P3.m.add(u(5, 6, 7, 8, 9));
+        ok(same(rows(), ['6', '7', '8', '9']) && st(P3).queued === 4, '超过上限丢最早的,库里一起丢', rows());
+        const Q = mk({ deps: { db: () => { throw new Error('locked'); }, hubs: () => [] } }), Z = new Database(':memory:'); Z.close();
+        const Q2 = mk({ deps: { db: () => Z, hubs: () => [] } });
+        for (const x of [Q, Q2]) { x.m.add(u(1)); await x.m.tick(); }
+        ok(Q.calls.length === 1 && Q2.calls.length === 1 && Q2.logs.some(l => /只放内存/.test(l)), '库拿不到 / 读写出错:退回只放内存,照样交');
+        // 偶尔写不进去一次:后面的照样存
+        const K = new Database(':memory:'), kf = { exec: (s) => K.exec(s), prepare: (s) => K.prepare(s), n: 0, transaction: (fn) => { if (kf.n++ === 0) throw new Error('database is locked'); return K.transaction(fn); } };
+        const Q3 = mk({ deps: { db: () => kf, hubs: () => [] } });
+        Q3.m.add(u(1)); Q3.m.add(u(2));
+        ok(same(K.prepare('SELECT u FROM indexnow_queue').all().map(r => r.u), u(2)) && st(Q3).queued === 2, '库忙了一次:那条只在内存,后面的照样存');
+    }
     // 关着 / 不能交:不收不交,密钥照有
     for (const [o, why] of [[{ deps: { disabled: 'env' } }, 'env'], [{ deps: { disabled: 'vercel' } }, 'vercel'], [{ site: '' }, 'nosite'], [{ site: 'http://localhost:3000' }, 'host']]) {
         const H = mk(o);

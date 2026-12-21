@@ -230,6 +230,8 @@ try {
         const lead = leadOf(r.body);
         ok(clen(lead) >= 60 && clen(lead) <= 120 && /共 60 部/.test(lead) && /最近更新时间排列/.test(lead) && /更新于 2026年11月28日/.test(lead), '简介 60~120 字:是什么 / 怎么排 / 哪天更新', [clen(lead), lead]);
         ok(descOf(r.body).startsWith('免费在线观看') && !/无广告/.test(descOf(r.body)), '描述可以「免费在线观看」开头,不说无广告');
+        const nm = (h) => (h.match(/<span class="t">([^<]*)<\/span>/g) || []).slice(0, 2).map((x) => '《' + x.replace(/<[^>]*>/g, '') + '》').join('');
+        ok(descOf(r.body).includes('多条线路可选。刚更新的有' + nm(r.body)) && clen(descOf(r.body)) >= 90 && clen(descOf(r.body)) <= 155, '描述末尾列这一页前几部,90~155 字', [clen(descOf(r.body)), descOf(r.body)]);
         const hrefs = cardHrefs(r.body);
         ok(hrefs.length === 48 && hrefs[0] === '/tv/1000' && hrefs[1] === '/tv/1001', '第一页 48 部,按最近更新排(刚更新的在前)', hrefs.slice(0, 3));
         const g = graphOf(r.body);
@@ -245,7 +247,7 @@ try {
         ok(r.body.includes('雪中&lt;悍刀&gt;行&amp;&quot;') && !r.body.includes('<悍刀>') && !r.body.includes('<script>alert(1)'), '片名转义;JSON-LD 里的 </script> 闭合不了标签');
         ok(r.headers.get('cache-control').includes('max-age=600'), 'Cache-Control');
         const p2 = await get('/list/cn-tv?page=2');
-        ok(p2.status === 200 && canonOf(p2.body) === SITE + '/list/cn-tv?page=2' && titleOf(p2.body) === '国产剧在线观看 - 第2页 | E视界', '第二页:自己的 canonical / title', [canonOf(p2.body), titleOf(p2.body)]);
+        ok(p2.status === 200 && canonOf(p2.body) === SITE + '/list/cn-tv?page=2' && titleOf(p2.body) === '国产剧在线观看 - 2026最新国产电视剧大全（第2页） | E视界', '第二页:自己的 canonical / title', [canonOf(p2.body), titleOf(p2.body)]);
         ok(p2.body.includes('<link rel="prev" href="' + SITE + '/list/cn-tv">') && !p2.body.includes('<link rel="next"'), '第二页:rel prev 指第一页(不带 ?page=1)');
         const il2 = graphOf(p2.body).find((x) => x['@type'] === 'ItemList');
         ok(cardHrefs(p2.body).length === 12 && il2.itemListElement[0].position === 49, '第二页 12 部,名次从 49 接着排', il2 && il2.itemListElement[0]);
@@ -300,20 +302,20 @@ try {
         const exp = all.map((m) => ({ h: '/' + m.type + '/' + m.id, s: D.hotScore(m.pop, m.t, m.sites, NOW) })).sort((a, b) => b.s - a.s).slice(0, 100).map((x) => x.h);
         ok(r.status === 200 && hrefs.length === 81 && hrefs.join() === exp.join(), '/top 按热播分排(热度 × 新近度 × 片源数),一页放完', [hrefs.length, exp.length]);
         ok(hrefs[0] === '/tv/1000', '搜索缓存里热度 500 的排第一');
-        ok(titleOf(r.body) === '热播榜 - 最新热门电视剧、电影、动漫、综艺排行 | E视界', '/top title', titleOf(r.body));
+        ok(titleOf(r.body) === '热播榜 - 2026最新热门电视剧、电影、动漫、综艺排行 | E视界', '/top title', titleOf(r.body));
         const lead = leadOf(r.body);
         ok(/TMDB 热度/.test(lead) && /新近度/.test(lead) && /片源数量/.test(lead) && /更新于 2026年11月28日/.test(lead) && clen(lead) >= 60 && clen(lead) <= 120, '榜单简介写明口径和日期(茶杯狐式)', [clen(lead), lead]);
         ok(/<ol class="grid"><li><span class="no hi">1<\/span>/.test(r.body), '名次看得见');
         const il = graphOf(r.body).find((x) => x['@type'] === 'ItemList');
         ok(il && il.itemListOrder === 'https://schema.org/ItemListOrderDescending' && il.itemListElement.length === hrefs.length && hrefs.length <= 100, '榜单 ItemList ≤ 100');
         const tv = await get('/top/tv');
-        ok(tv.status === 200 && titleOf(tv.body) === '电视剧热播榜 - 最新热门电视剧排行 | E视界' && cardHrefs(tv.body).every((h) => h.startsWith('/tv/')) && cardHrefs(tv.body).includes('/tv/1103'), '/top/tv(没详情的也在分类榜里)', titleOf(tv.body));
+        ok(tv.status === 200 && titleOf(tv.body) === '电视剧热播榜 - 2026最新热门电视剧排行前64名在线观看 | E视界' && cardHrefs(tv.body).every((h) => h.startsWith('/tv/')) && cardHrefs(tv.body).includes('/tv/1103'), '/top/tv(没详情的也在分类榜里)', titleOf(tv.body));
         ok(cardHrefs(tv.body).length === 64 && cardHrefs(tv.body).includes('/tv/2000') && !cardHrefs(tv.body).includes('/tv/3000'), '电视剧榜:国产 + 韩剧,不含综艺', cardHrefs(tv.body).length);
         const mv = await get('/top/movie');
         ok(mv.status === 200 && cardHrefs(mv.body).every((h) => h.startsWith('/movie/')) && !cardHrefs(mv.body).includes('/movie/5300'), '/top/movie(动画电影在动漫榜)');
         ok(cardHrefs((await get('/top/anime')).body).join() === '/movie/5300', '/top/anime');
         const kr = await get('/top/kr-tv');
-        ok(kr.status === 200 && titleOf(kr.body) === '韩剧热播榜 - 最新韩剧排行 | E视界' && robotsOf(kr.body) === 'noindex,follow', '韩剧热播榜:3 部 → noindex', titleOf(kr.body));
+        ok(kr.status === 200 && titleOf(kr.body) === '韩剧热播榜 - 2026最新韩剧排行前3名在线观看 | E视界' && robotsOf(kr.body) === 'noindex,follow', '韩剧热播榜:3 部 → noindex', titleOf(kr.body));
         const cn = await get('/top/cn-tv');
         ok(cn.status === 200 && robotsOf(cn.body).startsWith('index') && graphOf(cn.body).find((x) => x['@type'] === 'BreadcrumbList').itemListElement.map((x) => x.name).join('›') === '首页›热播榜›电视剧热播榜›国产剧热播榜', '国产剧热播榜面包屑');
     }
@@ -341,6 +343,8 @@ try {
             && pn2.image === SITE + '/api/tmdb-image/w500/xz.jpg', '拉到资料:sameAs / 生日 / 头像', pn2);
         ok(r2.body.includes('<h2>肖战简介</h2>') && r2.body.includes('中国内地男演员') && r2.body.includes('&lt;b&gt;') && r2.body.includes('又名：Xiao Zhan / 蕭戰'), '中文简介(转义)+ 又名', r2.body.match(/又名：[^<]*/));
         ok(r2.body.includes('演员 · 1991年10月5日出生 · 重庆'), '信息行');
+        ok(descOf(r.body).includes('共4部：') && descOf(r.body).includes('作品还有《') && descOf(r2.body).includes('含剧情简介、演员表和分集。') && descOf(r2.body).includes('中国内地男演员') && descOf(r2.body).includes('肖战：演员，1991年10月5日出生，重庆') && clen(descOf(r2.body)) <= 155,
+            '描述:没资料时多列几部;有资料写简介,放得下再写职业 / 生日 / 出生地', [descOf(r.body), descOf(r2.body)]);
         ok(!/免费|无广告/.test(titleOf(r2.body)) && !/无广告/.test(r2.body), '演员页 title 不出现免费 / 无广告');
         ok(await hubs.personRun() === 0 && P.calls.length === 2 && hubs.status().budget.used === 2, '今天额度用完:不再拉', hubs.status().budget);
         const r4a = await get('/person/9004');
