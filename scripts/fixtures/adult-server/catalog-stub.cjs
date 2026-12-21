@@ -97,6 +97,16 @@ function createCatalog(deps) {
         },
         async work(wk, o) {
             rec({ ev: 'work', wk, expand: !!(o && o.expand) });
+            if (wk === 'c:TG-MIX-001') {
+                return {
+                    name: '合成 TG 混合作品', pic: '', _wk: wk,
+                    _meta: { code: '', dur: 1200, bucket: 'cn_amateur', bucket_label: '国产自拍', tags: [], n_sites: 2, variants: [] },
+                    sources: [
+                        { site_key: 'tg_demochan', site_name: 'TG·demo', vod_id: '42', vod_name: '合成 TG 混合作品', vod_pic: '', type_name: '国产自拍', vod_play_url: '正片$tg://demochan/42', _variant: '', _dur: 1200 },
+                        { site_key: 'a', site_name: '站A', vod_id: '101', vod_name: '合成 TG 混合作品', vod_pic: '', type_name: '国产自拍', vod_play_url: '正片$https://cdn.example/101.m3u8', _variant: '', _dur: 1200 },
+                    ],
+                };
+            }
             if (!/^c:SSIS-001(?:~[23]|#clip)?$/.test(wk)) return null;   // 复核 r3:~N / #clip 兄弟也答(测隐藏主作品时兄弟一起 404)
             return {
                 name: 'SSIS-001 温泉旅馆的邂逅', pic: '', _wk: wk,
@@ -156,6 +166,9 @@ function createCatalog(deps) {
             rec({ ev: 'feed', o });
             const L = (site, url, extra) => Object.assign({ site, url, dur: 45 }, extra || {});
             const item = (wk, name, orient, lines, extra) => Object.assign(card(wk, name, Object.assign({ bucket: 'short', dur: 45 }, extra || {})), { orient, dur: 45, lines });
+            const extraTg = process.env.ADULT_TEST_TG_FEED === '1'
+                ? [item('t:feed_tg', '合成 TG 短片', 'v', [L('tg_demochan', 'https://relay.example.test/v/demochan/88', { vod_id: 88 })])]
+                : [];
             return {
                 items: [
                     item('t:feed1', '合成短片 一号', 'v', [L('a', 'https://cdn.example/f1.m3u8', { vod_id: 101 }), L('d', 'https://cdn.example/f1d.m3u8'), L('zz', 'https://cdn.example/f1z.m3u8'),
@@ -165,7 +178,7 @@ function createCatalog(deps) {
                     item('t:feed4', '合成短片 横屏', 'h', [L('a', 'https://cdn.example/f4.m3u8')]),
                     item('t:feed5', '合成短片 无线路', 'v', [L('d', 'https://cdn.example/f5.m3u8'), L('a', 'ftp://cdn.example/f5.m3u8')]),
                     item('t:hid1', '被隐藏的合成作品', 'v', [L('a', 'https://cdn.example/h.m3u8')]),
-                ],
+                ].concat(extraTg),
                 cursor_next: 'nx_1',
             };
         },

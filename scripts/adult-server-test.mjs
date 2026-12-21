@@ -1563,6 +1563,155 @@ console.log('⑥ 第四阶段:相关 / 短片流 / 热度 / 换域名接线 / �
     } catch (e) {
         ok(false, '⑥ 服务器 4 异常: ' + (e && e.stack || e), srvLog.slice(-2000));
     } finally { await stopServer(); }
+    // —— 服务器 5:开放免登录试看 + 会员分级(TG 锁 / 去广告代理 / 搜索限频 / 频道申请 / 后台实时开关)——
+    {
+        console.log('⑦ 开放试看 / TG 锁 / 搜索限频 / 频道申请 / 后台实时开关');
+        // 1) 纯函数:lib/site-catalog/common.js card() 仅 TG 作品打 tg=1
+        const catCommon = require(path.join(ROOT, 'lib/site-catalog/common.js'));
+        const cardCtx = { t: Date.now(), act: new Set(['tg_demo', 'a']), imgProxy: false };
+        const cTg = catCommon.card({ wk: 't:tg1', name: 'TG 合成作品', sites: 'tg_demo', first_seen: cardCtx.t }, cardCtx);
+        const cMix = catCommon.card({ wk: 't:mix1', name: '混合作品', sites: 'tg_demo,a', first_seen: cardCtx.t }, cardCtx);
+        ok(cTg.tg === 1 && !cMix.tg, 'common.card:纯 TG 作品标 tg=1,含常规线路的混合作品不标 tg=1', { tg: cTg.tg, mix: cMix.tg });
+
+        // 2) 端到端 server.js(OPEN_ACCESS=1)
+        const OA_DB = path.join(P4DIR, 'cache-oa.db');
+        const oaBase = Object.assign({}, base, {
+            CACHE_DB_PATH: OA_DB, ADMIN_TOKEN: ADMIN,
+            OPEN_ACCESS: '1', ANON_DAILY_MINUTES: '10', ANON_FEED_MAX: '5', ANON_SEARCH_RPM: '3',
+            ADULT_SEO_INDEX: '1', SITE_URL: 'https://mei.nu',
+            GOOGLE_SITE_VERIFICATION: 'g-main-1', BING_SITE_VERIFICATION: 'b-main-2', YANDEX_SITE_VERIFICATION: 'y-main-3',
+            ADULT_CORS_PROXY_URL: 'https://adult-proxy.example.test',
+            ADULT_TG_RELAY: 'https://relay.example.test', ADULT_TG_SECRET: '0123456789abcdef0123', ADULT_TG_CHANNELS: 'demochan',
+            ADULT_TEST_TG_FEED: '1',
+        });
+        try {
+            await startServer(oaBase, hooks);
+            const AGE = 'dg_age=1';
+            const UTOK = sha('test');
+            const MEM_CK = CK + '; ' + AGE;
+            // 🔍 方案 A(ADULT_SEO_INDEX=1):仅放行干净首页 / + robots.txt + 极简 sitemap.xml;带参页与 /api/* /admin 仍严格 noindex
+            const seoHome = await api('GET', '/');
+            const seoPlay = await api('GET', '/?play=test');
+            const seoApi = await api('GET', '/api/auth/check');
+            const seoAdm = await api('GET', '/admin');
+            const seoRob = await api('GET', '/robots.txt');
+            const seoMap = await api('GET', '/sitemap.xml');
+            ok(seoHome.status === 200 && !seoHome.h.get('x-robots-tag')
+                && /content="index, follow"/.test(seoHome.text)
+                && /RTA-5042-1996-1400-1577-RTA/.test(seoHome.text)
+                && /yandex-verification" content="y-main-3"/.test(seoHome.text)
+                && /google-site-verification" content="g-main-1"/.test(seoHome.text)
+                && /msvalidate\.01" content="b-main-2"/.test(seoHome.text)
+                && /<link rel="canonical" href="https:\/\/mei\.nu\/">/.test(seoHome.text)
+                && /<noscript>/.test(seoHome.text)
+                && !/SSIS-001|温泉旅馆/.test(seoHome.text),
+                'ADULT_SEO_INDEX=1 GET /:无 X-Robots-Tag、index/follow + RTA + 三大引擎验证 + canonical + noscript、零片库泄露',
+                [seoHome.status, seoHome.h.get('x-robots-tag')]);
+            ok(/noindex/.test(seoPlay.h.get('x-robots-tag') || '') && /content="noindex/.test(seoPlay.text)
+                && /noindex/.test(seoApi.h.get('x-robots-tag') || '') && /noindex/.test(seoAdm.h.get('x-robots-tag') || ''),
+                'ADULT_SEO_INDEX=1:带参 /?play= 与 /api/*、/admin 仍保持严格 noindex',
+                [seoPlay.h.get('x-robots-tag'), seoApi.h.get('x-robots-tag'), seoAdm.h.get('x-robots-tag')]);
+            ok(seoRob.status === 200 && !seoRob.h.get('x-robots-tag')
+                && seoRob.text.includes('Allow: /$') && seoRob.text.includes('Disallow: /api/') && seoRob.text.includes('Sitemap: https://mei.nu/sitemap.xml')
+                && seoMap.status === 200 && !seoMap.h.get('x-robots-tag')
+                && seoMap.text.includes('<loc>https://mei.nu/</loc>') && !/\/movie\/|\/tv\//.test(seoMap.text),
+                'ADULT_SEO_INDEX=1:/robots.txt 只放行首页与 sitemap,/sitemap.xml 仅列首页(零 TMDB / 零片库)',
+                [seoRob.status, seoMap.status, seoMap.text.slice(0, 200)]);
+            // /api/auth/check
+            const ac = await api('GET', '/api/auth/check');
+            ok(ac.status === 200 && ac.j && ac.j.requirePassword === false && ac.j.openAccess === true && ac.j.loginAvailable === true && ac.j.passwordLogin === true,
+                'OPEN_ACCESS=1:/api/auth/check 返回 requirePassword:false, openAccess:true, loginAvailable:true', ac.j);
+            // 未过年龄门 → 401 AGE_REQUIRED
+            const noAgeHome = await api('GET', '/api/catalog/home');
+            const noAgeSearch = await api('GET', '/api/search?wd=' + encodeURIComponent('周末'));
+            ok(noAgeHome.status === 401 && noAgeHome.j && noAgeHome.j.error === 'AGE_REQUIRED' && noAgeSearch.status === 401 && noAgeSearch.j && noAgeSearch.j.error === 'AGE_REQUIRED',
+                'OPEN_ACCESS=1:未过 18+ 年龄门 → 401 AGE_REQUIRED', [noAgeHome.status, noAgeHome.j, noAgeSearch.status]);
+            // 过年龄门访客:首页 / 作品(no-store) / 热度 / 分享均放行
+            const gHome = await api('GET', '/api/catalog/home', { cookie: AGE });
+            const gWork = await api('GET', '/api/catalog/work?k=' + encodeURIComponent('c:SSIS-001'), { cookie: AGE });
+            const gHeat = await api('GET', '/api/catalog/heat/' + encodeURIComponent('c:SSIS-001'), { cookie: AGE });
+            const gShare = await api('POST', '/api/catalog/share', { cookie: AGE, json: { wk: 'c:SSIS-001' } });
+            ok(gHome.status === 200 && gWork.status === 200 && /no-store/.test(gWork.h.get('cache-control') || '')
+                && gHeat.status === 200 && gShare.status === 200 && gShare.j && gShare.j.code === 'AbCdEfGh12',
+                'OPEN_ACCESS=1 访客(过 18+):首页 / 作品(no-store) / 热度 / 分享免费开放', [gHome.status, gWork.status, gWork.h.get('cache-control'), gHeat.status, gShare.status, gShare.j]);
+            // TG 会员锁(端到端 /api/catalog/work + /api/catalog/feed):访客不签名且打 _tgLocked:true、feed 跳过 tg_*;会员照常签名
+            const wMixG = await api('GET', '/api/catalog/work?k=' + encodeURIComponent('c:TG-MIX-001'), { cookie: AGE });
+            const wMixM = await api('GET', '/api/catalog/work?k=' + encodeURIComponent('c:TG-MIX-001'), { cookie: MEM_CK });
+            const gTgSrc = (wMixG.j && wMixG.j.sources || []).find(s => s.site_key === 'tg_demochan');
+            const gRegSrc = (wMixG.j && wMixG.j.sources || []).find(s => s.site_key === 'a');
+            const mTgSrc = (wMixM.j && wMixM.j.sources || []).find(s => s.site_key === 'tg_demochan');
+            ok(wMixG.status === 200 && gTgSrc && gTgSrc._tgLocked === true && gTgSrc.vod_play_url === '' && !gTgSrc._pv
+                && gRegSrc && !gRegSrc._tgLocked && /101\.m3u8/.test(gRegSrc.vod_play_url),
+                '/api/catalog/work(访客):TG 线路剥离 vod_play_url 与 _pv 并打 _tgLocked:true;常规线路照常可播', wMixG.j && wMixG.j.sources);
+            ok(wMixM.status === 200 && mTgSrc && !mTgSrc._tgLocked && /^正片\$https:\/\/relay\.example\.test\/v\/demochan\/42\?/.test(mTgSrc.vod_play_url)
+                && /^https:\/\/relay\.example\.test\/p\/demochan\/42\?/.test(mTgSrc._pv || ''),
+                '/api/catalog/work(会员):TG 线路照常签名播放地址与预览地址', mTgSrc);
+            const fdG = await api('GET', '/api/catalog/feed?vert=1', { cookie: AGE });
+            const fdM = await api('GET', '/api/catalog/feed?vert=1', { cookie: MEM_CK });
+            ok(fdG.status === 200 && !(fdG.j.items || []).some(x => x.wk === 't:feed_tg')
+                && fdM.status === 200 && (fdM.j.items || []).some(x => x.wk === 't:feed_tg'),
+                '/api/catalog/feed:访客过滤 tg_* 线路(TG 短片不出),会员正常返回', [fdG.j && fdG.j.items.map(x => x.wk), fdM.j && fdM.j.items.map(x => x.wk)]);
+            // /api/config 访客 vs 会员分流(代理去广告仅会员、额度仅访客、优惠码与购买链接就位)
+            const cfgG = (await api('GET', '/api/config', { cookie: AGE })).j || {};
+            const cfgM = (await api('GET', '/api/config', { cookie: MEM_CK })).j || {};
+            ok(cfgG.open_access === true && cfgG.is_member === false && cfgG.anon_daily_min === 10 && cfgG.anon_feed_max === 5
+                && cfgG.cors_proxy_url === null && Array.isArray(cfgG.cors_proxy_urls) && cfgG.cors_proxy_urls.length === 0
+                && cfgG.hls_cut === false && cfgG.feedback_anon === true
+                && cfgG.buy_url === 'https://domain.ednovas.me/#/register' && cfgG.promo_code === 'e.show',
+                '/api/config(访客):去广告代理与 hls_cut 关闭,下发每日 10 分钟 / 刷短片 5 条 / buy_url / promo_code', cfgG);
+            ok(cfgM.open_access === true && cfgM.is_member === true && cfgM.anon_daily_min === 0 && cfgM.anon_feed_max === 0
+                && cfgM.cors_proxy_url === 'https://adult-proxy.example.test' && cfgM.hls_cut === true,
+                '/api/config(会员):恢复去广告代理与 hls_cut,试看额度为 0(不限)', cfgM);
+            // TG 详情门禁:访客 GET/POST /api/detail?site_key=tg_* → 403 TG_MEMBER_ONLY
+            const tgDetG = await api('GET', '/api/detail?id=42&site_key=tg_demochan', { cookie: AGE });
+            const tgDetP = await api('POST', '/api/detail', { cookie: AGE, json: { id: '42', siteKey: 'tg_demochan' } });
+            ok(tgDetG.status === 403 && tgDetG.j && tgDetG.j.error === 'TG_MEMBER_ONLY' && tgDetP.status === 403 && tgDetP.j && tgDetP.j.error === 'TG_MEMBER_ONLY',
+                'TG 详情门禁:访客 GET/POST /api/detail 请求 tg_* → 403 TG_MEMBER_ONLY', [tgDetG.status, tgDetG.j, tgDetP.status, tgDetP.j]);
+            // 访客搜索限频(ANON_SEARCH_RPM=3):前 3 次全站扇出(不截断前 N 站),第 4 次 429 ANON_SEARCH_LIMIT;同 IP 登录会员不受限
+            const nS0 = stubCount();
+            const gS = [];
+            for (let i = 1; i <= 4; i++) {
+                gS.push(await api('GET', '/api/search?wd=' + encodeURIComponent('合成限频词' + i), { cookie: AGE, headers: { 'X-Real-IP': '198.51.100.88' } }));
+            }
+            const hitSites = new Set(stubLog.slice(nS0).map(x => x.site));
+            const memAfterLimit = await api('GET', '/api/search?wd=' + encodeURIComponent('合成限频词5'), { cookie: MEM_CK, headers: { 'X-Real-IP': '198.51.100.88' } });
+            ok(gS.slice(0, 3).every(x => x.status === 200) && gS[3].status === 429 && gS[3].j && gS[3].j.code === 'ANON_SEARCH_LIMIT'
+                && hitSites.has('a2') && hitSites.has('b') && memAfterLimit.status === 200,
+                '访客搜索限频:前 3 次全站搜索(不限制前 N 站),第 4 次 429 ANON_SEARCH_LIMIT;同 IP 会员照常 200', [gS.map(x => x.status), [...hitSites], memAfterLimit.status]);
+            // 反馈中心:频道抓取申请(kind=channel)仅限会员 + 拒绝私有邀请链接 + 接受公开频道 + 访客仍可提普通建议
+            const anonKey = 'b2c3d4e5f60718293a4b5c6d7e8f9011';
+            const chGuest = await api('POST', '/api/requests', { json: { anon: anonKey, kind: 'channel', channel: 'https://t.me/Good_Chan123' } });
+            const chPriv = await api('POST', '/api/requests', { json: { token: UTOK, kind: 'channel', channel: 'https://t.me/+PrivateInvite123' } });
+            const chOk = await api('POST', '/api/requests', { json: { token: UTOK, kind: 'channel', channel: 'https://t.me/Good_Chan123/99', cat: '日本+中文字幕', note: '片源稳定高清' } });
+            const fbGuest = await api('POST', '/api/requests', { json: { anon: anonKey, kind: 'other', note: '开放试看访客提的建议' } });
+            const admCh = await api('GET', '/api/admin/requests?kind=channel', { headers: AH('198.51.100.70') });
+            const chRow = admCh.j && admCh.j.requests && admCh.j.requests[0];
+            ok(chGuest.status === 403 && chPriv.status === 400 && chOk.status === 200 && chOk.j && chOk.j.ok === true && fbGuest.status === 200,
+                '频道申请:访客 403 拒绝、私有邀请链接 400 拒绝、会员公开频道 200 成功、访客普通建议 200 成功', [chGuest.status, chPriv.status, chOk.status, fbGuest.status]);
+            ok(admCh.status === 200 && chRow && chRow.kind === 'channel' && chRow.name === '@Good_Chan123'
+                && chRow.ctx && chRow.ctx.channel === 'Good_Chan123' && chRow.ctx.url === 'https://t.me/Good_Chan123' && chRow.ctx.cat === '日本+中文字幕'
+                && admCh.j.kind_counts && admCh.j.kind_counts.channel === 1,
+                'GET /api/admin/requests?kind=channel:正确归一化频道用户名、链接、分类与 kind_counts.channel', admCh.j);
+            // 后台实时开关 GET/POST /api/admin/open-access
+            const oaNoAuth = await api('GET', '/api/admin/open-access');
+            const oaGet = await api('GET', '/api/admin/open-access', { headers: AH('198.51.100.70') });
+            const oaQuota = await api('POST', '/api/admin/open-access', { headers: AH('198.51.100.70'), json: { dailyMin: 15, feedMax: 8 } });
+            const cfgG2 = (await api('GET', '/api/config', { cookie: AGE })).j || {};
+            const oaOff = await api('POST', '/api/admin/open-access', { headers: AH('198.51.100.70'), json: { enabled: false } });
+            const acOff = (await api('GET', '/api/auth/check')).j || {};
+            const homeOff = await api('GET', '/api/catalog/home', { cookie: AGE });
+            const oaOn = await api('POST', '/api/admin/open-access', { headers: AH('198.51.100.70'), json: { enabled: true } });
+            const homeOn = await api('GET', '/api/catalog/home', { cookie: AGE });
+            ok(oaNoAuth.status === 403 && oaGet.status === 200 && oaGet.j.enabled === true && oaGet.j.dailyMin === 10 && oaGet.j.feedMax === 5 && oaGet.j.searchRpm === 3,
+                'GET /api/admin/open-access:无令牌 403,有令牌返回当前开关与额度', [oaNoAuth.status, oaGet.j]);
+            ok(oaQuota.status === 200 && cfgG2.anon_daily_min === 15 && cfgG2.anon_feed_max === 8
+                && oaOff.status === 200 && oaOff.j.enabled === false && acOff.requirePassword === true && acOff.openAccess === false && homeOff.status === 401
+                && oaOn.status === 200 && oaOn.j.enabled === true && homeOn.status === 200,
+                'POST /api/admin/open-access:调额度与开关免重启即时生效(关后立刻恢复 401 登录墙,重开即刻恢复 200)', [cfgG2.anon_daily_min, cfgG2.anon_feed_max, acOff, homeOff.status, homeOn.status]);
+        } catch (e) {
+            ok(false, '⑦ 服务器 5(开放试看)异常: ' + (e && e.stack || e), srvLog.slice(-2000));
+        } finally { await stopServer(); }
+    }
     async function work4(cookie) { return api('GET', '/api/catalog/work?k=' + encodeURIComponent('c:SSIS-001'), { cookie }); }
 }
 

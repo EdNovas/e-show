@@ -85,7 +85,7 @@
     -->
     <!-- [adult] 成人站前端(window.DgAdult):年龄确认门 / 站名 / 内容接口 401 补核验 / 目录首页与分类 / Vue mixin。
          必须同步加载、先于下面的 Vue 主脚本;改了要升 ?v= 和 sw.js 版本 -->
-    <script data-cfasync="false" src="adult/adult.js?v=34"></script>
+    <script data-cfasync="false" src="adult/adult.js?v=36"></script>
 
     <!-- PWA Setup -->
     <link rel="manifest" href="manifest.json">
@@ -118,10 +118,10 @@
     <script data-cfasync="false" src="libs/js/seek-preview.js?v=1" defer></script>   <!-- 🖼️ 进度条缩略图预览(window.dgSeekPreview;改了要升 ?v= 和 sw.js 版本,回归 scripts/seek-preview-test.mjs) -->
     <!-- [adult] p4 扩展模块(各自独立文件,挂在 adult.js 建好的 window.dgAdultHooks 上;缺了 / 加载失败页面照常):
          播放器增强(热度条/手势/起播提速)· 隐私(无痕/锁)· 封面悬停预览 · 刷短片。改了要升 ?v= 和 sw.js 版本 -->
-    <script data-cfasync="false" src="adult/player-x.js?v=4" defer></script>
+    <script data-cfasync="false" src="adult/player-x.js?v=5" defer></script>
     <script data-cfasync="false" src="adult/privacy.js?v=3" defer></script>
     <script data-cfasync="false" src="adult/preview.js?v=9" defer></script>
-    <script data-cfasync="false" src="adult/feed.js?v=7" defer></script>
+    <script data-cfasync="false" src="adult/feed.js?v=8" defer></script>
     <script data-cfasync="false" src="libs/js/bootstrap.bundle.min.js" defer></script>
 
     <style>
@@ -3706,6 +3706,8 @@
         /* 🎟️ 分享链接试看:剩余时间 + 登录;时间到了的遮罩要盖过播放器暂停时的大播放键(.desktop-play-overlay z-index 1000)和控制栏 */
         .preview-lock-overlay.trial-end { z-index: 2000; }
         .player-box.trial-ended .desktop-play-overlay { display: none; }
+        .player-box.daily-ended .desktop-play-overlay,
+        .player-box.dg-locked-box .desktop-play-overlay { display: none; }
         .trial-bar {
             display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px;
             padding: 6px 8px 6px 12px; border-radius: 999px; font-size: 13px; color: #f3c969;
@@ -4532,36 +4534,53 @@
             }
         }
 
-        /* Password Protection Screen */
+        /* Password Protection & VPN Promo Screen (主站同款两栏高转化暗色弹窗) */
         .password-screen {
             position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: linear-gradient(135deg, #0a0a0a 0%, #1a1a2e 50%, #0a0a0a 100%);
+            inset: 0;
+            background: radial-gradient(circle at 20% 20%, rgba(229, 9, 20, 0.16), transparent 55%), linear-gradient(135deg, #09090c 0%, #141422 50%, #09090c 100%);
             z-index: 10000;
             display: flex;
             flex-direction: column;
             justify-content: center;
             align-items: center;
-            transition: opacity 0.5s ease-out, transform 0.5s ease-out;
+            padding: 20px 16px;
+            overflow-y: auto;
+            transition: opacity 0.35s ease-out, transform 0.35s ease-out;
         }
 
         .password-screen.hidden {
             opacity: 0;
-            transform: scale(1.1);
+            transform: scale(1.04);
             pointer-events: none;
         }
 
-        /* 🔗 深链未登录预览：登录框改半透明浮层，透出背景的播放框架(detail-overlay z-index:9999) */
+        /* 🔗 深链未登录预览 / 开放试看弹窗：半透明背景，透出页面内容，可关闭 */
         .password-screen.deeplink-mode {
-            background: rgba(8, 8, 12, 0.72);
-            backdrop-filter: blur(6px);
+            background: rgba(8, 8, 12, 0.78);
+            backdrop-filter: blur(8px);
         }
 
         #deeplink-login-close {
             display: none;
+            position: absolute;
+            top: 16px;
+            right: 16px;
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            background: rgba(255, 255, 255, 0.08);
+            color: #fff;
+            font-size: 16px;
+            cursor: pointer;
+            z-index: 3;
+            transition: background 0.2s, border-color 0.2s;
+        }
+
+        #deeplink-login-close:hover {
+            background: rgba(229, 9, 20, 0.28);
+            border-color: rgba(229, 9, 20, 0.55);
         }
 
         .password-screen.deeplink-mode #deeplink-login-close {
@@ -4571,22 +4590,26 @@
         }
 
         .password-container {
-            background: rgba(30, 30, 40, 0.8);
-            backdrop-filter: blur(20px);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            border-radius: 24px;
-            padding: 50px 40px;
+            position: relative;
+            box-sizing: border-box;
             width: 100%;
-            max-width: 420px;
-            margin: 20px;
-            box-shadow: 0 25px 50px rgba(0, 0, 0, 0.5), 0 0 100px rgba(229, 9, 20, 0.1);
-            animation: floatIn 0.8s ease-out;
+            max-width: 880px;
+            margin: auto;
+            display: grid;
+            grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr);
+            grid-template-rows: 1fr auto auto 1fr;
+            grid-template-areas: "value ." "value brand" "value auth" "value .";
+            background: rgba(20, 20, 26, 0.97);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 26px;
+            box-shadow: 0 30px 80px rgba(0, 0, 0, 0.65), 0 0 100px rgba(229, 9, 20, 0.12);
+            animation: floatIn 0.45s ease-out;
         }
 
         @keyframes floatIn {
             from {
                 opacity: 0;
-                transform: translateY(30px);
+                transform: translateY(24px);
             }
 
             to {
@@ -4595,63 +4618,197 @@
             }
         }
 
+        /* 左栏：VPN 卖点 + 会员专享 6 条 */
+        .login-value {
+            grid-area: value;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            padding: 44px 38px 42px 42px;
+            border-radius: 26px 0 0 26px;
+            background: linear-gradient(160deg, rgba(229, 9, 20, 0.22) 0%, rgba(229, 9, 20, 0.07) 55%, rgba(229, 9, 20, 0.02) 100%);
+            border-right: 1px solid rgba(255, 255, 255, 0.07);
+        }
+
+        .login-headline {
+            margin: 0;
+            font-size: 30px;
+            font-weight: 800;
+            line-height: 1.2;
+            letter-spacing: 0.02em;
+            color: #fff;
+        }
+
+        .login-tagline {
+            margin: 8px 0 0;
+            font-size: 14px;
+            line-height: 1.5;
+            color: rgba(255, 255, 255, 0.72);
+        }
+
+        .login-perks-h {
+            align-self: flex-start;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            margin-top: 26px;
+            padding: 4px 12px;
+            border-radius: 999px;
+            background: rgba(251, 191, 36, 0.16);
+            border: 1px solid rgba(251, 191, 36, 0.35);
+            color: #fcd34d;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+        }
+
+        .login-perks-h i {
+            font-size: 11px;
+        }
+
+        .login-perks {
+            list-style: none;
+            margin: 16px 0 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 11px;
+        }
+
+        .login-perks li {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            min-width: 0;
+            padding: 5px 8px;
+            margin: 0 -8px;
+            border-radius: 12px;
+            transition: background 0.2s, box-shadow 0.2s;
+        }
+
+        .login-perks li > i {
+            flex: none;
+            width: 36px;
+            height: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 10px;
+            background: rgba(229, 9, 20, 0.16);
+            color: #ff6b72;
+            font-size: 15px;
+        }
+
+        .login-perks li > span {
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .login-perks b {
+            font-size: 14px;
+            font-weight: 600;
+            line-height: 1.3;
+            color: #fff;
+        }
+
+        .login-perks small {
+            font-size: 12px;
+            line-height: 1.4;
+            color: rgba(255, 255, 255, 0.56);
+        }
+
+        /* 🎯 点了哪个会员功能打开登录框，对应那一条高亮 */
+        .password-screen .login-perks li.hl {
+            background: rgba(229, 9, 20, 0.18);
+            box-shadow: 0 0 0 1.5px rgba(229, 9, 20, 0.8);
+        }
+
+        .password-screen .login-perks li.hl b {
+            color: #ffd479;
+        }
+
         .password-logo {
+            grid-area: brand;
+            padding: 32px 38px 0;
             text-align: center;
-            margin-bottom: 40px;
         }
 
         .password-logo-text {
-            font-size: 2.5rem;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
             font-weight: 800;
-            background: linear-gradient(45deg, #e50914, #ff5151);
-            -webkit-background-clip: text;
-            background-clip: text;
-            -webkit-text-fill-color: transparent;
+            line-height: 1.2;
+            color: #fff;
             letter-spacing: 2px;
         }
 
+        .login-auth {
+            grid-area: auth;
+            display: flex;
+            flex-direction: column;
+            padding: 14px 38px 30px;
+        }
+
         .password-logo-subtitle {
-            color: rgba(255, 255, 255, 0.5);
-            font-size: 14px;
-            margin-top: 10px;
+            color: rgba(255, 255, 255, 0.62);
+            font-size: 13px;
+            margin: 0 0 16px;
+            text-align: center;
+            line-height: 1.5;
+        }
+
+        .password-logo-subtitle.is-hidden {
+            display: none;
         }
 
         .password-input-group {
             position: relative;
-            margin-bottom: 25px;
+            margin-bottom: 12px;
         }
 
         .password-input {
+            box-sizing: border-box;
             width: 100%;
-            padding: 18px 50px 18px 20px;
-            background: rgba(0, 0, 0, 0.4);
-            border: 2px solid rgba(255, 255, 255, 0.1);
+            height: 48px;
+            padding: 0 46px 0 42px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1.5px solid rgba(255, 255, 255, 0.12);
             border-radius: 12px;
             color: #fff;
-            font-size: 16px;
-            transition: all 0.3s ease;
+            font-size: 15px;
+            transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
             outline: none;
+        }
+
+        .password-input:hover {
+            border-color: rgba(255, 255, 255, 0.24);
         }
 
         .password-input:focus {
             border-color: #e50914;
-            box-shadow: 0 0 20px rgba(229, 9, 20, 0.2);
+            background: rgba(255, 255, 255, 0.04);
+            box-shadow: 0 0 0 3px rgba(229, 9, 20, 0.2);
         }
 
         .password-input::placeholder {
-            color: rgba(255, 255, 255, 0.4);
+            color: rgba(255, 255, 255, 0.42);
         }
 
         .password-toggle {
             position: absolute;
-            right: 15px;
+            right: 12px;
             top: 50%;
             transform: translateY(-50%);
             background: none;
             border: none;
             color: rgba(255, 255, 255, 0.5);
             cursor: pointer;
-            font-size: 18px;
+            font-size: 16px;
+            padding: 4px;
             transition: color 0.2s;
         }
 
@@ -4661,43 +4818,42 @@
 
         .password-submit {
             width: 100%;
-            padding: 16px;
+            height: 48px;
             background: linear-gradient(135deg, #e50914 0%, #b20710 100%);
             border: none;
             border-radius: 12px;
             color: #fff;
-            font-size: 16px;
-            font-weight: 600;
+            font-size: 15px;
+            font-weight: 700;
             cursor: pointer;
-            transition: all 0.3s ease;
+            transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
             display: flex;
             align-items: center;
             justify-content: center;
-            gap: 10px;
+            gap: 8px;
         }
 
         .password-submit:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 10px 30px rgba(229, 9, 20, 0.4);
+            filter: brightness(1.08);
+            box-shadow: 0 8px 24px rgba(229, 9, 20, 0.42);
         }
 
         .password-submit:disabled {
             opacity: 0.6;
             cursor: not-allowed;
-            transform: none;
         }
 
         .password-error {
-            background: rgba(229, 9, 20, 0.2);
-            border: 1px solid rgba(229, 9, 20, 0.4);
-            border-radius: 8px;
-            padding: 12px 15px;
-            margin-bottom: 20px;
-            color: #ff6b6b;
-            font-size: 14px;
+            background: rgba(229, 9, 20, 0.18);
+            border: 1px solid rgba(229, 9, 20, 0.45);
+            border-radius: 10px;
+            padding: 10px 14px;
+            margin-bottom: 14px;
+            color: #ff8080;
+            font-size: 13px;
             display: flex;
             align-items: center;
-            gap: 10px;
+            gap: 8px;
             animation: shake 0.5s ease;
         }
 
@@ -4722,53 +4878,85 @@
         .password-remember {
             display: flex;
             align-items: center;
-            gap: 10px;
-            color: rgba(255, 255, 255, 0.6);
-            font-size: 14px;
-            margin-bottom: 25px;
+            gap: 8px;
+            color: rgba(255, 255, 255, 0.64);
+            font-size: 13px;
+            margin: 2px 0 14px;
             cursor: pointer;
         }
 
         .password-remember input[type="checkbox"] {
-            width: 18px;
-            height: 18px;
+            width: 16px;
+            height: 16px;
             accent-color: #e50914;
             cursor: pointer;
         }
 
-        /* 邮箱输入框图标 */
+        /* 输入框左侧图标 */
         .password-input-icon {
             position: absolute;
-            right: 15px;
+            left: 14px;
             top: 50%;
             transform: translateY(-50%);
-            color: rgba(255, 255, 255, 0.35);
-            font-size: 16px;
+            color: rgba(255, 255, 255, 0.42);
+            font-size: 15px;
             pointer-events: none;
         }
 
-        /* 登录模式切换按钮 */
+        /* 分段式登录方式切换标签 */
         .login-mode-switch {
-            margin-top: 20px;
-            text-align: center;
             display: flex;
-            flex-wrap: wrap;
+            align-items: center;
+            gap: 4px;
+            padding: 4px;
+            margin: 0 0 16px;
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .login-mode-switch .mode-switch-btn {
+            flex: 1 1 0;
             justify-content: center;
-            gap: 10px;
+            padding: 8px 10px;
+            border: none;
+            border-radius: 9px;
+            background: transparent;
+            color: rgba(255, 255, 255, 0.65);
+            font-size: 13px;
+            font-weight: 600;
+            box-shadow: none;
+            transform: none;
+        }
+
+        .login-mode-switch .mode-switch-btn::before {
+            display: none;
+        }
+
+        .login-mode-switch .mode-switch-btn:hover {
+            color: #fff;
+            background: rgba(255, 255, 255, 0.06);
+        }
+
+        .login-mode-switch .mode-switch-btn.on {
+            color: #fff;
+            background: rgba(255, 255, 255, 0.14);
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
         }
 
         /* 📱 扫码登录(见 qrLoginStart):白底留静区,像素放大不糊,电视上隔几米也扫得出 */
         .qr-login {
             text-align: center;
+            padding: 6px 0;
         }
 
         .qr-login-code {
             display: inline-block;
-            width: 232px;
-            height: 232px;
-            padding: 12px;
+            width: 210px;
+            height: 210px;
+            padding: 10px;
             background: #fff;
-            border-radius: 16px;
+            border-radius: 14px;
             box-sizing: content-box;
         }
 
@@ -4784,9 +4972,9 @@
         }
 
         .qr-login-tip {
-            margin: 14px 0 6px;
+            margin: 12px 0 6px;
             color: rgba(255, 255, 255, 0.75);
-            font-size: 14px;
+            font-size: 13px;
             line-height: 1.6;
         }
 
@@ -4816,74 +5004,481 @@
         .mode-switch-btn {
             display: inline-flex;
             align-items: center;
-            gap: 8px;
-            padding: 10px 22px;
-            background: linear-gradient(135deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02));
-            border: 1px solid rgba(255, 255, 255, 0.15);
-            border-radius: 20px;
-            color: rgba(255, 255, 255, 0.7);
+            gap: 6px;
+            padding: 9px 18px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            border-radius: 18px;
+            color: rgba(255, 255, 255, 0.75);
             font-size: 13px;
             cursor: pointer;
-            transition: all 0.3s ease;
-            position: relative;
-            overflow: hidden;
-        }
-
-        .mode-switch-btn::before {
-            content: '';
-            position: absolute;
-            inset: 0;
-            border-radius: 20px;
-            padding: 1px;
-            background: linear-gradient(135deg, #e50914, #ff6b6b, #e50914);
-            -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-            mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-            -webkit-mask-composite: xor;
-            mask-composite: exclude;
-            opacity: 0;
-            transition: opacity 0.3s ease;
+            transition: color 0.2s, background 0.2s, border-color 0.2s;
         }
 
         .mode-switch-btn:hover {
             color: #fff;
-            background: rgba(229, 9, 20, 0.1);
-            border-color: rgba(229, 9, 20, 0.4);
-            transform: translateY(-1px);
-            box-shadow: 0 4px 15px rgba(229, 9, 20, 0.15);
-        }
-
-        .mode-switch-btn:hover::before {
-            opacity: 1;
+            background: rgba(229, 9, 20, 0.12);
+            border-color: rgba(229, 9, 20, 0.45);
         }
 
         .mode-switch-btn i {
-            font-size: 14px;
-        }
-
-        /* 注册引导链接 */
-        .login-register-link {
-            margin-top: 18px;
-            text-align: center;
             font-size: 13px;
-            color: rgba(255, 255, 255, 0.4);
         }
 
-        .login-register-link a {
-            color: #e50914;
+        /* 开通 VPN + 8 折优惠码复制区 */
+        .login-register-link {
+            margin-top: 14px;
+            text-align: center;
+        }
+
+        .login-buy {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+            column-gap: 6px;
+            row-gap: 2px;
+            min-height: 48px;
+            padding: 8px 14px;
+            border: 1.5px solid rgba(251, 191, 36, 0.35);
+            background: linear-gradient(135deg, rgba(251, 191, 36, 0.12), rgba(229, 9, 20, 0.1));
+            border-radius: 12px;
+            font-size: 13.5px;
+            line-height: 1.4;
+            text-align: center;
             text-decoration: none;
-            font-weight: 500;
-            margin-left: 6px;
-            transition: all 0.25s ease;
+            transition: border-color 0.2s, background 0.2s;
         }
 
-        .login-register-link a:hover {
-            color: #ff5151;
-            text-shadow: 0 0 8px rgba(229, 9, 20, 0.4);
+        .login-buy:hover {
+            border-color: #fbbf24;
+            background: linear-gradient(135deg, rgba(251, 191, 36, 0.2), rgba(229, 9, 20, 0.16));
+            text-decoration: none;
         }
 
-        .login-register-link a i {
-            font-size: 11px;
-            margin-right: 2px;
+        .login-buy-q {
+            color: rgba(255, 255, 255, 0.72);
+        }
+
+        .login-buy-go {
+            color: #fff;
+            font-weight: 700;
+        }
+
+        .login-buy > i {
+            color: #fbbf24;
+            font-size: 12px;
+        }
+
+        .login-buy-price {
+            flex-basis: 100%;
+            font-size: 12px;
+            color: #fcd34d;
+        }
+
+        .login-buy-price b {
+            font-size: 14px;
+            margin: 0 2px;
+            color: #fde68a;
+        }
+
+        .login-promo {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            margin-top: 10px;
+            padding: 6px 12px;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            color: rgba(255, 255, 255, 0.78);
+            font-size: 12.5px;
+            cursor: pointer;
+            transition: background 0.2s, border-color 0.2s;
+        }
+
+        .login-promo:hover {
+            background: rgba(229, 9, 20, 0.12);
+            border-color: rgba(229, 9, 20, 0.4);
+        }
+
+        .login-promo-code {
+            padding: 1px 9px;
+            border: 1.5px dashed rgba(229, 9, 20, 0.7);
+            border-radius: 7px;
+            color: #fff;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 13.5px;
+            letter-spacing: 0.5px;
+            user-select: all;
+        }
+
+        .login-promo.done .login-promo-code {
+            border-style: solid;
+            border-color: #46d369;
+            color: #46d369;
+        }
+
+        .login-promo-cp {
+            color: #ff7b82;
+            font-weight: 700;
+        }
+
+        .login-promo.done .login-promo-cp {
+            color: #46d369;
+        }
+
+        /* 开放试看下的「先不登录，继续看」 */
+        .login-guest {
+            display: none;
+            align-self: center;
+            margin-top: 12px;
+            padding: 6px 10px;
+            background: none;
+            border: none;
+            color: rgba(255, 255, 255, 0.62);
+            font-size: 13px;
+            cursor: pointer;
+            text-decoration: underline;
+            text-decoration-color: rgba(255, 255, 255, 0.25);
+            text-underline-offset: 4px;
+        }
+
+        .login-guest:hover {
+            color: #fff;
+            text-decoration-color: currentColor;
+        }
+
+        .password-screen.is-open .login-guest {
+            display: block;
+        }
+
+        @media (max-width: 859px) {
+            .password-container {
+                max-width: 460px;
+                grid-template-columns: minmax(0, 1fr);
+                grid-template-rows: auto;
+                grid-template-areas: "brand" "value" "auth";
+                border-radius: 22px;
+                background: linear-gradient(180deg, rgba(229, 9, 20, 0.16) 0, rgba(229, 9, 20, 0.04) 220px, transparent 320px), rgba(20, 20, 26, 0.98);
+            }
+
+            .password-logo {
+                padding: 22px 48px 0;
+            }
+
+            .login-value {
+                padding: 14px 18px 0;
+                border-radius: 0;
+                background: none;
+                border-right: none;
+                text-align: center;
+            }
+
+            .login-headline {
+                font-size: 23px;
+            }
+
+            .login-tagline {
+                margin-top: 5px;
+                font-size: 13px;
+            }
+
+            .login-perks-h {
+                align-self: center;
+                margin-top: 14px;
+            }
+
+            .login-perks {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 7px;
+                margin-top: 10px;
+                text-align: left;
+            }
+
+            .login-perks li {
+                margin: 0;
+                gap: 7px;
+                padding: 8px 8px;
+                background: rgba(255, 255, 255, 0.05);
+            }
+
+            .login-perks li > i {
+                width: 20px;
+                height: auto;
+                background: none;
+                font-size: 13px;
+            }
+
+            .login-perks b {
+                font-size: 12px;
+                line-height: 1.3;
+            }
+
+            .login-perks small {
+                display: none;
+            }
+
+            .login-auth {
+                padding: 18px 18px 22px;
+            }
+        }
+
+        /* 🔓 开放试看辅助样式: 顶栏登录按钮 / 每日倒计时 / 卡顿提示 / 会员线路角标 / TG 专属锁屏卡 / 频道抓取会员提示 */
+        .dg-nav-login {
+            margin-left: 10px;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 14px;
+            border-radius: 999px;
+            border: 1px solid rgba(251, 191, 36, 0.45);
+            background: linear-gradient(135deg, rgba(251, 191, 36, 0.16), rgba(229, 9, 20, 0.22));
+            color: #fde68a;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: filter 0.2s, border-color 0.2s;
+        }
+
+        .dg-nav-login:hover {
+            filter: brightness(1.12);
+            border-color: #fbbf24;
+            color: #fff;
+        }
+
+        .dg-nav-login i {
+            color: #fbbf24;
+            font-size: 12px;
+        }
+
+        @media (max-width: 480px) {
+            .dg-nav-login {
+                padding: 5px 10px;
+                font-size: 12px;
+                margin-left: 6px;
+            }
+        }
+
+        .dg-daily-bar {
+            display: inline-flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            margin-top: 8px;
+            padding: 6px 12px;
+            border-radius: 10px;
+            background: rgba(251, 191, 36, 0.1);
+            border: 1px solid rgba(251, 191, 36, 0.32);
+            color: #fde68a;
+            font-size: 12.5px;
+        }
+
+        .dg-daily-bar.warn {
+            background: rgba(229, 9, 20, 0.16);
+            border-color: rgba(229, 9, 20, 0.5);
+            color: #ffb4b4;
+        }
+
+        .dg-daily-bar b {
+            font-variant-numeric: tabular-nums;
+            color: #fff;
+        }
+
+        .dg-lag-tip {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px 12px;
+            margin: 0 0 12px;
+            padding: 10px 12px;
+            font-size: 12.5px;
+            line-height: 1.6;
+            color: rgba(255, 255, 255, 0.72);
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+        }
+
+        .dg-lag-tip-txt {
+            flex: 1 1 240px;
+            min-width: 0;
+        }
+
+        .dg-lag-tip-txt .fas {
+            color: #fbbf24;
+            margin-right: 6px;
+        }
+
+        .dg-lag-tip-txt b {
+            color: #fff;
+            font-weight: 600;
+            margin-right: 4px;
+        }
+
+        .dg-lag-tip-acts {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            margin-left: auto;
+        }
+
+        .dg-lag-tip-buy {
+            display: inline-flex;
+            align-items: center;
+            padding: 4px 12px;
+            border-radius: 999px;
+            background: linear-gradient(135deg, #e50914, #b20710);
+            color: #fff !important;
+            font-size: 12px;
+            font-weight: 700;
+            text-decoration: none !important;
+            white-space: nowrap;
+        }
+
+        .dg-lag-tip-login {
+            padding: 4px 12px;
+            border-radius: 999px;
+            border: 1px solid rgba(255, 255, 255, 0.24);
+            background: transparent;
+            color: rgba(255, 255, 255, 0.85);
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .dg-lag-tip-login:hover {
+            border-color: #e50914;
+            color: #fff;
+        }
+
+        .src-vip {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            padding: 0 5px;
+            border-radius: 4px;
+            font-size: 9.5px;
+            line-height: 1.65;
+            white-space: nowrap;
+            font-weight: 700;
+            color: #fcd34d;
+            background: rgba(251, 191, 36, 0.14);
+            border: 1px solid rgba(251, 191, 36, 0.5);
+        }
+
+        .source-pill.active .src-vip {
+            color: #fff;
+            background: rgba(0, 0, 0, 0.28);
+            border-color: rgba(255, 255, 255, 0.4);
+        }
+
+        .source-pill.dg-src-vip {
+            border-color: rgba(251, 191, 36, 0.28);
+        }
+
+        .dg-lock-acts {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 10px;
+            margin-top: 14px;
+        }
+
+        .dg-lock-buy {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 10px 18px;
+            border-radius: 999px;
+            border: 1px solid rgba(251, 191, 36, 0.5);
+            background: rgba(251, 191, 36, 0.14);
+            color: #fde68a !important;
+            font-size: 13.5px;
+            font-weight: 700;
+            text-decoration: none !important;
+        }
+
+        .dg-lock-buy:hover {
+            background: rgba(251, 191, 36, 0.24);
+            color: #fff !important;
+        }
+
+        .dg-tg-modal-card {
+            max-width: 440px;
+            width: 92%;
+            text-align: center;
+        }
+
+        .dg-tg-modal-icon {
+            width: 56px;
+            height: 56px;
+            margin: 0 auto 14px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(135deg, rgba(251, 191, 36, 0.22), rgba(229, 9, 20, 0.2));
+            border: 1px solid rgba(251, 191, 36, 0.45);
+            color: #fbbf24;
+            font-size: 24px;
+        }
+
+        .fb-vip-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            margin-left: 4px;
+            padding: 0 5px;
+            border-radius: 999px;
+            font-size: 10px;
+            font-weight: 700;
+            color: #fcd34d;
+            background: rgba(251, 191, 36, 0.16);
+            border: 1px solid rgba(251, 191, 36, 0.4);
+            vertical-align: middle;
+        }
+
+        .fb-chan-lock {
+            text-align: center;
+            padding: 18px 14px;
+            border-radius: 12px;
+            background: rgba(251, 191, 36, 0.08);
+            border: 1px solid rgba(251, 191, 36, 0.28);
+        }
+
+        .fb-chan-lock p {
+            margin: 0 0 12px;
+            color: rgba(255, 255, 255, 0.85);
+            font-size: 13.5px;
+            line-height: 1.6;
+        }
+
+        .fb-tag.fk-channel {
+            background: rgba(251, 191, 36, 0.18);
+            color: #fcd34d;
+            border-color: rgba(251, 191, 36, 0.4);
+        }
+
+        .dg-search-limit-tip {
+            max-width: 680px;
+            margin: 14px auto;
+            padding: 14px 18px;
+            border-radius: 12px;
+            background: rgba(229, 9, 20, 0.12);
+            border: 1px solid rgba(229, 9, 20, 0.35);
+            color: #ffd0d0;
+            font-size: 13.5px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
         }
 
         /* ========== Firefox Android 闪烁修复 ========== */
@@ -5092,112 +5687,134 @@
         </div>
     </div>
 
-    <!-- Login Screen (V2Board + Standalone Password) -->
-    <div id="password-screen" class="password-screen" style="display: none;">
-        <!-- 🔗 深链预览模式下可关闭登录框，回看背景框架(仅 deeplink-mode 显示) -->
-        <button type="button" id="deeplink-login-close" onclick="dismissDeepLinkLogin()" aria-label="关闭"
-            style="position:absolute; top:18px; right:20px; background:rgba(255,255,255,0.12); border:none; color:#fff; width:40px; height:40px; border-radius:50%; font-size:22px; line-height:1; cursor:pointer; z-index:2;">&times;</button>
+    <!-- Login Screen (V2Board + Standalone Password + VPN Promo) -->
+    <div id="password-screen" class="password-screen" style="display: none;" role="dialog" aria-modal="true" aria-label="登录" onkeydown="if(event.key==='Escape'&&this.classList.contains('deeplink-mode'))dismissDeepLinkLogin()">
         <div class="password-container">
-            <div class="password-logo">
-                <div class="password-logo-text" style="display: flex; align-items: center; justify-content: center;">
-                    <img src="icon.png" style="height: 32px; margin-right: 8px; border-radius: 8px;"><span data-dg-brand aria-label="MEI.NU"><svg class="dg-wm" viewBox="5 4 300 96" aria-hidden="true" focusable="false"><path d="M22 94 L22 72 C22 65 10 67 10 55 C10 44 22 39 22 29 L22 20 C22 10 28 6 33 13 L50 56 L67 13 C72 6 78 10 78 20 L78 29 C78 39 90 44 90 55 C90 67 78 65 78 72 L78 94" stroke="#e50914" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round"/><g stroke="currentColor" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(106 0)" d="M6 68 H48 C48 51 38 40 26 40 C13 40 4 52 4 67 C4 83 14 94 27 94 C36 94 43 90 47 83"/><path transform="translate(163 0)" d="M4 42 V94 M4 20 h0"/><path transform="translate(200 0)" d="M4 40 V94 M4 64 C4 49 13 40 23 40 C34 40 42 49 42 62 V94"/><path transform="translate(258 0)" d="M4 40 V70 C4 85 13 94 23 94 C34 94 42 85 42 72 M42 40 V94"/></g><path d="M186 94 h0" stroke="#e50914" stroke-width="11.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span>   <!-- [adult] 站名(原:视界 MAX) -->
+            <!-- 🔗 深链 / 开放试看浮层可关(仅 deeplink-mode 显示) -->
+            <button type="button" id="deeplink-login-close" onclick="dismissDeepLinkLogin()" aria-label="关闭"><i class="fas fa-xmark" aria-hidden="true"></i></button>
+
+            <div class="password-logo login-brand">
+                <div class="password-logo-text" style="display: inline-flex; align-items: center; justify-content: center;">
+                    <img src="icon.png" style="height: 30px; margin-right: 8px; border-radius: 8px;"><span data-dg-brand aria-label="MEI.NU"><svg class="dg-wm" viewBox="5 4 300 96" aria-hidden="true" focusable="false"><path d="M22 94 L22 72 C22 65 10 67 10 55 C10 44 22 39 22 29 L22 20 C22 10 28 6 33 13 L50 56 L67 13 C72 6 78 10 78 20 L78 29 C78 39 90 44 90 55 C90 67 78 65 78 72 L78 94" stroke="#e50914" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round"/><g stroke="currentColor" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(106 0)" d="M6 68 H48 C48 51 38 40 26 40 C13 40 4 52 4 67 C4 83 14 94 27 94 C36 94 43 90 47 83"/><path transform="translate(163 0)" d="M4 42 V94 M4 20 h0"/><path transform="translate(200 0)" d="M4 40 V94 M4 64 C4 49 13 40 23 40 C34 40 42 49 42 62 V94"/><path transform="translate(258 0)" d="M4 40 V70 C4 85 13 94 23 94 C34 94 42 85 42 72 M42 40 V94"/></g><path d="M186 94 h0" stroke="#e50914" stroke-width="11.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span>   <!-- [adult] 站名(原:视界 MAX) -->
                 </div>
-                <div class="password-logo-subtitle"><i class="fas fa-shield-alt"></i> <span id="login-subtitle-text">请登录以继续</span></div>
             </div>
 
-            <div id="password-error" class="password-error" style="display: none;">
-                <i class="fas fa-exclamation-circle"></i>
-                <span id="password-error-text">登录失败</span>
-            </div>
+            <!-- 左栏：主站同款 VPN 推广 + 成人站会员专属权益 -->
+            <section class="login-value">
+                <h2 class="login-headline">买 VPN，送全站会员</h2>
+                <p class="login-tagline">翻墙、回国节点都有 · 有效期内全站无限畅看</p>
+                <div class="login-perks-h"><i class="fas fa-crown" aria-hidden="true"></i>会员专享</div>
+                <ul class="login-perks">
+                    <li data-perk="tg"><i class="fas fa-paper-plane" aria-hidden="true"></i><span><b>TG 频道独家片库</b><small>专属抓取线路，还可申请抓取新频道</small></span></li>
+                    <li data-perk="hd"><i class="fas fa-gem" aria-hidden="true"></i><span><b>4K · VR · 全部优质线路</b><small>高码率原画与高速线路全解锁</small></span></li>
+                    <li data-perk="ads"><i class="fas fa-shield-halved" aria-hidden="true"></i><span><b>去插播广告 · 不限时长</b><small>告别贴片插播与每日 10 分钟限制</small></span></li>
+                    <li data-perk="play"><i class="fas fa-bolt" aria-hidden="true"></i><span><b>倍速 · 投屏 · 画中画 · 离线</b><small>短片无限刷、截帧分享卡全开放</small></span></li>
+                    <li data-perk="sync"><i class="fas fa-cloud" aria-hidden="true"></i><span><b>多端云同步 · 收藏夹</b><small>历史进度与收藏跨设备自动同步</small></span></li>
+                    <li data-perk="chan"><i class="fas fa-satellite-dish" aria-hidden="true"></i><span><b>专属频道申请 · 海外加速</b><small>直连海外片源不卡顿，提交想抓的频道</small></span></li>
+                </ul>
+            </section>
 
-            <!-- V2Board 登录模式 (默认) -->
-            <form id="v2board-form" onsubmit="return handleV2boardLogin(event);">
-                <div class="password-input-group">
-                    <input type="email" id="v2board-email" class="password-input" placeholder="请输入邮箱地址"
-                        autocomplete="email" required>
-                    <span class="password-input-icon"><i class="fas fa-envelope"></i></span>
-                </div>
+            <!-- 右栏：登录表单 + 开通 VPN 按钮 + 优惠码复制 -->
+            <section class="login-auth">
+                <div id="login-subtitle" class="password-logo-subtitle"><i class="fas fa-shield-alt" aria-hidden="true"></i> <span id="login-subtitle-text">请登录以继续</span></div>
 
-                <div class="password-input-group">
-                    <input type="password" id="v2board-password" class="password-input" placeholder="请输入密码"
-                        autocomplete="current-password" required>
-                    <button type="button" class="password-toggle" onclick="toggleV2boardPasswordVisibility()">
-                        <i id="v2board-eye" class="fas fa-eye"></i>
+                <div id="login-tabs" class="login-mode-switch" role="tablist" aria-label="登录方式">
+                    <button type="button" id="switch-to-v2board" class="mode-switch-btn on"
+                        onclick="switchLoginMode('v2board')">
+                        <i class="fas fa-user-circle" aria-hidden="true"></i>
+                        <span>VPN 账号</span>
+                    </button>
+                    <button type="button" id="switch-to-qr" class="mode-switch-btn" style="display: none;"
+                        onclick="switchLoginMode('qr')">
+                        <i class="fas fa-qrcode" aria-hidden="true"></i>
+                        <span>扫码登录</span>
+                    </button>
+                    <button type="button" id="switch-to-password" class="mode-switch-btn"
+                        onclick="switchLoginMode('password')">
+                        <i class="fas fa-key" aria-hidden="true"></i>
+                        <span>访问密码</span>
                     </button>
                 </div>
 
-                <label class="password-remember">
-                    <input type="checkbox" id="v2board-remember" checked>
-                    <span>记住登录状态 (1年)</span>
-                </label>
+                <div id="password-error" class="password-error" style="display: none;">
+                    <i class="fas fa-exclamation-circle"></i>
+                    <span id="password-error-text">登录失败</span>
+                </div>
 
-                <button type="submit" class="password-submit" id="v2board-submit-btn">
-                    <i class="fas fa-sign-in-alt"></i>
-                    <span>登录</span>
-                </button>
-            </form>
+                <!-- V2Board 登录模式 (默认) -->
+                <form id="v2board-form" onsubmit="return handleV2boardLogin(event);">
+                    <div class="password-input-group">
+                        <span class="password-input-icon" aria-hidden="true"><i class="fas fa-envelope"></i></span>
+                        <input type="email" id="v2board-email" class="password-input" placeholder="VPN 账户邮箱"
+                            autocomplete="email" required>
+                    </div>
 
-            <!-- 独立密码登录模式 -->
-            <form id="password-form" style="display: none;" onsubmit="return handlePasswordSubmit(event);">
-                <div class="password-input-group">
-                    <input type="password" id="password-input" class="password-input" placeholder="请输入访问密码"
-                        autocomplete="current-password" required>
-                    <button type="button" class="password-toggle" onclick="togglePasswordVisibility()">
-                        <i id="password-eye" class="fas fa-eye"></i>
+                    <div class="password-input-group">
+                        <span class="password-input-icon" aria-hidden="true"><i class="fas fa-lock"></i></span>
+                        <input type="password" id="v2board-password" class="password-input" placeholder="登录密码"
+                            autocomplete="current-password" required>
+                        <button type="button" class="password-toggle" onclick="toggleV2boardPasswordVisibility()" aria-label="显示或隐藏密码">
+                            <i id="v2board-eye" class="fas fa-eye"></i>
+                        </button>
+                    </div>
+
+                    <label class="password-remember">
+                        <input type="checkbox" id="v2board-remember" checked>
+                        <span>记住登录状态 (1年)</span>
+                    </label>
+
+                    <button type="submit" class="password-submit" id="v2board-submit-btn">
+                        <i class="fas fa-sign-in-alt"></i>
+                        <span>登录</span>
+                    </button>
+                </form>
+
+                <!-- 独立密码登录模式 -->
+                <form id="password-form" style="display: none;" onsubmit="return handlePasswordSubmit(event);">
+                    <div class="password-input-group">
+                        <span class="password-input-icon" aria-hidden="true"><i class="fas fa-key"></i></span>
+                        <input type="password" id="password-input" class="password-input" placeholder="请输入访问密码"
+                            autocomplete="current-password" required>
+                        <button type="button" class="password-toggle" onclick="togglePasswordVisibility()" aria-label="显示或隐藏密码">
+                            <i id="password-eye" class="fas fa-eye"></i>
+                        </button>
+                    </div>
+
+                    <label class="password-remember">
+                        <input type="checkbox" id="remember-password" checked>
+                        <span>记住登录状态 (1年)</span>
+                    </label>
+
+                    <button type="submit" class="password-submit" id="password-submit-btn">
+                        <i class="fas fa-unlock"></i>
+                        <span>验证密码</span>
+                    </button>
+                </form>
+
+                <!-- 📱 扫码登录:电视等不方便打字的设备默认显示;已登录的手机扫码、确认后这里自动登录 -->
+                <div id="qr-login" class="qr-login" style="display: none;">
+                    <div class="qr-login-code"><img id="qr-login-img" alt="扫码登录二维码"></div>
+                    <div id="qr-login-tip" class="qr-login-tip">正在生成二维码…</div>
+                    <button type="button" id="qr-login-again" class="mode-switch-btn" style="display: none;" onclick="qrLoginStart(true)">
+                        <i class="fas fa-redo"></i>
+                        <span>重新生成二维码</span>
                     </button>
                 </div>
 
-                <label class="password-remember">
-                    <input type="checkbox" id="remember-password" checked>
-                    <span>记住登录状态 (1年)</span>
-                </label>
-
-                <button type="submit" class="password-submit" id="password-submit-btn">
-                    <i class="fas fa-unlock"></i>
-                    <span>验证密码</span>
-                </button>
-            </form>
-
-            <!-- 📱 扫码登录:电视等不方便打字的设备默认显示;已登录的手机扫码、确认后这里自动登录 -->
-            <div id="qr-login" class="qr-login" style="display: none;">
-                <div class="qr-login-code"><img id="qr-login-img" alt="扫码登录二维码"></div>
-                <div id="qr-login-tip" class="qr-login-tip">正在生成二维码…</div>
-                <button type="button" id="qr-login-again" class="mode-switch-btn" style="display: none;" onclick="qrLoginStart(true)">
-                    <i class="fas fa-redo"></i>
-                    <span>重新生成二维码</span>
-                </button>
-            </div>
-
-            <!-- 模式切换按钮 -->
-            <div class="login-mode-switch">
-                <button type="button" id="switch-to-password" class="mode-switch-btn"
-                    onclick="switchLoginMode('password')">
-                    <i class="fas fa-key"></i>
-                    <span>使用独立密码登录</span>
-                </button>
-                <button type="button" id="switch-to-v2board" class="mode-switch-btn" style="display: none;"
-                    onclick="switchLoginMode('v2board')">
-                    <i class="fas fa-user-circle"></i>
-                    <span>使用机场账户登录</span>
-                </button>
-                <button type="button" id="switch-to-qr" class="mode-switch-btn" style="display: none;"
-                    onclick="switchLoginMode('qr')">
-                    <i class="fas fa-qrcode"></i>
-                    <span>手机扫码登录</span>
-                </button>
-            </div>
-
-            <!-- 购买引导（精简版） -->
-            <div id="register-link" class="login-register-link" style="text-align:center;">
-                <div style="font-size:12px; color:#aaa; line-height:1.5; margin-bottom:9px;">
-                    🎬 <b style="color:#eee;">机场套餐用户专属影视福利</b>，有效期内全站免费畅看
+                <!-- 开通 VPN + 8 折优惠码复制 -->
+                <div id="register-link" class="login-register-link">
+                    <a class="login-buy" href="https://domain.ednovas.me/#/register" target="_blank" rel="noopener noreferrer">
+                        <span class="login-buy-q">还没有 VPN？</span><span class="login-buy-go">开通 VPN · 送全站会员</span><i class="fas fa-arrow-right" aria-hidden="true"></i>
+                        <span class="login-buy-price" id="login-buy-price">折后<b>¥8</b>/月起</span>
+                    </a>
+                    <button type="button" class="login-promo" id="login-promo-btn" onclick="dgCopyPromo(this)" aria-label="复制 8 折优惠码 e.show">
+                        <span class="login-promo-t" id="login-promo-off">8 折优惠码</span><b class="login-promo-code" id="login-promo-code">e.show</b><span class="login-promo-cp">复制</span>
+                    </button>
                 </div>
-                <a href="https://ednovas.me" target="_blank" rel="noopener noreferrer"
-                    style="display:inline-flex; align-items:center; gap:6px; background:linear-gradient(135deg,#e50914,#b00610); color:#fff; padding:8px 18px; border-radius:18px; font-size:13px; font-weight:600; text-decoration:none; box-shadow:0 3px 10px rgba(229,9,20,.3);">
-                    <i class="fas fa-ticket-alt"></i> 购买套餐 · 解锁全站
-                </a>
-                <div style="font-size:11px; color:#777; margin-top:8px;">已购套餐？用上方「机场账户登录」观看</div>
-            </div>
+
+                <!-- 🌐 开放试看模式(.is-open):可先不登录继续试看 -->
+                <button type="button" class="login-guest" onclick="dismissDeepLinkLogin()">先不登录，继续试看</button>
+            </section>
         </div>
     </div>
 
@@ -5206,7 +5823,10 @@
         <nav class="navbar-custom" v-show="!offHome">
             <div class="brand" @click="goHome" style="cursor: pointer; display: flex; align-items: center;"><img
                     src="icon.png" style="height: 28px; margin-right: 6px; border-radius: 6px;"><span :aria-label="(adult && adult.siteName) || 'MEI.NU'" v-html="adBrandHtml"></span></div>   <!-- [adult] 站名(原:视界 MAX) -->
-            <button v-if="adultMode && adFeedOn" type="button" class="dg-nav-feed" @click="adOpenFeed()" title="刷短片" aria-label="刷短片"><i class="fas fa-mobile-screen" aria-hidden="true"></i><span>刷短片</span></button>   <!-- [adult] p4 刷短片入口(电视上没有) -->
+            <div style="display: flex; align-items: center; gap: 6px;">
+                <button v-if="adultMode && adFeedOn" type="button" class="dg-nav-feed" @click="adOpenFeed()" title="刷短片" aria-label="刷短片"><i class="fas fa-mobile-screen" aria-hidden="true"></i><span>刷短片</span></button>   <!-- [adult] p4 刷短片入口(电视上没有) -->
+                <button v-if="dgAnon && !isTVMode" type="button" class="dg-nav-login" @click="dgOpenLogin('nav')" title="登录或开通 VPN 会员"><i class="fas fa-crown" aria-hidden="true"></i><span>登录 / 开通会员</span></button>
+            </div>
         </nav>
 
         <!-- 📣 反馈(右下角那一列,⚙️正上面一格):播放问题 / 其他建议(开了求片也有求片),没登录也能点;站长关了反馈中心或 TV 模式不显示。
@@ -5634,7 +6254,7 @@
                                     <div v-if="!item._wk" class="rating-badge"><i class="fas fa-star text-warning"></i> {{
                                         item.vote_average
                                         ? item.vote_average.toFixed(1) : 'N/A' }}</div>
-                                    <div v-if="item._badge" class="dg-ad-badge">{{ item._badge }}</div> <template v-if="item._wk"><span v-if="item._n >= 2" class="dg-ov-n">{{ item._n }}线</span><span v-if="item._durText" class="dg-ov-dur">{{ item._durText }}</span><span v-if="item._code" class="dg-ov-code">{{ item._code }}</span></template>   <!-- [adult] 角标:N线 / 时长 / 番号 -->
+                                    <div v-if="item._badge" class="dg-ad-badge">{{ item._badge }}</div><span v-if="item._tg" class="dg-tg-badge"><i class="fas fa-crown" aria-hidden="true"></i> TG</span> <template v-if="item._wk"><span v-if="item._n >= 2" class="dg-ov-n">{{ item._n }}线</span><span v-if="item._durText" class="dg-ov-dur">{{ item._durText }}</span><span v-if="item._code" class="dg-ov-code">{{ item._code }}</span></template>   <!-- [adult] 角标:N线 / 时长 / 番号 -->
                                 </div>
                                 <div class="movie-name">{{ item.title || item.name }}</div>
                                 <div class="movie-date" :class="{ 'dg-ad-sub': item._wk }">{{ item._wk ? item._sub : (item.release_date || item.first_air_date ||
@@ -5654,7 +6274,7 @@
                                     @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
                                 <div v-if="!item._wk" class="rating-badge"><i class="fas fa-star text-warning"></i> {{ item.vote_average
                                     ? item.vote_average.toFixed(1) : 'N/A' }}</div>
-                                <div v-if="item._badge" class="dg-ad-badge">{{ item._badge }}</div> <template v-if="item._wk"><span v-if="item._n >= 2" class="dg-ov-n">{{ item._n }}线</span><span v-if="item._durText" class="dg-ov-dur">{{ item._durText }}</span><span v-if="item._code" class="dg-ov-code">{{ item._code }}</span></template>   <!-- [adult] 同上 -->
+                                <div v-if="item._badge" class="dg-ad-badge">{{ item._badge }}</div><span v-if="item._tg" class="dg-tg-badge"><i class="fas fa-crown" aria-hidden="true"></i> TG</span> <template v-if="item._wk"><span v-if="item._n >= 2" class="dg-ov-n">{{ item._n }}线</span><span v-if="item._durText" class="dg-ov-dur">{{ item._durText }}</span><span v-if="item._code" class="dg-ov-code">{{ item._code }}</span></template>   <!-- [adult] 同上 -->
                             </div>
                             <div class="movie-name">{{ item.title || item.name }}</div>
                             <div class="movie-date" :class="{ 'dg-ad-sub': item._wk }">{{ item._wk ? item._sub : (item.release_date || item.first_air_date || '').split('-')[0] }}
@@ -5774,7 +6394,7 @@
                             @load="$event.target.classList.add('loaded'); $event.target.parentElement.classList.add('img-loaded')">
                         <div class="rating-badge" v-if="item.vote_average"><i class="fas fa-star text-warning"></i> {{
                             item.vote_average.toFixed(1) }}</div>
-                        <div v-if="item._badge" class="dg-ad-badge">{{ item._badge }}</div> <template v-if="item._wk"><span v-if="item._n >= 2" class="dg-ov-n">{{ item._n }}线</span><span v-if="item._durText" class="dg-ov-dur">{{ item._durText }}</span><span v-if="item._code" class="dg-ov-code">{{ item._code }}</span></template>   <!-- [adult] 角标:中字/无码/竖屏 + N线 / 时长 / 番号 -->
+                        <div v-if="item._badge" class="dg-ad-badge">{{ item._badge }}</div><span v-if="item._tg" class="dg-tg-badge"><i class="fas fa-crown" aria-hidden="true"></i> TG</span> <template v-if="item._wk"><span v-if="item._n >= 2" class="dg-ov-n">{{ item._n }}线</span><span v-if="item._durText" class="dg-ov-dur">{{ item._durText }}</span><span v-if="item._code" class="dg-ov-code">{{ item._code }}</span></template>   <!-- [adult] 角标:中字/无码/竖屏 + N线 / 时长 / 番号 -->
                     </div>
                     <div class="movie-name">{{ item.title || item.name }}</div>
                     <div class="movie-date" :class="{ 'dg-ad-sub': item._wk }">{{ item._wk ? item._sub : (item.release_date || item.first_air_date || '').split('-')[0] }}</div>   <!-- [adult] 目录卡片:副行 -->
@@ -5872,7 +6492,12 @@
                 <div class="mt-2 text-muted small" v-else>正在全网搜索...</div>
             </div>
 
-            <div v-if="!loading && groupedList.length === 0" class="text-center"
+            <div v-if="searchLimitMsg" class="dg-search-limit-tip" role="alert">
+                <span><i class="fas fa-gauge-high" style="margin-right:6px;" aria-hidden="true"></i>{{ searchLimitMsg }}</span>
+                <button type="button" class="btn btn-danger btn-sm rounded-pill" @click="dgOpenLogin('search')">登录会员无限搜</button>
+            </div>
+
+            <div v-if="!loading && groupedList.length === 0 && !searchLimitMsg" class="text-center"
                 style="padding: 60px 20px; margin-top: -20px;">
                 <i class="fas fa-search" style="font-size: 48px; color: #444; margin-bottom: 20px;"></i>
                 <h4 style="color: #888; margin-bottom: 15px;">暂未找到「{{ keyword }}」的相关资源</h4>
@@ -5915,8 +6540,12 @@
                     <i class="fas fa-cog"></i>
                     <span>偏好设置</span>
                 </div>
-                <!-- 退出登录按钮 -->
-                <div class="tv-mode-toggle" @click="confirmLogout" title="退出登录">
+                <!-- 退出登录 / 开放试看访客登录按钮 -->
+                <div v-if="dgAnon" class="tv-mode-toggle" @click="dgOpenLogin('nav')" title="登录或开通会员">
+                    <i class="fas fa-crown" style="color:#fbbf24;"></i>
+                    <span>登录 / 开通会员</span>
+                </div>
+                <div v-else class="tv-mode-toggle" @click="confirmLogout" title="退出登录">
                     <i class="fas fa-sign-out-alt"></i>
                     <span>退出登录</span>
                 </div>
@@ -6195,13 +6824,16 @@
                             <button v-if="requestsEnabled" type="button" class="fb-pick-btn" @click="fbSetKind('request')">
                                 <i class="fas fa-paper-plane" aria-hidden="true"></i><b>求片</b><span>想看的片站内没有</span>
                             </button>
+                            <button v-if="adultMode" type="button" class="fb-pick-btn" @click="fbSetKind('channel')">
+                                <i class="fas fa-satellite-dish" aria-hidden="true"></i><b>申请抓取频道 <span class="fb-vip-pill"><i class="fas fa-crown" aria-hidden="true"></i> 会员</span></b><span>提交想收录的公开 TG 频道链接</span>
+                            </button>
                             <button type="button" class="fb-pick-btn" @click="fbSetKind('other')">
                                 <i class="fas fa-lightbulb" aria-hidden="true"></i><b>其他建议</b><span>功能、界面、别的问题</span>
                             </button>
                         </div>
                         <div v-else-if="feedbackOn" class="fb-kinds" role="tablist" aria-label="反馈类型">
                             <button v-for="k in fbKindOpts" :key="k.v" type="button" role="tab" :aria-selected="reqKind === k.v ? 'true' : 'false'"
-                                :class="{ on: reqKind === k.v }" @click="fbSetKind(k.v)"><i :class="k.icon" aria-hidden="true"></i> {{ k.label }}</button>
+                                :class="{ on: reqKind === k.v }" @click="fbSetKind(k.v)"><i :class="k.icon" aria-hidden="true"></i> {{ k.label }}<span v-if="k.vip" class="fb-vip-pill">会员</span></button>
                         </div>
 
                         <!-- 求片 -->
@@ -6242,6 +6874,23 @@
                             <button class="btn btn-danger" :disabled="reqSubmitting || !fbCat || !((fbCtx && fbCtx.title) || reqForm.name.trim())" @click="submitRequest">
                                 {{ reqSubmitting ? '提交中…' : (fbCat ? '提交反馈' : '先选一下遇到了什么问题') }}
                             </button>
+                        </div>
+
+                        <!-- 申请抓取 TG 频道（仅限会员） -->
+                        <div v-else-if="reqKind === 'channel'" class="req-form">
+                            <div v-if="!syncToken" class="fb-chan-lock">
+                                <p><i class="fas fa-crown" style="color:#fbbf24;margin-right:6px;" aria-hidden="true"></i><b>申请抓取 TG 频道仅限会员使用</b><br>登录后可提交公开 TG 频道链接，站长审核后会加入全站自动同步抓取队列。</p>
+                                <button type="button" class="btn btn-danger btn-sm" @click="showRequestModal = false; dgOpenLogin('chan')">立即登录 / 开通会员</button>
+                            </div>
+                            <template v-else>
+                                <input class="req-input" v-model="reqForm.channel" placeholder="TG 频道链接或用户名（必填，如 https://t.me/xxx 或 @xxx）" maxlength="120">
+                                <input class="req-input" v-model="reqForm.cat" placeholder="频道内容分类（可选，如 国产 / 伪娘 / 女同 / 日韩 / 欧美）" maxlength="40">
+                                <textarea class="req-input" v-model="reqForm.note" rows="2" maxlength="500"
+                                    placeholder="补充说明（可选）：频道特色、画质或内容简介"></textarea>
+                                <button class="btn btn-danger" :disabled="reqSubmitting || !(reqForm.channel || '').trim()" @click="submitRequest">
+                                    {{ reqSubmitting ? '提交中…' : '提交频道抓取申请' }}
+                                </button>
+                            </template>
                         </div>
 
                         <!-- 其他建议 -->
@@ -6291,6 +6940,25 @@
                         </div>
 
                     </template>
+                </div>
+            </div>
+        </div>
+
+        <!-- 👑 TG 频道独家资源提示弹窗(访客点击混合线路作品里的 TG 线路时弹出) -->
+        <div class="info-modal-overlay fb-overlay" v-if="tgLockModal.show" @click.self="tgLockModal.show = false">
+            <div class="info-modal dg-tg-modal-card" role="dialog" aria-modal="true" aria-labelledby="tg-lock-t">
+                <button type="button" class="info-modal-close" @click="tgLockModal.show = false" aria-label="关闭"><i class="fas fa-times"></i></button>
+                <div class="req-body">
+                    <div class="dg-tg-modal-icon" aria-hidden="true"><i class="fas fa-paper-plane"></i></div>
+                    <h3 class="req-h" id="tg-lock-t" style="justify-content:center;">TG 频道独家资源 · 仅限会员可看</h3>
+                    <p class="req-sub" style="text-align:center;">
+                        {{ tgLockModal.name ? '线路「' + tgLockModal.name + '」' : '该视频' }}由 TG 频道实时抓取，仅对会员开放播放。<br>
+                        开通 VPN 即送全站会员，不限时长、去广告、解锁全部 TG 独家频道，还可在反馈中申请抓取你想看的 TG 频道。
+                    </p>
+                    <div class="dg-lock-acts">
+                        <button type="button" class="preview-lock-btn" @click="tgLockModal.show = false; dgOpenLogin('tg')">立即登录</button>
+                        <a v-if="dgBuyHref" class="dg-lock-buy" :href="dgBuyHref" target="_blank" rel="noopener noreferrer"><i class="fas fa-crown" aria-hidden="true"></i> 开通 VPN · 送全站会员</a>
+                    </div>
                 </div>
             </div>
         </div>
@@ -6511,17 +7179,24 @@
                             <span v-else>试看已结束</span>
                             <button type="button" class="trial-login" @click="promptLogin">登录看完整版</button>
                         </div>
+                        <!-- 🔓 开放试看每日 10 分钟倒计时(访客) -->
+                        <div v-else-if="dgAnon && daily.limit > 0" class="dg-daily-bar" :class="{ warn: daily.ended || dailyLeftSec <= 120 }">
+                            <i class="fas fa-hourglass-half" aria-hidden="true"></i>
+                            <span v-if="!daily.ended">免费试看 · 今日剩余 <b>{{ dailyLeftText }}</b></span>
+                            <span v-else>今日 {{ Math.round(daily.limit / 60) }} 分钟免费试看已用完</span>
+                            <button type="button" class="trial-login" @click="dgOpenLogin('daily')">登录不限时</button>
+                        </div>
                     </div>
-                    <!-- 分享 / 投屏:未登录预览与试看时不显示(投屏到电视上播不计试看时长);📣 反馈一直有(站长开了反馈才显示) -->
+                    <!-- 分享 / 投屏:开放试看下分享保持免费开放,投屏限会员;📣 反馈一直有(站长开了反馈才显示) -->
                     <div v-if="feedbackOn || (!previewLocked && !trial.on)" style="display: flex; gap: 10px; align-items: center;">
-                        <template v-if="!previewLocked && !trial.on">
-                            <button class="btn-cast" v-if="!adultMode || (currentGroup && currentGroup._wk)" tabindex="2" @click="openSharePanel" aria-label="分享">   <!-- [adult] 目录作品能分享:链接是 #/v/<短码>,不带片名(adult.js shareLinks) -->
+                        <div v-if="!previewLocked && !trial.on" style="display: flex; gap: 10px; align-items: center;">
+                            <button class="btn-cast" v-if="!adultMode || (currentGroup && currentGroup._wk)" tabindex="2" @click="openSharePanel" aria-label="分享">   <!-- [adult] 目录作品能分享:链接是短码,不带片名(adult.js shareLinks) -->
                                 <i class="fas fa-share-alt"></i> 分享
                             </button>
                             <button class="btn-cast" tabindex="2" @click="castVideo">
-                                <i class="fas fa-tv"></i> 一键投屏
+                                <i class="fas fa-tv"></i> 一键投屏<i v-if="dgAnon" class="fas fa-crown" style="color:#fbbf24;margin-left:4px;font-size:11px;" aria-hidden="true"></i>
                             </button>
-                        </template>
+                        </div>
                         <button v-if="feedbackOn" class="btn-cast btn-fb" tabindex="2" @click="openFeedback('playback')" title="播放有问题？告诉我们" aria-label="反馈播放问题">
                             <i class="fas fa-comment-dots"></i> 反馈
                         </button>
@@ -6529,12 +7204,12 @@
                 </div>
 
                 <!-- 2. 中部：超大播放器 -->
-                <div class="player-box" style="position: relative;" :class="{ 'dg-no-frame': previewLocked || trial.on || currentGroup._isLive, 'trial-ended': trial.on && trial.ended }"
-                    :style="previewLocked && currentGroup && currentGroup.pic ? { backgroundImage: 'url(' + currentGroup.pic + ')', backgroundSize: 'cover', backgroundPosition: 'center' } : {}">
+                <div class="player-box" style="position: relative;" :class="{ 'dg-no-frame': previewLocked || trial.on || currentGroup._isLive, 'dg-locked-box': tgLockedOnly || vipLockedOnly || (dgAnon && daily.ended), 'trial-ended': trial.on && trial.ended, 'daily-ended': dgAnon && daily.ended }"
+                    :style="(previewLocked || tgLockedOnly || vipLockedOnly) && currentGroup && currentGroup.pic ? { backgroundImage: 'url(' + currentGroup.pic + ')', backgroundSize: 'cover', backgroundPosition: 'center' } : {}">
                     <div id="dplayer" style="width: 100%; height: 100%;"></div>
                     <!-- ⏭️ 跳过按钮由 JS 注入进 #dplayer 容器内(而非此处兄弟节点)——否则全屏时(#dplayer 独占 top layer)按钮不可见 -->
                     <!-- ⏳ 深链/测速加载态：视频起播前在播放器区域显示加载指示，避免黑屏空等 -->
-                    <div v-if="!previewLocked && !currentUrl && !autoRetryMessage && (deepLinkLoading || isTestingSources || loadingDetail)"
+                    <div v-if="!previewLocked && !tgLockedOnly && !vipLockedOnly && !(dgAnon && daily.ended) && !currentUrl && !autoRetryMessage && (deepLinkLoading || isTestingSources || loadingDetail)"
                         class="player-loading-overlay">
                         <div class="player-loading-spinner"></div>
                         <div class="player-loading-text">正在为你加载播放线路<span class="player-loading-dots"><i>.</i><i>.</i><i>.</i></span></div>
@@ -6549,6 +7224,42 @@
                             <div class="preview-lock-title">登录后即可观看</div>
                             <div class="preview-lock-sub">机场套餐用户专属影视福利 · 有效期内全站免费畅看</div>
                             <button class="preview-lock-btn" @click="promptLogin">立即登录</button>
+                        </div>
+                    </div>
+                    <!-- 👑 TG 频道独家视频：仅限会员观看遮罩 -->
+                    <div v-if="tgLockedOnly" class="preview-lock-overlay">
+                        <div class="preview-lock-card">
+                            <i class="fas fa-paper-plane" style="color:#fbbf24;" aria-hidden="true"></i>
+                            <div class="preview-lock-title">TG 频道独家资源 · 仅限会员观看</div>
+                            <div class="preview-lock-sub">该视频由 TG 频道实时抓取，仅对会员开放播放。开通 VPN 即送全站会员，还可在反馈中申请抓取指定 TG 频道。</div>
+                            <div class="dg-lock-acts">
+                                <button type="button" class="preview-lock-btn" @click="dgOpenLogin('tg')">立即登录</button>
+                                <a v-if="dgBuyHref" class="dg-lock-buy" :href="dgBuyHref" target="_blank" rel="noopener noreferrer"><i class="fas fa-crown" aria-hidden="true"></i> 开通 VPN · 送全站会员</a>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- 👑 4K / VR 会员专属遮罩 -->
+                    <div v-else-if="vipLockedOnly" class="preview-lock-overlay">
+                        <div class="preview-lock-card">
+                            <i class="fas fa-gem" style="color:#fbbf24;" aria-hidden="true"></i>
+                            <div class="preview-lock-title">4K / VR 高画质 · 会员专享</div>
+                            <div class="preview-lock-sub">该视频仅包含 4K / VR 会员专属高画质线路，登录或开通 VPN 送全站会员即可畅看。</div>
+                            <div class="dg-lock-acts">
+                                <button type="button" class="preview-lock-btn" @click="dgOpenLogin('hd')">立即登录</button>
+                                <a v-if="dgBuyHref" class="dg-lock-buy" :href="dgBuyHref" target="_blank" rel="noopener noreferrer"><i class="fas fa-crown" aria-hidden="true"></i> 开通 VPN · 送全站会员</a>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- ⏱️ 每日 10 分钟试看用完遮罩 -->
+                    <div v-else-if="dgAnon && daily.ended" class="preview-lock-overlay trial-end">
+                        <div class="preview-lock-card">
+                            <i class="fas fa-hourglass-end" style="color:#fbbf24;" aria-hidden="true"></i>
+                            <div class="preview-lock-title">今日 {{ Math.round(daily.limit / 60) }} 分钟免费试看已用完</div>
+                            <div class="preview-lock-sub">登录会员立即继续观看 · 全站无限畅看 · 去插播广告 · 解锁 TG 独家频道与 4K/VR</div>
+                            <div class="dg-lock-acts">
+                                <button type="button" class="preview-lock-btn" @click="dgOpenLogin('daily')">立即登录</button>
+                                <a v-if="dgBuyHref" class="dg-lock-buy" :href="dgBuyHref" target="_blank" rel="noopener noreferrer"><i class="fas fa-crown" aria-hidden="true"></i> 开通 VPN（{{ dgPromoPrice }}）</a>
+                            </div>
                         </div>
                     </div>
                     <!-- 🎟️ 试看时间到:盖住播放器(暂停的画面透出来),登录后接着播 -->
@@ -6611,6 +7322,14 @@
                         <div v-if="previewLocked" class="preview-locked-note">
                             <i class="fas fa-lock"></i> 登录后解锁全部播放线路
                         </div>
+                        <!-- 🐢 开放试看访客提示：海外资源站加速 + 去广告 + 会员线路 -->
+                        <div v-else-if="dgAnon" class="dg-lag-tip">
+                            <div class="dg-lag-tip-txt"><i class="fas fa-bolt" aria-hidden="true"></i><b>播放卡顿或有贴片广告？</b>资源站大多在海外，会员享去广告加速代理、全部高速/4K/VR 及 TG 独家线路。</div>
+                            <div class="dg-lag-tip-acts">
+                                <a v-if="dgBuyHref" class="dg-lag-tip-buy" :href="dgBuyHref" target="_blank" rel="noopener noreferrer">开通 VPN</a>
+                                <button type="button" class="dg-lag-tip-login" @click="dgOpenLogin('stall')">登录会员</button>
+                            </div>
+                        </div>
 
                         <!-- 🏷️ 线路分组:无广告 > 有插播 > 未评测 > 有水印 > 可能无法播放(数据:lib/site-profiles,经 /api/sites 与搜索结果下发;
                              "可能无法播放"= 本机测速只有服务器能通的线路,与档案无关,所以组内每条照样带自己的广告徽章)。
@@ -6628,14 +7347,16 @@
                                 <!-- [adult] 同一 _family 的镜像收成一张(领头带「+N 备用」,点开才列出成员;正在播的成员照常显示),
                                      失效的置灰、同源/本设备可能无法播放 标出来。顺序见 _adSrcOrder(组内重排,自动换源先试同家备用) -->
                                 <div v-for="(source, i) in g.items" class="source-pill" v-show="!(adultMode && adSrcV(source).hide)"
-                                    :class="{ active: currentSource && currentSource.site_key === source.site_key, slow: source.latency >= 600, 'dg-src-dead': adultMode && source._dead === true, 'dg-src-mem': adultMode && adSrcV(source).mem }"
+                                    :class="{ active: currentSource && currentSource.site_key === source.site_key, slow: source.latency >= 600, 'dg-src-dead': adultMode && source._dead === true, 'dg-src-mem': adultMode && adSrcV(source).mem, 'dg-src-vip': srcVipLocked(source) }"
                                     :tabindex="Math.min(10 + g.offset + i, 98)" :title="srcTitle(source)"
                                     @click="pickSourceManual(source)" @keydown.enter="pickSourceManual(source)">
                                     <span>{{ source.site_name }}</span>
-                                    <span class="latency-dot" :class="getLatencyClass(source.latency)"></span>
-                                    <span style="font-size:10px; opacity:0.6;">{{ source.latency }}ms</span>
+                                    <span v-if="!source._tgLocked" class="latency-dot" :class="getLatencyClass(source.latency)"></span>
+                                    <span v-if="!source._tgLocked" style="font-size:10px; opacity:0.6;">{{ source.latency }}ms</span>
+                                    <span v-if="source._tgLocked" class="src-vip"><i class="fas fa-crown" aria-hidden="true"></i> TG 会员</span>
+                                    <span v-else-if="srcVipLocked(source)" class="src-vip"><i class="fas fa-crown" aria-hidden="true"></i> 会员</span>
                                     <span v-if="srcResLabel(source)" class="src-res" :class="{ hd: srcResRank(source) >= 2, uhd: srcResRank(source) >= 3 }">{{ srcResLabel(source) }}</span>
-                                    <span class="src-tag" :class="'t-' + srcGroupOf(source)">{{ srcTierLabel(source) }}</span>
+                                    <span v-if="!source._tgLocked" class="src-tag" :class="'t-' + srcGroupOf(source)">{{ srcTierLabel(source) }}</span>
                                     <span v-if="g.tier === 'unreach' && srcProfile(source).geo" class="src-geo">海外受限</span>
                                     <span v-if="srcLongSec(source)" class="src-geo">可能有广告</span>
                                     <template v-if="adultMode">
@@ -6940,6 +7661,50 @@
         }
 
         // Toggle password visibility (standalone mode)
+        window._dgPromoCode = 'e.show';
+        window.dgApplyPromo = function (c) {
+            if (!c || typeof c !== 'object') return;
+            try {
+                if (typeof c.promo_code === 'string' && c.promo_code.trim()) {
+                    window._dgPromoCode = c.promo_code.trim();
+                    const el = document.getElementById('login-promo-code');
+                    if (el) el.textContent = window._dgPromoCode;
+                }
+                if (typeof c.promo_off === 'string' && c.promo_off.trim()) {
+                    const el = document.getElementById('login-promo-off');
+                    if (el) el.textContent = c.promo_off.trim() + '优惠码';
+                }
+                if (typeof c.promo_price === 'string' && c.promo_price.trim()) {
+                    const el = document.getElementById('login-buy-price');
+                    if (el) el.textContent = c.promo_price.trim();
+                }
+            } catch (e) { }
+        };
+        function dgCopyPromo(btn) {
+            const code = window._dgPromoCode || 'e.show';
+            const cp = btn && btn.querySelector('.login-promo-cp');
+            const done = ok => {
+                if (cp) cp.textContent = ok ? '已复制' : '请手动复制';
+                if (btn) btn.classList.toggle('done', !!ok);
+                if (btn) {
+                    clearTimeout(btn._dgT);
+                    btn._dgT = setTimeout(() => { if (cp) cp.textContent = '复制'; btn.classList.remove('done'); }, 2500);
+                }
+            };
+            const legacy = () => {
+                try {
+                    const ta = document.createElement('textarea');
+                    ta.value = code; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+                    document.body.appendChild(ta); ta.select();
+                    const ok = document.execCommand('copy'); document.body.removeChild(ta);
+                    return ok;
+                } catch (e) { return false; }
+            };
+            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(() => done(true), () => done(legacy()));
+            else done(legacy());
+        }
+        window.dgCopyPromo = dgCopyPromo;
+
         function togglePasswordVisibility() {
             const input = document.getElementById('password-input');
             const eye = document.getElementById('password-eye');
@@ -6971,22 +7736,26 @@
             }
         }
 
-        // 切换登录方式:v2board(机场账户)/ password(独立密码)/ qr(手机扫码,本站开了才有;手机上不给"手机扫码登录"入口)
+        // 切换登录方式:v2board(VPN 账号)/ password(访问密码)/ qr(扫码登录)
         function switchLoginMode(mode) {
             if (mode === 'qr' && !QR_LOGIN) mode = 'v2board';
-            const show = (id, on, how) => { document.getElementById(id).style.display = on ? (how || 'block') : 'none'; };
+            const show = (id, on, how) => { const el = document.getElementById(id); if (el) el.style.display = on ? (how || 'block') : 'none'; };
+            const setOn = (id, on) => { const el = document.getElementById(id); if (el && el.classList && el.classList.toggle) el.classList.toggle('on', !!on); };
             show('password-error', false);
             show('v2board-form', mode === 'v2board');
             show('password-form', mode === 'password');
             show('qr-login', mode === 'qr');
-            show('switch-to-v2board', mode !== 'v2board', 'inline-flex');
-            show('switch-to-password', mode !== 'password', 'inline-flex');
-            show('switch-to-qr', mode !== 'qr' && QR_LOGIN && !isPhoneUA(), 'inline-flex');
+            show('switch-to-v2board', true, 'inline-flex');
+            show('switch-to-password', true, 'inline-flex');
+            show('switch-to-qr', QR_LOGIN && !isPhoneUA(), 'inline-flex');
+            setOn('switch-to-v2board', mode === 'v2board');
+            setOn('switch-to-password', mode === 'password');
+            setOn('switch-to-qr', mode === 'qr');
             show('register-link', mode !== 'password');
             if (mode === 'qr') qrLoginStart(true);
             else qrLoginStop();
-            if (mode === 'password') setTimeout(() => document.getElementById('password-input').focus(), 100);
-            else if (mode === 'v2board') setTimeout(() => document.getElementById('v2board-email').focus(), 100);
+            if (mode === 'password') setTimeout(() => { const el = document.getElementById('password-input'); if (el) el.focus(); }, 100);
+            else if (mode === 'v2board') setTimeout(() => { const el = document.getElementById('v2board-email'); if (el) el.focus(); }, 100);
         }
 
         // 📺 电视 / 遥控器设备(播放页的 TV 模式、登录框默认出二维码共用):?tv=1 / ?tv=0 手动指定(会记住)> 本机记住的开关
@@ -7146,6 +7915,7 @@
                 }
             }
             localStorage.setItem(AUTH_EXPIRY_KEY, String(Date.now() + 365 * 24 * 60 * 60 * 1000));
+            if (window.dgOpenAccess && window.vueApp && window.vueApp._appInitialized) { location.reload(); return; }
             if (window.startApp) await window.startApp();
             hideLoginScreen();
         }
@@ -7227,6 +7997,12 @@
                         localStorage.setItem(AUTH_EXPIRY_KEY, expiry.toString());
                     }
 
+                    // 开放试看模式下已初始化的应用登录成功 → 整页刷新以切换会员态(开启去广告代理 / TG 签名 / 不限时)
+                    if (window.dgOpenAccess && window.vueApp && window.vueApp._appInitialized) {
+                        startV2boardExpiryTimer();
+                        location.reload();
+                        return false;
+                    }
                     // 启动应用
                     if (window.startApp) {
                         await window.startApp();
@@ -7345,6 +8121,10 @@
                         localStorage.setItem(AUTH_EXPIRY_KEY, expiry.toString());
                     }
 
+                    if (window.dgOpenAccess && window.vueApp && window.vueApp._appInitialized) {
+                        location.reload();
+                        return false;
+                    }
                     if (window.startApp) {
                         await window.startApp();
                     }
@@ -7376,8 +8156,10 @@
                 try { localStorage.setItem('donggua_auth_required', data.requirePassword ? '1' : '0'); } catch (e) { }
                 SHARE_TRIAL_SEC = Math.max(0, Number(data.shareTrial) || 0);
                 QR_LOGIN = data.qrLogin === true;
+                window.dgOpenAccess = data.openAccess === true;
+                window.dgLoginAvailable = data.loginAvailable === true;
 
-                if (!data.requirePassword) {
+                if (!data.requirePassword && !data.openAccess) {
                     window.startApp && window.startApp();
                     return;
                 }
@@ -7411,8 +8193,6 @@
                                 window.startApp && window.startApp();
                                 return;
                             }
-                            // 🛰️ 服务器连不上机场面板(所有域名都失败 → unreachable:true)≠ 套餐失效:登录本身没过期就照常进,
-                            //    但不更新"上次验证"时间(下次打开页面再验),本会话最多提示一次。其它失败(过期/token 失效/流量用尽)照旧登出
                             if (renewResult && typeof renewResult === 'object' && renewResult.unreachable === true) {
                                 startV2boardExpiryTimer();
                                 window.startApp && window.startApp();
@@ -7431,8 +8211,12 @@
                             }
                         }
 
-                        // 验证失败 - 清除状态，显示登录页面并提示
+                        // 验证失败 - 清除状态
                         clearAuthState();
+                        if (data.openAccess) {
+                            window.startApp && window.startApp();
+                            return;
+                        }
                         showLoginScreen();
 
                         if (renewResult && renewResult.message) {
@@ -7465,6 +8249,12 @@
 
                     // 密码验证失败或过期
                     clearAuthState();
+                }
+
+                // 开放试看模式：无有效登录态也直接放行进入访客试看
+                if (data.openAccess) {
+                    window.startApp && window.startApp();
+                    return;
                 }
 
                 // 显示登录页面
@@ -7631,10 +8421,40 @@
             } catch (e) { /* 降级：保留仅剧名的框架 */ }
         }
 
-        // 🔗 唤起半透明登录浮层(深链锁定框架里的"立即登录"按钮调用)
+        // 🎯 点了会员专属功能弹出登录框时高亮对应权益项
+        const DG_PERK_OF = {
+            tg: 'tg', hd: 'hd', line: 'hd', stall: 'hd', search: 'hd',
+            ads: 'ads', daily: 'ads',
+            speed: 'play', cast: 'play', pip: 'play', offline: 'play', frame: 'play', feed: 'play', play: 'play',
+            fav: 'sync', sync: 'sync',
+            chan: 'chan'
+        };
+        window.dgOpenLoginFor = function (kind) {
+            const screen = document.getElementById('password-screen');
+            if (!screen) return;
+            screen._dgPerk = Object.prototype.hasOwnProperty.call(DG_PERK_OF, kind) ? DG_PERK_OF[kind] : '';
+            window.showLoginForDeepLink();
+        };
+
+        // 🔗 唤起半透明登录浮层(深链锁定框架 / 开放试看会员引导调用)
         window.showLoginForDeepLink = function () {
             const screen = document.getElementById('password-screen');
             if (!screen) return;
+            const perk = screen._dgPerk || '';
+            screen._dgPerk = '';
+            try {
+                screen.querySelectorAll('.login-perks li').forEach(li => {
+                    li.classList.toggle('hl', !!(perk && li.getAttribute('data-perk') === perk));
+                });
+            } catch (e) { }
+            const sub = document.getElementById('login-subtitle');
+            if (window.dgOpenAccess === true) {
+                screen.classList.add('is-open');
+                if (sub) sub.classList.add('is-hidden');
+            } else {
+                screen.classList.remove('is-open');
+                if (sub) sub.classList.remove('is-hidden');
+            }
             // 取消可能正在进行的关闭动画定时器，避免"刚点开又被旧定时器隐藏"
             if (screen._dismissTimer) { clearTimeout(screen._dismissTimer); screen._dismissTimer = null; }
             screen.classList.add('deeplink-mode');
@@ -11999,6 +12819,75 @@
         })();
         // </dg-trial-core>
 
+        // <dg-daily-core>
+        // ⏱️ 开放试看每日免费时长 + 刷短片条数额度(本机 localStorage,按本地自然日归零;严格到点即停,无宽限)
+        const DgDaily = (() => {
+            const KEY = 'donggua_anon_daily';
+            const pad = n => (n < 10 ? '0' : '') + n;
+            function day(now) {
+                const d = new Date(now || Date.now());
+                return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+            }
+            function blank(now) { return { d: day(now), used: 0, feed: [] }; }
+            function read(raw, now) {
+                const today = day(now);
+                let o = null;
+                try { o = JSON.parse(raw || 'null'); } catch (e) { }
+                if (!o || typeof o !== 'object' || o.d !== today) return blank(now);
+                const used = (typeof o.used === 'number' && isFinite(o.used) && o.used >= 0) ? Math.min(86400, o.used) : 0;
+                const feed = Array.isArray(o.feed) ? o.feed.filter(x => typeof x === 'string' && x.length > 0 && x.length <= 300).slice(0, 200) : [];
+                return { d: today, used, feed };
+            }
+            function step(adv, dtMs, rate) {
+                if (!(adv > 0) || !isFinite(adv)) return 0;
+                const cap = Math.min(Math.max(+dtMs || 0, 0), 70000) / 1000 * Math.max(1, +rate || 1) + 0.25;
+                return Math.min(adv, cap);
+            }
+            function add(st, sec, limitSec) {
+                if (!(sec > 0) || !isFinite(sec)) return false;
+                st.used = Math.min(86400, (Number(st.used) || 0) + sec);
+                return limitSec > 0 && st.used >= limitSec;
+            }
+            function left(st, limitSec) {
+                if (!(limitSec > 0)) return Infinity;
+                return Math.max(0, limitSec - (Number(st && st.used) || 0));
+            }
+            function clock(sec) {
+                const s = Math.ceil(Math.max(0, Number(sec) || 0));
+                return Math.floor(s / 60) + ':' + pad(s % 60);
+            }
+            function feedCan(st, wk, maxCount, limitSec) {
+                const rem = left(st, limitSec);
+                const list = (st && Array.isArray(st.feed)) ? st.feed : [];
+                if (limitSec > 0 && rem <= 0) return { ok: false, reason: 'daily', count: list.length, max: maxCount, leftSec: 0, dailyLimit: limitSec };
+                if (maxCount > 0 && wk && list.indexOf(wk) < 0 && list.length >= maxCount) {
+                    return { ok: false, reason: 'feed', count: list.length, max: maxCount, leftSec: rem, dailyLimit: limitSec };
+                }
+                if (maxCount > 0 && !wk && list.length >= maxCount) {
+                    return { ok: false, reason: 'feed', count: list.length, max: maxCount, leftSec: rem, dailyLimit: limitSec };
+                }
+                return { ok: true, reason: '', count: list.length, max: maxCount, leftSec: rem, dailyLimit: limitSec };
+            }
+            function feedMark(st, wk) {
+                if (!st || !wk || typeof wk !== 'string') return false;
+                if (!Array.isArray(st.feed)) st.feed = [];
+                if (st.feed.indexOf(wk) >= 0) return false;
+                st.feed.push(wk);
+                if (st.feed.length > 200) st.feed = st.feed.slice(-200);
+                return true;
+            }
+            function commit(raw, now, pendingSec, feedList) {
+                const st = read(raw, now);
+                if (pendingSec > 0) st.used = Math.min(86400, st.used + pendingSec);
+                if (Array.isArray(feedList)) {
+                    for (const wk of feedList) if (typeof wk === 'string' && wk && st.feed.indexOf(wk) < 0 && st.feed.length < 200) st.feed.push(wk);
+                }
+                return st;
+            }
+            return { KEY, day, read, step, add, left, clock, feedCan, feedMark, commit };
+        })();
+        // </dg-daily-core>
+
         // 🚦 并发池：逐批执行 worker，限制同时进行的请求数。
         //    用于测速——测"全部"资源站以保留完整可用列表，但同时最多 limit 个，避免一次性几十个请求打满连接。
         async function runWithConcurrency(items, limit, worker) {
@@ -12184,9 +13073,10 @@
             return out;
         }
 
-        // 💾 倍速恢复辅助 — 多次重试确保 HLS.js 不会重置
+        // 💾 倍速恢复辅助 — 多次重试确保 HLS.js 不会重置(开放试看访客固定 1.0x 不恢复倍速)
         function ensurePlaybackSpeed(player) {
             try {
+                if (typeof window._dgIsGuest === 'function' && window._dgIsGuest()) return;
                 const savedSpeed = parseFloat(localStorage.getItem('dplayer_speed'));
                 if (!savedSpeed || isNaN(savedSpeed) || savedSpeed === 1) return;
                 if (!player || !player.video) return;
@@ -12313,12 +13203,11 @@
                     liveChannelId: null,           // 当前直播频道 id(快速换台高亮)
                     // 📮 求片 / 📣 反馈中心
                     showRequestModal: false,
-                    reqForm: { name: '', aka: '', year: '', cast: '', note: '' },
+                    reqForm: { name: '', aka: '', year: '', cast: '', note: '', channel: '', cat: '' },
                     reqRefillFromId: null,  // need_info 补充重提时来源记录 id（提交成功后删掉它，避免堆积孤儿）
                     reqSubmitting: false,
                     myRequests: [],
-                    // 📣 反馈中心:当前表单类型('' = 还没选 / request 求片 / playback 播放问题 / other 其他建议)、播放问题选的哪一种、
-                    //   打开反馈那一刻抓的播放信息快照(_fbSnapshot;不能以 _ 开头,模板要读)、没登录能不能交(/api/config feedback_anon)
+                    // 📣 反馈中心:当前表单类型('' = 还没选 / request 求片 / playback 播放问题 / channel TG 频道抓取申请 / other 其他建议)
                     reqKind: '',
                     fbCat: '',
                     fbCtx: null,
@@ -12326,9 +13215,23 @@
                     feedbackOn: false,   // 📣 站长后台开了反馈中心(/api/config feedback_enabled);关 = 不显示各处「反馈」入口
                     fbKinds: [
                         { v: 'playback', label: '播放问题', icon: 'fas fa-play-circle' },
+                        { v: 'channel', label: '申请抓取频道', icon: 'fas fa-satellite-dish', vip: true },
                         { v: 'request', label: '求片', icon: 'fas fa-paper-plane' },
                         { v: 'other', label: '其他建议', icon: 'fas fa-lightbulb' }
                     ],
+                    // 🔓 开放试看与会员分档
+                    openAccess: false,
+                    isMember: true,
+                    anonDailyMin: 0,
+                    anonFeedMax: 0,
+                    dgBuyUrl: '',
+                    dgPromoCode: 'e.show',
+                    dgPromoPrice: '折后 ¥8/月起',
+                    daily: { limit: 0, used: 0, ended: false, feedCount: 0, feedMax: 0 },
+                    tgLockedOnly: false,
+                    vipLockedOnly: false,
+                    tgLockModal: { show: false, name: '' },
+                    searchLimitMsg: '',
                     fbCats: [
                         { v: 'stall', label: '卡顿 / 一直转圈' }, { v: 'fail', label: '播不了 / 黑屏' }, { v: 'audio', label: '没声音 / 声音不对' },
                         { v: 'ad', label: '有广告' }, { v: 'danmaku', label: '弹幕对不上' }, { v: 'wrong', label: '内容 / 封面不对' }, { v: 'other', label: '其他' }
@@ -12730,9 +13633,17 @@
                 window.startTrial = (name, limit) => this.startTrial(name, limit);
             },
             computed: {
-                // 📣 反馈类型 / 播放问题细分(成人站默认关求片和弹幕时自动隐去对应项)
-                fbKindOpts() { return this.requestsEnabled ? this.fbKinds : this.fbKinds.filter(k => k.v !== 'request'); },
+                // 📣 反馈类型 / 播放问题细分(成人站默认关求片和弹幕时自动隐去对应项;非成人站不显示 TG 频道申请)
+                fbKindOpts() { return this.fbKinds.filter(k => (k.v !== 'request' || this.requestsEnabled) && (k.v !== 'channel' || this.adultMode)); },
                 fbCatOpts() { return (this.adultMode && !this.danmakuEnabled) ? this.fbCats.filter(c => c.v !== 'danmaku') : this.fbCats; },
+                // 🔓 开放试看未登录访客态 / 每日试看倒计时 / VPN 开通链接
+                dgAnon() { return !!(this.openAccess && !this.isMember); },
+                dgBuyHref() {
+                    if (this.dgBuyUrl) return this.dgBuyUrl;
+                    try { return (window.DgAdult && window.DgAdult.brand && typeof window.DgAdult.brand.regUrl === 'function' && window.DgAdult.brand.regUrl()) || ''; } catch (e) { return ''; }
+                },
+                dailyLeftSec() { return this.daily.limit > 0 ? Math.max(0, this.daily.limit - this.daily.used) : 0; },
+                dailyLeftText() { return DgDaily.clock(this.dailyLeftSec); },
                 // 🗂️ 不在首页(搜索结果页 / 分类浏览页):导航栏、轮播、首页各行收起,搜索框不吸顶
                 offHome() { return this.searched || this.browse.open || this.catDirOpen; },
                 // 🧩 首页板块
@@ -13246,6 +14157,16 @@
                         this.requestsEnabled = !!config.requests_enabled;
                         this.feedbackOn = !!config.feedback_enabled;
                         this.feedbackAnon = !!config.feedback_anon;   // 📣 没登录也能交反馈(整站登录墙开着时服务器给 false)
+                        // 🔓 开放试看与会员分档配置
+                        this.openAccess = config.open_access === true || window.dgOpenAccess === true;
+                        this.isMember = config.is_member !== false;
+                        this.anonDailyMin = Math.max(0, Number(config.anon_daily_min) || 0);
+                        this.anonFeedMax = Math.max(0, Number(config.anon_feed_max) || 0);
+                        if (typeof config.buy_url === 'string') this.dgBuyUrl = config.buy_url;
+                        if (typeof config.promo_code === 'string' && config.promo_code) this.dgPromoCode = config.promo_code;
+                        if (typeof config.promo_price === 'string' && config.promo_price) this.dgPromoPrice = config.promo_price;
+                        if (typeof window.dgApplyPromo === 'function') window.dgApplyPromo(config);
+                        this._dailyInit();
                         // ⏱️ 实测观看时长 + 分享统计(服务器 sqlite 且没设 STATS_DISABLE 才开;离线用缓存配置时照常累计,联网补发)
                         this.watchStatsEnabled = !!config.watch_stats;
                         if (this.watchStatsEnabled) {
@@ -15542,7 +16463,7 @@
                     if (P) { P.keep = this._srcLenId(s); this.srcRev++; }
                 },
                 // 徽章用的显示分组(clean/insert/unknown/ads;noburn 去广告生效时与 clean 同显示为"无广告")
-                srcGroupOf(s) { return SRC_TIER_GROUP[this.srcProfile(s).tier]; },
+                srcGroupOf(s) { if (s && s._tgLocked) return 'clean'; return SRC_TIER_GROUP[this.srcProfile(s).tier]; },
                 srcTierLabel(s) { return SRC_GROUP_BY_ID[this.srcGroupOf(s)].label; },
                 srcTitle(s) {
                     const p = this.srcProfile(s);
@@ -15636,10 +16557,11 @@
                             || (ma[0] - mb[0]) || (mb[1] - ma[1]) || (a.latency - b.latency);
                     })[0];
                 },
-                // 按可达档从 0 往 maxClass 找第一个非空档,档内 _pickPreferred。maxLatency:历史回放只认 <3000ms 的旧测速
+                // 按可达档从 0 往 maxClass 找第一个非空档,档内 _pickPreferred。开放试看访客自动跳过会员锁定线路
                 _autoPick(sources, maxClass, maxLatency) {
                     const lim = maxLatency || 9000;
-                    const list = (sources || []).filter(s => typeof s.latency === 'number' && s.latency < lim);
+                    const locked = (s) => !!(this.srcVipLocked && this.srcVipLocked(s));
+                    const list = (sources || []).filter(s => typeof s.latency === 'number' && s.latency < lim && !locked(s));
                     for (let c = 0; c <= maxClass; c++) {
                         const cands = list.filter(s => this._srcReachClass(s) === c);
                         if (cands.length) return this._pickPreferred(cands);
@@ -15647,22 +16569,16 @@
                     return null;
                 },
                 // ⚡ 测速进行中的提前起播判定(checkEarlyReturn 用;返回 {src, why} 或 null = 继续等):
-                //   ① 第 0 档已有【无广告/无硬广】且 <600ms 的线路 → 立即起播(该档内仍走 _pickPreferred)
-                //   ② 第 0 档已有 ≥2 条 <600ms 快线 → 在第 0 档内 _pickPreferred
-                //   ②' 第 0 档一条 <600ms 都没有、代理档有【无广告/无硬广】<600ms → 立即从代理档挑(排在 ② 之后,绝不越档)
-                //   ③ 测速已过 EARLY_SETTLE_MS(1.2s):第 0 档有就从第 0 档挑,否则代理档有就从代理档挑
-                //      (含广告/未评测的代理不再"首个就绪立刻播",给干净线路 1.2s 测出来;3s 兜底定时器不变)
+                //   开放试看访客自动跳过会员锁定线路(TG / 4K / VR / 超额优质线)
                 _earlyPick(sources, elapsedMs, fastMs, needFast) {
                     const FAST = fastMs || 600;
+                    const locked = (s) => !!(this.srcVipLocked && this.srcVipLocked(s));
                     const c0 = [], c1 = [];
-                    (sources || []).forEach(s => { const c = this._srcReachClass(s); if (c === 0) c0.push(s); else if (c === 1) c1.push(s); });
+                    (sources || []).forEach(s => { if (locked(s)) return; const c = this._srcReachClass(s); if (c === 0) c0.push(s); else if (c === 1) c1.push(s); });
                     const fast = s => s.latency < FAST;
                     const good = s => fast(s) && this.srcTierRank(s) <= SRC_TIER_RANK.noburn;
                     if (c0.some(good)) return { src: this._pickPreferred(c0), why: '已测出无广告快线' };
-                    // ⏳ 还有【无广告/无硬广】线路没测完 → ②③ 先别急着从含广告/未评测里挑,等它测出来(最多到 3s 兜底定时器,
-                    //   那里照样按分级优选)。实测:兰香如故 2 条含广告直连快线(334/349ms)抢在如意(无硬广,1115ms)测完前就被选中。
-                    //   标了"海外受限"的不等:海外用户那边它们多半只能测出服务器档(选不上),每次都等满 3s 只会白白拖慢起播。
-                    const pendingBetter = (sources || []).some(s => s.latency === '...' && this.srcTierRank(s) <= SRC_TIER_RANK.noburn && !this.srcProfile(s).geo);
+                    const pendingBetter = (sources || []).some(s => !locked(s) && s.latency === '...' && this.srcTierRank(s) <= SRC_TIER_RANK.noburn && !this.srcProfile(s).geo);
                     if (!pendingBetter && c0.filter(fast).length >= (needFast || 2)) return { src: this._pickPreferred(c0), why: '已找到多个用户端快速线路' };
                     // 代理档的"干净快线"只在第 0 档一条快线都没有时才能抢先 —— 顺序不能倒:先判它的话,2 条含广告直连快线
                     //   + 1 条无硬广代理快线会选代理,越过了可达性更好的直连(绝不越档)。旧版也是"≥2 直连快线"优先于代理。
@@ -15845,6 +16761,7 @@
                 //   卡片上的时间 = 进度条上显示的(剪后时间轴)。分享统计按渠道 'frame' 登记一个码(生成卡片就算一次分享:之后长按转发我们看不到)。
                 //   截图只读 <video> 当前帧,不暂停、不碰播放器;读不了(画布被跨域污染)就换 TMDB 剧照并在卡片上标明。纯函数在 DgFrameShare。
                 async shareFrame() {
+                    if (this.dgAnon) { this.dgOpenLogin('frame'); return; }
                     // [adult] 目录作品能分享:卡片上的二维码 / 链接是 #/v/<短码>;短码还没拿到就先要(截图在拿到之后)
                     if (this.adultMode) {
                         const g0 = this.currentGroup;
@@ -16552,7 +17469,155 @@
                         window._castWireless ||
                         (window._castGuardUntil && Date.now() < window._castGuardUntil));
                 },
+                // 🔓 开放试看：唤起登录/VPN推广框(高亮对应会员权益)、每日 10 分钟总时长计时、刷短片额度桥接、会员线路判定
+                dgOpenLogin(reason) {
+                    if (typeof window.dgOpenLoginFor === 'function') window.dgOpenLoginFor(reason || 'nav');
+                    else this.promptLogin();
+                },
+                _guardAnonSpeed(speed) {
+                    if (!this.dgAnon || !(Math.abs((speed || 1) - 1) > 0.01)) return false;
+                    try { if (dp && dp.video) dp.video.playbackRate = 1; } catch (e) { }
+                    if (!this._speedWarnAt || Date.now() - this._speedWarnAt > 800) {
+                        this._speedWarnAt = Date.now();
+                        if (this.showMiniToast) this.showMiniToast('倍速播放仅限会员使用');
+                        this.dgOpenLogin('speed');
+                    }
+                    return true;
+                },
+                srcIsHdVip(s) {
+                    if (!s) return false;
+                    if (this.srcResRank(s) >= 3) return true;   // 4K / 2K
+                    const txt = String(s.site_name || '') + ' ' + String(s._variant || '') + ' ' + String(s.type_name || '');
+                    return /(?:^|[^A-Za-z0-9])(?:4k|2160p?|vr)(?:$|[^A-Za-z0-9])/i.test(txt);
+                },
+                srcVipLocked(s) {
+                    if (!this.dgAnon || !s) return false;
+                    if (s._tgLocked) return true;
+                    if (this.srcIsHdVip(s)) return true;
+                    // 多源普通作品：保留至少 2 条普通非 TG、非 4K/VR 线路供免费试看(优先保留低/常规分辨率)，超出部分标会员优质线
+                    const srcs = (this.currentGroup && Array.isArray(this.currentGroup.sources)) ? this.currentGroup.sources : [];
+                    const regulars = srcs.filter(x => x && !x._tgLocked && !this.srcIsHdVip(x));
+                    if (regulars.length <= 2) return false;
+                    const sorted = regulars.slice().sort((a, b) => (this.srcResRank(a) - this.srcResRank(b)) || String(a.site_key || '').localeCompare(String(b.site_key || '')));
+                    const freeSet = new Set(sorted.slice(0, 2));
+                    return !freeSet.has(s);
+                },
+                _dailyInit() {
+                    const self = this;
+                    window._dgIsGuest = () => !!(self && self.dgAnon);
+                    window._dgRequireMember = (reason) => {
+                        if (self && self.dgAnon) { self.dgOpenLogin(reason || 'play'); return false; }
+                        return true;
+                    };
+                    if (this._dailyTimer) { clearInterval(this._dailyTimer); this._dailyTimer = null; }
+                    const limitSec = (this.dgAnon && this.anonDailyMin > 0) ? this.anonDailyMin * 60 : 0;
+                    const feedMax = (this.dgAnon && this.anonFeedMax > 0) ? this.anonFeedMax : 0;
+                    let st = DgDaily.read(null, Date.now());
+                    try { st = DgDaily.read(localStorage.getItem(DgDaily.KEY), Date.now()); } catch (e) { }
+                    this._dailyPending = 0;
+                    this._dailyFeedMem = st.feed.slice();
+                    this._dailyAt = Date.now();
+                    this._dailyCt = -1;
+                    this._dailySavedAt = Date.now();
+                    this.daily = {
+                        limit: limitSec, used: st.used, ended: limitSec > 0 && st.used >= limitSec,
+                        feedCount: st.feed.length, feedMax: feedMax
+                    };
+                    window._dgFeedCanPlay = (wk) => {
+                        if (!self.dgAnon) return { ok: true, guest: false };
+                        let cur = st;
+                        try { cur = DgDaily.read(localStorage.getItem(DgDaily.KEY), Date.now()); } catch (e) { }
+                        const merged = Object.assign({}, cur, { used: Math.max(cur.used, self.daily.used), feed: Array.from(new Set(cur.feed.concat(self._dailyFeedMem || []))) });
+                        const r = DgDaily.feedCan(merged, wk, self.daily.feedMax, self.daily.limit);
+                        r.guest = true;
+                        return r;
+                    };
+                    window._dgFeedMark = (wk) => {
+                        if (!self.dgAnon) return { ok: true, guest: false };
+                        if (wk && self._dailyFeedMem.indexOf(wk) < 0) {
+                            self._dailyFeedMem.push(wk);
+                            self.daily.feedCount = self._dailyFeedMem.length;
+                            self._dailySave();
+                        }
+                        return window._dgFeedCanPlay(wk);
+                    };
+                    window._dgDailyTickFromFeed = (advSec) => {
+                        if (!self.dgAnon) return { ok: true, guest: false };
+                        if (self.daily.limit > 0 && advSec > 0 && advSec <= 2.5) {
+                            self.daily.used = Math.min(86400, self.daily.used + advSec);
+                            self._dailyPending += advSec;
+                            if (self.daily.used >= self.daily.limit) {
+                                self.daily.ended = true;
+                                self._dailySave();
+                            } else if (Date.now() - self._dailySavedAt > 4000) {
+                                self._dailySave();
+                            }
+                        }
+                        return window._dgFeedCanPlay('');
+                    };
+                    if (!this.dgAnon || !(limitSec > 0)) return;
+                    this._dailyTimer = setInterval(() => this._dailyTick(), 1000);
+                    if (!this._dailyPageHideBound) {
+                        this._dailyPageHideBound = true;
+                        window.addEventListener('pagehide', () => this._dailySave());
+                    }
+                },
+                _dailyTick() {
+                    if (!this.dgAnon || !(this.daily.limit > 0)) return;
+                    const now = Date.now();
+                    // 跨天自动归零
+                    const curDay = DgDaily.day(now);
+                    if (this._dailyDay && this._dailyDay !== curDay) {
+                        this._dailyDay = curDay;
+                        this._dailyPending = 0;
+                        this._dailyFeedMem = [];
+                        this.daily = { limit: this.anonDailyMin * 60, used: 0, ended: false, feedCount: 0, feedMax: this.anonFeedMax };
+                    }
+                    this._dailyDay = curDay;
+                    const dt = now - (this._dailyAt || now);
+                    this._dailyAt = now;
+                    if (!this.showDetail || this.tgLockedOnly || this.vipLockedOnly) { this._dailyCt = -1; return; }
+                    const v = (typeof dp !== 'undefined' && dp) ? dp.video : null;
+                    const ct = v ? (+v.currentTime || 0) : -1;
+                    const adv = (ct >= 0 && this._dailyCt >= 0) ? ct - this._dailyCt : 0;
+                    this._dailyCt = ct;
+                    const playing = !!(v && !v.paused && !v.ended && v.readyState >= 2);
+                    if (this.daily.ended) { if (playing) { try { dp.pause(); } catch (e) { } } return; }
+                    if (!playing || !(adv > 0)) return;
+                    const inc = DgDaily.step(adv, dt, v.playbackRate || 1);
+                    if (!(inc > 0)) return;
+                    this.daily.used = Math.min(86400, this.daily.used + inc);
+                    this._dailyPending += inc;
+                    if (this.daily.used >= this.daily.limit) {
+                        this._dailyEnd();
+                        return;
+                    }
+                    if (now - this._dailySavedAt > 4000) this._dailySave();
+                },
+                _dailySave() {
+                    if (!this.dgAnon) return;
+                    this._dailySavedAt = Date.now();
+                    try {
+                        const raw = localStorage.getItem(DgDaily.KEY);
+                        const st = DgDaily.commit(raw, Date.now(), this._dailyPending || 0, this._dailyFeedMem || []);
+                        this._dailyPending = 0;
+                        this.daily.used = Math.max(this.daily.used, st.used);
+                        this.daily.feedCount = st.feed.length;
+                        localStorage.setItem(DgDaily.KEY, JSON.stringify(st));
+                    } catch (e) { }
+                },
+                _dailyEnd() {
+                    if (this.daily.ended) return;
+                    this.daily.ended = true;
+                    this._dailySave();
+                    try { if (dp) dp.pause(); } catch (e) { }
+                    try { if (dp && dp.fullScreen) { dp.fullScreen.cancel('browser'); dp.fullScreen.cancel('web'); } } catch (e) { }
+                    try { if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); } catch (e) { }
+                    try { if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => { }); } catch (e) { }
+                    this.dgOpenLogin('daily');
+                },
                 async castVideo() {
+                    if (this.dgAnon) { this.dgOpenLogin('cast'); return; }
                     const videoEl = (typeof dp !== 'undefined' && dp && dp.video) || document.querySelector('.dplayer-video');
                     if (!videoEl) return alert('请先播放视频');
 
@@ -17275,8 +18340,9 @@
                     if (Date.now() - (this._favLoadedAt || 0) < 10 * 60 * 1000) return;
                     this.loadFavorites();
                 },
-                // 详情页 ♥
+                // 详情页 ♥ (开放试看访客点击收藏引导登录会员)
                 async toggleFavorite() {
+                    if (this.dgAnon) { this.dgOpenLogin('fav'); return; }
                     const g = this.currentGroup;
                     if (!g || !g.name || this.favBusy || !this.favoritesEnabled) return;
                     // 同步状态还没确认(弱网/服务器出错/启动检查还没回来):不知道该写服务器还是本机 → 先不写
@@ -18062,12 +19128,13 @@
                 //   状态:pending 新 / processing 处理中 / need_info 需补充 / fulfilled 已提供(求片)·已解决 / rejected 无法提供(求片)·不处理
                 reqStatusText(s, kind) {
                     const req = !kind || kind === 'request';
+                    const chan = kind === 'channel';
                     return ({
-                        pending: req ? '待处理' : '已收到', processing: '处理中', need_info: '需补充信息',
-                        fulfilled: req ? '已提供' : '已解决', rejected: req ? '无法提供' : '暂不处理'
+                        pending: req ? '待处理' : '已收到', processing: chan ? '审核中' : '处理中', need_info: '需补充信息',
+                        fulfilled: req ? '已提供' : chan ? '已收录' : '已解决', rejected: req ? '无法提供' : chan ? '暂不收录' : '暂不处理'
                     })[s] || s;
                 },
-                fbKindText(k) { return ({ playback: '播放问题', other: '建议' })[k] || '求片'; },
+                fbKindText(k) { return ({ playback: '播放问题', channel: '频道申请', other: '建议' })[k] || '求片'; },
                 fbCatText(c) { const x = this.fbCats.find(o => o.v === c); return x ? x.label : ''; },
                 fbClock(t) {
                     t = Math.max(0, Math.floor(+t || 0));
@@ -18098,15 +19165,15 @@
                     if (!this.feedbackOn && !this.requestsEnabled) return;
                     if (!this.feedbackOn && kind && kind !== 'request') return;
                     if (!this.requestsEnabled && kind === 'request') kind = '';
-                    this.reqForm = { name: '', aka: '', year: '', cast: '', note: '' };
+                    this.reqForm = { name: '', aka: '', year: '', cast: '', note: '', channel: '', cat: '' };
                     this.reqRefillFromId = null;
                     this.fbCat = '';
                     this.fbCtx = (ctx && typeof ctx === 'object') ? ctx : this._fbSnapshot();
-                    this.reqKind = !this.feedbackOn ? 'request' : ['request', 'playback', 'other'].includes(kind) ? kind : '';
+                    this.reqKind = !this.feedbackOn ? 'request' : ['request', 'playback', 'channel', 'other'].includes(kind) ? kind : '';
                     this.showRequestModal = true;
                     this.loadMyRequests();
                 },
-                fbSetKind(k) { if (k === 'request' && !this.requestsEnabled) return; this.reqKind = k; },
+                fbSetKind(k) { if (k === 'request' && !this.requestsEnabled) return; if (k === 'channel' && !this.adultMode) return; this.reqKind = k; },
                 // 没登录时的本机反馈键(随机 32 位;服务器只存它的哈希)。create=false 时没有就返回 ''(只是看「我的反馈」不用生成)
                 _fbAnonKey(create) {
                     try {
@@ -18217,12 +19284,16 @@
                     const k = r.kind || 'request';
                     if (k === 'request' && !this.requestsEnabled) return;
                     this.reqKind = k;
-                    this.reqForm = { name: r.name || '', aka: r.aka || '', year: r.year || '', cast: r.cast_info || '', note: r.note || '' };
+                    let parsedCtx = null;
+                    try { parsedCtx = typeof r.ctx === 'string' ? JSON.parse(r.ctx) : r.ctx; } catch (e) { }
+                    this.reqForm = {
+                        name: r.name || '', aka: r.aka || '', year: r.year || '', cast: r.cast_info || '', note: r.note || '',
+                        channel: (parsedCtx && (parsedCtx.url || parsedCtx.channel)) || (k === 'channel' ? (r.name || '') : ''),
+                        cat: (parsedCtx && parsedCtx.cat) || ''
+                    };
                     if (k !== 'request') {
                         this.fbCat = r.category || '';
-                        let c = null;
-                        try { c = typeof r.ctx === 'string' ? JSON.parse(r.ctx) : r.ctx; } catch (e) { }
-                        this.fbCtx = (c && typeof c === 'object') ? c : this._fbSnapshot();
+                        this.fbCtx = (parsedCtx && typeof parsedCtx === 'object') ? parsedCtx : this._fbSnapshot();
                     }
                     this.reqRefillFromId = r.id || null;
                     this.$nextTick(() => {
@@ -18242,6 +19313,10 @@
                     if (this.reqSubmitting) return;
                     if (kind === 'request' && !f.name.trim()) return;
                     if (kind === 'playback' && (!this.fbCat || !((this.fbCtx && this.fbCtx.title) || f.name.trim()))) return;
+                    if (kind === 'channel') {
+                        if (!this.syncToken) { this.showRequestModal = false; this.dgOpenLogin('chan'); return; }
+                        if (!(f.channel || '').trim()) return;
+                    }
                     if (kind === 'other' && f.note.trim().length < 2) return;
                     const auth = (this.syncToken || this.feedbackAnon) ? this._fbAuth(true) : null;
                     if (!auth) { this.showRequestModal = false; if (this.promptLogin) this.promptLogin(); return; }
@@ -18250,7 +19325,11 @@
                         const label = this.syncToken ? (localStorage.getItem('emax_v2board_email') || '') : '';
                         const body = Object.assign({ kind, note: f.note, label }, auth);
                         if (kind === 'request') Object.assign(body, { name: f.name.trim(), aka: f.aka, year: f.year, cast: f.cast });
-                        else {
+                        else if (kind === 'channel') {
+                            body.channel = (f.channel || '').trim();
+                            body.cat = (f.cat || '').trim();
+                            body.ctx = Object.assign({}, this.fbCtx || {}, { channel: body.channel, cat: body.cat });
+                        } else {
                             const ctx = Object.assign({}, this.fbCtx || {});
                             if (kind === 'playback') { body.name = (ctx.title || f.name || '').trim(); body.category = this.fbCat; }
                             body.ctx = ctx;
@@ -18270,10 +19349,10 @@
                                 } catch (e) { }
                                 this.reqRefillFromId = null;
                             }
-                            this.reqForm = { name: '', aka: '', year: '', cast: '', note: '' };
+                            this.reqForm = { name: '', aka: '', year: '', cast: '', note: '', channel: '', cat: '' };
                             this.fbCat = '';
                             await this.loadMyRequests();
-                            if (this.showMiniToast) this.showMiniToast(kind === 'request' ? '✅ 求片已提交，处理后会在「我的求片」给出结果' : '✅ 收到了，谢谢！处理结果会显示在「我的反馈」里');
+                            if (this.showMiniToast) this.showMiniToast(kind === 'request' ? '✅ 求片已提交，处理后会在「我的求片」给出结果' : kind === 'channel' ? '✅ TG 频道申请已提交，审核结果会显示在「我的反馈」里' : '✅ 收到了，谢谢！处理结果会显示在「我的反馈」里');
                             // 🔔 「有结果时通知你？」:等弹窗关掉、toast 消失后再弹(不叠在弹窗上);没登录没有推送
                             if (this.syncToken) { try { this._pushAskQueue('req'); } catch (e) { } }
                         } else { alert('提交失败: ' + (r.error || '')); }
@@ -18438,6 +19517,7 @@
                         }, 100);
                     }
 
+                    this.searchLimitMsg = '';
                     // 构建搜索 URL，包含原始标题用于智能搜索
                     let url = `/api/search?wd=${encodeURIComponent(this.keyword)}&stream=true`;
                     if (this._originalTitle && this._originalTitle !== this.keyword) {
@@ -18499,11 +19579,19 @@
                             this._evtSource.close();
                             this._evtSource = null;
                         }
-                        // [adult] 搜索流拿不到状态码:一条结果都没有就探一次内容接口(401 → 补登录核验),通了按同一个词再搜一次(每个词只重试一次)
-                        if (this.adultMode && !(this.rawList || []).length && this._adSseRetryKw !== this.keyword && window.DgAdult) {
+                        // [adult] 搜索流拿不到状态码:访客触发搜索频控(429)或会话过期(401)时探一次区分
+                        if (this.adultMode && !(this.rawList || []).length) {
                             const kw = this.keyword;
-                            this._adSseRetryKw = kw;
-                            window.DgAdult.auth.ensure().then(ok => { if (ok && this.searched && this.keyword === kw && !(this.rawList || []).length && !this._evtSource) this.doSearch(); });
+                            if (this.dgAnon) {
+                                fetch('/api/search?wd=' + encodeURIComponent(kw) + '&site_key=__probe__', { cache: 'no-store', credentials: 'same-origin' }).then(r => {
+                                    if (r && r.status === 429 && this.searched && this.keyword === kw) {
+                                        this.searchLimitMsg = '搜索太频繁了，请稍后再试或登录会员畅享无限搜索';
+                                    }
+                                }).catch(() => { });
+                            } else if (this._adSseRetryKw !== kw && window.DgAdult) {
+                                this._adSseRetryKw = kw;
+                                window.DgAdult.auth.ensure().then(ok => { if (ok && this.searched && this.keyword === kw && !(this.rawList || []).length && !this._evtSource) this.doSearch(); });
+                            }
                         }
                         // 🔗 深链：搜索连接中断也用已到的源尝试打开，避免一直卡在加载帧
                         if (this._deepLink && !this._deepLink.done) this.$nextTick(() => this.tryOpenDeepLink(true));
@@ -18539,6 +19627,9 @@
                     _navSeq++;
                     const _openSeq = _navSeq;
                     this.previewLocked = false;  // 🔒 真实流程接管，解除未登录预览锁定态
+                    this.tgLockedOnly = false;
+                    this.vipLockedOnly = false;
+                    this.tgLockModal.show = false;
                     this.deepLinkLoading = false;  // ⏳ 真实详情接管，解除深链加载态
                     this.refreshingEpisodes = false;
                     this.currentGroup = group;
@@ -18548,6 +19639,24 @@
                     this.currentSource = null;  // 确保清空之前的选择
                     this.currentUrl = '';        // 清空旧剧 URL，防止残留 refresh 误匹配
                     this.episodeList = [];
+                    // 👑 开放试看访客打开纯 TG / 纯 4K·VR 会员作品：不测速、不播放，直接展示对应会员提示遮罩
+                    if (this.dgAnon && group && Array.isArray(group.sources) && group.sources.length) {
+                        const allTgLocked = group.sources.every(s => s && s._tgLocked);
+                        if (allTgLocked) {
+                            group.sources.forEach(s => { s.latency = 0; s._testType = 'direct'; });
+                            this.tgLockedOnly = true;
+                            this.isTestingSources = false;
+                            try { if (dp) dp.pause(); } catch (e) { }
+                            return;
+                        }
+                        if (group.sources.every(s => this.srcVipLocked(s))) {
+                            group.sources.forEach(s => { s.latency = 0; s._testType = 'direct'; });
+                            this.vipLockedOnly = true;
+                            this.isTestingSources = false;
+                            try { if (dp) dp.pause(); } catch (e) { }
+                            return;
+                        }
+                    }
 
                     // 真实用户端测速：获取每个线路的视频URL，直接从用户端测试m3u8延迟
                     // 这样能真正反映用户是否可以访问该视频源
@@ -18615,6 +19724,7 @@
                     }, 6500);
 
                     const latencyWorker = async (source) => {
+                        if (source && source._tgLocked) { source.latency = 0; source._testType = 'direct'; return source; }
                         source.latency = '...';
                         source._useProxy = false;  // 默认不使用代理
                         try {
@@ -18766,6 +19876,7 @@
                     //   只改测速先后,不改显示顺序(显示由 sourceGroups 按分级排)。
                     const misses = [];
                     this._srcTestOrder(this.currentGroup.sources).forEach(source => {
+                        if (source && source._tgLocked) { source.latency = 0; source._testType = 'direct'; return; }
                         const c = this._isKzSource(source) ? null : this._siteHealthGet(source.site_key);
                         if (!c) { misses.push(source); return; }
                         source.latency = c.latency; source._testType = c._testType; source._srvOnly = !!c._srvOnly;
@@ -18937,6 +20048,10 @@
                     this.liveChannelId = null;
                     this.liveTesting = false;
                     this.showOfflinePanel = false;  // ⬇️ 收起离线面板(防止下次打开别的剧时面板状态串显)
+                    this.tgLockedOnly = false;
+                    this.vipLockedOnly = false;
+                    if (this.tgLockModal) this.tgLockModal.show = false;
+                    try { this._dailySave && this._dailySave(); } catch (e) { }
                     this.previewLocked = false;  // 🔒 退出预览锁定态
                     this.deepLinkLoading = false;  // ⏳ 退出深链加载态
                     this._deepLinkTargetEp = '';  // 清除未消费的深链目标集数，避免串到下一部剧
@@ -19976,8 +21091,16 @@
                         return !!(m[siteKey] && Date.now() - m[siteKey] < 12 * 3600 * 1000);
                     } catch (e) { return false; }
                 },
-                // 用户在线路列表里手点/遥控确认的线路:本次导航内自动选源(提前起播/3s/6.5s/测速完成)不再顶掉它
+                // 用户在线路列表里手点/遥控确认的线路:开放试看访客点击 TG/会员线路弹对应提示框,不切换播放
                 pickSourceManual(source) {
+                    if (source && source._tgLocked) {
+                        this.tgLockModal = { show: true, name: source.site_name || '' };
+                        return;
+                    }
+                    if (this.srcVipLocked(source)) {
+                        this.dgOpenLogin('hd');
+                        return;
+                    }
                     this._manualPickNav = _navSeq;
                     this.switchSource(source);
                 },
@@ -19994,6 +21117,12 @@
                     } catch (e) { }
                 },
                 play(url) {
+                    // ⏱️ 开放试看每日 10 分钟用完：拦截起播，展示到点遮罩并弹登录推广框
+                    if (this.dgAnon && this.daily.limit > 0 && this.daily.ended) {
+                        try { if (dp) dp.pause(); } catch (e) { }
+                        this.dgOpenLogin('daily');
+                        return;
+                    }
                     // ⬇️ 离线缓存重定向:本集(剧名|集名)已完整缓存 → 本次播放【完全走本地】:
                     //    ①URL 不同(资源站轮换/换过线路)→ 改播下载时的 URL 并钉回选集条目;
                     //    ②跳过线路代理/广告过滤包装(内容出自 IDB,不需要 CORS/过滤;包装形态差异曾导致静默走网络);
@@ -20554,11 +21683,10 @@
                         // 🛡️ 广告过滤通过服务端 M3U8 代理工作（/api/m3u8-proxy）
                         // M3U8 URL 已在 play() 中路由到代理，DISCONTINUITY 标签在服务端被移除
 
-                        // 监听倍速变化，更新 UI
+                        // 监听倍速变化，更新 UI(开放试看访客锁定 1.0x,切倍速立即回退并提示会员)
                         if (dp.video) {
                             dp.video.addEventListener('ratechange', () => {
-                                const speed = dp.video.playbackRate;
-                                // 💾 记住用户选择的倍速
+                                const speed = dp.video.playbackRate; if (this._guardAnonSpeed && this._guardAnonSpeed(speed)) return;
                                 try { localStorage.setItem('dplayer_speed', speed); } catch (e) { }
 
                                 const dplayerContainer = document.getElementById('dplayer');
@@ -22182,6 +23310,7 @@
                                         const pipBtn = iconsRight.querySelector('.dplayer-pip-icon');
                                         pipBtn.addEventListener('click', async (e) => {
                                             e.stopPropagation();
+                                            if (this.dgAnon) { this.dgOpenLogin('pip'); return; }
                                             const v = dp && dp.video;
                                             if (!v) return;
                                             try {
@@ -22404,11 +23533,17 @@
                                     dplayerContainer.classList.add('dplayer-hide-controller');  // 隐藏控制栏
                                 }, true);
 
-                                // 💾 用户在速度菜单里"手动选倍率"(含 1x 正常) → 显式记住，跨集/跨会话保持(本地，不走服务器)
+                                // 💾 用户在速度菜单里"手动选倍率"(含 1x 正常) → 显式记住;访客点非 1x 拦截提示会员
                                 settingBox.addEventListener('click', (e) => {
                                     const item = e.target.closest('.dplayer-setting-speed-item');
                                     if (!item) return;
                                     const sp = parseFloat(item.dataset.speed);
+                                    if (this.dgAnon && !isNaN(sp) && Math.abs(sp - 1) > 0.01) {
+                                        e.stopPropagation();
+                                        try { if (dp && dp.video) dp.video.playbackRate = 1; } catch (err) { }
+                                        this.dgOpenLogin('speed');
+                                        return;
+                                    }
                                     if (!isNaN(sp)) { try { localStorage.setItem('dplayer_speed', sp); } catch (err) { } }
                                 });
 
@@ -23234,6 +24369,7 @@
                                 // 创建新监听器
                                 _rateChangeHandler = () => {
                                     const speed = dp.video.playbackRate;
+                                    if (this._guardAnonSpeed && this._guardAnonSpeed(speed)) return;
                                     // 只保存"非 1x"的倍率：换集/HLS 加载时会把倍率自动重置回 1x 并触发 ratechange，
                                     // 若把这个 1x 也存下来就会覆盖用户设的倍率。用户"手动选 1x(正常)"由下方速度菜单点击单独保存。
                                     try { if (speed && speed !== 1) localStorage.setItem('dplayer_speed', speed); } catch (e) { }
@@ -23590,7 +24726,7 @@
 
                     // 获取当前线路索引（记住失败源，宽限期后用于判定是否真的要跳过）
                     // 先按对象找:同一张卡片里可能有同站两条(动漫巴士同名不同年的两部),按 site_key 会认错是哪一条在失败
-                    const allSources = this.availableSources;
+                    const allSources = this.availableSources.filter(s => !this.srcVipLocked(s));
                     const failingSource = this.currentSource;
                     // 🎯 优先切到【确实有当前这一集】的线路,而不是无脑取下一个:
                     //    无脑顺延会切到没有这一集的源 → parseEpisodes 回退播第一集(先导片/预告/空清单)→ 又失败,
@@ -23701,6 +24837,7 @@
                 },
 
                 toggleOfflinePanel() {
+                    if (this.dgAnon) { this.dgOpenLogin('offline'); return; }
                     this.showOfflinePanel = !this.showOfflinePanel;
                     if (this.showOfflinePanel) this.refreshOfflineList();
                 },

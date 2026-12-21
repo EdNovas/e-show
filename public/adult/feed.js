@@ -69,6 +69,16 @@
         const m = Math.floor(sec / 60), s = sec % 60;
         return m + ':' + String(s).padStart(2, '0');
     }
+    // 访客刷短片额度判断(纯函数):受每日免费总时长(dailyLeftSec)与每日刷短片条数上限(maxCount)双重约束
+    function feedLimitState(usedCount, maxCount, dailyLeftSec, dailyLimitSec) {
+        const dl = Math.max(0, Number(dailyLimitSec) || 0);
+        const rem = Math.max(0, Number(dailyLeftSec) || 0);
+        const mx = Math.max(0, Math.floor(Number(maxCount) || 0));
+        const used = Math.max(0, Math.floor(Number(usedCount) || 0));
+        if (dl > 0 && rem <= 0) return { ok: false, reason: 'daily', count: used, max: mx, leftSec: 0 };
+        if (mx > 0 && used >= mx) return { ok: false, reason: 'feed', count: used, max: mx, leftSec: rem };
+        return { ok: true, reason: '', count: used, max: mx, leftSec: rem };
+    }
     // 一条 FeedItem → 本模块用的形状;不合格 → null。toCard = DgAdult.cardToItem(有就用,卡片对象和首页 / 播放页同形)
     function normItem(x, toCard) {
         if (!x || typeof x !== 'object' || typeof x.wk !== 'string' || !WK_RE.test(x.wk) || x.wk.length > 300) return null;
@@ -255,8 +265,11 @@
         };
         const shuf = iconBtn('dg-ib-shuf', 'fa-rotate-right', '换一批', () => { S.rand = true; reload(); });
         const hb = iconBtn('dg-ib-hist', 'fa-clock-rotate-left', '看过', () => showHist(true));
+        const qBadge = h('button', 'dg-feed-quota', { type: 'button', title: '点击登录或开通会员解锁无限刷短片' });
+        qBadge.hidden = true;
+        qBadge.addEventListener('click', () => { if (typeof root.dgOpenLoginFor === 'function') root.dgOpenLoginFor('feed'); });
         const right = h('div', 'dg-feed-acts');
-        right.appendChild(shuf); right.appendChild(hb);
+        right.appendChild(qBadge); right.appendChild(shuf); right.appendChild(hb);
         bar.appendChild(x); bar.appendChild(seg); bar.appendChild(right);
         const list = h('div', 'dg-feed-list', { tabindex: '-1' });
         const note = h('div', 'dg-feed-note', { role: 'status' });
@@ -269,8 +282,72 @@
         list.addEventListener('pointerup', onUp);
         list.addEventListener('pointercancel', onUp);
         list.addEventListener('contextmenu', onCtx);
-        S.el = wrap; S.list = list; S.note = note; S.vertBox = cb;
+        S.el = wrap; S.list = list; S.note = note; S.vertBox = cb; S.quotaEl = qBadge;
+        updateQuotaUi();
         return wrap;
+    }
+    function guestGate(wk) {
+        if (typeof root._dgFeedCanPlay !== 'function') return { ok: true, guest: false };
+        try { return root._dgFeedCanPlay(wk) || { ok: true, guest: false }; } catch (e) { return { ok: true, guest: false }; }
+    }
+    function updateQuotaUi(st) {
+        const el = S.quotaEl;
+        if (!el) return;
+        const g = st || guestGate('');
+        if (!g || !g.guest) { el.hidden = true; return; }
+        const parts = [];
+        if (g.max > 0) parts.push('试看 ' + Math.min(g.count || 0, g.max) + '/' + g.max + ' 条');
+        if (g.dailyLimit > 0) {
+            const s = Math.ceil(Math.max(0, Number(g.leftSec) || 0));
+            parts.push('剩 ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'));
+        }
+        if (!parts.length) { el.hidden = true; return; }
+        el.textContent = parts.join(' · ');
+        el.hidden = false;
+    }
+    function showFeedLock(i, st) {
+        const sl = S.slides[i];
+        if (!sl) return;
+        destroyInst(i);
+        const tap = sl.querySelector('.dg-fs-tap');
+        if (tap) tap.hidden = true;
+        let box = sl.querySelector('.dg-fs-lock');
+        if (!box) {
+            box = h('div', 'dg-fs-lock', { role: 'dialog', 'aria-label': '会员解锁' });
+            sl.appendChild(box);
+        }
+        while (box.firstChild) box.removeChild(box.firstChild);
+        const card = h('div', 'dg-fs-lock-card');
+        const ic = icon('fa-crown');
+        const ttl = h('div', 'dg-fs-lock-t');
+        ttl.textContent = (st && st.reason === 'daily') ? '今日 10 分钟免费试看已用完' : ('今日免费刷短片已达上限（' + ((st && st.max) || 5) + ' 条）');
+        const sub = h('div', 'dg-fs-lock-s');
+        sub.textContent = '开通 VPN 送全站会员 · 无限时长刷短片 · 去广告 · 解锁 TG 独家频道与 4K/VR';
+        const acts = h('div', 'dg-fs-lock-acts');
+        const bLogin = h('button', 'dg-fs-lock-btn dg-pri', { type: 'button' });
+        bLogin.textContent = '立即登录';
+        bLogin.addEventListener('click', (e) => { e.stopPropagation(); if (typeof root.dgOpenLoginFor === 'function') root.dgOpenLoginFor(st && st.reason === 'daily' ? 'daily' : 'feed'); });
+        acts.appendChild(bLogin);
+        let buyHref = '';
+        try { const a = A(); buyHref = (a && a.brand && typeof a.brand.regUrl === 'function' && a.brand.regUrl()) || ''; } catch (e) { }
+        if (buyHref) {
+            const bBuy = h('a', 'dg-fs-lock-btn dg-buy', { href: buyHref, target: '_blank', rel: 'noopener noreferrer' });
+            bBuy.textContent = '开通 VPN · 折后 ¥8/月起';
+            bBuy.addEventListener('click', (e) => { e.stopPropagation(); });
+            acts.appendChild(bBuy);
+        }
+        card.appendChild(ic); card.appendChild(ttl); card.appendChild(sub); card.appendChild(acts);
+        box.appendChild(card);
+        box.hidden = false;
+        sl.classList.add('dg-fs-locked');
+        updateQuotaUi(st);
+    }
+    function hideFeedLock(i) {
+        const sl = S.slides[i];
+        if (!sl) return;
+        const box = sl.querySelector('.dg-fs-lock');
+        if (box) box.hidden = true;
+        sl.classList.remove('dg-fs-locked');
     }
     function showNote(text, retry) {
         const n = S.note;
@@ -623,7 +700,16 @@
         if (!v || v.__dgFeedBound) return;
         v.__dgFeedBound = true;
         const cur = () => { const x = S.inst[i]; return (x && x.video === v && x.gen === S.gen) ? x : null; };
-        v.addEventListener('playing', () => { const x = cur(); if (!x) return; clearTimeout(x.wd); const sl = S.slides[i]; if (sl) { sl.classList.add('dg-fs-on'); sl.classList.remove('dg-fs-paused'); } measure(i, x); });
+        v.addEventListener('playing', () => {
+            const x = cur(); if (!x) return;
+            clearTimeout(x.wd);
+            const it = S.items[i];
+            if (it && typeof root._dgFeedMark === 'function') {
+                try { updateQuotaUi(root._dgFeedMark(it.wk)); } catch (e) { }
+            }
+            const sl = S.slides[i]; if (sl) { sl.classList.add('dg-fs-on'); sl.classList.remove('dg-fs-paused'); }
+            measure(i, x);
+        });
         // 用户暂停(已经出过画面、还要播的这条)→ 中间出大播放图标;翻走 / 被拦不算
         v.addEventListener('pause', () => { const x = cur(); const sl = S.slides[i]; if (sl) sl.classList.toggle('dg-fs-paused', !!(x && x.want && i === S.cur && sl.classList.contains('dg-fs-on'))); });
         v.addEventListener('loadedmetadata', () => { const x = cur(); if (x) measure(i, x); });
@@ -641,6 +727,19 @@
                 if (t >= w.end - 0.25) { try { v.currentTime = w.start; } catch (e) { } return; }
             }
             progUpd(i);
+            // 访客每日 10 分钟总时长共享计时(按实际视频前进秒数计,暂停/缓冲不扣)
+            if (i === S.cur && !v.paused && !v.ended && typeof root._dgDailyTickFromFeed === 'function') {
+                const prevT = typeof x._dailyCt === 'number' ? x._dailyCt : t;
+                x._dailyCt = t;
+                const adv = t - prevT;
+                if (adv > 0 && adv <= 2) {
+                    const res = root._dgDailyTickFromFeed(adv);
+                    if (res && res.guest) {
+                        updateQuotaUi(res);
+                        if (!res.ok) { showFeedLock(i, res); return; }
+                    }
+                }
+            }
             if (t - (w ? w.start : 0) >= 3 && i === S.cur) markWatched(S.items[i]);
         });
     }
@@ -782,6 +881,11 @@
     function activate(i) {
         if (!S.open || S.suspended) return;
         if (locked()) { S.lockHeld = true; destroyAll(); return; }
+        const it = S.items[i];
+        const gate = guestGate(it ? it.wk : '');
+        updateQuotaUi(gate);
+        if (gate && !gate.ok) { showFeedLock(i, gate); return; }
+        hideFeedLock(i);
         const sl = S.slides[i];
         const tap = sl && sl.querySelector('.dg-fs-tap');
         const w = why();
@@ -888,6 +992,7 @@
     function startFast(p) {
         const x = S.inst[p.i];
         if (!x || !x.video || x.video.paused || p.lp) return;
+        if (typeof root._dgRequireMember === 'function' && !root._dgRequireMember('speed')) return;
         p.lp = true; p.rate = x.video.playbackRate || 1;
         try { x.video.playbackRate = 2; } catch (e) { }
         fastBadge(p.i, true);
@@ -943,6 +1048,10 @@
         if (S.press && !S.press.lp) { clearTimeout(S.lpT); startFast(S.press); }
     }
     function userPlay(i) {
+        const it = S.items[i];
+        const gate = guestGate(it ? it.wk : '');
+        if (gate && !gate.ok) { showFeedLock(i, gate); return null; }
+        hideFeedLock(i);
         const x = makeInst(i, true);
         if (!x) return null;
         x.user = true;
@@ -1065,7 +1174,7 @@
         try { d.removeEventListener('keydown', S.onKey, true); d.removeEventListener('visibilitychange', S.onVis); } catch (e) { }
         try { d.documentElement.classList.remove('dg-feed-lock'); } catch (e) { }
         if (S.el && S.el.parentNode) S.el.parentNode.removeChild(S.el);
-        S.el = S.list = S.note = S.vertBox = null;
+        S.el = S.list = S.note = S.vertBox = S.quotaEl = null;
         S.slides = []; S.items = []; S.seen = new Set(); S.cur = -1; S.ratio = new Map(); S.opts = null;
     }
     // 开播放页前:收起(停掉、销毁实例省流量),位置和已拉的条目都留着
@@ -1218,6 +1327,21 @@
         // 电脑:中间一列圆角、两边是模糊铺底;右下角一行快捷键提示
         '@media (min-width: 769px) { .dg-fs-v, .dg-fs-poster { border-radius: 14px; } .dg-fs-rail { right: calc(50% - min(50%, 31vh) - 76px * var(--fs)); } .dg-fs-info { right: calc(50% - min(50%, 31vh) + 12px); } .dg-fs::after { left: calc(50% - min(50%, 31vh)); right: calc(50% - min(50%, 31vh)); border-radius: 0 0 14px 14px; } .dg-feed::after { content: "↑ ↓ 切换  ·  ← → 快退 / 快进  ·  空格 暂停  ·  M 声音  ·  双击左右 ±10 秒  ·  长按 2 倍速"; position: absolute; right: 16px; bottom: 12px; z-index: 4; font-size: 12px; color: rgba(255,255,255,.38); pointer-events: none; } }',
         '@media (min-width: 769px) and (max-width: 1100px) { .dg-fs-rail { right: 16px; } }',
+        // 访客刷短片试看额度角标 + 到点/超条解锁卡
+        '.dg-feed-quota { display: inline-flex; align-items: center; height: calc(36px * var(--fs)); padding: 0 12px; border-radius: 999px; border: 1px solid rgba(251,191,36,.45); background: rgba(20,20,24,.72); color: #fcd34d; font-size: calc(12px * var(--fs)); font-weight: 600; cursor: pointer; white-space: nowrap; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }',
+        '.dg-feed-quota:hover { background: rgba(251,191,36,.18); color: #fff; }',
+        '.dg-fs-lock { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; padding: 24px 18px; background: rgba(8,8,12,.82); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }',
+        '.dg-fs-lock[hidden] { display: none; }',
+        '.dg-fs-lock-card { width: 100%; max-width: 340px; padding: 26px 22px; border-radius: 20px; background: rgba(24,24,30,.96); border: 1px solid rgba(255,255,255,.12); text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,.6); }',
+        '.dg-fs-lock-card > i { font-size: 30px; color: #fbbf24; margin-bottom: 12px; display: inline-block; }',
+        '.dg-fs-lock-t { font-size: 18px; font-weight: 700; color: #fff; line-height: 1.35; }',
+        '.dg-fs-lock-s { margin-top: 8px; font-size: 13px; line-height: 1.6; color: #b5b5c0; }',
+        '.dg-fs-lock-acts { margin-top: 18px; display: flex; flex-direction: column; gap: 10px; }',
+        '.dg-fs-lock-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; border-radius: 12px; font-size: 14px; font-weight: 700; cursor: pointer; text-decoration: none; border: none; }',
+        '.dg-fs-lock-btn.dg-pri { background: linear-gradient(135deg, #e50914, #b20710); color: #fff; }',
+        '.dg-fs-lock-btn.dg-buy { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); color: #fff; }',
+        '.dg-fs-lock-btn.dg-buy:hover { border-color: #fbbf24; color: #fcd34d; }',
+        '.dg-fs.dg-fs-locked .dg-fs-spin, .dg-fs.dg-fs-locked .dg-fs-tap { display: none !important; }',
     ].join('\n');
     function injectCss() {
         const d = root.document;
@@ -1231,7 +1355,7 @@
         return { open: S.open, suspended: S.suspended, cur: S.cur, items: S.items.length, inst: Object.keys(S.inst).map(Number), mode: mode(), why: why(), mb: +(S.bytes / 1048576).toFixed(1), muted: S.muted, vert: S.vert, done: S.done };
     }
     return {
-        feedUrl, orientOf, normItem, normFeed, netMode, netWhy, nativeBytes, NATIVE_BPS, hlsConfig, fitOf, fmtDur, SESSION_CAP, WINDOW_BEFORE, WINDOW_AFTER, contentWindow, tapZone, SEEN_KEY, HIST_KEY,
+        feedUrl, orientOf, normItem, normFeed, netMode, netWhy, nativeBytes, NATIVE_BPS, hlsConfig, fitOf, fmtDur, feedLimitState, SESSION_CAP, WINDOW_BEFORE, WINDOW_AFTER, contentWindow, tapZone, SEEN_KEY, HIST_KEY,
         open, close, suspend, resume, boot, status,
         isOpen: () => S.open && !S.suspended, suspended: () => S.open && S.suspended,
         _S: S, _setActive: setActive, _onIO: onIO, _click: onListClick, _onKey: onKey,

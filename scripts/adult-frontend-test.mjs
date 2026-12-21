@@ -2805,7 +2805,7 @@ async function feedWorld(o) {
     // ---- index.html 接线(p4)----
     const head = HTML.slice(0, HTML.indexOf('</head>'));
     const iSeek = head.indexOf('libs/js/seek-preview.js');
-    const tags = ['adult/player-x.js?v=4', 'adult/privacy.js?v=3', 'adult/preview.js?v=9', 'adult/feed.js?v=7'].map(s => head.indexOf('<script data-cfasync="false" src="' + s + '" defer></script>'));
+    const tags = ['adult/player-x.js?v=5', 'adult/privacy.js?v=3', 'adult/preview.js?v=9', 'adult/feed.js?v=8'].map(s => head.indexOf('<script data-cfasync="false" src="' + s + '" defer></script>'));
     // 修订:head 里的隐私预锁片段(设过 PIN 才加 dgp-prelock;privacy.js 10 秒没起来就撤掉),要在任何 body 内容之前
     const iPre = head.indexOf('dgp-prelock body > *:not(.dgp-layer)'), iPreJs = head.indexOf("localStorage.getItem('dgp_pin')");
     ok(iPre > 0 && iPreJs > iPre && iPreJs < head.indexOf('adult/adult.js?v=') && /if \(!window\.dgPrivacy\) d\.classList\.remove\('dgp-prelock'\); \}, 10000\)/.test(head), 'head:隐私预锁(CSS + 设过 PIN 才加类 + 10 秒兜底撤掉),在 adult.js 之前', [iPre, iPreJs]);
@@ -2840,6 +2840,110 @@ async function feedWorld(o) {
     ok(called.every(nm => typeof A.mixin.methods[nm] === 'function'), 'index.html 调的 p4 mixin 方法都在', called.filter(nm => typeof A.mixin.methods[nm] !== 'function'));
     ok(/if \(this\.adultMode && arguments\[0\] !== true && typeof this\.adCloseDetail === 'function' && this\.adCloseDetail\(\)\) return;/.test(HTML) && /adult\.vDepth > 1 \? '返回上一部视频' : '关闭'/.test(HTML), 'closeDetail 与右上角关闭按钮接入多级视频历史');
     ok(['adNoList', 'adFeedOn', 'adSearchItems'].every(nm => typeof A.mixin.computed[nm] === 'function'), 'p4 computed 都在');
+}
+
+// ======================= ⑨ 开放试看 / 会员分级 / VPN 推广登录框 / 后台 / CF 落地页 =======================
+console.log('⑨ 开放试看 / 会员分级 / VPN 推广登录框 / 后台 / CF 落地页');
+{
+    // 1) DgDaily 纯逻辑(从 index.html 提取 <dg-daily-core> 块在 VM 里真跑)
+    const dm = /\/\/ <dg-daily-core>[\s\S]*?\/\/ <\/dg-daily-core>/.exec(HTML);
+    ok(!!dm, 'index.html 内嵌 <dg-daily-core> 纯逻辑模块');
+    if (dm) {
+        const box = { Date, Math, Number, String, JSON, Array, Object, isFinite };
+        const D = vm.runInNewContext(dm[0] + '\n;DgDaily;', box);
+        const t0 = Date.UTC(2026, 11, 21, 10, 0, 0);
+        const s0 = D.read(null, t0);
+        ok(s0.used === 0 && s0.feed.length === 0 && D.left(s0, 600) === 600 && D.clock(600) === '10:00', 'DgDaily.read / left / clock 初始 10:00', s0);
+        ok(D.step(1, 1000, 1) === 1 && D.step(50, 1000, 1) === 1.25 && D.step(-2, 1000, 1) === 0, 'DgDaily.step:正常累加、快进大跳夹到实时窗口、倒退归 0');
+        ok(D.add(s0, 595, 600) === false && D.left(s0, 600) === 5 && D.clock(D.left(s0, 600)) === '0:05', 'DgDaily.add:剩 5 秒 → 0:05');
+        ok(D.add(s0, 10, 600) === true && D.left(s0, 600) === 0 && D.clock(0) === '0:00', 'DgDaily.add:到达 600 秒返回 true,剩余严格 0:00');
+        const sf = D.read(null, t0);
+        ok(D.feedCan(sf, 't:f1', 2, 600).ok && D.feedMark(sf, 't:f1') === true && D.feedMark(sf, 't:f1') === false
+            && D.feedMark(sf, 't:f2') === true && !D.feedCan(sf, 't:f3', 2, 600).ok && D.feedCan(sf, 't:f3', 2, 600).reason === 'feed'
+            && D.feedCan(sf, 't:f1', 2, 600).ok,
+            'DgDaily.feedCan / feedMark:同条去重,满 2 条后第 3 条被拒(reason=feed),已看过的照放');
+        const raw = JSON.stringify(D.commit(null, t0, 600, ['t:f1', 't:f2']));
+        const s1 = D.read(raw, t0 + 60000);
+        const sNextDay = D.read(raw, t0 + 24 * 3600 * 1000);
+        ok(s1.used === 600 && s1.feed.length === 2 && !D.feedCan(s1, 't:f1', 2, 600).ok && D.feedCan(s1, 't:f1', 2, 600).reason === 'daily'
+            && sNextDay.used === 0 && sNextDay.feed.length === 0,
+            'DgDaily.commit:同日读回累计值(时长满触发 daily 拦截),跨日自动清零', { same: s1, next: sNextDay });
+    }
+
+    // 2) feed.js feedLimitState 纯逻辑 + 限额拦截
+    const FMOD = require(path.join(ROOT, 'public/adult/feed.js'));
+    ok(typeof FMOD.feedLimitState === 'function', 'feed.js 导出 feedLimitState');
+    const fl0 = FMOD.feedLimitState(2, 5, 300, 600);
+    const flCount = FMOD.feedLimitState(5, 5, 300, 600);
+    const flTime = FMOD.feedLimitState(2, 5, 0, 600);
+    const flMem = FMOD.feedLimitState(99, 0, 0, 0);
+    ok(fl0.ok && !flCount.ok && flCount.reason === 'feed'
+        && !flTime.ok && flTime.reason === 'daily' && flMem.ok,
+        'feedLimitState:未超限 / 满条数(feed) / 满时长(daily) / 会员(0=不限)', { fl0, flCount, flTime, flMem });
+
+    // 3) index.html 模板与脚本接线(推广登录框 / TG 标与锁 / 会员线路 / 反馈频道申请 / 分享免费)
+    ok(HTML.includes('class="login-value"') && HTML.includes('class="login-auth"') && (HTML.match(/data-perk="(tg|hd|ads|play|sync|chan)"/g) || []).length === 6
+        && HTML.includes('dgCopyPromo') && HTML.includes('dgOpenLoginFor') && HTML.includes('先不登录，继续试看'),
+        'index.html:双栏 VPN 推广登录弹窗含 6 项会员权益高亮、优惠码复制、继续试看入口');
+    ok(HTML.includes('class="dg-nav-login"') && HTML.includes('class="dg-tg-badge"') && HTML.includes('class="dg-daily-bar"')
+        && HTML.includes('class="dg-lag-tip"') && HTML.includes('tgLockedOnly') && HTML.includes('tgLockModal')
+        && HTML.includes('srcVipLocked(source)') && HTML.includes('申请抓取频道'),
+        'index.html:导航登录按钮 / TG 徽标 / 10 分钟倒计时 / 卡顿提示 / TG 专属锁 / 会员线路标 / 频道申请表单');
+    ok(A.cardToItem({ wk: 't:tg1', name: 'TG 合成', tg: 1 })._tg === true && !A.cardToItem({ wk: 't:r1', name: '常规合成' })._tg,
+        'adult.js cardToItem:透传 tg=1 → _tg:true');
+    const tgGrp = A.workToGroup({
+        name: 'TG 合成混合', _wk: 't:mix1',
+        sources: [
+            { site_key: 'tg_demo', site_name: 'TG·demo', vod_id: '42', vod_play_url: '', _tgLocked: true },
+            { site_key: 'a', site_name: '站A', vod_id: '101', vod_play_url: '正片$https://a.test/1.m3u8' },
+        ],
+    });
+    ok(tgGrp && tgGrp.sources[0]._tgLocked === true && !tgGrp.sources[1]._tgLocked,
+        'adult.js workToGroup:透传 _tgLocked:true(开放试看 TG 锁不丢失)', tgGrp && tgGrp.sources);
+
+    // 4) public/admin.html 频道申请 + 开放试看实时开关
+    const ADM = fs.readFileSync(path.join(ROOT, 'public/admin.html'), 'utf8');
+    ok(ADM.includes('📡 频道申请') && ADM.includes('CH_STATUS_LABEL') && ADM.includes('tgChanHref')
+        && ADM.includes('/api/admin/open-access') && ADM.includes('oaSetSwitch') && ADM.includes('oaSaveQuota'),
+        'admin.html:接入 📡 频道申请类型/状态/快捷回复/外链 + 开放试看开关与每日额度');
+
+    // 5) cloudflare-landing-worker.js 完整验证(零外部依赖、SEO、防失联、零片库泄露)
+    const worker = await import(new URL('../cloudflare-landing-worker.js', import.meta.url));
+    const env = {
+        SITE_URL: 'https://mei.nu',
+        BACKUP_URLS: 'https://b1.example.com, https://b2.example.com',
+        BUY_URL: 'https://domain.ednovas.me/#/register',
+        PROMO_CODE: 'e.show',
+        GOOGLE_SITE_VERIFICATION: 'g-ver-123',
+        BING_SITE_VERIFICATION: 'b-ver-456',
+        YANDEX_SITE_VERIFICATION: 'y-ver-789',
+    };
+    const rHome = await worker.handleRequest(new Request('https://nav.example.com/'), env);
+    const hTxt = await rHome.text();
+    ok(rHome.status === 200 && /text\/html/.test(rHome.headers.get('content-type') || '')
+        && /content="index, follow"/.test(hTxt) && /RTA-5042-1996-1400-1577-RTA/.test(hTxt)
+        && /google-site-verification" content="g-ver-123"/.test(hTxt)
+        && /msvalidate\.01" content="b-ver-456"/.test(hTxt)
+        && /yandex-verification" content="y-ver-789"/.test(hTxt)
+        && /"@type":"FAQPage"/.test(hTxt) && /viewBox="5 4 300 96"/.test(hTxt)
+        && hTxt.includes('href="https://mei.nu"') && hTxt.includes('href="https://domain.ednovas.me/#/register"')
+        && hTxt.includes('data-code="e.show"') && hTxt.includes('https://b1.example.com')
+        && !/\.m3u8|vod_play_url|SSIS-|\/api\/catalog/.test(hTxt),
+        'cloudflare-landing-worker.js GET /:200 HTML、SEO/验证码/RTA/JSON-LD、MEI.NU 字标、主站与 VPN CTA、优惠码、零片库泄露');
+    const rRob = await worker.handleRequest(new Request('https://nav.example.com/robots.txt'), env);
+    const robTxt = await rRob.text();
+    const rMap = await worker.handleRequest(new Request('https://nav.example.com/sitemap.xml'), env);
+    const mapTxt = await rMap.text();
+    const rFav = await worker.handleRequest(new Request('https://nav.example.com/favicon.svg'), env);
+    const r404 = await worker.handleRequest(new Request('https://nav.example.com/nope'), env);
+    const r405 = await worker.handleRequest(new Request('https://nav.example.com/', { method: 'POST' }), env);
+    ok(rRob.status === 200 && /Allow: \//.test(robTxt) && robTxt.includes('Sitemap: https://nav.example.com/sitemap.xml')
+        && rMap.status === 200 && mapTxt.includes('<loc>https://nav.example.com/</loc>')
+        && rFav.status === 200 && /image\/svg\+xml/.test(rFav.headers.get('content-type') || '')
+        && r404.status === 404 && /noindex/.test(r404.headers.get('x-robots-tag') || '')
+        && r405.status === 405,
+        'cloudflare-landing-worker.js 路由:/robots.txt、/sitemap.xml、/favicon.svg、404(noindex)、405',
+        [rRob.status, rMap.status, rFav.status, r404.status, r405.status]);
 }
 console.log(`\n${fail ? '✗' : '✓'} adult-frontend-test: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

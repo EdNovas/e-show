@@ -691,6 +691,7 @@
             if (!g || g.mode !== 'pending' || g.moved) return;
             g.lpT = 0;
             if (!canLongPress()) return;
+            if (typeof win._dgRequireMember === 'function' && !win._dgRequireMember('speed')) { g.mode = 'swallow'; return; }
             const v = S.video;
             g.mode = 'lp';
             const prev = +v.playbackRate > 0 ? +v.playbackRate : 1;
@@ -952,6 +953,7 @@
                     seekTo(cur + act[1]);
                     ctlShow();
                 } else {
+                    if (typeof win._dgRequireMember === 'function' && !win._dgRequireMember('speed')) { e.preventDefault(); return; }
                     const opt = S.dp.options && Array.isArray(S.dp.options.playbackSpeed) ? S.dp.options.playbackSpeed : C.SPEEDS;
                     const nx = nextSpeed(+v.playbackRate, act[1], opt);
                     if (nx == null) { e.preventDefault(); return; }

@@ -316,7 +316,13 @@
         .seg + .seg { margin-top: 8px; }
         .k-request { background: rgba(229, 9, 20, .14); color: #ffb3b8; }
         .k-playback { background: rgba(96, 165, 250, .16); color: #a9d0ff; }
+        .k-channel { background: rgba(245, 198, 72, .16); color: #f7d36a; }
         .k-other { background: rgba(185, 168, 255, .15); color: #d4caff; }
+        .oa-sw { margin-bottom: 14px; }
+        .oa-ctrls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+        .oa-q { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--text-2); }
+        .oa-q input { width: 64px; padding: 5px 8px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--text); font-size: 13px; text-align: center; font-variant-numeric: tabular-nums; }
+        .oa-q input:focus { outline: none; border-color: var(--accent); }
         .poster.poster-fb { height: 58px; }
         .poster-ic { font-size: 24px; font-weight: 400; color: inherit; }
         .rc-note.nodesc { color: var(--muted); background: transparent; padding-left: 0; }
@@ -533,6 +539,23 @@
                                 <span v-if="ov.at"> · 数据于 {{ fmtRel(ov.at) }}刷新</span>
                             </p>
 
+                            <!-- 🔓 开放试看入口开关 + 每日免费额度(免重启即时生效) -->
+                            <div v-if="oaSw.data" class="fb-sw oa-sw" :class="oaSw.data.enabled ? 'on' : 'off'">
+                                <div class="fb-sw-t">
+                                    <b>开放免登录试看：{{ oaSw.data.enabled ? '开' : '关' }}</b><span v-if="oaSw.data.saved === null" class="muted">（默认{{ oaSw.data.default ? '开' : '关' }}）</span>
+                                    <div class="muted">{{ oaSw.data.enabled ? '访客过 18+ 确认即可免登录浏览试看（每日 ' + oaSw.data.dailyMin + ' 分钟 · 刷短片 ' + oaSw.data.feedMax + ' 条 · 搜索 ' + oaSw.data.searchRpm + ' 次/分）；TG 资源、4K/VR、倍速、去广告与云同步仅限会员。' : '当前全站需登录才可浏览与播放。开启后访客可按下方额度免费试看，引导开通 VPN 会员。' }}</div>
+                                </div>
+                                <div class="oa-ctrls">
+                                    <label class="oa-q" title="访客每天总播放分钟数(0–480)">每日分钟 <input type="number" min="0" max="480" step="1" v-model.number="oaSw.dailyMin" :disabled="oaSw.busy || !oaSw.data.dbOk"></label>
+                                    <label class="oa-q" title="访客每天可刷短片条数(0–200)">刷短片条 <input type="number" min="0" max="200" step="1" v-model.number="oaSw.feedMax" :disabled="oaSw.busy || !oaSw.data.dbOk"></label>
+                                    <button type="button" class="btn btn-sm" :disabled="oaSw.busy || !oaSw.data.dbOk || (oaSw.dailyMin === oaSw.data.dailyMin && oaSw.feedMax === oaSw.data.feedMax)" @click="oaSaveQuota">保存额度</button>
+                                    <div class="seg" role="group" aria-label="开放免登录试看">
+                                        <button type="button" :class="{ on: oaSw.data.enabled }" :aria-pressed="oaSw.data.enabled" :disabled="oaSw.busy || !oaSw.data.dbOk" @click="oaSetSwitch(true)">开</button>
+                                        <button type="button" :class="{ on: !oaSw.data.enabled }" :aria-pressed="!oaSw.data.enabled" :disabled="oaSw.busy || !oaSw.data.dbOk" @click="oaSetSwitch(false)">关</button>
+                                    </div>
+                                </div>
+                            </div>
+
                             <div class="kpis">
                                 <component :is="k.go ? 'button' : 'div'" v-for="k in kpis" :key="k.k" class="kpi" :class="k.tone" :type="k.go ? 'button' : null" @click="k.go && goKpi(k.go)">
                                     <div class="k-l">{{ k.label }}<span v-if="k.go" class="go" aria-hidden="true">›</span></div>
@@ -713,11 +736,11 @@
                             </button>
                         </div>
                         <div class="toolbar">
-                            <input class="search" type="search" v-model="rq.qInput" placeholder="🔍 搜索 片名 / 番号 / 描述 / 线路 / 提交人" aria-label="搜索反馈" @keydown.enter="flushReqSearch">
+                            <input class="search" type="search" v-model="rq.qInput" placeholder="🔍 搜索 片名 / 番号 / 频道 / 描述 / 线路 / 提交人" aria-label="搜索反馈" @keydown.enter="flushReqSearch">
                             <select v-model="rq.sort" aria-label="排序">
                                 <option value="new">最新提交</option>
                                 <option value="old">最早提交</option>
-                                <option value="hot">{{ rq.kind === 'request' ? '最多人想看' : rq.kind === 'all' ? '最多人想看 / 同一部最多' : '同一部反馈最多' }}</option>
+                                <option value="hot">{{ rq.kind === 'request' ? '最多人想看' : rq.kind === 'channel' ? '最多人申请' : rq.kind === 'all' ? '最多人想看 / 同一部最多' : '同一部反馈最多' }}</option>
                             </select>
                             <label v-if="rq.data && rq.data.requests.length" class="chk"><input type="checkbox" :checked="allSelected" :indeterminate.prop="someSelected" @change="toggleAll($event.target.checked)"> 全选</label>
                             <span v-if="rq.data" class="muted count">显示 {{ rq.data.requests.length }} 条</span>
@@ -733,6 +756,7 @@
                                         <label class="rc-check" :title="isMoved(r) ? '刚处理过、已不在「' + statusLabelOf(rq.status, rq.kind) + '」里，不参与批量操作' : null"><input type="checkbox" v-model="rq.sel[r.id]" :disabled="isMoved(r)" :aria-label="'选择 ' + reqTitle(r)"></label>
                                         <div class="poster" :class="{ 'poster-fb': r.kind !== 'request' }">
                                             <span v-if="r.kind === 'playback'" class="poster-ph poster-ic" aria-hidden="true">▶️</span>
+                                            <span v-else-if="r.kind === 'channel'" class="poster-ph poster-ic" aria-hidden="true">📡</span>
                                             <span v-else-if="r.kind === 'other'" class="poster-ph poster-ic" aria-hidden="true">💡</span>
                                             <img v-else-if="posterUrl(r.poster) && !rq.badPoster[r.id]" :src="posterUrl(r.poster)" alt="" loading="lazy" referrerpolicy="no-referrer" @error="rq.badPoster[r.id] = true">
                                             <span v-else class="poster-ph" aria-hidden="true">{{ (r.name || '?').slice(0, 1) }}</span>
@@ -740,12 +764,14 @@
                                         <div class="rc-body">
                                             <div class="rc-title">
                                                 <h3 v-if="r.kind === 'other'">💡 建议</h3>
+                                                <h3 v-else-if="r.kind === 'channel'">{{ tgChanName(r) ? '@' + tgChanName(r) : r.name }}</h3>
                                                 <h3 v-else-if="r.kind === 'playback'">{{ (r.ctx && r.ctx.title) || r.name }}<span v-if="r.ctx && r.ctx.ep" class="muted"> · {{ r.ctx.ep }}</span></h3>
                                                 <h3 v-else>{{ r.name }}</h3>
                                                 <span v-if="r.kind === 'request' && r.year" class="muted">({{ r.year }})</span>
-                                                <span v-if="r.kind === 'playback' || (r.kind === 'request' && rq.kind === 'all')" class="badge" :class="'k-' + r.kind">{{ kindBadge(r) }}</span>
+                                                <span v-if="r.kind === 'playback' || r.kind === 'channel' || (r.kind === 'request' && rq.kind === 'all')" class="badge" :class="'k-' + r.kind">{{ kindBadge(r) }}</span>
                                                 <span class="badge" :class="'s-' + r.status">{{ statusIcon(r.status) }} {{ statusLabelOf(r.status, r.kind) }}</span>
                                                 <span v-if="r.kind === 'request' && r.dup_count > 1" class="badge b-hot" :title="'同一部片(同 TMDB 或同名)共被求了 ' + r.dup_count + ' 次'">🔥 {{ r.dup_count }} 人想看</span>
+                                                <span v-else-if="r.kind === 'channel' && r.dup_count > 1" class="badge b-hot" :title="'同一个频道共收到 ' + r.dup_count + ' 位会员申请'">🔥 {{ r.dup_count }} 人申请</span>
                                                 <span v-else-if="r.kind === 'playback' && r.dup_count > 1" class="badge b-hot" :title="'这部片一共收到 ' + r.dup_count + ' 条播放问题反馈'">同一部 {{ r.dup_count }} 条反馈</span>
                                             </div>
                                             <div v-if="r.kind === 'request' && (r.aka || r.cast_info)" class="rc-meta">
@@ -763,6 +789,12 @@
                                             <p v-if="r.kind === 'other'" class="rc-note long">{{ r.note || r.name }}</p>
                                             <p v-else-if="r.kind === 'playback'" class="rc-note" :class="{ nodesc: !r.note }">{{ r.note ? '“' + r.note + '”' : '（没写描述）' }}</p>
                                             <p v-else-if="r.note" class="rc-note">“{{ r.note }}”</p>
+                                            <!-- 📡 会员 TG 频道申请：直接打开频道或复制用户名加入 ADULT_TG_CHANNELS -->
+                                            <div v-if="r.kind === 'channel'" class="rc-ctx-acts">
+                                                <a v-if="tgChanHref(r)" class="btn btn-xs btn-ghost" :href="tgChanHref(r)" target="_blank" rel="noopener noreferrer">打开 TG 频道 ↗</a>
+                                                <button v-if="tgChanName(r)" type="button" class="btn btn-xs btn-ghost" @click="copy(tgChanName(r) + (r.ctx && r.ctx.cat ? ':' + r.ctx.cat : ''), '频道配置项')">复制配置项</button>
+                                                <button v-if="tgChanHref(r)" type="button" class="btn btn-xs btn-ghost" @click="copy(tgChanHref(r), '频道链接')">复制链接</button>
+                                            </div>
                                             <!-- 播放问题：提交时自动带上的播放现场(全是用户那边来的数据，只用文本插值) -->
                                             <template v-if="r.kind === 'playback'">
                                                 <dl v-if="r.ctx_rows && r.ctx_rows.length" class="rc-ctx">
@@ -802,7 +834,11 @@
                                                 <a class="btn btn-xs btn-ghost" :href="tmdbHref(r)" target="_blank" rel="noopener noreferrer">{{ tmdbPage(r) ? 'TMDB 页面' : 'TMDB 搜索' }} ↗</a>
                                                 <a class="btn btn-xs btn-ghost" :href="doubanHref(r)" target="_blank" rel="noopener noreferrer">豆瓣搜索 ↗</a>
                                             </template>
-                                            <button v-if="r.kind === 'other'" type="button" class="btn btn-xs btn-ghost" @click="copy(r.note || r.name, '建议内容')">复制内容</button>
+                                            <template v-if="r.kind === 'channel'">
+                                                <a v-if="tgChanHref(r)" class="btn btn-xs btn-ghost" :href="tgChanHref(r)" target="_blank" rel="noopener noreferrer">打开 TG 频道 ↗</a>
+                                                <button v-if="tgChanName(r)" type="button" class="btn btn-xs btn-ghost" @click="copy(tgChanName(r) + (r.ctx && r.ctx.cat ? ':' + r.ctx.cat : ''), '频道配置项')">复制配置项</button>
+                                            </template>
+                                            <button v-else-if="r.kind === 'other'" type="button" class="btn btn-xs btn-ghost" @click="copy(r.note || r.name, '建议内容')">复制内容</button>
                                             <button v-else type="button" class="btn btn-xs btn-ghost" @click="copy((r.ctx && r.ctx.title) || r.name, '片名')">复制片名</button>
                                         </div>
                                         <label class="fld">{{ r.kind === 'request' ? '链接（磁力 / 网盘 / 站内播放链接，可留空）' : '链接（可留空）' }}
@@ -1083,13 +1119,14 @@
             const MOCK_ON = QS.get('mock') === '1';   // 只有 ?mock=1 才启用本地假数据；否则 mock 代码完全不执行
 
             const TYPE_LABEL = { independent: '独立密码', primary: '主密码', airport: '机场用户', unknown: '未知', anon: '访客' };
-            // 📣 反馈中心：同一张表三种类型(求片 / 播放问题 / 其他建议)，状态叫法按类型不同；「全部」时用两种叫法合起来
+            // 📣 反馈中心：同一张表四种类型(求片 / 播放问题 / 频道申请 / 其他建议)，状态叫法按类型不同；「全部」时用两种叫法合起来
             const STATUS_LABEL = { pending: '待处理', processing: '处理中', need_info: '需补充', fulfilled: '已提供', rejected: '无法提供' };
             const FB_STATUS_LABEL = { pending: '新', processing: '处理中', need_info: '需补充', fulfilled: '已解决', rejected: '不处理' };
+            const CH_STATUS_LABEL = { pending: '待审核', processing: '审核中', need_info: '需补充', fulfilled: '已收录', rejected: '暂不收录' };
             const MIX_STATUS_LABEL = { pending: '新', processing: '处理中', need_info: '需补充', fulfilled: '已解决 / 已提供', rejected: '不处理 / 无法提供' };
             const STATUS_ICON = { pending: '📥', processing: '⏳', need_info: '❓', fulfilled: '✓', rejected: '✕' };
-            const REQ_KIND_IDS = ['request', 'playback', 'other'];
-            const KIND_LABEL = { request: '求片', playback: '播放问题', other: '建议' };
+            const REQ_KIND_IDS = ['request', 'playback', 'channel', 'other'];
+            const KIND_LABEL = { request: '求片', playback: '播放问题', channel: '频道申请', other: '建议' };
             const CAT_LABEL = { stall: '卡顿/缓冲', fail: '播不了', audio: '没声音/声音不对', ad: '有广告', danmaku: '弹幕对不上', wrong: '内容/封面不对', other: '其他' };
             const CHANNELS = [['wechat', '微信'], ['qq', 'QQ'], ['copy', '复制链接'], ['telegram', 'Telegram'], ['whatsapp', 'WhatsApp'], ['facebook', 'Facebook'], ['x', 'X'], ['instagram', 'Instagram'], ['native', '系统分享'], ['frame', '截帧卡片'], ['other', '其它']];
             const CH_LABEL = Object.fromEntries(CHANNELS);
@@ -1105,7 +1142,7 @@
                 ],
                 // 状态按钮的顺序；文字按当前类型现取(reqTabs)
                 REQ_TABS: ['pending', 'processing', 'need_info', 'fulfilled', 'rejected', 'all'],
-                REQ_KINDS: [{ id: 'all', label: '全部' }, { id: 'playback', label: '▶️ 播放问题' }, { id: 'other', label: '💡 其他建议' }, { id: 'request', label: '📮 求片' }],
+                REQ_KINDS: [{ id: 'all', label: '全部' }, { id: 'playback', label: '▶️ 播放问题' }, { id: 'channel', label: '📡 频道申请' }, { id: 'other', label: '💡 其他建议' }, { id: 'request', label: '📮 求片' }],
                 // 常用回复按类型挑(replyTpls)；st = 点了以后建议的状态(按钮外圈高亮)
                 REPLY_TEMPLATES: {
                     request: [
@@ -1122,6 +1159,12 @@
                         { text: '正在排查，有结果会在这里告诉你', st: 'processing' },
                         { text: '能说一下大概第几分钟、或者哪条线路吗？', st: 'need_info' },
                         { text: '这个暂时没法处理，抱歉', st: 'rejected' }
+                    ],
+                    channel: [
+                        { text: '已加入抓取列表，稍后会自动同步', st: 'fulfilled' },
+                        { text: '正在审核该频道', st: 'processing' },
+                        { text: '请确认这是公开频道链接（非私有邀请链接）', st: 'need_info' },
+                        { text: '该频道不符合收录规则，暂不收录', st: 'rejected' }
                     ],
                     other: [
                         { text: '谢谢建议，已经记下了', st: 'fulfilled' },
@@ -1455,6 +1498,7 @@
                         ovHover: -1,
                         us: Object.assign(st0(), { qInput: '', q: '', type: 'all', status: 'all', sort: 'last_active', order: 'desc', page: 1 }),
                         fbSw: { data: null, busy: false },
+                        oaSw: { data: null, busy: false, dailyMin: 10, feedMax: 5 },
                         rq: Object.assign(st0(), { status: 'pending', kind: 'all', qInput: '', q: '', sort: 'new', sel: {}, open: null, drafts: {}, busy: {}, badPoster: {}, bulkNote: '', bulkLink: '', bulkBusy: false, bulkExtra: false }),
                         sh: Object.assign(st0(), { channel: '', source: '', page: 1 }),
                         dw: Object.assign(st0(), { open: false, token: '', seed: null, sub: 'shows', exp: {}, banBusy: false }),
@@ -1484,7 +1528,7 @@
                         // 📣 by_kind = 各类型「新」的条数；老服务器没有就退回原来的写法
                         const bk = r.by_kind && typeof r.by_kind === 'object' ? r.by_kind : null;
                         const reqSub = bk
-                            ? '播放问题 ' + fmtNum(bk.playback) + ' · 建议 ' + fmtNum(bk.other) + (bk.request ? ' · 求片 ' + fmtNum(bk.request) : '') + (r.processing != null ? ' · 处理中 ' + fmtNum(r.processing) : '')
+                            ? '播放问题 ' + fmtNum(bk.playback) + (bk.channel ? ' · 频道申请 ' + fmtNum(bk.channel) : '') + ' · 建议 ' + fmtNum(bk.other) + (bk.request ? ' · 求片 ' + fmtNum(bk.request) : '') + (r.processing != null ? ' · 处理中 ' + fmtNum(r.processing) : '')
                             : '需补充 ' + fmtNum(r.need_info) + ' · 共 ' + fmtNum(r.total);
                         return [
                             { k: 'users', label: '总用户', value: fmtNum(total), sub: types.join(' · ') || '—', go: { tab: 'users', status: 'all', type: 'all' } },
@@ -1649,16 +1693,29 @@
                     fmtAbs, fmtDur, fmtNum, fmtClock,
                     typeLabel(t) { return TYPE_LABEL[t] || t || '未知'; },
                     statusLabel(s) { return STATUS_LABEL[s] || s; },
-                    // 📣 状态叫法看类型：求片「待处理 / 已提供 / 无法提供」，播放问题和建议「新 / 已解决 / 不处理」，「全部」两种合起来
+                    // 📣 状态叫法看类型：求片「待处理 / 已提供 / 无法提供」，频道申请「待审核 / 已收录 / 暂不收录」，播放问题和建议「新 / 已解决 / 不处理」，「全部」合起来
                     statusLabelOf(s, kind) {
                         if (s === 'all') return '全部';
-                        const m = kind === 'request' ? STATUS_LABEL : (kind === 'playback' || kind === 'other') ? FB_STATUS_LABEL : MIX_STATUS_LABEL;
+                        const m = kind === 'request' ? STATUS_LABEL
+                            : kind === 'channel' ? CH_STATUS_LABEL
+                            : (kind === 'playback' || kind === 'other') ? FB_STATUS_LABEL
+                            : MIX_STATUS_LABEL;
                         return m[s] || STATUS_LABEL[s] || s;
                     },
                     kindOf(r) { return r && REQ_KIND_IDS.indexOf(r.kind) >= 0 ? r.kind : 'request'; },   // 老数据 kind 为空 = 求片
                     kindBadge(r) {
                         const k = this.kindOf(r);
-                        return k === 'playback' && CAT_LABEL[r.category] ? KIND_LABEL[k] + ' · ' + CAT_LABEL[r.category] : KIND_LABEL[k];
+                        if (k === 'playback' && CAT_LABEL[r.category]) return KIND_LABEL[k] + ' · ' + CAT_LABEL[r.category];
+                        if (k === 'channel' && r.ctx && r.ctx.cat) return KIND_LABEL[k] + ' · ' + r.ctx.cat;
+                        return KIND_LABEL[k];
+                    },
+                    tgChanName(r) {
+                        const raw = (r && r.ctx && r.ctx.channel) || String((r && r.name) || '').replace(/^@/, '').trim();
+                        return /^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(raw) ? raw : '';
+                    },
+                    tgChanHref(r) {
+                        const ch = this.tgChanName(r);
+                        return ch ? 'https://t.me/' + ch : '';
                     },
                     isOpenSt(s) { return s === 'pending' || s === 'processing' || s === 'need_info'; },
                     isAnon(r) { return r.user_type === 'anon' || /^anon:/.test(String(r.user_token || '')); },
@@ -1666,6 +1723,7 @@
                     reqTitle(r) {
                         const k = this.kindOf(r);
                         if (k === 'other') { const s = String(r.note || r.name || '').split('\n')[0].trim(); return '建议「' + (s.length > 20 ? s.slice(0, 20) + '…' : s) + '」'; }
+                        if (k === 'channel') { const ch = this.tgChanName(r); return '频道 ' + (ch ? '@' + ch : ('「' + (r.name || '') + '」')); }
                         const c = k === 'playback' && r.ctx ? r.ctx : null;
                         return '「' + ((c && c.title) || r.name || '') + (c && c.ep ? ' · ' + c.ep : '') + '」';
                     },
@@ -1793,6 +1851,7 @@
                             this.ov.data = d; this.ov.at = Date.now(); this.ov.error = ''; this.ov.stale = false;
                             ssSet(TK, t);
                             this.authed = true;
+                            this.loadOaSwitch();
                             this.applyTab(this.tabFromHash());
                         } catch (e) {
                             adminToken = '';
@@ -1808,6 +1867,7 @@
                         this.ov = Object.assign(st0(), { stale: false });
                         Object.assign(this.us, st0(), { page: 1 });
                         this.fbSw = { data: null, busy: false };
+                        this.oaSw = { data: null, busy: false, dailyMin: 10, feedMax: 5 };
                         Object.assign(this.rq, st0(), { sel: {}, open: null, drafts: {}, busy: {} });
                         Object.assign(this.sh, st0(), { page: 1 });
                         this.dw.open = false; this.dw.data = null;
@@ -1843,7 +1903,7 @@
                     },
                     refresh() {
                         if (this.tab === 'adult') { const fr = this.$refs.adultFrame; try { if (fr && fr.contentWindow) fr.contentWindow.location.reload(); } catch (e) { } return; }
-                        if (this.tab === 'overview') this.loadOverview();
+                        if (this.tab === 'overview') { this.loadOverview(); this.loadOaSwitch(); }
                         else {
                             this.ov.stale = true;
                             if (this.tab === 'requests') this.loadFbSwitch();
@@ -1873,7 +1933,43 @@
 
                     // ---------- 加载 ----------
                     loadOverview() {
+                        if (!this.oaSw.data) this.loadOaSwitch();
                         return runLoad('ov', this.ov, signal => api('/api/admin/overview', { signal })).then(d => { if (d) this.ov.stale = false; });
+                    },
+                    // 🔓 开放免登录试看开关与每日额度(免重启即时生效)
+                    loadOaSwitch() {
+                        if (this.oaSw.busy) return;
+                        api('/api/admin/open-access').then(d => {
+                            if (d && typeof d === 'object') {
+                                this.oaSw.data = d;
+                                this.oaSw.dailyMin = Number.isFinite(Number(d.dailyMin)) ? Number(d.dailyMin) : 10;
+                                this.oaSw.feedMax = Number.isFinite(Number(d.feedMax)) ? Number(d.feedMax) : 5;
+                            }
+                        }).catch(() => { });
+                    },
+                    async oaSetSwitch(v) {
+                        const s = this.oaSw;
+                        if (!s.data || s.busy || s.data.enabled === v) return;
+                        s.busy = true;
+                        try {
+                            const d = await api('/api/admin/open-access', { method: 'POST', body: { enabled: v } });
+                            if (d && typeof d === 'object') { s.data = d; s.dailyMin = d.dailyMin; s.feedMax = d.feedMax; }
+                            this.toast(v ? '已开启免登录试看：访客过 18+ 即可免费试看' : '已关闭免登录试看：访客将恢复登录墙拦截', 'ok');
+                        } catch (e) { if (e.code !== 'auth') this.toast('保存失败：' + e.message, 'err'); }
+                        finally { s.busy = false; }
+                    },
+                    async oaSaveQuota() {
+                        const s = this.oaSw;
+                        if (!s.data || s.busy) return;
+                        const dm = Math.max(0, Math.min(480, Math.floor(Number(s.dailyMin) || 0)));
+                        const fm = Math.max(0, Math.min(200, Math.floor(Number(s.feedMax) || 0)));
+                        s.busy = true;
+                        try {
+                            const d = await api('/api/admin/open-access', { method: 'POST', body: { dailyMin: dm, feedMax: fm } });
+                            if (d && typeof d === 'object') { s.data = d; s.dailyMin = d.dailyMin; s.feedMax = d.feedMax; }
+                            this.toast('已更新访客试看额度：每日 ' + dm + ' 分钟 · 刷短片 ' + fm + ' 条', 'ok');
+                        } catch (e) { if (e.code !== 'auth') this.toast('保存失败：' + e.message, 'err'); }
+                        finally { s.busy = false; }
                     },
                     loadUsers() {
                         const u = this.us;
@@ -2028,7 +2124,7 @@
                         if (action === 'delete') {
                             const ok = await this.ask(kind === 'request'
                                 ? { title: '删除求片', message: '删除' + title + '这条求片？删除后用户在「我的求片」里也看不到了。', ok: '删除', danger: true }
-                                : { title: '删除反馈', message: '删除' + title + '这条' + (kind === 'playback' ? '播放问题' : '') + '反馈？删除后用户在「我的反馈」里也看不到了。', ok: '删除', danger: true });
+                                : { title: kind === 'channel' ? '删除频道申请' : '删除反馈', message: '删除' + title + '这条' + (kind === 'playback' ? '播放问题' : kind === 'channel' ? '频道申请' : '') + '记录？删除后用户在「我的反馈」里也看不到了。', ok: '删除', danger: true });
                             if (!ok) return;
                         }
                         const d = this.rq.drafts[r.id] || { link: r.fulfill_link || '', note: r.fulfill_note || '' };
@@ -2448,6 +2544,28 @@
                         });
                         if (who.u) who.u.row.requests++;
                     }
+                    // 📡 会员 TG 频道抓取申请(仅登录会员可提)
+                    const CH_SAMPLES = [
+                        ['jav_hd_demo', '日本+中文字幕', '画质很清晰，更新很勤快'],
+                        ['jav_hd_demo', '日本', '希望收录这个高清频道'],
+                        ['cn_selfie_hub', '国产', '国产自拍合集，基本都是长片'],
+                        ['euro_vr_4k', '欧美+VR', '4K VR 频道，求接入'],
+                        ['anime_3d_box', '动漫', '3D 同人动画更新很快'],
+                        ['lesbian_club_hd', '女同', '纯女同频道，希望单独分类']
+                    ];
+                    const CH_NOTES = { fulfilled: '已加入抓取列表，稍后会自动同步', processing: '正在审核该频道', need_info: '请确认这是公开频道链接（非私有邀请链接）', rejected: '该频道不符合收录规则，暂不收录' };
+                    for (let i = 0; i < CH_SAMPLES.length; i++) {
+                        const cs = CH_SAMPLES[i], u = fpk(pool);
+                        const status = i < 3 ? 'pending' : fpk(['processing', 'fulfilled', 'rejected']);
+                        const created_at = NOW - fri(1, 14) * DAY - fri(0, HOUR);
+                        const updated_at = status === 'pending' ? created_at : Math.min(NOW, created_at + fri(HOUR, 2 * DAY));
+                        requests.push({
+                            id: ++rid, kind: 'channel', category: null, ctx: { channel: cs[0], url: 'https://t.me/' + cs[0], cat: cs[1] },
+                            user_token: u.row.token, user_label: '', name: '@' + cs[0], tmdb_id: '', poster: '', note: cs[2],
+                            year: '', aka: '', cast_info: '', status, fulfill_link: '', fulfill_note: CH_NOTES[status] || '', created_at, updated_at
+                        });
+                        u.row.requests++;
+                    }
                 }
                 const normName = s => String(s || '').toLowerCase().replace(/[\s·:：,，.。!！?？'"“”‘’()（）\-_]/g, '');
 
@@ -2519,7 +2637,7 @@
                 }
                 // 📣 各类型「新」(pending)的条数：概览 by_kind / 列表 kind_counts
                 function kindPending() {
-                    const o = { request: 0, playback: 0, other: 0 };
+                    const o = { request: 0, playback: 0, channel: 0, other: 0 };
                     requests.forEach(r => { if (r.status === 'pending') o[r.kind || 'request']++; });
                     return o;
                 }
@@ -2594,7 +2712,7 @@
                 // 「几人想看 / 同一部几条」只在同类型里数(求片：同 TMDB 或同名；播放问题：同名；建议恒为 1)
                 function requestsList(p) {
                     const status = p.get('status') || '', q = (p.get('q') || '').toLowerCase(), sort = p.get('sort') || 'new';
-                    const kind = ['request', 'playback', 'other'].indexOf(p.get('kind')) >= 0 ? p.get('kind') : 'all';
+                    const kind = ['request', 'playback', 'channel', 'other'].indexOf(p.get('kind')) >= 0 ? p.get('kind') : 'all';
                     const kOf = r => r.kind || 'request';
                     const keys = r => kOf(r) === 'other' ? [] : [kOf(r) === 'request' && r.tmdb_id ? 't:' + r.tmdb_id : null, kOf(r) + '|n:' + normName(r.name)];
                     const dup = {};
@@ -2609,10 +2727,10 @@
                         });
                     };
                     let list = requests.filter(r => kind === 'all' || kOf(r) === kind).map(enrich)
-                        .filter(r => !q || [r.name, r.aka, r.identity, r.note, r.ctx && r.ctx.line, r.ctx && r.ctx.site, r.ctx && r.ctx.ep, r.ctx && r.ctx.code].some(x => String(x || '').toLowerCase().indexOf(q) >= 0));
+                        .filter(r => !q || [r.name, r.aka, r.identity, r.note, r.ctx && r.ctx.line, r.ctx && r.ctx.site, r.ctx && r.ctx.ep, r.ctx && r.ctx.code, r.ctx && r.ctx.channel, r.ctx && r.ctx.url, r.ctx && r.ctx.cat].some(x => String(x || '').toLowerCase().indexOf(q) >= 0));
                     const counts = reqCounts(list);
                     delete counts.total;
-                    const kp = kindPending(), kind_counts = Object.assign({ all: kp.request + kp.playback + kp.other }, kp);
+                    const kp = kindPending(), kind_counts = Object.assign({ all: kp.request + kp.playback + kp.channel + kp.other }, kp);
                     if (status) list = list.filter(r => r.status === status);
                     const open = r => (r.status === 'pending' || r.status === 'processing' || r.status === 'need_info') ? 1 : 0;
                     if (sort === 'old') list.sort((a, b) => open(b) - open(a) || a.created_at - b.created_at);
@@ -2622,6 +2740,7 @@
                 }
 
                 let FB_SW = null;   // 📣 mock:反馈中心开关(null = 默认开)
+                let OA_SW = { enabled: true, saved: true, default: false, dailyMin: 10, feedMax: 5, searchRpm: 15, hasPassword: true, dbOk: true };
 
                 async function handle(path, method, body, signal) {
                     await sleep(SLOW ? 20000 : 120 + Math.random() * 380, signal);
@@ -2637,9 +2756,16 @@
                         if (route === '/api/admin/shares') return ok(sharesList(p));
                         if (route === '/api/admin/requests') return ok(requestsList(p));
                         if (route === '/api/admin/feedback') return ok({ enabled: FB_SW === null ? true : FB_SW, saved: FB_SW, default: true, dbOk: true });
+                        if (route === '/api/admin/open-access') return ok(clone(OA_SW));
                     } else if (method === 'POST') {
                         body = body || {};
                         if (route === '/api/admin/feedback') { if (body.enabled !== true && body.enabled !== false && body.enabled !== null) return { status: 400, data: { error: 'enabled 只能是 true / false / null' } }; FB_SW = body.enabled; return ok({ enabled: FB_SW === null ? true : FB_SW, saved: FB_SW, default: true, dbOk: true }); }
+                        if (route === '/api/admin/open-access') {
+                            if (Object.prototype.hasOwnProperty.call(body, 'enabled')) { OA_SW.saved = body.enabled; OA_SW.enabled = body.enabled === null ? OA_SW.default : !!body.enabled; }
+                            if (Object.prototype.hasOwnProperty.call(body, 'dailyMin')) OA_SW.dailyMin = Math.max(0, Math.min(480, Math.floor(Number(body.dailyMin) || 0)));
+                            if (Object.prototype.hasOwnProperty.call(body, 'feedMax')) OA_SW.feedMax = Math.max(0, Math.min(200, Math.floor(Number(body.feedMax) || 0)));
+                            return ok(clone(OA_SW));
+                        }
                         if (route === '/api/admin/ban') {
                             const u = byTok[body.token]; if (!u) return { status: 400, data: { error: 'Missing token' } };
                             u.row.banned = !!body.banned; u.row.banned_at = body.banned ? Date.now() : null;

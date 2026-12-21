@@ -211,6 +211,7 @@
         // 封面备用地址(服务器的 alt:同一作品别的图床的封面,≤2;封面代理模式不给)。没有就不带这个键
         const alt = cleanAlt(c.alt, o.poster_path);
         if (alt.length) o._alt = alt;
+        if (c.tg || c._tg) o._tg = true;
         indexCard(o);   // [adult] p4:悬停预览 / 刷短片按 wk 找回卡片(不改输出)
         return o;
     }
@@ -806,6 +807,7 @@
         if (same) o._same = same;
         if (s._dead === true) o._dead = true;
         if (s._native === 'risky') o._native = 'risky';
+        if (s._tgLocked === true) o._tgLocked = true;
         const m = /^(\d{2,5})x(\d{2,5})$/.exec(String(s._res || ''));
         if (m && +m[1] >= 64 && +m[2] >= 64) o._realRes = { w: +m[1], h: +m[2], from: 'beacon', ts: 0 };
         else {
@@ -2349,26 +2351,31 @@
         }
         // 登录框的「购买套餐」按钮 / 套餐到期的续费链接:地址由服务器 /api/config purchase_url 给(默认主站的 ednovas.me,站长可配 PURCHASE_URL 换掉或关掉);
         //   /api/config 给了 purchase_url(http/https)才显示,并指向它。上次的值记在本机,登录框先按它显示(config 回来再校正)
-        const BUY_KEY = 'dg_buy_url';
+        const BUY_KEY = 'dg_buy_url', REG_KEY = 'dg_reg_url';
         const safeUrl = (u) => {
             const s = String(u == null ? '' : u).trim();
             if (!s || s.length > 300 || !/^https?:\/\//i.test(s)) return '';
             try { const U = new URL(s); return /^https?:$/.test(U.protocol) ? U.href : ''; } catch (e) { return ''; }
         };
         function buyUrl() { return safeUrl(lsGet(BUY_KEY)); }
-        function applyBuy(u) {
+        function regUrl() { return safeUrl(lsGet(REG_KEY)) || buyUrl(); }
+        function applyBuy(u, reg) {
             const v = safeUrl(u);
             if (v) lsSet(BUY_KEY, v); else { try { if (root.localStorage) root.localStorage.removeItem(BUY_KEY); } catch (e) { } }
+            if (reg !== undefined) {
+                const rv = safeUrl(reg);
+                if (rv) lsSet(REG_KEY, rv); else { try { if (root.localStorage) root.localStorage.removeItem(REG_KEY); } catch (e) { } }
+            }
             showBuy();
             return v;
         }
         function showBuy() {
-            const d = root.document, v = buyUrl();
+            const d = root.document, v = buyUrl(), rv = regUrl();
             if (!d || !d.documentElement) return;
             try {
-                d.documentElement.classList.toggle('dg-buy', !!v);
+                d.documentElement.classList.toggle('dg-buy', !!(v || rv));
                 const a = d.querySelector('#register-link a');
-                if (a) { if (v) a.setAttribute('href', v); else a.removeAttribute('href'); }
+                if (a) { if (rv) a.setAttribute('href', rv); else a.removeAttribute('href'); }
             } catch (e) { }
         }
         const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2381,7 +2388,7 @@
             return '<br>请前往 <a href="' + escHtml(v) + '" target="_blank" rel="noopener noreferrer" style="color:#ff6b6b;text-decoration:underline;">' + escHtml(host) + '</a> 续费';
         }
         function renewText() { const v = buyUrl(); return v ? '\n\n前往续费: ' + v : ''; }
-        return { KEY, name, apply, clean, tail, html, buyUrl, applyBuy, showBuy, renewHtml, renewText, safeUrl };
+        return { KEY, name, apply, clean, tail, html, buyUrl, regUrl, applyBuy, showBuy, renewHtml, renewText, safeUrl };
     })();
 
     // ========== fetch 包装 ==========
@@ -2804,6 +2811,8 @@
         '.dg-age-leave { background: transparent; color: #ccc; border-color: #555 !important; }',
         '.dg-age-btns button:focus { outline: 3px solid #fff; outline-offset: 2px; }',
         '.dg-ad-badge { position: absolute; top: 6px; left: 6px; z-index: 2; background: rgba(229, 9, 20, 0.92); color: #fff; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; pointer-events: none; }',
+        '.dg-tg-badge { position: absolute; top: 6px; left: 6px; z-index: 2; display: inline-flex; align-items: center; gap: 3px; background: linear-gradient(135deg, rgba(245, 158, 11, 0.95), rgba(217, 119, 6, 0.95)); color: #111; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; pointer-events: none; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45); }',
+        '.dg-ad-badge + .dg-tg-badge { top: 28px; }',
         '.dg-today { margin-left: 4px; font-size: 10px; font-weight: 700; color: #46d369; }',
         '.dg-today-row { margin-left: 10px; font-size: 12px; font-weight: 600; color: #46d369; white-space: nowrap; }',
         // 横版卡片(2026-11-22):目录封面抽样 400+ 张,按作品数加权约 90% 是横图(国产/欧美 16:9,番号整张封套 1.49),
@@ -3202,7 +3211,8 @@
         ageGate.whenAccepted().then(() => fetchJson('/api/config', 8000)).then(c => {
             if (!c || typeof c !== 'object') return;
             if (c.site_name) brand.apply(c.site_name);
-            brand.applyBuy(c.purchase_url);
+            brand.applyBuy(c.purchase_url, c.buy_url);
+            if (typeof root.dgApplyPromo === 'function') root.dgApplyPromo(c);
             covers.setServerDead(c.cover_dead_hosts);   // 死图床表尽早到(首页行到之前就能先筛)
         }).catch(() => { });
     }
@@ -3626,7 +3636,7 @@
         <div class="browse-card" v-for="item in slice(bi - 1)" :key="'b-' + item.id" :data-bid="item.id" :data-wk="item._wk || null" :tabindex="tv ? 0 : null" @click="pick(item)" @keydown.enter.prevent="pick(item)">
           <div class="poster-wrap">
             <img v-dg-cv="cover ? item : null" :src="cover ? cvSrc(item) : src(item.poster_path)" loading="lazy" decoding="async" alt="" referrerpolicy="no-referrer" @load="loaded" @error="$emit('imgerr', item)">
-            <div v-if="item._badge" class="dg-ad-badge">{{ item._badge }}</div><span v-if="item._n >= 2" class="dg-ov-n">{{ item._n }}线</span><span v-if="item._durText" class="dg-ov-dur">{{ item._durText }}</span><span v-if="item._code" class="dg-ov-code">{{ item._code }}</span>
+            <div v-if="item._badge" class="dg-ad-badge">{{ item._badge }}</div><span v-if="item._tg" class="dg-tg-badge"><i class="fas fa-crown" aria-hidden="true"></i> TG</span><span v-if="item._n >= 2" class="dg-ov-n">{{ item._n }}线</span><span v-if="item._durText" class="dg-ov-dur">{{ item._durText }}</span><span v-if="item._code" class="dg-ov-code">{{ item._code }}</span>
           </div>
           <div class="movie-name">{{ item.title || item.name }}</div>
           <div class="movie-date dg-ad-sub">{{ item._sub }}</div>
@@ -4215,7 +4225,7 @@
         <div v-for="it in r.items" :key="r.k + '-' + it.id" class="dg-rail-card" :data-wk="it._wk" :tabindex="tv ? 2 : null" @click="pick(it)" @keydown.enter.prevent="pick(it)">
           <div class="poster-wrap">
             <img v-dg-cv="it" :src="cvSrc(it)" loading="lazy" decoding="async" alt="" referrerpolicy="no-referrer" @load="loaded">
-            <div v-if="it._badge" class="dg-ad-badge">{{ it._badge }}</div><span v-if="it._durText" class="dg-ov-dur">{{ it._durText }}</span><span v-if="it._code" class="dg-ov-code">{{ it._code }}</span>
+            <div v-if="it._badge" class="dg-ad-badge">{{ it._badge }}</div><span v-if="it._tg" class="dg-tg-badge"><i class="fas fa-crown" aria-hidden="true"></i> TG</span><span v-if="it._durText" class="dg-ov-dur">{{ it._durText }}</span><span v-if="it._code" class="dg-ov-code">{{ it._code }}</span>
           </div>
           <div class="movie-name">{{ it.title }}</div>
           <div class="movie-date dg-ad-sub">{{ it._sub }}</div>
@@ -4539,7 +4549,8 @@
                 this.adult.catalog = c.catalog === true;
                 this.adult.intro = c.intro_enabled === true;   // 站长显式开了片头学习(INTRO_DISABLE=0)才显示那两行设置
                 this.adult.siteName = brand.apply(c.site_name);
-                brand.applyBuy(c.purchase_url);
+                brand.applyBuy(c.purchase_url, c.buy_url);
+                if (typeof root.dgApplyPromo === 'function') root.dgApplyPromo(c);
                 covers.setServerDead(c.cover_dead_hosts);   // 服务器 DNS 两次查无此域名的图床:这些地址的封面不请求
             },
             // 首页:目录各行(最多等 6s,与原来的 Hero 一样不挂死 loader);分类栏的「今日」数后台拉
@@ -4598,6 +4609,12 @@
                 };
                 const g = await fetchWork(wk, false);
                 if (seq !== this._adWorkSeq) return;
+                // 开放试看访客打开纯 TG 专属作品:不必等 expand=1,立刻进播放页展示 TG 会员专属提示
+                if (g && g.sources.length && g.sources.every(s => s && s._tgLocked)) {
+                    ensureTracked(g.name, g.pic);
+                    Promise.resolve(this.openDetail(g)).catch(e => console.warn('[adult] openDetail', e));
+                    return;
+                }
                 if (g && g.sources.length >= 2) {
                     ensureTracked(g.name, g.pic);
                     Promise.resolve(this.openDetail(g)).catch(e => console.warn('[adult] openDetail', e));

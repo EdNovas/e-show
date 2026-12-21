@@ -1124,6 +1124,7 @@ const adultGate = adultGateLib.createAdultGate({
     mirror: () => adultMirror,
     configuredSites: () => ((getDB() || {}).sites) || [],
     feedbackOn: () => feedbackOn(),
+    openAccessOn: () => openAccessOn(),
 });
 adultGate.register(app);
 if (ADULT_ENV_APPLIED.length) console.log('[adult] 本分支默认关闭(env 未设置): ' + ADULT_ENV_APPLIED.join(', '));
@@ -1184,7 +1185,7 @@ function notifyRequestStatus(list) {
         const name = String(r.name || '').slice(0, 40);
         const kind = r.kind || 'request';
         webPush.sendToUser(r.user_token, {
-            title: kind === 'request' ? '《' + name + '》求片有结果了' : kind === 'playback' ? '《' + name + '》的播放问题有回复了' : '你的反馈有回复了',
+            title: kind === 'request' ? '《' + name + '》求片有结果了' : kind === 'playback' ? '《' + name + '》的播放问题有回复了' : kind === 'channel' ? 'TG 频道抓取申请「' + name + '」有回复了' : '你的反馈有回复了',
             body: (kind === 'request' ? REQ_PUSH_BODY : FB_PUSH_BODY)[r.to],
             url: '/?requests=1', tag: 'req:' + r.id
         });
@@ -1289,11 +1290,12 @@ function getSiteUrl(req) {
     if (process.env.SITE_URL) {
         return process.env.SITE_URL.replace(/\/$/, '');
     }
-    // 2. 从请求头自动检测
-    const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'https';
-    const host = req.headers['x-forwarded-host'] || req.get('host');
-    if (host) {
-        return `${protocol}://${host}`;
+    // 2. 从请求头自动检测(拆开多级代理的 x-forwarded-proto 列表,避免出现 "https, http://...")
+    const rawProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+    const protocol = (rawProto === 'http' || rawProto === 'https') ? rawProto : (req.protocol || 'https');
+    const rawHost = String(req.headers['x-forwarded-host'] || req.get('host') || '').split(',')[0].trim();
+    if (rawHost && /^[A-Za-z0-9.\-:[\]]+$/.test(rawHost)) {
+        return `${protocol}://${rawHost}`;
     }
     // 3. 兜底默认值
     return 'https://ednovas.video';
@@ -1367,6 +1369,58 @@ async function renderSharePage(req, res, rawName) {
     res.type('html').send(html);
 }
 
+// 🔍 方案 A(ADULT_SEO_INDEX=1):仅给干净首页 `/` 注入安全 SEO 元信息(RTA 成人标签 / 描述 / JSON-LD / 三大引擎站长验证),
+//    不暴露任何具体片名、番号、封面与播放流;其余页面与 /api/* 保持严格 noindex。
+function injectAdultSeoHome(html, siteUrl) {
+    const brand = String(process.env.SITE_NAME || 'MEI.NU').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40) || 'MEI.NU';
+    const dMin = openAccessOn() ? anonDailyMin() : 0;
+    const fMax = openAccessOn() ? anonFeedMax() : 0;
+    const trialTag = dMin > 0 ? `每日免费试看 ${dMin} 分钟` : '多源极速在线观看';
+    const host = siteUrl.replace(/^https?:\/\//i, '');
+    const title = `${brand} — 多源高清在线聚合 · ${trialTag}`;
+    const desc = `${brand}（${host}）多源高清视频聚合站，支持手机、平板、电脑多端浏览与智能测速自动切换线路${dMin > 0 ? `，免注册每日免费试看 ${dMin} 分钟（含竖屏短片 ${fMax} 条/天）` : ''}；开通合作 VPN 即赠全站不限时会员，解锁 4K/VR、TG 独家频道同步、智能去广告与云端多端同步。仅限年满 18 周岁成年人访问。`;
+    const kw = `${brand},${host},高清聚合,在线观看,多源切换,4K高清,VR视频,TG频道,手机竖屏短片`;
+    const canonical = `${siteUrl}/`;
+    const gVer = String(process.env.GOOGLE_SITE_VERIFICATION || '').replace(/[^\w.-]/g, '').slice(0, 128);
+    const bVer = String(process.env.BING_SITE_VERIFICATION || '').replace(/[^\w.-]/g, '').slice(0, 128);
+    const yVer = String(process.env.YANDEX_SITE_VERIFICATION || '').replace(/[^\w.-]/g, '').slice(0, 128);
+    const jsonLd = JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'WebSite',
+        name: brand,
+        url: canonical,
+        inLanguage: 'zh-CN',
+        description: desc,
+    }).replace(/</g, '\\u003c');
+    const seoMeta = [
+        `<meta name="robots" content="index, follow">`,
+        `<meta name="rating" content="adult">`,
+        `<meta name="RATING" content="RTA-5042-1996-1400-1577-RTA">`,
+        `<meta name="description" content="${escapeHtml(desc)}">`,
+        `<meta name="keywords" content="${escapeHtml(kw)}">`,
+        gVer ? `<meta name="google-site-verification" content="${escapeHtml(gVer)}">` : '',
+        bVer ? `<meta name="msvalidate.01" content="${escapeHtml(bVer)}">` : '',
+        yVer ? `<meta name="yandex-verification" content="${escapeHtml(yVer)}">` : '',
+        `<link rel="canonical" href="${escapeHtml(canonical)}">`,
+        `<link rel="alternate" hreflang="zh-Hans" href="${escapeHtml(canonical)}">`,
+        `<meta property="og:type" content="website">`,
+        `<meta property="og:site_name" content="${escapeHtml(brand)}">`,
+        `<meta property="og:title" content="${escapeHtml(title)}">`,
+        `<meta property="og:description" content="${escapeHtml(desc)}">`,
+        `<meta property="og:url" content="${escapeHtml(canonical)}">`,
+        `<meta name="twitter:card" content="summary">`,
+        `<meta name="twitter:title" content="${escapeHtml(title)}">`,
+        `<meta name="twitter:description" content="${escapeHtml(desc)}">`,
+        `<script type="application/ld+json">${jsonLd}</script>`,
+    ].filter(Boolean).join('\n    ');
+    const noscript = `<noscript><main style="max-width:720px;margin:48px auto;padding:20px;color:#eee;font-family:sans-serif;line-height:1.7;"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(desc)}</p><p>请启用浏览器 JavaScript 并确认已年满 18 周岁后继续访问。</p></main></noscript>`;
+    let out = html
+        .replace(/<title>[^<]*<\/title>/i, `<title>${escapeHtml(title)}</title>`)
+        .replace(/<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i, seoMeta);
+    out = out.replace(/<body([^>]*)>/i, `<body$1>\n    ${noscript}`);
+    return out;
+}
+
 // ⚠️ 关键：动态注入站点 URL 到 index.html
 // 自动将 meta 标签中的 ednovas.video 替换为当前访问的网站地址
 app.get(['/', '/index.html'], async (req, res) => {
@@ -1392,18 +1446,15 @@ app.get(['/', '/index.html'], async (req, res) => {
         }
 
         const siteUrl = getSiteUrl(req);
-
-        // 如果当前就是默认地址，不需要替换
-        if (siteUrl === DEFAULT_SITE_URL) {
-            res.type('html').send(indexHtmlTemplate);
-            return;
+        let html = siteUrl === DEFAULT_SITE_URL
+            ? indexHtmlTemplate
+            : indexHtmlTemplate.replace(
+                new RegExp(DEFAULT_SITE_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'),
+                siteUrl
+            );
+        if (adultGate.seoIndexOn() && !req.query.play && !req.query.live && !req.query.s) {
+            html = injectAdultSeoHome(html, siteUrl);
         }
-
-        // 替换所有 hardcoded 的默认 URL
-        const html = indexHtmlTemplate.replace(
-            new RegExp(DEFAULT_SITE_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'),
-            siteUrl
-        );
         res.type('html').send(html);
     } catch (err) {
         console.error('[Dynamic HTML] Error:', err.message);
@@ -1420,11 +1471,30 @@ app.get('/admin', (req, res) => {
 // 动态注入站点 URL 到 robots.txt
 app.get('/robots.txt', (req, res) => {
     try {
+        const siteUrl = getSiteUrl(req);
+        // 🔍 方案 A(ADULT_SEO_INDEX=1):仅允许搜索引擎抓取首页 /、站点地图与图标;API/后台/缓存/参数页一律禁止
+        if (adultGate.seoIndexOn()) {
+            const txt = [
+                'User-agent: *',
+                'Allow: /$',
+                'Allow: /sitemap.xml',
+                'Allow: /icon.png',
+                'Allow: /favicon.ico',
+                'Disallow: /api/',
+                'Disallow: /admin',
+                'Disallow: /cache/',
+                'Disallow: /adult/',
+                'Disallow: /',
+                '',
+                `Sitemap: ${siteUrl}/sitemap.xml`,
+                '',
+            ].join('\n');
+            res.set('Cache-Control', 'public, max-age=3600');
+            return res.type('text').send(txt);
+        }
         if (!robotsTxtTemplate) {
             robotsTxtTemplate = fs.readFileSync(path.join(__dirname, 'public/robots.txt'), 'utf-8');
         }
-
-        const siteUrl = getSiteUrl(req);
 
         if (siteUrl === DEFAULT_SITE_URL) {
             res.type('text').send(robotsTxtTemplate);
@@ -1736,18 +1806,20 @@ app.get('/api/live/channels', async (req, res) => {
 if (LIVE_TV_ENABLED && !IS_VERCEL) { getLiveChannels(false).catch(() => {}); }
 
 app.get('/api/config', (req, res) => {
-    // 检查请求中的 token 是否支持同步
-    const userToken = req.query.token || '';
-    const userInfo = PASSWORD_HASH_MAP[userToken];
+    // 检查请求中的 token 是否支持同步(同时支持 Cookie dg_t 与 ?token=)
+    const userToken = req.query.token || adultGateLib.readToken(req) || '';
+    const userInfo = ownToken(userToken) ? PASSWORD_HASH_MAP[userToken] : null;
     const syncEnabled = userInfo ? userInfo.syncEnabled : false;
+    const member = !!(userInfo && !isBanned(userToken));
+    const oa = openAccessOn();
+    const openAnon = oa && !member;
 
     res.json({
         tmdb_api_key: process.env.TMDB_API_KEY,
         tmdb_proxy_url: process.env['TMDB_PROXY_URL'],
-        // CORS 代理 URL（用于中转无法直接访问的资源站 API）。cors_proxy_url=主代理(向后兼容);
-        // cors_proxy_urls=全部代理(前端故障时轮换到备用 worker)
-        cors_proxy_url: CORS_PROXY_URL || null,
-        cors_proxy_urls: CORS_PROXY_URLS,
+        // CORS 代理 URL（用于中转无法直接访问的资源站 API）。开放试看下仅会员下发去广告代理,访客直连播放
+        cors_proxy_url: openAnon ? null : (CORS_PROXY_URL || null),
+        cors_proxy_urls: openAnon ? [] : CORS_PROXY_URLS,
         // Vercel 环境下禁用本地图片缓存，防止写入报错
         enable_local_image_cache: !IS_VERCEL,
         // 多用户同步功能
@@ -1757,13 +1829,18 @@ app.get('/api/config', (req, res) => {
         danmaku_enabled: !!process.env.DANMU_API_URL,
         // 📮 求片：必须配置 ADMIN_TOKEN(站长才能履行)才开启;否则前端整个隐藏入口、后端拒收
         requests_enabled: !!process.env.ADMIN_TOKEN,
-        // 📣 反馈中心(播放问题 / 其他建议;求片单独受 requests_enabled 控制):站长后台「反馈」页可实时开关
+        // 📣 反馈中心(播放问题 / TG 频道申请 / 其他建议):站长后台「反馈」页可实时开关
         feedback_enabled: feedbackOn(),
-        feedback_anon: feedbackOn() && ACCESS_PASSWORDS.length === 0,
+        feedback_anon: feedbackOn() && (ACCESS_PASSWORDS.length === 0 || oa),
+        // 🔓 开放试看与会员态:访客每天免费看 anon_daily_min 分钟 + 刷短片上限 anon_feed_max 条;登录会员全不限
+        open_access: oa,
+        is_member: member || ACCESS_PASSWORDS.length === 0,
+        anon_daily_min: openAnon ? anonDailyMin() : 0,
+        anon_feed_max: openAnon ? anonFeedMax() : 0,
         // 📺 直播(IPTV)：默认开启，设 LIVE_TV_DISABLED=1 关闭 → 前端隐藏直播区
         live_enabled: LIVE_TV_ENABLED,
-        // ✂️ 剪掉插播后的清单托管可用(Safari 原生 HLS 播放前去插播要它;Vercel 无状态 → false)
-        hls_cut: !!hlsCut,
+        // ✂️ 剪掉插播后的清单托管可用(开放试看下仅会员开启去广告剪辑)
+        hls_cut: openAnon ? false : !!hlsCut,
         // 📊 观看计时/分享追踪上报开关(需 sqlite;STATS_DISABLE=1 关)
         watch_stats: !!(userStats && userStats.enabled()),
         // 🔔 推送可用(需 sqlite + web-push 依赖;密钥自动生成)/ ❤️ 服务器收藏可用(需 sqlite;没开就只用本机收藏)
@@ -2262,11 +2339,61 @@ function tmdbPosterPath(p) {
 //     整站登录墙开着(配了访问密码)时访客进不来,接口也不收访客的。
 //   · 限流:每 IP 每分钟 6 次(express-rate-limit);访客按 IP(加盐哈希)每小时 3 条、每天 10 条,全站访客每天合计 300 条;
 //     登录用户每人每天 20 条;没处理完的求片每人 3 条(老规矩)、播放问题 + 其他建议合计 5 条。
-const FB_KINDS = ['request', 'playback', 'other'];
+const FB_KINDS = ['request', 'playback', 'channel', 'other'];
 const FB_CATS = ['stall', 'fail', 'audio', 'ad', 'danmaku', 'wrong', 'other'];   // 卡顿 / 播不了 / 声音 / 广告 / 弹幕错位 / 内容封面不对 / 其他
 const FB_STATUSES = ['pending', 'processing', 'need_info', 'fulfilled', 'rejected'];
 const FB_ANON_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const FB_ANON_DAILY_CAP = 300;
+const TG_CH_RE = /^[A-Za-z][A-Za-z0-9_]{3,31}$/;
+function parseTgChannelInput(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return { error: '请填写 TG 频道链接或用户名（如 https://t.me/xxx 或 @xxx）' };
+    if (/(?:t\.me|telegram\.me)\/(?:\+|joinchat\/)/i.test(s)) return { error: '暂不支持私有邀请链接，请填写公开 TG 频道链接或 @用户名' };
+    const cleaned = s.replace(/^(?:https?:\/\/)?(?:t|telegram)\.me\/(?:s\/)?/i, '').replace(/^@/, '').replace(/[/?#].*$/, '').trim();
+    if (!TG_CH_RE.test(cleaned)) return { error: '频道格式不正确，请填写如 https://t.me/channel_name 或 @channel_name（4–32 位字母/数字/下划线）' };
+    return { ch: cleaned, url: 'https://t.me/' + cleaned };
+}
+// 🔓 开放试看(OPEN_ACCESS=1 或后台开关):配了 ACCESS_PASSWORD 时允许确认年龄的访客免登录试看(默认每天 10 分钟、刷短片 5 条、搜索限流)
+const OPEN_ACCESS_DEFAULT = envFlag('OPEN_ACCESS');
+const ANON_DAILY_MIN_DEFAULT = (() => {
+    const raw = process.env.ANON_DAILY_MINUTES;
+    if (raw === undefined || String(raw).trim() === '') return 10;
+    if (/^(0|off|false|no)$/i.test(String(raw).trim())) return 0;
+    const n = parseInt(raw, 10);
+    return Number.isFinite(n) && n >= 1 ? Math.min(480, n) : 10;
+})();
+const ANON_FEED_MAX_DEFAULT = (() => {
+    const raw = process.env.ANON_FEED_MAX;
+    if (raw === undefined || String(raw).trim() === '') return 5;
+    if (/^(0|off|false|no)$/i.test(String(raw).trim())) return 0;
+    const n = parseInt(raw, 10);
+    return Number.isFinite(n) && n >= 1 ? Math.min(200, n) : 5;
+})();
+const ANON_SEARCH_RPM = (() => {
+    const raw = process.env.ANON_SEARCH_RPM;
+    const n = parseInt(raw, 10);
+    return Number.isFinite(n) && n >= 1 ? Math.min(120, n) : 15;
+})();
+let _oaCache = null, _oaCacheAt = 0;
+function fbSettingGet(k) {
+    try { const d = fbSettingsDb(); const r = d && d.prepare('SELECT v FROM feedback_settings WHERE k = ?').get(k); return r ? r.v : null; } catch (e) { return null; }
+}
+function openAccessCfg() {
+    const t = Date.now();
+    if (_oaCache && t - _oaCacheAt < 15e3) return _oaCache;
+    const saved = fbSettingGet('open_access');
+    const savedMin = fbSettingGet('anon_daily_min');
+    const savedFeed = fbSettingGet('anon_feed_max');
+    const minN = savedMin !== null && savedMin !== '' && Number.isFinite(Number(savedMin)) ? Math.max(0, Math.min(480, Math.floor(Number(savedMin)))) : ANON_DAILY_MIN_DEFAULT;
+    const feedN = savedFeed !== null && savedFeed !== '' && Number.isFinite(Number(savedFeed)) ? Math.max(0, Math.min(200, Math.floor(Number(savedFeed)))) : ANON_FEED_MAX_DEFAULT;
+    const on = ACCESS_PASSWORDS.length > 0 && !envFlag('API_REQUIRE_AUTH') && (saved === '1' ? true : saved === '0' ? false : OPEN_ACCESS_DEFAULT);
+    _oaCache = { enabled: on, saved: saved === '1' ? true : saved === '0' ? false : null, dailyMin: minN, feedMax: feedN };
+    _oaCacheAt = t;
+    return _oaCache;
+}
+function openAccessOn() { return openAccessCfg().enabled; }
+function anonDailyMin() { return openAccessCfg().dailyMin; }
+function anonFeedMax() { return openAccessCfg().feedMax; }
 // 📣 反馈中心总开关(站长后台「反馈」页顶上那一行,改了立刻生效):
 //   存 cache.db 的 feedback_settings(k='on','1' / '0');没设过 = FEEDBACK_DEFAULT_ON(成人分支配了 ADMIN_TOKEN + sqlite 时默认开)
 const FEEDBACK_DEFAULT_ON = !envFlag('FEEDBACK_DISABLE');
@@ -2297,7 +2424,8 @@ const FB_CTX_KEYS = {
     err: 200, rs: 0, ns: 0, buf: 0, paused: 0, muted: 0, amute: 0, vol: 0, dm: 0, dmOff: 0, adcut: 60, ua: 400, dev: 40, scr: 40, net: 20,
     lang: 20, tz: 60, theme: 40, sw: 40, page: 300, app: 40, logged: 0, at: 0, live: 0,
     sk: 0, rate: 0, bufr: 80, fr: 0, cast: 0, pm: 30, clk: 60,
-    wk: 80, code: 40   // [adult] 作品键与番号,后台可直接定位作品
+    wk: 80, code: 40,   // [adult] 作品键与番号,后台可直接定位作品
+    channel: 64, cat: 40   // [adult] 会员申请抓取 TG 频道
 };
 function fbCleanCtx(c) {
     if (!c || typeof c !== 'object' || Array.isArray(c)) return '';
@@ -2344,10 +2472,20 @@ app.post('/api/requests', feedbackBurst, (req, res) => {
     const who = fbOwners(b, false);
     if (who.err) return res.status(who.err[0]).json(who.err[1]);
     const owner = who.owners[0], isAnon = owner.startsWith('anon:');
-    if (isAnon && (ACCESS_PASSWORDS.length > 0 || !feedbackOn())) return res.status(401).json({ error: '请先登录', need_login: true });
-    const ctx = kind !== 'request' ? fbCleanCtx(b.ctx) : '';   // 其他建议也带(只有设备 / 浏览器 / 页面这些),界面问题好复现
+    if (kind === 'channel' && isAnon) return res.status(403).json({ error: 'TG 频道抓取申请仅限会员提交，请先登录', need_login: true });
+    if (isAnon && ((ACCESS_PASSWORDS.length > 0 && !openAccessOn()) || !feedbackOn())) return res.status(401).json({ error: '请先登录', need_login: true });
+    let ctxSrc = b.ctx && typeof b.ctx === 'object' && !Array.isArray(b.ctx) ? Object.assign({}, b.ctx) : {};
     let title = String(name || '').trim();
     const noteS = String(note || '').trim().slice(0, 500);
+    if (kind === 'channel') {
+        const parsed = parseTgChannelInput(b.channel || title || ctxSrc.channel);
+        if (parsed.error) return res.status(400).json({ error: parsed.error });
+        title = '@' + parsed.ch;
+        ctxSrc.channel = parsed.ch;
+        ctxSrc.url = parsed.url;
+        if (b.cat) ctxSrc.cat = String(b.cat).trim().slice(0, 40);
+    }
+    const ctx = kind !== 'request' ? fbCleanCtx(ctxSrc) : '';   // 其他建议 / 频道申请也带 ctx
     if (kind === 'playback' && !title) { try { title = String((JSON.parse(ctx || '{}').title) || '').trim(); } catch (e) { } }
     if (kind === 'other' && !title) title = noteS.split('\n')[0].slice(0, 40);
     if (kind === 'other' && noteS.length < 2) return res.status(400).json({ error: '写一句你的建议吧' });
@@ -2440,6 +2578,45 @@ app.post('/api/admin/feedback', (req, res) => {
         _fbOn = null;   // 立刻生效
         res.json(feedbackState());
     } catch (err) { console.error('[反馈开关]', err.message); res.status(500).json({ error: 'Database error' }); }
+});
+
+// 🔓 站长:开放试看实时开关与每日额度 —— GET 看现状;POST { enabled?: true|false|null, dailyMin?: number, feedMax?: number }
+function openAccessState() {
+    const c = openAccessCfg();
+    return {
+        enabled: c.enabled, saved: c.saved, default: OPEN_ACCESS_DEFAULT,
+        dailyMin: c.dailyMin, feedMax: c.feedMax, searchRpm: ANON_SEARCH_RPM,
+        hasPassword: ACCESS_PASSWORDS.length > 0, dbOk: !!REQ_DB_OK()
+    };
+}
+app.get('/api/admin/open-access', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!adminTokenMatch(req.headers['x-admin-token'])) return res.status(403).json({ error: 'Forbidden' });
+    res.json(openAccessState());
+});
+app.post('/api/admin/open-access', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!adminTokenMatch(req.headers['x-admin-token'] || (req.body && req.body.admin))) return res.status(403).json({ error: 'Forbidden' });
+    const b = req.body || {};
+    const hasE = Object.prototype.hasOwnProperty.call(b, 'enabled');
+    const hasM = Object.prototype.hasOwnProperty.call(b, 'dailyMin');
+    const hasF = Object.prototype.hasOwnProperty.call(b, 'feedMax');
+    if (hasE && b.enabled !== true && b.enabled !== false && b.enabled !== null) return res.status(400).json({ error: 'enabled 只能是 true / false / null' });
+    if (hasM && b.dailyMin !== null && (!Number.isFinite(Number(b.dailyMin)) || Number(b.dailyMin) < 0 || Number(b.dailyMin) > 480)) return res.status(400).json({ error: 'dailyMin 需在 0–480 之间' });
+    if (hasF && b.feedMax !== null && (!Number.isFinite(Number(b.feedMax)) || Number(b.feedMax) < 0 || Number(b.feedMax) > 200)) return res.status(400).json({ error: 'feedMax 需在 0–200 之间' });
+    try {
+        const d = fbSettingsDb();
+        if (!d) return res.status(503).json({ error: '没有 sqlite,存不了这个配置' });
+        const setK = (k, v) => {
+            if (v === null) d.prepare('DELETE FROM feedback_settings WHERE k = ?').run(k);
+            else d.prepare('INSERT INTO feedback_settings (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').run(k, String(v));
+        };
+        if (hasE) setK('open_access', b.enabled === null ? null : (b.enabled ? '1' : '0'));
+        if (hasM) setK('anon_daily_min', b.dailyMin === null ? null : Math.floor(Number(b.dailyMin)));
+        if (hasF) setK('anon_feed_max', b.feedMax === null ? null : Math.floor(Number(b.feedMax)));
+        _oaCache = null;
+        res.json(openAccessState());
+    } catch (err) { console.error('[开放试看开关]', err.message); res.status(500).json({ error: 'Database error' }); }
 });
 
 // 站长：列出全部求片（用 ADMIN_TOKEN 鉴权）
@@ -4948,9 +5125,12 @@ try {
 
 // 5. 认证检查 API
 app.get('/api/auth/check', (req, res) => {
-    // 检查是否需要密码
+    const oa = openAccessOn();
     res.json({
-        requirePassword: ACCESS_PASSWORDS.length > 0,
+        requirePassword: ACCESS_PASSWORDS.length > 0 && !oa,
+        openAccess: oa,
+        loginAvailable: ACCESS_PASSWORDS.length > 0,
+        passwordLogin: ACCESS_PASSWORDS.length > 0,
         multiUserMode: ACCESS_PASSWORDS.length > 1,
         v2boardEnabled: true,  // 支持 v2board 机场登录
         shareTrial: SHARE_TRIAL_SEC,
@@ -5172,9 +5352,18 @@ async function renderMediaPage(req, res, mediaType) {
  * 包含热门电影和电视剧的 URL
  */
 app.get('/sitemap.xml', async (req, res) => {
-    const TMDB_API_KEY = process.env.TMDB_API_KEY;
     const siteUrl = getSiteUrl(req);
     const today = new Date().toISOString().split('T')[0];
+
+    // 🔍 方案 A(ADULT_SEO_INDEX=1):成人分支极简站点地图只列首页 `/`,绝不调 TMDB、绝不暴露任何片库条目
+    if (adultGate.seoIndexOn()) {
+        const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>${escapeHtml(siteUrl)}/</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>1.0</priority>\n  </url>\n</urlset>\n`;
+        res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        return res.send(sitemap);
+    }
+
+    const TMDB_API_KEY = process.env.TMDB_API_KEY;
 
     let urls = [
         // 首页
