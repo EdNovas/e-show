@@ -1423,7 +1423,7 @@
                                         <div class="gr-links">
                                             <a v-for="l in grLinks" :key="l.path" class="btn btn-sm" :href="l.href" target="_blank" rel="noopener">{{ l.label }} ↗</a>
                                         </div>
-                                        <p class="sub" style="margin-top:8px">验证通过后，在各站长平台的「站点地图」里提交 <span class="wrapany">{{ gr.data.siteUrl }}/sitemap.xml</span>。网址按 <code>SITE_URL</code>(没设就按你现在打开后台的域名)。</p>
+                                        <p class="sub" style="margin-top:8px">验证通过后，在谷歌的「站点地图」里提交 <span class="wrapany">{{ gr.data.siteUrl }}/sitemap.xml</span>（片子多的时候只报最热的一千部和榜单、分类页，免得谷歌顾不过来）；必应、Yandex、百度可以提交全部的那份 <span class="wrapany">{{ gr.data.siteUrl }}/sitemap-all.xml</span>。网址按 <code>SITE_URL</code>(没设就按你现在打开后台的域名)。</p>
                                     </div>
                                 </div>
                                 <div class="col">

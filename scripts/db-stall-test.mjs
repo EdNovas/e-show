@@ -6,6 +6,7 @@
 //   ② lib/danmaku-store 算总大小:SUM(bytes) 要把每集弹幕本体读一遍 → 现在 SUM(length(gz)) 只看行头
 //   ③ lib/shorts-feed 分类页数数 / 搜片名:扫几百 MB 的表 → 现在全在 shorts_items_f 小索引里做
 //   ④ lib/seo 按片名找落地页:SQLite 挑了 (gone, t) 索引,找不到就翻完 6 万多部 → 现在走片名索引
+//   ⑤ lib/seo 的站点地图:一口气读完 20 万条 → 现在按主键一段一段读、段间让路
 //   查询计划只看表结构,不看数据量,所以小库上看到的计划就是线上的计划。改这几处的 SQL 后必跑。
 import fs from 'node:fs';
 import os from 'node:os';
@@ -129,6 +130,54 @@ console.log('④ 按片名找落地页:走片名索引');
         const plans = qs.map((q) => [q, s.plan(q)]);
         const bad = plans.filter(([, p]) => !/seo_title USING (COVERING )?INDEX seo_title_nk/.test(p));
         ok(qs.length >= 2 && bad.length === 0, '按片名查 seo_title 的都走 seo_title_nk', bad.length ? bad : qs.length);
+    } finally { sv.close(); seo.stop(); }
+}
+
+console.log('⑤ 站点地图:一段一段算、段间让路');
+{
+    const { createSeo } = require(path.join(ROOT, 'lib/seo'));
+    const express = dep('express');
+    const db = new Database(':memory:'), s = spy(db);
+    const NOW = Date.UTC(2026, 11, 21, 4);
+    const seo = createSeo({ db: () => db, tmdbGet: null, getSiteUrl: () => 'https://e.show', now: () => NOW, opts: { coreMax: 50, smapChunk: 100, smapGapMs: 1 } });
+    seo.status();
+    db.transaction(() => {
+        const it = db.prepare("INSERT INTO seo_title (type, id, nk, name, year, cat, play, poster, t, gone, ns) VALUES (?, ?, ?, ?, 2026, ?, ?, '', ?, ?, ?)");
+        const ic = db.prepare("INSERT INTO seo_cand (nk, name, cat, year, t, play, st, mtype, mid, season) VALUES (?, ?, 'tv', 2026, 1, 1, 'ok', 'tv', ?, ?)");
+        const is = db.prepare('INSERT INTO seo_season (id, season, ok, mt) VALUES (?, ?, ?, ?)'), ie = db.prepare('INSERT INTO seo_ep (id, season, ep, t) VALUES (?, ?, ?, ?)');
+        for (let i = 1; i <= 400; i++) {
+            const tv = i % 2 === 1;
+            it.run(tv ? 'tv' : 'movie', i, '片' + i, '片' + i, tv ? (i % 10 === 1 ? 'variety' : 'tv') : 'movie', '片' + i, NOW - i * 1000, i === 7 ? 2 : 0, tv ? 2 : 0);
+            if (tv) for (const n of [1, 2]) { if (i !== 9 || n === 1) ic.run('片' + i + '第' + n + '季', '片' + i, i, n); is.run(i, n, i === 11 ? 0 : 1, NOW - i * 1000 - n); for (let e = 1; e <= 3; e++) ie.run(i, n, e, NOW - i * 1000 - e); }
+        }
+    })();
+    seo._clearCaches(); s.seen.clear();
+    const app = express(); seo.install(app);
+    const sv = await new Promise((r) => { const x = app.listen(0, '127.0.0.1', () => r(x)); });
+    const locs = async (p) => { const x = await fetch('http://127.0.0.1:' + sv.address().port + p); const t = await x.text(); return x.status === 200 ? [...t.matchAll(/<loc>https:\/\/e\.show([^<]*)<\/loc>/g)].map((m) => m[1]) : x.status; };
+    try {
+        // 几个爬虫同时来:只算一遍
+        const raw = db.prepare; let epReads = 0;
+        db.prepare = (q) => { const st = raw(q); if (/FROM seo_ep/.test(q)) { const all = st.all.bind(st); st.all = (...a) => { epReads++; return all(...a); }; } return st; };
+        const [t1, t2, se, ep] = await Promise.all([locs('/sitemaps/titles-1.xml'), locs('/sitemaps/titles-1.xml'), locs('/sitemaps/seasons-1.xml'), locs('/sitemaps/episodes-1.xml')]);
+        db.prepare = raw;
+        ok(epReads === 13, '分集 1200 条一次读 100 条(12 段 + 收尾 1 段),几个请求同时来也只算一遍', epReads);
+        ok(t1.length === 399 && t1[0] === '/tv/1' && t1[1] === '/movie/2' && !t1.includes('/tv/7') && t1.join() === t2.join(), '落地页一部不少、最近更新的在前、下架的不列', [t1.length, t1.slice(0, 3)]);
+        const tvs = Array.from({ length: 200 }, (_, i) => i * 2 + 1).filter((i) => i % 10 !== 1 && i !== 7);
+        const wantS = tvs.flatMap((i) => (i === 9 ? [1] : [1, 2]).map((n) => '/tv/' + i + '/season/' + n));
+        ok(se.slice().sort().join() === wantS.slice().sort().join() && se[0] === '/tv/3/season/1', '季页:综艺 / 下架的 / 这一季没片源的不列', [se.length, wantS.length, se.slice(0, 3)]);
+        ok(ep.length === wantS.length * 3 && ep[0] === '/tv/3/1/1' && !ep.some((x) => /^\/tv\/(1|7|11)\//.test(x)) && !ep.includes('/tv/9/2/1'), '分集页:同样的规则,最近播出的在前', [ep.length, wantS.length * 3, ep.slice(0, 3)]);
+        // 算到一半下架了一部:出来的名单里不能有它
+        seo._clearCaches();
+        const p = locs('/sitemaps/titles-1.xml');
+        await new Promise((r) => setTimeout(r, 8));
+        seo.block({ type: 'movie', id: 2, reason: 'dmca' });
+        ok(!(await p).includes('/movie/2'), '算到一半下架的片子不会漏出去');
+        const c = await locs('/sitemaps/core.xml'), ix = await locs('/sitemap.xml');
+        ok(c.length === 50 && ix.includes('/sitemaps/core.xml') && !ix.some((x) => /titles|episodes|seasons|persons/.test(x)), '平时用的那份只报精选', [c.length, ix]);
+        const plans = [...s.seen].filter((q) => /^\s*SELECT/i.test(q) && /FROM seo_(title|cand|season|ep)\b/.test(q)).map((q) => [q, s.plan(q)]);
+        const bad = plans.filter(([, x]) => /SCAN|TEMP B-TREE/.test(x));
+        ok(plans.length >= 8 && bad.length === 0, '每一段都顺着主键 / 索引读,没有整表扫、没有先排序', bad.length ? bad : plans.length);
     } finally { sv.close(); seo.stop(); }
 }
 

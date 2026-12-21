@@ -527,7 +527,8 @@ try {
         ]), '问答:只答有数据的', qa);
         ok(!qaOf((await get('/tv/601')).body).some(([q]) => /什么时候更新/.test(q)), '问答:没有排期就不问「什么时候更新」');
         ok(h.includes('href="/tv/101/1/1"') && h.includes('href="/tv/101/1/3"') && !h.includes('href="/tv/101/1/2"'), '分集:有中文简介的集链到分集页,没简介的不链');
-        ok(h.includes('<li><span>第2集</span></li>') && !h.includes('&amp;ep=') && !/rel="nofollow"/.test(h), '没分集页的集只写字:不再放 nofollow 的 /?play=&ep= 链接');
+        ok(h.includes('<li><span>第2集</span></li>') && !h.includes('&amp;ep=') && (h.match(/rel="nofollow"/g) || []).length === 1, '没分集页的集只写字:不再放 nofollow 的 /?play=&ep= 链接');
+        ok(h.includes('<a class="play" rel="nofollow" href="/?play='), '播放按钮带 nofollow(/?play= 是播放器,不用让搜索引擎每部多抓一个网址)');
         ok(h.includes('<span>第12集</span>') && !h.includes('<span>第13集</span>'), '集数列到资源站更新到的那一集');
         ok(h.includes('href="/tv/102"') && !h.includes('/tv/999'), '相关推荐只留片库里有的');
         ok(h.includes('登录 VPN 账号后自动跳过插播广告、换设备接着看') && h.split('登录 VPN 账号').length === 2, '登录提示只出现一次(页脚不再重复)');
@@ -1051,6 +1052,39 @@ try {
             ok(px.status === 200 && wellFormed(px.body) && pu.length === 1 && pu[0] === SITE + '/person/7001', 'persons-1.xml:够格的演员页', pu);
             ok((await g9('/sitemaps/lists-2.xml')).status === 404 && (await g9('/sitemaps/persons-2.xml')).status === 404 && (await g9('/sitemaps/lists-0.xml')).status === 404, '没有的分片 404');
             now = NOW;
+
+            // 片库比 coreMax 多:/sitemap.xml 只报精选(首页 / 分类 + 入口页 + 热播分最高的 coreMax 部),全部的在 /sitemap-all.xml
+            {
+                const locOf = (b) => [...b.matchAll(/<loc>([^<]+)<\/loc>/g)].map((x) => x[1].slice(SITE.length));
+                const mk = async (o2) => {
+                    const s = createSeo({ db: () => db9, tmdbGet: null, getSiteUrl: () => SITE, escapeHtml, now: () => now, opts: Object.assign({}, OPTS, o2) });
+                    const a = express(); s.install(a); const sv = await listen(a);
+                    return { s, get: async (p) => { const x = await fetch('http://127.0.0.1:' + sv.address().port + p); return { status: x.status, body: await x.text() }; }, close: () => { sv.close(); s.stop(); } };
+                };
+                const c = await mk({ coreMax: 4 });
+                try {
+                    // 刚重启、入口页还没整理好:先报最近更新的 4 部(3 部韩剧 + 1 部国产剧),也不能把全部报出去
+                    const i0 = locOf((await c.get('/sitemap.xml')).body), c0 = locOf((await c.get('/sitemaps/core.xml')).body);
+                    ok(i0.join() === '/sitemaps/hubs.xml,/sitemaps/core.xml' && c0.slice().sort().join() === '/tv/3000,/tv/3100,/tv/3101,/tv/3102', '精选:入口页没整理好时先报最近更新的', [i0, c0]);
+                    db9.prepare('UPDATE seo_meta SET pop = 500 WHERE id IN (3007, 3011)').run();
+                    ok(await c.s.hubs.rebuild() === true, '精选:入口页整理一轮');
+                    now = NOW + 61e3;   // 没整理好时的那份只放 1 分钟
+                    const ix2 = await c.get('/sitemap.xml'), i1 = locOf(ix2.body), core = await c.get('/sitemaps/core.xml'), c1 = locOf(core.body);
+                    ok(ix2.status === 200 && wellFormed(ix2.body) && i1.join() === '/sitemaps/hubs.xml,/sitemaps/lists-1.xml,/sitemaps/core.xml', '精选:/sitemap.xml 只有 hubs / lists / core,没有 titles / seasons / episodes / persons', i1);
+                    ok(core.status === 200 && wellFormed(core.body) && c1.length === 4 && c1.slice(0, 2).sort().join() === '/tv/3007,/tv/3011' && core.body.includes('<image:loc>'), '精选:core.xml = 热播分最高的 coreMax 部,高的在前、带海报', c1);
+                    const al = await c.get('/sitemap-all.xml'), i2 = locOf(al.body), t1 = locOf((await c.get('/sitemaps/titles-1.xml')).body);
+                    ok(al.status === 200 && wellFormed(al.body) && i2.includes('/sitemaps/titles-1.xml') && i2.includes('/sitemaps/persons-1.xml') && i2.includes('/sitemaps/lists-1.xml') && !i2.includes('/sitemaps/core.xml') && t1.length === 18, '全部的那份:/sitemap-all.xml 列出所有分片,titles-1.xml 还是全的', [i2, t1.length]);
+                    c.s.block({ type: 'tv', id: 3007, reason: 'dmca' });
+                    ok(!locOf((await c.get('/sitemaps/core.xml')).body).includes('/tv/3007') && !locOf((await c.get('/sitemaps/titles-1.xml')).body).includes('/tv/3007'), '下架的马上从精选和全部里都消失');
+                    c.s.unblock({ type: 'tv', id: 3007 });
+                } finally { c.close(); now = NOW; }
+                const w = await mk({ coreMax: 18 });
+                try {
+                    const i3 = locOf((await w.get('/sitemap.xml')).body);
+                    ok(i3.includes('/sitemaps/titles-1.xml') && !i3.includes('/sitemaps/core.xml') && (await w.get('/sitemaps/core.xml')).status === 404, '片库不比 coreMax 多:/sitemap.xml 照旧报全部,没有 core.xml', i3);
+                } finally { w.close(); }
+                db9.prepare('UPDATE seo_meta SET pop = 10 WHERE id IN (3007, 3011)').run();
+            }
 
             // 落地页:信息行 / 演员表链到入口 / 演员页,面包屑多一级「国产剧」,JSON-LD 演员带 url
             const L0 = (await g9('/tv/3000')).body;
