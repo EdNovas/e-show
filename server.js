@@ -975,10 +975,7 @@ class CacheManager {
                 this.db.exec(`CREATE INDEX IF NOT EXISTS idx_req_status ON content_requests(status)`);
                 this.db.exec(`CREATE INDEX IF NOT EXISTS idx_stats_active ON user_stats(last_active)`);
 
-                // 清理过期数据
-                this.db.prepare('DELETE FROM cache WHERE expire < ?').run(Date.now());
-
-                console.log(`[SQLite Cache] Database initialized: ${CACHE_DB_FILE}`);
+                console.log(`[SQLite Cache] Database initialized: ${CACHE_DB_FILE}`);   // 过期数据由下面的 cleanup() 一小批一小批清,不在这里一口气删
             } catch (e) {
                 console.error('[SQLite Cache] Init failed, falling back to memory:', e.message);
                 this.type = 'memory';
@@ -1078,18 +1075,43 @@ class CacheManager {
             }
             return;
         }
-        if (this.type === 'sqlite' && this.db) {
+        if (this.type === 'sqlite' && this.db) this._sweep();
+    }
+
+    // sqlite 清过期:一小批一小批删,每干 SWEEP_SLICE_MS 就歇 SWEEP_GAP_MS,让别的请求先走。
+    //   better-sqlite3 是同步的:一小时过期几千条(一条搜索结果十几 KB,散在 2GB 多的库里),以前一句 DELETE 全删完,
+    //   磁盘慢的时候要 40 秒 ~ 2 分半,这期间整个网站一个请求都答不了(线上 2026-12-20 每小时停一次,启动时也要先停一次)。
+    //   先用 idx_expire 取一批 rowid(只读索引,不碰正文),再逐条删;删之前又被重新写过的(rowid 变了 / 没过期)不会误删。
+    _sweep() {
+        if (this._sweeping) return;   // 上一轮还没清完
+        this._sweeping = true;
+        const cut = Date.now();
+        let ids = [], removed = 0;
+        const slice = () => {
+            let more = true;
             try {
-                const result = this.db.prepare('DELETE FROM cache WHERE expire < ?').run(Date.now());
-                if (result.changes > 0) {
-                    console.log(`[SQLite Cache] Cleaned ${result.changes} expired entries`);
-                }
+                const pick = this.db.prepare('SELECT rowid AS r FROM cache WHERE expire < ? ORDER BY expire LIMIT 200');
+                const del = this.db.prepare('DELETE FROM cache WHERE rowid = ? AND expire < ?');
+                const t0 = Date.now();
+                this.db.transaction(() => {
+                    do {
+                        if (!ids.length) ids = pick.all(cut).map((x) => x.r);
+                        if (!ids.length) { more = false; break; }
+                        removed += del.run(ids.pop(), cut).changes;
+                    } while (Date.now() - t0 < SWEEP_SLICE_MS);
+                })();
             } catch (e) {
                 console.error('[SQLite Cache] Cleanup error:', e.message);
+                more = false;   // 这一轮算了,下个小时再来
             }
-        }
+            if (more) { const tm = setTimeout(slice, SWEEP_GAP_MS); if (tm.unref) tm.unref(); return; }
+            this._sweeping = false;
+            if (removed > 0) console.log(`[SQLite Cache] Cleaned ${removed} expired entries`);
+        };
+        slice();
     }
 }
+const SWEEP_SLICE_MS = 25, SWEEP_GAP_MS = 100;
 
 const cacheManager = new CacheManager(CACHE_TYPE);
 cacheManager.cleanup();   // json 模式:启动时先把上次留在文件里的过期条目清掉
