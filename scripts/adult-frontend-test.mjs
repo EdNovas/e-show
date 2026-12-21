@@ -2914,6 +2914,7 @@ console.log('⑨ 开放试看 / 会员分级 / VPN 推广登录框 / 后台 / CF
         BACKUP_URLS: 'https://b1.example.com, https://b2.example.com',
         BUY_URL: 'https://domain.ednovas.me/#/register',
         PROMO_CODE: 'e.show',
+        INDEXNOW_KEY: 'meinu-idx-key-123456',
         GOOGLE_SITE_VERIFICATION: 'g-ver-123',
         BING_SITE_VERIFICATION: 'b-ver-456',
         YANDEX_SITE_VERIFICATION: 'y-ver-789',
@@ -2921,29 +2922,50 @@ console.log('⑨ 开放试看 / 会员分级 / VPN 推广登录框 / 后台 / CF
     const rHome = await worker.handleRequest(new Request('https://nav.example.com/'), env);
     const hTxt = await rHome.text();
     ok(rHome.status === 200 && /text\/html/.test(rHome.headers.get('content-type') || '')
-        && /content="index, follow"/.test(hTxt) && /RTA-5042-1996-1400-1577-RTA/.test(hTxt)
+        && /llms\.txt/.test(rHome.headers.get('link') || '')
+        && /content="index, follow/.test(hTxt) && /RTA-5042-1996-1400-1577-RTA/.test(hTxt)
         && /google-site-verification" content="g-ver-123"/.test(hTxt)
         && /msvalidate\.01" content="b-ver-456"/.test(hTxt)
         && /yandex-verification" content="y-ver-789"/.test(hTxt)
-        && /"@type":"FAQPage"/.test(hTxt) && /viewBox="5 4 300 96"/.test(hTxt)
+        && /"@graph"/.test(hTxt) && /"@type":"WebApplication"/.test(hTxt) && /"@type":"ItemList"/.test(hTxt) && /"@type":"FAQPage"/.test(hTxt)
+        && /viewBox="5 4 300 96"/.test(hTxt)
         && hTxt.includes('href="https://mei.nu"') && hTxt.includes('href="https://domain.ednovas.me/#/register"')
         && hTxt.includes('data-code="e.show"') && hTxt.includes('https://b1.example.com')
         && !/\.m3u8|vod_play_url|SSIS-|\/api\/catalog/.test(hTxt),
-        'cloudflare-landing-worker.js GET /:200 HTML、SEO/验证码/RTA/JSON-LD、MEI.NU 字标、主站与 VPN CTA、优惠码、零片库泄露');
+        'cloudflare-landing-worker.js GET /:200 HTML、SEO/GEO @graph/Link/验证码/RTA、MEI.NU 字标、主站与 VPN CTA、优惠码、零片库泄露');
     const rRob = await worker.handleRequest(new Request('https://nav.example.com/robots.txt'), env);
     const robTxt = await rRob.text();
     const rMap = await worker.handleRequest(new Request('https://nav.example.com/sitemap.xml'), env);
     const mapTxt = await rMap.text();
     const rFav = await worker.handleRequest(new Request('https://nav.example.com/favicon.svg'), env);
+    const rOg = await worker.handleRequest(new Request('https://nav.example.com/og.svg'), env);
+    const rLlms = await worker.handleRequest(new Request('https://nav.example.com/llms.txt'), env);
+    const llmsTxt = await rLlms.text();
+    const rLlmsFull = await worker.handleRequest(new Request('https://nav.example.com/llms-full.txt'), env);
+    const rCat = await worker.handleRequest(new Request('https://nav.example.com/c/jp'), env);
+    const catTxt = await rCat.text();
+    const rGuide = await worker.handleRequest(new Request('https://nav.example.com/guide'), env);
+    const guideTxt = await rGuide.text();
+    const rIdx = await worker.handleRequest(new Request('https://nav.example.com/meinu-idx-key-123456.txt'), env);
+    const r301a = await worker.handleRequest(new Request('https://nav.example.com/index.html'), env);
+    const r301b = await worker.handleRequest(new Request('https://nav.example.com/guide/'), env);
     const r404 = await worker.handleRequest(new Request('https://nav.example.com/nope'), env);
     const r405 = await worker.handleRequest(new Request('https://nav.example.com/', { method: 'POST' }), env);
-    ok(rRob.status === 200 && /Allow: \//.test(robTxt) && robTxt.includes('Sitemap: https://nav.example.com/sitemap.xml')
-        && rMap.status === 200 && mapTxt.includes('<loc>https://nav.example.com/</loc>')
+    ok(rRob.status === 200 && /Allow: \//.test(robTxt) && robTxt.includes('OAI-SearchBot') && robTxt.includes('PerplexityBot') && robTxt.includes('Yandex')
+        && robTxt.includes('Sitemap: https://nav.example.com/sitemap.xml')
+        && rMap.status === 200 && mapTxt.includes('<loc>https://nav.example.com/</loc>') && mapTxt.includes('<loc>https://nav.example.com/c/jp</loc>') && mapTxt.includes('<loc>https://nav.example.com/guide</loc>')
         && rFav.status === 200 && /image\/svg\+xml/.test(rFav.headers.get('content-type') || '')
+        && rOg.status === 200 && /image\/svg\+xml/.test(rOg.headers.get('content-type') || '')
+        && rLlms.status === 200 && /text\/markdown/.test(rLlms.headers.get('content-type') || '') && llmsTxt.includes('日本 AV') && rLlmsFull.status === 200
+        && rCat.status === 200 && /"@type":"BreadcrumbList"/.test(catTxt) && catTxt.includes('https://mei.nu/#/c/jp')
+        && rGuide.status === 200 && /"@type":"HowTo"/.test(guideTxt)
+        && rIdx.status === 200 && (await rIdx.text()) === 'meinu-idx-key-123456'
+        && r301a.status === 301 && r301a.headers.get('location') === 'https://nav.example.com/'
+        && r301b.status === 301 && r301b.headers.get('location') === 'https://nav.example.com/guide'
         && r404.status === 404 && /noindex/.test(r404.headers.get('x-robots-tag') || '')
         && r405.status === 405,
-        'cloudflare-landing-worker.js 路由:/robots.txt、/sitemap.xml、/favicon.svg、404(noindex)、405',
-        [rRob.status, rMap.status, rFav.status, r404.status, r405.status]);
+        'cloudflare-landing-worker.js SEO+GEO 路由:/robots.txt(AI爬虫)、/sitemap.xml(12页)、/llms.txt、/llms-full.txt、/c/jp、/guide、/og.svg、IndexNow、301规范化、404、405',
+        [rRob.status, rMap.status, rLlms.status, rCat.status, rGuide.status, rIdx.status, r301a.status, r301b.status, r404.status]);
 }
 console.log(`\n${fail ? '✗' : '✓'} adult-frontend-test: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

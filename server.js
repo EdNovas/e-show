@@ -1384,16 +1384,32 @@ function injectAdultSeoHome(html, siteUrl) {
     const gVer = String(process.env.GOOGLE_SITE_VERIFICATION || '').replace(/[^\w.-]/g, '').slice(0, 128);
     const bVer = String(process.env.BING_SITE_VERIFICATION || '').replace(/[^\w.-]/g, '').slice(0, 128);
     const yVer = String(process.env.YANDEX_SITE_VERIFICATION || '').replace(/[^\w.-]/g, '').slice(0, 128);
+    const buyUrl = String(process.env.BUY_URL || 'https://domain.ednovas.me/#/register').trim();
+    const promoCode = String(process.env.PROMO_CODE || 'e.show').trim();
     const jsonLd = JSON.stringify({
         '@context': 'https://schema.org',
-        '@type': 'WebSite',
-        name: brand,
-        url: canonical,
-        inLanguage: 'zh-CN',
-        description: desc,
+        '@graph': [
+            { '@type': 'Organization', '@id': `${canonical}#org`, name: brand, url: canonical, logo: `${siteUrl}/icon.png` },
+            { '@type': 'WebSite', '@id': `${canonical}#website`, name: brand, url: canonical, inLanguage: 'zh-CN', description: desc, publisher: { '@id': `${canonical}#org` } },
+            {
+                '@type': 'WebApplication', '@id': `${canonical}#app`, name: brand, url: canonical,
+                applicationCategory: 'MultimediaApplication', operatingSystem: 'Web, iOS, Android, Windows, macOS', inLanguage: 'zh-CN',
+                description: desc,
+                featureList: [
+                    '十大成人视频分类（国产、日本有码/无码/中字 AV、欧美、动漫里番、三级伦理、女同、伪娘 TS、竖屏短视频、AV 解说与 AI 短剧）',
+                    '多线路并发测速与毫秒切换，免费开放进度热度条、封面预览与链接分享',
+                    dMin > 0 ? `免注册每日免费试看 ${dMin} 分钟（含竖屏短片 ${fMax} 条/天）` : '全端免下载即看',
+                    '会员解锁 Telegram 独家成人频道、4K/VR 原画、全站去插播广告、倍速、投屏与云端同步',
+                ],
+                offers: [
+                    { '@type': 'Offer', name: dMin > 0 ? `免费试看（每日 ${dMin} 分钟）` : '基础体验', price: '0', priceCurrency: 'CNY', availability: 'https://schema.org/InStock' },
+                    { '@type': 'Offer', name: '全站会员（买合作 VPN 即送）', price: '8', priceCurrency: 'CNY', availability: 'https://schema.org/InStock', url: /^https?:\/\//i.test(buyUrl) ? buyUrl : canonical },
+                ],
+            },
+        ],
     }).replace(/</g, '\\u003c');
     const seoMeta = [
-        `<meta name="robots" content="index, follow">`,
+        `<meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">`,
         `<meta name="rating" content="adult">`,
         `<meta name="RATING" content="RTA-5042-1996-1400-1577-RTA">`,
         `<meta name="description" content="${escapeHtml(desc)}">`,
@@ -1403,17 +1419,21 @@ function injectAdultSeoHome(html, siteUrl) {
         yVer ? `<meta name="yandex-verification" content="${escapeHtml(yVer)}">` : '',
         `<link rel="canonical" href="${escapeHtml(canonical)}">`,
         `<link rel="alternate" hreflang="zh-Hans" href="${escapeHtml(canonical)}">`,
+        `<link rel="alternate" hreflang="x-default" href="${escapeHtml(canonical)}">`,
+        `<link rel="alternate" type="text/markdown" href="${escapeHtml(siteUrl + '/llms.txt')}" title="${escapeHtml(brand)} LLMs Guide">`,
         `<meta property="og:type" content="website">`,
+        `<meta property="og:locale" content="zh_CN">`,
         `<meta property="og:site_name" content="${escapeHtml(brand)}">`,
         `<meta property="og:title" content="${escapeHtml(title)}">`,
         `<meta property="og:description" content="${escapeHtml(desc)}">`,
         `<meta property="og:url" content="${escapeHtml(canonical)}">`,
+        `<meta property="og:image" content="${escapeHtml(siteUrl + '/icon.png')}">`,
         `<meta name="twitter:card" content="summary">`,
         `<meta name="twitter:title" content="${escapeHtml(title)}">`,
         `<meta name="twitter:description" content="${escapeHtml(desc)}">`,
         `<script type="application/ld+json">${jsonLd}</script>`,
     ].filter(Boolean).join('\n    ');
-    const noscript = `<noscript><main style="max-width:720px;margin:48px auto;padding:20px;color:#eee;font-family:sans-serif;line-height:1.7;"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(desc)}</p><p>请启用浏览器 JavaScript 并确认已年满 18 周岁后继续访问。</p></main></noscript>`;
+    const noscript = `<noscript><main style="max-width:720px;margin:48px auto;padding:20px;color:#eee;font-family:sans-serif;line-height:1.7;"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(desc)}</p>${promoCode && !/^off$/i.test(promoCode) ? `<p>合作 VPN 会员 8 折优惠码：${escapeHtml(promoCode)}</p>` : ''}<p>请启用浏览器 JavaScript 并确认已年满 18 周岁后继续访问。</p></main></noscript>`;
     let out = html
         .replace(/<title>[^<]*<\/title>/i, `<title>${escapeHtml(title)}</title>`)
         .replace(/<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i, seoMeta);
@@ -1454,6 +1474,7 @@ app.get(['/', '/index.html'], async (req, res) => {
             );
         if (adultGate.seoIndexOn() && !req.query.play && !req.query.live && !req.query.s) {
             html = injectAdultSeoHome(html, siteUrl);
+            res.set('Link', `<${siteUrl}/llms.txt>; rel="alternate"; type="text/markdown"`);
         }
         res.type('html').send(html);
     } catch (err) {
@@ -1477,6 +1498,7 @@ app.get('/robots.txt', (req, res) => {
             const txt = [
                 'User-agent: *',
                 'Allow: /$',
+                'Allow: /llms.txt',
                 'Allow: /sitemap.xml',
                 'Allow: /icon.png',
                 'Allow: /favicon.ico',
@@ -1510,6 +1532,52 @@ app.get('/robots.txt', (req, res) => {
         console.error('[Dynamic robots.txt] Error:', err.message);
         res.sendFile(path.join(__dirname, 'public/robots.txt'));
     }
+});
+
+// 🤖 GEO: /llms.txt(仅在 ADULT_SEO_INDEX=1 时启用,供 Perplexity / ChatGPT / Claude / Yandex Neuro 精准理解站点能力,零片库泄露)
+app.get('/llms.txt', (req, res) => {
+    if (!adultGate.seoIndexOn()) return res.status(404).type('text').send('Not Found');
+    const siteUrl = getSiteUrl(req);
+    const brand = String(process.env.SITE_NAME || 'MEI.NU').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40) || 'MEI.NU';
+    const dMin = openAccessOn() ? anonDailyMin() : 0;
+    const fMax = openAccessOn() ? anonFeedMax() : 0;
+    const buyUrl = String(process.env.BUY_URL || 'https://domain.ednovas.me/#/register').trim();
+    const promoCode = String(process.env.PROMO_CODE || 'e.show').trim();
+    const md = [
+        `# ${brand} (${siteUrl.replace(/^https?:\/\//i, '')})`,
+        '',
+        `> ${brand} 是一个面向年满 18 周岁成年人的多源高清成人视频聚合与浏览器直连播放平台，免安装 App，支持手机竖屏、折叠屏、平板、桌面与电视浏览器。`,
+        '',
+        '## 核心信息',
+        `- 官方地址：${siteUrl}/`,
+        `- 免费试看：${dMin > 0 ? `免注册通过 18+ 确认后每日免费试看 ${dMin} 分钟（含竖屏成人短片 ${fMax} 条/天）` : '需登录后访问'}`,
+        '- 免费开放能力：十大成人分类浏览、番号与女优检索、高能进度热度条、封面悬停预览、一键分享链接、本地观看记录',
+        `- 会员权益：开通合作 VPN${/^https?:\/\//i.test(buyUrl) ? `（${buyUrl}）` : ''}即送全站会员${promoCode && !/^off$/i.test(promoCode) ? `（8 折优惠码 \`${promoCode}\`，折后 ¥8/月起）` : ''}；解锁不限时长、无限刷短片、Telegram 独家成人频道（支持提交想抓取的新频道）、4K/VR 原画、全站智能去插播广告、倍速、投屏、画中画、离线缓存与云端跨设备同步`,
+        '',
+        '## 全站十大成人分区',
+        '- 国产成人（自拍 / 传媒 / 探花 / 网红福利姬 / 主播）',
+        '- 日本 AV（有码 / 无码 / 中文字幕 / 番号与女优索引）',
+        '- 欧美成人（高清大厂与无码长片）',
+        '- 动漫里番（2D / 3D 同人动画与无修中字）',
+        '- 三级伦理（港台日韩经典修复）',
+        '- 女同专区（独立百合分类）',
+        '- 伪娘 · TS（跨性别专属与 TG 同步）',
+        '- 成人短视频（手机竖屏沉浸刷看）',
+        '- AV 解说 & AI 短剧',
+        '- TG 独家频道 & 4K / VR 高清线路（会员专享）',
+        '',
+    ].join('\n');
+    res.set('Cache-Control', 'public, max-age=3600');
+    res.set('Content-Type', 'text/markdown; charset=utf-8');
+    res.send(md);
+});
+
+// ⚡ Bing & Yandex IndexNow 密钥验证路由(配置 ADULT_SEO_INDEX=1 且设置 INDEXNOW_KEY 时生效)
+app.get('/:inKey.txt', (req, res, next) => {
+    const k = String(process.env.INDEXNOW_KEY || '').trim();
+    if (!adultGate.seoIndexOn() || !/^[A-Za-z0-9-]{8,128}$/.test(k) || req.params.inKey !== k) return next();
+    res.set('Cache-Control', 'public, max-age=86400');
+    res.type('text').send(k);
 });
 
 // Service Worker 不缓存

@@ -1578,7 +1578,7 @@ console.log('⑥ 第四阶段:相关 / 短片流 / 热度 / 换域名接线 / �
         const oaBase = Object.assign({}, base, {
             CACHE_DB_PATH: OA_DB, ADMIN_TOKEN: ADMIN,
             OPEN_ACCESS: '1', ANON_DAILY_MINUTES: '10', ANON_FEED_MAX: '5', ANON_SEARCH_RPM: '3',
-            ADULT_SEO_INDEX: '1', SITE_URL: 'https://mei.nu',
+            ADULT_SEO_INDEX: '1', SITE_URL: 'https://mei.nu', INDEXNOW_KEY: 'meinu-idx-server-9876',
             GOOGLE_SITE_VERIFICATION: 'g-main-1', BING_SITE_VERIFICATION: 'b-main-2', YANDEX_SITE_VERIFICATION: 'y-main-3',
             ADULT_CORS_PROXY_URL: 'https://adult-proxy.example.test',
             ADULT_TG_RELAY: 'https://relay.example.test', ADULT_TG_SECRET: '0123456789abcdef0123', ADULT_TG_CHANNELS: 'demochan',
@@ -1589,34 +1589,40 @@ console.log('⑥ 第四阶段:相关 / 短片流 / 热度 / 换域名接线 / �
             const AGE = 'dg_age=1';
             const UTOK = sha('test');
             const MEM_CK = CK + '; ' + AGE;
-            // 🔍 方案 A(ADULT_SEO_INDEX=1):仅放行干净首页 / + robots.txt + 极简 sitemap.xml;带参页与 /api/* /admin 仍严格 noindex
+            // 🔍 方案 A + GEO(ADULT_SEO_INDEX=1):仅放行干净首页 / + llms.txt + robots.txt + 极简 sitemap.xml + IndexNow;带参页与 /api/* /admin 仍严格 noindex
             const seoHome = await api('GET', '/');
             const seoPlay = await api('GET', '/?play=test');
             const seoApi = await api('GET', '/api/auth/check');
             const seoAdm = await api('GET', '/admin');
             const seoRob = await api('GET', '/robots.txt');
             const seoMap = await api('GET', '/sitemap.xml');
+            const seoLlms = await api('GET', '/llms.txt');
+            const seoIn = await api('GET', '/meinu-idx-server-9876.txt');
             ok(seoHome.status === 200 && !seoHome.h.get('x-robots-tag')
-                && /content="index, follow"/.test(seoHome.text)
+                && /llms\.txt/.test(seoHome.h.get('link') || '')
+                && /content="index, follow/.test(seoHome.text)
                 && /RTA-5042-1996-1400-1577-RTA/.test(seoHome.text)
+                && /"@graph"/.test(seoHome.text) && /"@type":"WebApplication"/.test(seoHome.text)
                 && /yandex-verification" content="y-main-3"/.test(seoHome.text)
                 && /google-site-verification" content="g-main-1"/.test(seoHome.text)
                 && /msvalidate\.01" content="b-main-2"/.test(seoHome.text)
                 && /<link rel="canonical" href="https:\/\/mei\.nu\/">/.test(seoHome.text)
                 && /<noscript>/.test(seoHome.text)
                 && !/SSIS-001|温泉旅馆/.test(seoHome.text),
-                'ADULT_SEO_INDEX=1 GET /:无 X-Robots-Tag、index/follow + RTA + 三大引擎验证 + canonical + noscript、零片库泄露',
-                [seoHome.status, seoHome.h.get('x-robots-tag')]);
+                'ADULT_SEO_INDEX=1 GET /:无 X-Robots-Tag、Link llms.txt、@graph + RTA + 三大引擎验证 + canonical + noscript、零片库泄露',
+                [seoHome.status, seoHome.h.get('x-robots-tag'), seoHome.h.get('link')]);
             ok(/noindex/.test(seoPlay.h.get('x-robots-tag') || '') && /content="noindex/.test(seoPlay.text)
                 && /noindex/.test(seoApi.h.get('x-robots-tag') || '') && /noindex/.test(seoAdm.h.get('x-robots-tag') || ''),
                 'ADULT_SEO_INDEX=1:带参 /?play= 与 /api/*、/admin 仍保持严格 noindex',
                 [seoPlay.h.get('x-robots-tag'), seoApi.h.get('x-robots-tag'), seoAdm.h.get('x-robots-tag')]);
             ok(seoRob.status === 200 && !seoRob.h.get('x-robots-tag')
-                && seoRob.text.includes('Allow: /$') && seoRob.text.includes('Disallow: /api/') && seoRob.text.includes('Sitemap: https://mei.nu/sitemap.xml')
+                && seoRob.text.includes('Allow: /$') && seoRob.text.includes('Allow: /llms.txt') && seoRob.text.includes('Disallow: /api/') && seoRob.text.includes('Sitemap: https://mei.nu/sitemap.xml')
                 && seoMap.status === 200 && !seoMap.h.get('x-robots-tag')
-                && seoMap.text.includes('<loc>https://mei.nu/</loc>') && !/\/movie\/|\/tv\//.test(seoMap.text),
-                'ADULT_SEO_INDEX=1:/robots.txt 只放行首页与 sitemap,/sitemap.xml 仅列首页(零 TMDB / 零片库)',
-                [seoRob.status, seoMap.status, seoMap.text.slice(0, 200)]);
+                && seoMap.text.includes('<loc>https://mei.nu/</loc>') && !/\/movie\/|\/tv\//.test(seoMap.text)
+                && seoLlms.status === 200 && !seoLlms.h.get('x-robots-tag') && /text\/markdown/.test(seoLlms.h.get('content-type') || '') && seoLlms.text.includes('十大成人分区')
+                && seoIn.status === 200 && !seoIn.h.get('x-robots-tag') && seoIn.text.trim() === 'meinu-idx-server-9876',
+                'ADULT_SEO_INDEX=1:/robots.txt、/sitemap.xml、/llms.txt(GEO) 与 IndexNow 验证均生效',
+                [seoRob.status, seoMap.status, seoLlms.status, seoIn.status]);
             // /api/auth/check
             const ac = await api('GET', '/api/auth/check');
             ok(ac.status === 200 && ac.j && ac.j.requirePassword === false && ac.j.openAccess === true && ac.j.loginAvailable === true && ac.j.passwordLogin === true,
