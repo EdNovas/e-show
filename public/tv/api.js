@@ -2534,6 +2534,16 @@
         return t;
     };
 
+    // 在这条线路上从哪接着放:{ at 秒, ads 它前面已知的插播 }。存的是别的线路的位置 → 按正片时间放(插播是各线路自己加的,原时间只在同一条线路上有意义;
+    //   网页同一套,见 index.html _posNow)。没有正片时间的旧记录照旧
+    api.resumeOn = function (work, epName, single, line) {
+        var t = api.getResume(work, epName, single);
+        if (!t) return { at: 0, ads: 0 };
+        var v = lsJSON(progressKey(work.title, epName, single), null) || {}, c = v.c;
+        if (typeof c !== 'number' || !v.s) return { at: t, ads: 0 };
+        return v.s === (line && line.key) ? { at: t, ads: Math.max(0, t - c) } : { at: c, ads: 0 };
+    };
+
     var H = { list: null, pushT: 0, lastPush: 0, pushing: null };
     function histLoad() {
         if (H.list) return H.list;
@@ -2582,25 +2592,27 @@
         };
     }
     // 移植 addToWatchHistory(去掉网页版的试看 / 离线上下文 / 搜索结果补线路)
-    function addHist(name, poster, episode, progress, duration, groupData, srcKey) {
+    function addHist(name, poster, episode, progress, duration, groupData, srcKey, main) {
         if (name) { var t = tombLoad(); if (t[name] != null) { delete t[name]; tombSave(t); } }
         var list = histLoad();
         var ex = findIdx(list, function (it) { return it.name === name; });
         var item = {
             name: name, poster: poster || '', episode: episode || null,
             progress: duration > 0 ? Math.min(Math.round((progress / duration) * 100), 100) : 0,
-            progressTime: Math.round(progress) || 0, progressDuration: Math.round(duration) || 0,
-            watchedAt: new Date().toISOString(), lastSourceKey: srcKey || null,
-            groupData: groupData || null
+            progressTime: Math.round(progress) || 0, progressDuration: Math.round(duration) || 0
         };
+        if (typeof main === 'number' && isFinite(main)) item.progressMain = Math.round(main);   // 正片时间(去掉插播),见 resumeOn
+        item.watchedAt = new Date().toISOString();
+        item.lastSourceKey = srcKey || null;
+        item.groupData = groupData || null;
         if (ex !== -1) list.splice(ex, 1);
         list.unshift(item);
         if (list.length > 50) list.length = 50;
         histStore(false);
         return item;
     }
-    // 移植 saveProgress:离结尾 2 分钟内 = 看完(清进度,历史记 100%);1 分钟以内不记
-    api.saveProgress = function (work, lineIdx, epIdx, t, dur) {
+    // 移植 saveProgress:离结尾 2 分钟内 = 看完(清进度,历史记 100%);1 分钟以内不记。ads = t 前面已知的插播秒数
+    api.saveProgress = function (work, lineIdx, epIdx, t, dur, ads) {
         if (!work || !work.title || !work.lines) return;
         var line = work.lines[lineIdx] || work.lines[0];
         if (!line) return;
@@ -2614,8 +2626,9 @@
             lsDel(key);
             addHist(work.title, work.poster, epName, duration, duration, groupDataOf(work), line.key);
         } else if (t > 60) {
-            lsSet(key, { time: Math.floor(t), date: new Date().toISOString() });
-            addHist(work.title, work.poster, epName, t, duration, groupDataOf(work), line.key);
+            var main = Math.max(0, t - (+ads || 0));   // 正片时间 + 是哪条线路:在别的线路上接着放用
+            lsSet(key, { time: Math.floor(t), date: new Date().toISOString(), c: Math.floor(main), s: line.key || '' });
+            addHist(work.title, work.poster, epName, t, duration, groupDataOf(work), line.key, main);
         } else return;
         fire('tv:hist', { local: true });
     };
@@ -2801,7 +2814,9 @@
                 TV.each(m.list, function (item) {
                     if (item.progressTime && item.progressTime > 60) {
                         var name = (item.groupData && item.groupData.name) || item.name;
-                        lsSet(progressKey(name, item.episode, !item.episode), { time: item.progressTime, date: item.watchedAt });
+                        var rec = { time: item.progressTime, date: item.watchedAt };
+                        if (typeof item.progressMain === 'number' && item.lastSourceKey) { rec.c = item.progressMain; rec.s = item.lastSourceKey; }
+                        lsSet(progressKey(name, item.episode, !item.episode), rec);
                     }
                 });
                 fire('tv:hist', { remote: true });

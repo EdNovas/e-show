@@ -187,7 +187,7 @@ console.log('④ 挑一条此刻打得开的(_firstAlive)');
 }
 
 console.log('⑤ 整条链');
-const CHAIN = ['_stallKey', '_midPos', '_stallTick', 'async _stallSwitch', '_viaSet', '_stuckCheck', '_stuckReload', '_stuckFixTick', '_stallResumeTake', '_epMatchKey'];
+const CHAIN = ['_stallKey', '_midPos', '_stallTick', 'async _stallSwitch', '_viaSet', '_stuckCheck', '_stuckReload', '_stuckFixTick', '_stallResumeTake', '_epMatchKey', '_posNow'];
 ok(CHAIN.every(n => meth(n).trim().startsWith(n + '(')), '抽得出 ' + CHAIN.join(' / '));
 const mkWorld = (o = {}) => {
     let clock = 1e6, playing = true;
@@ -203,7 +203,7 @@ const mkWorld = (o = {}) => {
     const app = Object.assign(Object.create(vm.runInNewContext('({' + CHAIN.map(meth).join(',\n') + '})', box)), {
         _activePlaySeq: 1, _playToken: 1, loadingDetail: false, _activeOffCached: false, isAutoRetrying: false, _proxyRetrying: false, _liveActive: false, _activeKz: null, _activeFinalUrl: 'https://w/?url=x', autoRetryMessage: '',
         currentSource: A, currentGroup: { name: 'X' }, currentUrl: 'a4', episodeList: [{ name: '第04集', url: 'a4' }, { name: '第05集', url: 'a5' }], availableSources: [A, B, C], switched: [], saved: 0,
-        _isKzSource: () => false, _isCasting: () => false, _decSample() { }, _sourceHasEpisode: () => true, _autoPick: c => c[0], _cutToBase: t => t + 20, _segSet() { }, _segApply() { }, _saveProgressOnUnload() { this.saved++; },
+        _isKzSource: () => false, _isCasting: () => false, _decSample() { }, _sourceHasEpisode: () => true, _autoPick: c => c[0], _cutToBase: t => t + 20, _playToMain: t => t, _activeSite: 'rycj', _segSet() { }, _segApply() { }, _saveProgressOnUnload() { this.saved++; },
         switchSource(s) { this.switched.push([s.site_key, at()]); this.currentSource = s; this._playToken++; v.currentTime = 200; v.readyState = 4; playing = true; },
         _lineNow: async (s, q) => { asks.push([s.site_key, at(), q.t]); return o.line ? o.line() : { ok: true, kbps: 5000, need: 100 }; },
         _firstAlive: async (list) => { const dead = [], unk = []; for (const s of list) { const r = o.alt ? o.alt(s) : true; if (r) return { src: s, dead, unk }; (r === null ? unk : dead).push(s); } return { src: null, dead, unk }; }
@@ -243,7 +243,7 @@ const heal = (o, ms) => { const X = mkWorld(o); o.onReload = t => X.back(t, ms);
 {   // 重装救不回来 → 换线,接着原位置
     const X = mkWorld({}); await X.step(12000); const at = X.v.currentTime; X.stall(); await X.step(20000);
     ok(X.reloads.length === 1 && X.app.switched.length === 1 && X.app.switched[0][0] === 'suonizy' && X.app.switched[0][1] <= 18, '重装 9 秒还没走起来 → 换线', [X.reloads, X.app.switched]);
-    eq(X.app._stallResume && X.app._stallResume.t, at + 20, '…接着卡住前的位置(重装后 currentTime 是 0,不能拿 0)');
+    eq(X.app._stallResume && [X.app._stallResume.t, X.app._stallResume.c, X.app._stallResume.s], [at + 20, at, 'rycj'], '…接着卡住前的位置(重装后 currentTime 是 0,不能拿 0);正片时间一起带过去,别的线路不多跳那 20 秒插播');
 }
 {   // 打不开:确认两次,8 秒就换
     const X = mkWorld({ line: () => ({ ok: false, why: '分片 HTTP 503' }) }); await X.step(12000); X.stall(); await X.step(14000);
@@ -343,7 +343,7 @@ console.log('⑥ 出错换线(handlePlaybackError)');
         const box = { _navSeq: 3, console: { log() { } }, performance: { now: () => 1e6 }, setTimeout: (f, ms) => { timers.push([ms, f]); return 1; }, clearTimeout() { }, dp: { video: { error: { code: 4 }, readyState: 0, buffered: { length: 0 } } }, Date };
         const app = Object.assign(Object.create(vm.runInNewContext('({' + ['_failoverNext', 'handlePlaybackError', '_viaSet'].map(meth).join(',\n') + '})', box)), {
             playbackErrorCount: 0, isAutoRetrying: false, availableSources: list, currentSource: list[0], currentGroup: { name: 'X' }, currentUrl: 'u', episodeList: [{ name: '第4集', url: 'u' }], dgAnon: false, _detailOpenAt: o.fresh ? 1e6 - 60000 : 0, switched: [],
-            _isCasting: () => false, _sourceHasEpisode: () => true, _isFyLine: () => false, srcHdLocked: () => false, _offMarkBadCache() { }, _srcLenKeep() { }, _midPos: () => 2040,
+            _isCasting: () => false, _sourceHasEpisode: () => true, _isFyLine: () => false, srcHdLocked: () => false, _offMarkBadCache() { }, _srcLenKeep() { }, _midPos: () => 2040, _midRec: () => ({ t: 2040, c: 2020, s: 'a' }),
             _firstAlive: async (q) => { asked.push(q.map(s => s.site_key)); return o.alive === undefined ? new Promise(() => { }) : { src: list.find(s => s.site_key === o.alive) || null, via: o.via || null, dead: [], unk: [] }; },
             switchSource(s) { this.switched.push(s.site_key); }
         });
@@ -354,7 +354,7 @@ console.log('⑥ 出错换线(handlePlaybackError)');
     };
     let x = await mk({ alive: 'c' });
     eq([x.asked, x.app.switched], [[['b', 'c', 'd']], ['c']], '打开很久了:按顺序问,b 打不开 → 直接换 c');
-    eq([x.app._stallResume && x.app._stallResume.t, x.app._stallResume && x.app._stallResume.ep], [2040, '第4集'], '…接着确切位置');
+    eq(x.app._stallResume && [x.app._stallResume.t, x.app._stallResume.c, x.app._stallResume.s, x.app._stallResume.ep], [2040, 2020, 'a', '第4集'], '…接着确切位置(带正片时间)');
     x = await mk({ alive: 'c', via: { direct: true } });
     eq(x.app._directOnce && x.app._directOnce.site, 'c', '…c 只有直连通 → 这一次直连');
     x = await mk({});

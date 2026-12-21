@@ -16,6 +16,7 @@
  *   · 出错分诊:worker 通道先经 worker 再取一次本集清单(跟到子清单数 EXTINF)→ 正常重试一次 / 被过滤清空走 nofilter /
  *     worker 故障换备用 worker 或直连(不记账)/ 源站封 worker 记账后直连或换线。
  *   · 换线只在"这条线路这一集还没播起来"时做;播起来之后才断的原地重来一次,还不行就交给播放页弹失败框(半路悄悄换线最招人烦)。
+ *   · 换到别的线路接着放,位置要扣掉前面的插播(adsNow):插播是各线路自己加的,原线路的 15:00 可能只是正片 14:40。
  *   · 播起来之后一直卡 → 换线(stallSwitch),换之前先问备用线此刻打不打得开(firstAlive),问的时候旧线路不停;都打不开 = 自己网络断了,不换。
  */
 (function () {
@@ -790,6 +791,37 @@
         return false;
     }
 
+    // 到 t(播放时间)为止清单里已经认出来的插播一共多长:跳过的 / 放弃跳过照常播的 / 同一套 planCuts 认得出的(和网页 dmAdRuns 同一口径)
+    function clipAds(st, t) {
+        var C = window.AdClipCore, gs = st && st.groups, hit = {}, cut = 0, last = -Infinity, i, s, e;
+        if (!C || !gs || gs.length < 2 || st.dead || st.live || st.multi) return 0;
+        for (i = 0; i < gs.length; i++) if (st.skipped[gs[i].cc] || st.overrides[gs[i].cc]) hit[i] = 1;
+        try {
+            TV.each(C.planCuts(gs, function (cc) { return st.res[cc]; }, null, { offOf: function (cc) { return st.off[cc]; } }), function (c) { for (var k = c.g0; k <= c.g1; k++) hit[k] = 1; });
+        } catch (x) { }
+        for (i = 0; i < gs.length; i++) {
+            if (!hit[i]) continue;
+            s = Math.max(gs[i].start, last); e = gs[i].end;
+            if (!(e > s)) continue;
+            last = e;
+            if (t >= e) cut += e - s;
+            else { if (t > s) cut += t - s; break; }
+        }
+        return cut;
+    }
+    // 现在的位置前面一共有多少秒插播 = 这条线路的时间 − 正片时间。插播是各线路自己加的,换到别的线路接着放要扣掉,不然就多跳这么长。
+    //   S.ads0 = 起播时就知道的 { p 起播位置(清单时间), a 它前面的插播 }:从 15 分钟处续看,10 分钟那段这次没加载过、认不出来,要靠上次存的。
+    //   这会儿读不到位置(刚换过地址、还没播起来)→ 上一次算的
+    function adsNow(S) {
+        var c = S.cur, t = S.video.currentTime, r = S.ads0, a;
+        if (c && c.started && t > 1) {
+            a = clipAds(c.clip, t);
+            if (r && toList(S.hls, t) >= r.p - 1) a += Math.max(0, r.a - clipAds(c.clip, toPlay(S.hls, r.p)));
+            S.ads = a;
+        }
+        return S.ads || 0;
+    }
+
     // ---------- 片头片尾(只读:/api/intro/marks,别的设备学出来的标记) ----------
     var marksCache = {};
     function getMarks(title, site, cb) {
@@ -962,7 +994,8 @@
             video: video, opts: opts, work: work, lines: lines, lineIdx: lineIdx, epIdx: Math.max(0, opts.ep | 0),
             tok: 0, hls: null, cur: null, wd: 0, wdHidden: false, dead: false, halted: false, triage: 0, failed: {},
             epStarted: false, epName: '', single: false, unbind: [], ic: null, endedFired: false, rate: 0, autoMuted: false, at: +opts.at || 0,
-            stall: stallNew(), stallSw: 0, stallT: 0, ask: 0, deadAt: {}, left: {}
+            stall: stallNew(), stallSw: 0, stallT: 0, ask: 0, deadAt: {}, left: {},
+            ads: +opts.ads || 0, ads0: +opts.ads > 0 ? { p: +opts.at || 0, a: +opts.ads } : null, lineAds: {}   // 位置前面已知的插播(见 adsNow)
         };
         S.ident = function () {
             var line = S.lines[S.lineIdx], ep = line && line.eps && line.eps[S.epIdx];
@@ -1043,6 +1076,8 @@
             route: function () { return S.cur ? S.cur.route : ''; },
             // 现在的位置(失败框"重试"用:播不起来时 video.currentTime 是 0,要回到续播点)
             time: function () { var c = S.cur; if (c && c.started && video.currentTime > 1) return toList(S.hls, video.currentTime); return S.pos || (c && c.resumeAt) || S.at || 0; },
+            // time() 前面已知的插播一共多少秒(换到别的线路要扣掉;存进度时一起存)
+            ads: function () { return adsNow(S); },
             // 进度 / 历史按清单时间存(hls.js 连着播会把时间轴拉长,见 clockWatch):播放器存进度前换算。不传 = 现在的位置 / 时长
             listTime: function (t) { return toList(S.hls, t == null ? video.currentTime : t); },
             listDur: function (d) { return listDur(S.hls, d == null ? video.duration : d); },
@@ -1444,6 +1479,7 @@
     P._pure.stallCands = stallCands;
     P._pure.clockWatch = clockWatch;
     P._pure.toList = toList;
+    P._pure.clipAds = clipAds;
     P._pure.toPlay = toPlay;
     P._pure.listDur = listDur;
     // 一直卡:先问别的线路此刻打不打得开(旧线路不停,画面留着),换到第一条打得开的,这条记成「视频慢」(1 小时);没有能换的就接着放
@@ -1483,7 +1519,7 @@
     //     pick = 刚问过此刻打得开的那条({ i, direct }),先换它
     function lineFailed(S, at, why, pick) {
         if (S.dead || S.halted) return;
-        var stall = why === 'stall';
+        var stall = why === 'stall', ads = adsNow(S);
         if (!stall && (S.epStarted || (S.cur && S.cur.started))) { halt(S, '播放中断了,网络可能不太好'); return; }
         if (stall) S.epStarted = false;   // 换过去的线路起不来时照常往下换,不当成「播过的断了」
         var cur = S.lineIdx, from = S.lines[cur], skipped = why === 'dead';
@@ -1492,6 +1528,8 @@
             if (from) from.latency = 9998;   // 本机这次放不了(网页同样记 9998,排序沉底)
         }
         if (stall) S.left[cur] = 1;
+        var main = Math.max(0, at - ads);   // 正片时间:别的线路从这里接着放
+        S.lineAds[cur] = { m: main, a: ads };
         var order = lineOrder(S, stall);
         if (pick) order = [pick.i].concat(order.filter(function (i) { return i !== pick.i; }));
         if (skipped || stall) order.push(cur);
@@ -1514,7 +1552,9 @@
                 if (ei < 0) { tryNext(k + 1); return; }   // 这条线路没有这一集
                 S.lineIdx = i; S.epIdx = ei;
                 if (i !== cur) call(S.opts.onSwitchLine, i, '「' + ((from && from.name) || '这条线路') + '」' + (stall ? '太卡了' : skipped ? '现在连不上' : '放不了') + ',换到「' + (ln.name || '下一条') + '」', ei);
-                startEp(S, { seekTo: at, route: pick && pick.i === i && pick.direct ? 'direct' : '' });
+                var la = S.lineAds[i], a = la && main >= la.m - 1 ? la.a : 0;   // 又绕回放过的线路:它前面有多少插播是知道的
+                S.ads = a; S.ads0 = a ? { p: main + a, a: a } : null;
+                startEp(S, { seekTo: main + a, route: pick && pick.i === i && pick.direct ? 'direct' : '' });
             });
         })(0);
     }

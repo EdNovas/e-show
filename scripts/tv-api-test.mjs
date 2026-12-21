@@ -523,7 +523,18 @@ await (async () => {
         ok(h.name === '测试剧' && h.episode === '第1集' && h.progress === 28 && h.progressTime === 755 && h.progressDuration === 2700 && h.lastSourceKey === 'b' &&
             s1.latency === 321 && s1._testType === 'proxy' && s1._useProxy === true && s1._proxyUrl === 'https://w' && s1.vod_play_url.indexOf('第1集$') === 0 && h.groupData.sources[0].vod_content === '<p>简介</p>',
             '历史条目格式同 addToWatchHistory(进度 % / 秒 / 上次线路 / 线路快照带测速结果)', h);
-        same(Object.keys(h), ['name', 'poster', 'episode', 'progress', 'progressTime', 'progressDuration', 'watchedAt', 'lastSourceKey', 'groupData'], '历史条目字段顺序同网页版');
+        same(Object.keys(h), ['name', 'poster', 'episode', 'progress', 'progressTime', 'progressDuration', 'progressMain', 'watchedAt', 'lastSourceKey', 'groupData'], '历史条目字段顺序同网页版');
+        // 换线路接着放:插播是各线路自己加的,存的时候带上正片时间和是哪条线路(网页同一套,scripts/line-pos-test.mjs)
+        same([pv.c, pv.s, h.progressMain], [754, 'b', 755], '没有插播:正片时间 = 原时间');
+        same([e.api.resumeOn(w, '第1集', false, w.lines[1]), e.api.resumeOn(w, '第1集', false, w.lines[0])], [{ at: 754, ads: 0 }, { at: 754, ads: 0 }], '…两条线路都接着 754 秒');
+        e.api.saveProgress(w, 1, 0, 920.4, 2720, 20);   // B 站 10 分钟处有 20 秒插播,跳过去了
+        const pa = JSON.parse(e.store[key]), ha = JSON.parse(e.store.donggua_watch_history)[0];
+        same([pa.time, pa.c, pa.s, ha.progressTime, ha.progressMain, ha.lastSourceKey], [920, 900, 'b', 920, 900, 'b'], '前面有 20 秒插播:原时间 920、正片 900 都记');
+        same(e.api.resumeOn(w, '第1集', false, w.lines[1]), { at: 920, ads: 20 }, '同一条线路续看 → 920(插播还在它的时间里),并告诉播放器前面有 20 秒插播');
+        same(e.api.resumeOn(w, '第1集', false, w.lines[0]), { at: 900, ads: 0 }, '换一条线路续看 → 900,不多跳 20 秒');
+        e.store[key] = JSON.stringify({ time: 920, date: new Date().toISOString() });
+        same([e.api.resumeOn(w, '第1集', false, w.lines[0]), e.api.resumeOn(w, '第2集', false, w.lines[0])], [{ at: 920, ads: 0 }, { at: 0, ads: 0 }], '旧记录(没有正片时间)照旧;没看过 → 从头');
+        e.store[key] = JSON.stringify(pv); e.api.saveProgress(w, 1, 0, 754.6, 2700);
         ok(e.api.getResume(w, '第1集', false) === 754 && e.api.getResume(w, '第1集', false, 800) === 0 && e.api.getResume(w, '第2集', false) === 0, 'getResume:30 天内 >60 秒;离结尾 2 分钟内不续播');
         const lw = e.api.lastWatch(w);
         ok(lw && lw.lineKey === 'b' && lw.epName === '第1集' && lw.time === 755, 'lastWatch:上次线路 / 集 / 秒');
@@ -1212,7 +1223,7 @@ await (async () => {
             whenSettled(f) { f(); },
             layer(el, opt) { body.appendChild(el); if (opt && opt.onOpen) opt.onOpen(); return { close() { body.removeChild(el); if (opt && opt.onClose) opt.onClose(); } }; },
             api: {
-                lastWatch: () => null, isFav: () => false, orderLines() { }, getResume: () => 0,
+                lastWatch: () => null, isFav: () => false, orderLines() { }, getResume: () => 0, resumeOn: () => ({ at: 0, ads: 0 }),
                 matchEp: (line, name, fb) => { const i = (line.eps || []).findIndex(e => e.name === name); return i >= 0 ? i : fb; },
                 loadEps: (line) => line._p || Promise.resolve(line.eps || []),
                 autoFastest: () => o.autoFastest !== false, bestLine: () => o.best, fastestLine: () => o.fastest,
