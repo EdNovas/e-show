@@ -987,7 +987,7 @@ console.log('[11] 静态守卫');
     const lenSrc = ['_srcLenArm', '_srcLenTick', '_srcLenStable', '_srcLenEpUrl', '_srcLenPlan', '_srcLenFetch', '_srcLenFinish', '_srcLenUiBusy', '_srcLenPin', '_srcLenPublish', '_srcLenDem', '_srcLenKeep'].map(n => extractMember(n).body).join('\n');
     ok(!/switchSource\(|\.play\(|localStorage\.setItem|\/api\/|corsProxyUrl|_proxyUrl|_srcNoteRes|_srcSetRes|hasAutoSelected/.test(lenSrc), '_srcLen* 不换线、不起播、不写存储、不走 /api 和 worker、不碰分辨率记账');
     ok((lenSrc.match(/srcRev\+\+/g) || []).length === 3, 'srcRev++ 只有发布、清除、失败换源接替三处');
-    ok(/this\._srcLenKeep\(nextSource\);\s*this\.switchSource\(nextSource\);/.test(html), '失败换源:切线前让下一条接替在播线路');
+    ok(/this\._srcLenKeep\(to\);\s*this\.switchSource\(to\);/.test(html), '失败换源:切线前让下一条接替在播线路');
     ok(!/<div v-if="srcLenNote\(\)"[^>]*>[^<]*含广告/.test(html), '说明行不写死"含广告"');
     // 选择器在模板里真的存在(类名改了,挡不住也没有报错);隔离:三个选源函数不读显示顺序
     ok(/<div class="controls-area" v-if="!\(currentGroup && currentGroup\._isLive\)">/.test(html), '模板:点播控制区');
