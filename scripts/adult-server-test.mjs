@@ -99,7 +99,7 @@ console.log('① lib/adult-gate 纯函数');
     // storedItemOk:字符串 / JSON 字符串 / 数组 也查片名;太深的套娃不放行
     ok(!g.storedItemOk('准高一少女 初恋') && !g.storedItemOk(JSON.stringify({ name: '准高一少女 初恋' })) && !g.storedItemOk(JSON.stringify(JSON.stringify({ name: '准高一少女 初恋' })))
         && !g.storedItemOk([{ name: '邻家姐姐的周末' }, { name: '准高一少女 初恋' }]) && !g.storedItemOk([[[[[{ name: '邻家姐姐的周末' }]]]]]),
-    'storedItemOk:字符串/JSON 字符串/数组里的被拦片名都拦,套娃过深不放行');
+        'storedItemOk:字符串/JSON 字符串/数组里的被拦片名都拦,套娃过深不放行');
     ok(g.storedItemOk('邻家姐姐的周末') && g.storedItemOk(JSON.stringify({ name: '邻家姐姐的周末' })) && g.storedItemOk(null) && g.storedItemOk('') && g.storedItemOk(42) && g.storedItemOk({ name: '邻家姐姐的周末' }),
         'storedItemOk:正常片名/空值/数字 放行');
     // API_REQUIRE_AUTH=1:没配密码也要令牌(年龄 Cookie 不够)
@@ -152,7 +152,7 @@ console.log('① lib/adult-gate 纯函数');
         ok(n(gBig, undefined) === 0 && n(gBig, { headers: {}, query: {} }) === 0 && n(gBig, { headers: { 'x-dg-token': 'nope' }, query: {} }) === 0
             && n(gBig, { headers: { cookie: 'dg_age=1' }, query: {} }) === 0 && n(gBig, { headers: { 'x-dg-token': 'bannedtok' }, query: {} }) === 0
             && n(gBig, { headers: { cookie: 'dg_t=good' }, query: {} }) === 200 && n(gBig, { headers: {}, query: { token: 'good' } }) === 200,
-        'configFields:要登录的站 —— 没令牌 / 令牌不对 / 只有年龄 Cookie / 被封的令牌 → [];Cookie 或 ?token= 的有效令牌 → 给');
+            'configFields:要登录的站 —— 没令牌 / 令牌不对 / 只有年龄 Cookie / 被封的令牌 → [];Cookie 或 ?token= 的有效令牌 → 给');
         const gPub = gate.createAdultGate({ adult, allSites: () => [], authConfigured: () => false, ownToken: () => false, env: {}, catalog: () => ({ coverDeadHosts: () => ['a.example'] }) });
         ok(n(gPub, { headers: { cookie: 'dg_age=1' }, query: {} }) === 1 && n(gPub, { headers: { 'x-dg-age': '1' }, query: {} }) === 1 && n(gPub, { headers: {}, query: {} }) === 0,
             'configFields:公开站 —— 确认过年龄才给');
@@ -165,10 +165,10 @@ console.log('① lib/adult-gate 纯函数');
     // 复核 SEC-3:直连的公网对端自己加转发头不再"认不出"(以前一加 X-Forwarded-For 就退到按单个地址算 → 热度扇出上限没了、IPv6 不按 /64)
     ok(T(rq('8.8.8.8'), '') === '8.8.8.8' && T(rq('::ffff:8.8.4.4'), '') === '8.8.4.4' && T(rq('8.8.8.8', { 'x-real-ip': '1.2.3.4' }), '') === '8.8.8.8'
         && T(rq('9.9.9.9', { 'x-forwarded-for': '1.1.1.1' }), '') === '9.9.9.9' && T(rq('9.9.9.9', { forwarded: 'for=1.1.1.1', 'true-client-ip': '1.1.1.2' }), '') === '9.9.9.9',
-    '复核 SEC-3:直连公网对端可信,客户端自己写的转发头(XFF / X-Real-IP / Forwarded …)不改变它', [T(rq('8.8.8.8', { 'x-real-ip': '1.2.3.4' }), ''), T(rq('9.9.9.9', { 'x-forwarded-for': '1.1.1.1' }), '')]);
+        '复核 SEC-3:直连公网对端可信,客户端自己写的转发头(XFF / X-Real-IP / Forwarded …)不改变它', [T(rq('8.8.8.8', { 'x-real-ip': '1.2.3.4' }), ''), T(rq('9.9.9.9', { 'x-forwarded-for': '1.1.1.1' }), '')]);
     ok(T(rq('172.70.12.34', { 'cf-connecting-ip': '8.8.8.8' }), '') === '' && T(rq('104.16.0.1'), '') === '' && T(rq('2606:4700:10::6816:1'), '') === '' && T(rq('2a06:98c7:1::1'), '') === ''
         && T(rq('2a06:98d0::1'), '') === '2a06:98d0:0:0::/64' && T(rq('172.80.0.1'), '') === '172.80.0.1' && T(rq('104.32.0.1'), '') === '104.32.0.1',
-    '复核 SEC-3:对端是 Cloudflare 回源地址(没配头的 CDN)→ 认不出;段外的照常', [T(rq('2a06:98d0::1'), ''), T(rq('172.80.0.1'), '')]);
+        '复核 SEC-3:对端是 Cloudflare 回源地址(没配头的 CDN)→ 认不出;段外的照常', [T(rq('2a06:98d0::1'), ''), T(rq('172.80.0.1'), '')]);
     ok(T(rq('2001:4860:1:2:aaaa::1'), '') === T(rq('2001:4860:1:2:bbbb::9'), '') && T(rq('2001:4860:1:2:aaaa::1'), '') !== T(rq('2001:4860:1:3::1'), ''), '上报者身份:IPv6 按 /64 归并');
     // 客户端键(限流 / 后台锁定 / 热度扇出):没配头时只看对端,转发头带不带都一样;认不出时也按对端网络(IPv6 /64)
     const K = gate.clientKeyOf;
@@ -178,8 +178,8 @@ console.log('① lib/adult-gate 纯函数');
         && K(rq('fd00:1:2:3::7', { 'x-real-ip': '8.8.8.8' }), '') === K(rq('fd00:1:2:3::8'), '') && K(rq('fd00:1:2:3::7'), '') === 'p:fd00:1:2:3::/64'
         && K(rq('2606:4700:10::1', { 'cf-connecting-ip': '2a01::1' }), '') === 'p:2606:4700:10:0::/64' && K(rq('127.0.0.1'), '') === 'p:127.0.0.1'
         && K(rq('127.0.0.1', { 'x-real-ip': '2a01:4f8:c0c:1234::5' }), 'x-real-ip') === 'n:2a01:4f8:c0c:1234::/64' && K(rq('fd00::1', {}), 'x-real-ip') === 'p:fd00:0:0:0::/64',
-    '复核 SEC-3:clientKeyOf —— 转发头开不出新键、IPv6 一律 /64(含认不出时的 p: 键);配了 ADULT_CLIENT_IP_HEADER 照旧只认它',
-    typeof K === 'function' ? [K(rq('2a01:4f8:c0c:1234::5'), ''), K(rq('2a01:4f8:c0c:1234::99', { 'x-forwarded-for': '1.2.3.4' }), ''), K(rq('fd00:1:2:3::7'), ''), K(rq('2606:4700:10::1', { 'cf-connecting-ip': '2a01::1' }), ''), K(rq('fd00::1', {}), 'x-real-ip')] : 'clientKeyOf 没导出');
+        '复核 SEC-3:clientKeyOf —— 转发头开不出新键、IPv6 一律 /64(含认不出时的 p: 键);配了 ADULT_CLIENT_IP_HEADER 照旧只认它',
+        typeof K === 'function' ? [K(rq('2a01:4f8:c0c:1234::5'), ''), K(rq('2a01:4f8:c0c:1234::99', { 'x-forwarded-for': '1.2.3.4' }), ''), K(rq('fd00:1:2:3::7'), ''), K(rq('2606:4700:10::1', { 'cf-connecting-ip': '2a01::1' }), ''), K(rq('fd00::1', {}), 'x-real-ip')] : 'clientKeyOf 没导出');
     // 进程内挂一个闸门(假 app,不起服务器):公网直连 + 没配头 → 热度扇出上限照样生效、后台锁定按 /64(带不带转发头都一样)
     {
         const routes = {}, adminMw = [];
@@ -223,8 +223,8 @@ console.log('① lib/adult-gate 纯函数');
             const other = await call('2a01:4f8:c0c:9999::1', null, 'sec3-admin-token-0123456789');
             ok(L.slice(0, 4).every((x) => x === '401 BAD_TOKEN') && L[4] === '429 LOCKED' && more.every((x) => x === '429 LOCKED') && goodLocked === '429 LOCKED'
                 && v4.slice(0, 4).every((x) => x === '401 BAD_TOKEN') && v4[4] === '429 LOCKED' && v4[5] === '429 LOCKED' && other === 'next',
-            '复核 SEC-3:后台错令牌锁定按对端网络(IPv6 /64)—— 一半带转发头也是同一个键,锁住后同一 /64 换地址 + 加 XFF 照样 429;IPv4 加 XFF 也开不出第二份配额;别的网络照常',
-            [L, [...new Set(more)], goodLocked, v4, other]);
+                '复核 SEC-3:后台错令牌锁定按对端网络(IPv6 /64)—— 一半带转发头也是同一个键,锁住后同一 /64 换地址 + 加 XFF 照样 429;IPv4 加 XFF 也开不出第二份配额;别的网络照常',
+                [L, [...new Set(more)], goodLocked, v4, other]);
         }
     }
     ok(T(rq('127.0.0.1', { 'x-real-ip': '203.0.113.9' }), 'x-real-ip') === '203.0.113.9' && T(rq('127.0.0.1', { 'x-forwarded-for': '6.6.6.6, 203.0.113.5' }), 'x-forwarded-for') === '203.0.113.5'
@@ -279,7 +279,7 @@ console.log('①b 后台镜像页「回到主地址」');
     const mount = doc.createElement('main');
     const head = doc.createElement('header'); head.className = 'adm-head'; mount.appendChild(head);
     const MIR0 = [{ key: 'av_s01', primary: 'https://p1-zy.example/api.php/provide/vod', current: 'https://m1-zy.example/api.php/provide/vod', since: 1, fails: 0, candidates: 1, reason: 'failover' },
-        { key: 'av_s02', primary: 'https://p2-zy.example/api.php/provide/vod', current: 'https://p2-zy.example/api.php/provide/vod', since: 0, fails: 0, candidates: 0, reason: '' }];
+    { key: 'av_s02', primary: 'https://p2-zy.example/api.php/provide/vod', current: 'https://p2-zy.example/api.php/provide/vod', since: 0, fails: 0, candidates: 0, reason: '' }];
     let mirrors = MIR0.map((x) => Object.assign({}, x));
     const flog = [];
     let confirmAns = false;
@@ -314,7 +314,7 @@ console.log('①b 后台镜像页「回到主地址」');
         const b1 = rbs();
         ok(n0 === 0 && posts.length === 1 && posts[0].body.key === 'av_s01' && posts[0].tok === 'ui-token-xyz' && posts[0].u === '/api/adult/admin/mirror/reset'
             && b1.length === 2 && b1.every((b) => b.disabled) && /av_s01 已回到主地址/.test(mount.textContent),
-        '点「回到主地址」:先确认(取消 = 不发);确认后 POST /api/adult/admin/mirror/reset {key} 带 X-Admin-Token,刷新表格、提示已回到主地址',
+            '点「回到主地址」:先确认(取消 = 不发);确认后 POST /api/adult/admin/mirror/reset {key} 带 X-Admin-Token,刷新表格、提示已回到主地址',
             [n0, posts.map((x) => [x.u, x.body, x.tok]), b1.map((b) => b.disabled), mount.textContent.slice(0, 300)]);
     }
     const html = fs.readFileSync(path.join(ROOT, 'public/adult/admin.html'), 'utf8');
@@ -674,8 +674,10 @@ try {
     n0 = stubCount();
     r = await api('GET', '/api/catalog/tags?b=jp_censored', { cookie: CK });
     let tl = readLines(CAT_LOG).filter(x => x.ev === 'tags').pop();
-    ok(r.status === 200 && tl && tl.b === 'jp_censored' && JSON.stringify(r.j) === JSON.stringify({ groups: [{ id: 'persona', label: '身份·职业' }], tags: [
-        { id: 'wife', label: '人妻', count: 9, featured: true, group: 'persona' }] })
+    ok(r.status === 200 && tl && tl.b === 'jp_censored' && JSON.stringify(r.j) === JSON.stringify({
+        groups: [{ id: 'persona', label: '身份·职业' }], tags: [
+            { id: 'wife', label: '人妻', count: 9, featured: true, group: 'persona' }]
+    })
         && /max-age=60/.test(r.h.get('cache-control') || ''), '/api/catalog/tags:{groups, tags:[{id,label,count,featured:true,group}]},只放 featured === true、坏条目丢掉', [r.status, r.j, tl]);
     // 第三阶段新路由:标签页 / 演员 / 片商
     r = await api('GET', '/api/catalog/tag/wife', { cookie: CK });
@@ -802,13 +804,17 @@ try {
     ok(/noindex/.test(r.h.get('x-robots-tag') || ''), '页面带 X-Robots-Tag: noindex', r.h.get('x-robots-tag'));
 
     // —— 历史 / 热门 / 收藏 ——
-    r = await api('POST', '/api/history/push', { json: { token: ALICE, history: [
-        { id: 'h1', data: { name: '邻家姐姐的周末' }, updated_at: Date.now() },
-        { id: 'h2', data: { name: '准高一少女 初恋' }, updated_at: Date.now() },
-        { id: 'h4', data: { name: '某作品', groupData: { name: '某作品', sources: [{ site_key: 'a', vod_id: '103', vod_name: '情侣自拍流出 周末合集' }] } }, updated_at: Date.now() },
-        { id: 'h5', data: JSON.stringify({ name: '准高一少女 初恋' }), updated_at: Date.now() },   // data 塞成 JSON 字符串也要查片名
-        { id: 'h6', data: '准高一少女 初恋', updated_at: Date.now() },                            // 纯字符串当片名查
-    ] } });
+    r = await api('POST', '/api/history/push', {
+        json: {
+            token: ALICE, history: [
+                { id: 'h1', data: { name: '邻家姐姐的周末' }, updated_at: Date.now() },
+                { id: 'h2', data: { name: '准高一少女 初恋' }, updated_at: Date.now() },
+                { id: 'h4', data: { name: '某作品', groupData: { name: '某作品', sources: [{ site_key: 'a', vod_id: '103', vod_name: '情侣自拍流出 周末合集' }] } }, updated_at: Date.now() },
+                { id: 'h5', data: JSON.stringify({ name: '准高一少女 初恋' }), updated_at: Date.now() },   // data 塞成 JSON 字符串也要查片名
+                { id: 'h6', data: '准高一少女 初恋', updated_at: Date.now() },                            // 纯字符串当片名查
+            ]
+        }
+    });
     ok(r.j && r.j.saved === 1, '历史上报:片名/线路被拦的不入库', r.j);
     db.prepare('INSERT OR REPLACE INTO user_history (user_token, item_id, item_data, updated_at) VALUES (?, ?, ?, ?)').run(ALICE, 'h3', JSON.stringify({ name: '情侣自拍流出 合集' }), Date.now());
     // 存下之后 AVDB 才拦掉的番号(替身 SSIS-002 = block):作品名 / 线路片名里有它的,历史下发也不出
@@ -853,8 +859,10 @@ try {
 // ---------------------------------------------------------------- ②b 封面代理开着(ADULT_IMG_PROXY=1,目录 = 替身)
 console.log('②b 封面代理(ADULT_IMG_PROXY=1)');
 try {
-    await startServer({ ACCESS_PASSWORD: 'test', CACHE_TYPE: 'sqlite', CACHE_DB_PATH: path.join(tmp, 'cache-img.db'), ADULT_TEST_CATALOG_STUB: path.join(FIX, 'catalog-stub.cjs'), ADULT_TEST_CATALOG_LOG: CAT_LOG,
-        ADULT_IMG_PROXY: '1', ADULT_TEST_IMG_BASE: STUB, ADULT_CLIENT_IP_HEADER: 'x-real-ip' }, ['-r', path.join(FIX, 'catalog-hook.cjs')]);
+    await startServer({
+        ACCESS_PASSWORD: 'test', CACHE_TYPE: 'sqlite', CACHE_DB_PATH: path.join(tmp, 'cache-img.db'), ADULT_TEST_CATALOG_STUB: path.join(FIX, 'catalog-stub.cjs'), ADULT_TEST_CATALOG_LOG: CAT_LOG,
+        ADULT_IMG_PROXY: '1', ADULT_TEST_IMG_BASE: STUB, ADULT_CLIENT_IP_HEADER: 'x-real-ip'
+    }, ['-r', path.join(FIX, 'catalog-hook.cjs')]);
     const CK = 'dg_t=' + sha('test');
     let r = await api('GET', '/api/config?token=' + sha('test'));
     ok(r.j && r.j.img_proxy === true, '/api/config img_proxy:true', r.j);
@@ -897,7 +905,7 @@ try {
             rq.on('error', (e) => resolve([0, String(e)])); rq.end();
         });
         const variants = ['/cache/adult-img/' + probe, '/cache//adult-img/' + probe, '/cache/./adult-img/' + probe, '/cache/x/../adult-img/' + probe, '/cache/adult-img%2f' + probe,
-            '/cache/adult-img%5c' + probe, '/cache/ADULT-IMG/' + probe, '/cache/adult-img./' + probe, '/cache/%61dult-img/' + probe];
+        '/cache/adult-img%5c' + probe, '/cache/ADULT-IMG/' + probe, '/cache/adult-img./' + probe, '/cache/%61dult-img/' + probe];
         const got = [];
         for (const v of variants) got.push([v, ...(await raw(v))]);
         ok(got.every(g => g[1] === 404 && g[2] !== 'PROBE'), '旧缓存位置 /cache/adult-img 的各种路径变体都 404', got.filter(g => g[1] !== 404 || g[2] === 'PROBE'));
@@ -1098,7 +1106,7 @@ console.log('⑥ 第四阶段:相关 / 短片流 / 热度 / 换域名接线 / �
         const mc = mlog().find((x) => x.ev === 'create');
         ok(mc && JSON.stringify(mc.keys) === JSON.stringify(['log', 'sites', 'store']) && mc.storeFile === 'adult-mirror.json' && mc.storeDir === P4DIR
             && JSON.stringify(mc.sites) === JSON.stringify(['a', 'b', 'c', 'e']) && mc.mirrorsOf.e === 1 && mlog().some((x) => x.ev === 'start'),
-        'server.js 建镜像模块:站点表(不含 active:false)+ mirrors、状态文件 = cache.db 旁边的 adult-mirror.json、start()', mc);
+            'server.js 建镜像模块:站点表(不含 active:false)+ mirrors、状态文件 = cache.db 旁边的 adult-mirror.json、start()', mc);
         const cc = readLines(CAT_LOG).filter((x) => x.ev === 'create').pop();
         ok(cc && cc.apis && cc.apis.a === SITES[0].api && cc.apis.b === SITES[1].api,
             '目录爬虫拿到的站点表:一直是主地址(回填进度 / 分类图按 api 记,换镜像不能让它们从头来);打出去时才换(见下面 probe_http)', cc && cc.apis);
@@ -1156,7 +1164,7 @@ console.log('⑥ 第四阶段:相关 / 短片流 / 热度 / 换域名接线 / �
         const f1 = fi[0] || {};
         ok(f1.orient === 'v' && f1.dur === 45 && JSON.stringify((f1.lines || []).map((l) => l.site + ':' + l.url.split('/').pop())) === JSON.stringify(['a:f1.m3u8', 'b:f1b2.m3u8'])
             && f1.lines[0].site_name === '站A' && f1.lines[0]._native === 'ok' && f1.lines[1]._native === 'risky' && f1.lines[1]._family === 'famB',
-        'feed 线路:停用站 / 未知站 / 非 http(s) / 片名被拦的线路丢掉;站名、_family、_native 按站点表', f1.lines);
+            'feed 线路:停用站 / 未知站 / 非 http(s) / 片名被拦的线路丢掉;站名、_family、_native 按站点表', f1.lines);
         ok(f1.lines && f1.lines[0].vod_id === '101' && f1.lines[1].vod_id === '', 'feed 线路带 vod_id(刷短片报画面方向用;目录没给 → 空串)', f1.lines);
         r = await api('GET', '/api/catalog/feed?cursor=' + encodeURIComponent('!!') + '&limit=99', { cookie: CK });
         ok(last('feed').o.cursor === '' && last('feed').o.vert === false && last('feed').o.limit === 20 && (r.j.items || []).some((x) => x.wk === 't:feed4'), 'feed:非法 cursor → 空;limit 上限 20;不要竖屏时横屏照出', [last('feed').o, (r.j.items || []).map((x) => x.wk)]);
@@ -1288,7 +1296,7 @@ console.log('⑥ 第四阶段:相关 / 短片流 / 热度 / 换域名接线 / �
         r = await api('GET', '/api/adult/admin/block-words', { headers: AH() });
         ok(r.status === 200 && Array.isArray(r.j.words) && r.j.words.length === 0 && r.j.n === 0, 'GET block-words:初始空', r.j);
         const bv = [await BW({}), await BW({ words: 'x' }), await BW({ words: new Array(501).fill(0).map((_, i) => '词' + i) }), await BW({ words: ['好词', 'a'] }),
-            await BW({ words: ['好词', 'x'.repeat(41)] }), await BW({ words: ['好词', 5] }), await BW({ words: ['好词', 'ab\u0001'] })];
+        await BW({ words: ['好词', 'x'.repeat(41)] }), await BW({ words: ['好词', 5] }), await BW({ words: ['好词', 'ab\u0001'] })];
         r = await api('GET', '/api/adult/admin/block-words', { headers: AH() });
         ok(bv.every((x) => x.status === 400) && r.j.n === 0, 'PUT block-words 校验:不是数组 / >500 / 1 字 / >40 字 / 非字符串 / 控制字符 → 400,词表不变', bv.map((x) => x.status));
         let home = await api('GET', '/api/catalog/home', { cookie: CK });
@@ -1388,7 +1396,7 @@ console.log('⑥ 第四阶段:相关 / 短片流 / 热度 / 换域名接线 / �
         const ps = last('probe_sites');
         ok(!sites2.j.sites.some((s) => s.key === 'b') && !sb3.items.some((x) => x.site_key === 'b') && !stubLog.slice(n0).some((x) => x.site === 'b') && db3.status === 404
             && Array.isArray(ps.sites) && !ps.sites.some((x) => x[0] === 'b' && x[2] !== false) && ps.sites.some((x) => x[0] === 'b' && x[2] === false) && ps.sites.some((x) => x[0] === 'a' && x[1] === SITES[0].api),
-        '停用的站:/api/sites 不列、搜索不扇出(一个请求都不打)、详情 404、目录的站点表里标成 active:false(不爬;留在表里 = 重扫 / 保留期不当成"站点已删除"删它的线路)', [sites2.j.sites.map((s) => s.key), ps]);
+            '停用的站:/api/sites 不列、搜索不扇出(一个请求都不打)、详情 404、目录的站点表里标成 active:false(不爬;留在表里 = 重扫 / 保留期不当成"站点已删除"删它的线路)', [sites2.j.sites.map((s) => s.key), ps]);
         r = await work4(CK);
         ok(r.status === 200 && !r.j.sources.some((s) => s.site_key === 'b'), '停用的站:作品页线路也不出', r.j && r.j.sources.map((s) => s.site_key));
         const sv = [await SS({ key: 'zz', active: false }), await SS({ key: 'b', active: 'no' }), await SS({ active: false }), await SS({ key: 'x'.repeat(65), active: false })];
@@ -1472,8 +1480,74 @@ console.log('⑥ 第四阶段:相关 / 短片流 / 热度 / 换域名接线 / �
         ok(devs.length > 30 && !leaks.length && !devs.some((d) => srvLog.includes(d)), '热度上报的 dev 原文不落任何文件 / 日志(只存按天加盐的哈希)', leaks.slice(0, 5));
         const af = JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8'));
         ok(/^[0-9a-f]{64}$/.test(af.heatSecret || ''), 'adult-admin.json 存着热度盐的种子(重启后同一设备当天哈希不变)');
+        // —— 📣 反馈中心(与 REQUESTS_DISABLE=1 解耦):有 ADMIN_TOKEN + sqlite 时默认开,求片仍关,播放问题 / 其他建议全链路通 ——
+        {
+            const UTOK = sha('test');
+            const cfgFb = (await api('GET', '/api/config', { cookie: CK })).j || {};
+            ok(cfgFb.requests_enabled === false && cfgFb.feedback_enabled === true && cfgFb.feedback_anon === false,
+                '反馈中心:/api/config 在 REQUESTS_DISABLE=1 且配了密码时 requests_enabled:false, feedback_enabled:true, feedback_anon:false', cfgFb);
+            const fbSw0 = await api('GET', '/api/admin/feedback', { headers: AH('198.51.100.70') });
+            ok(fbSw0.status === 200 && fbSw0.j && fbSw0.j.enabled === true && fbSw0.j.saved === null && fbSw0.j.default === true && fbSw0.j.dbOk === true,
+                'GET /api/admin/feedback:默认开启状态', fbSw0.j);
+            const rReqOff = await api('POST', '/api/requests', { json: { token: UTOK, kind: 'request', name: '某求片' } });
+            ok(rReqOff.status === 403, 'REQUESTS_DISABLE=1 时 kind=request 仍被 403 拒绝', [rReqOff.status, rReqOff.j]);
+            const rPb = await api('POST', '/api/requests', {
+                json: {
+                    token: UTOK, kind: 'playback', category: 'stall', name: '测试作品', note: '从第 5 分钟开始转圈',
+                    ctx: { title: '测试作品', code: 'SSIS-001', wk: 'c:SSIS-001', line: '站A', site: 'a', t: 300, dur: 3600, page: '/#/v/SSIS-001', evil: 'must-drop' }
+                }
+            });
+            const rOther = await api('POST', '/api/requests', { json: { token: UTOK, kind: 'other', note: '希望筛选记住上次标签' } });
+            ok(rPb.status === 200 && rPb.j && rPb.j.ok === true && rOther.status === 200 && rOther.j && rOther.j.ok === true,
+                'POST /api/requests:播放问题(带成人现场字段)与其他建议提交成功', [rPb.j, rOther.j]);
+            const mine = await api('GET', '/api/requests/mine?token=' + UTOK);
+            ok(mine.status === 200 && mine.j && Array.isArray(mine.j.requests) && mine.j.requests.length === 2
+                && mine.j.requests.some(x => x.kind === 'playback' && x.category === 'stall')
+                && mine.j.requests.some(x => x.kind === 'other'), 'GET /api/requests/mine 返回用户自己的播放问题和建议', mine.j);
+            const admPb = await api('GET', '/api/admin/requests?kind=playback', { headers: AH('198.51.100.70') });
+            const pbRow = admPb.j && admPb.j.requests && admPb.j.requests[0];
+            ok(admPb.status === 200 && pbRow && pbRow.kind === 'playback' && pbRow.ctx && pbRow.ctx.code === 'SSIS-001' && pbRow.ctx.wk === 'c:SSIS-001'
+                && pbRow.ctx.page === '/#/v/SSIS-001' && !('evil' in pbRow.ctx) && !('ip_hash' in pbRow) && admPb.j.kind_counts && admPb.j.kind_counts.playback === 1 && admPb.j.kind_counts.other === 1,
+                'GET /api/admin/requests?kind=playback:保留白名单成人现场字段、剔除非白名单键与 ip_hash、返回 kind_counts', admPb.j);
+            const upd = await api('POST', '/api/requests/admin', {
+                headers: AH('198.51.100.70'),
+                json: { admin: ADMIN, id: pbRow.id, status: 'processing', fulfill_note: '正在排查线路' }
+            });
+            const mine2 = await api('GET', '/api/requests/mine?token=' + UTOK);
+            const pbAfter = (mine2.j && mine2.j.requests || []).find(x => x.id === pbRow.id);
+            ok(upd.status === 200 && upd.j && upd.j.ok === true && pbAfter && pbAfter.status === 'processing' && pbAfter.fulfill_note === '正在排查线路',
+                'POST /api/requests/admin 支持 processing 状态并同步给用户', [upd.j, pbAfter]);
+            const otherRow = (mine2.j && mine2.j.requests || []).find(x => x.kind === 'other');
+            const cxl = await api('POST', '/api/requests/cancel', { json: { token: UTOK, id: otherRow.id } });
+            const mine3 = await api('GET', '/api/requests/mine?token=' + UTOK);
+            ok(cxl.status === 200 && cxl.j && cxl.j.ok === true && mine3.j && mine3.j.requests.length === 1, 'POST /api/requests/cancel 撤销未处理的反馈', [cxl.j, mine3.j]);
+            const swOff = await api('POST', '/api/admin/feedback', { headers: AH('198.51.100.70'), json: { enabled: false } });
+            const cfgOff = (await api('GET', '/api/config', { cookie: CK })).j || {};
+            const rOff = await api('POST', '/api/requests', { json: { token: UTOK, kind: 'other', note: '关了以后应该拒收' } });
+            const swOn = await api('POST', '/api/admin/feedback', { headers: AH('198.51.100.70'), json: { enabled: true } });
+            ok(swOff.status === 200 && swOff.j.enabled === false && cfgOff.feedback_enabled === false && rOff.status === 403 && swOn.status === 200 && swOn.j.enabled === true,
+                'POST /api/admin/feedback 实时开关生效:关后 /api/config 报 false 且拒收新反馈,重开立刻恢复', [swOff.j, cfgOff.feedback_enabled, rOff.status, swOn.j]);
+        }
     } catch (e) {
         ok(false, '⑥ 服务器 3 异常: ' + (e && e.stack || e), srvLog.slice(-2000));
+    } finally { await stopServer(); }
+    // —— 服务器 3b:无密码开放站 + ADMIN_TOKEN + sqlite → 允许匿名访客(anon 键)提交与查看/撤销反馈 ——
+    try {
+        const openBase = Object.assign({}, base, { ACCESS_PASSWORD: '', ADMIN_TOKEN: ADMIN });
+        await startServer(openBase, hooks);
+        const cfgAnon = (await api('GET', '/api/config')).j || {};
+        ok(cfgAnon.requests_enabled === false && cfgAnon.feedback_enabled === true && cfgAnon.feedback_anon === true,
+            '无密码站:/api/config 返回 feedback_enabled:true, feedback_anon:true', cfgAnon);
+        const anonKey = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+        const rSub = await api('POST', '/api/requests', { json: { anon: anonKey, kind: 'other', note: '访客提交的一条测试建议' } });
+        const rMine = await api('GET', '/api/requests/mine?anon=' + anonKey);
+        const rCxl = rMine.j && rMine.j.requests && rMine.j.requests[0]
+            ? await api('POST', '/api/requests/cancel', { json: { anon: anonKey, id: rMine.j.requests[0].id } }) : { status: 0 };
+        ok(rSub.status === 200 && rSub.j && rSub.j.ok === true && rMine.status === 200 && rMine.j && rMine.j.requests.length === 1
+            && rCxl.status === 200 && rCxl.j && rCxl.j.ok === true,
+            '无密码站:访客凭本机 anon 键可提交、查询、撤销反馈', [rSub.j, rMine.j, rCxl.j]);
+    } catch (e) {
+        ok(false, '⑥ 服务器 3b(匿名反馈)异常: ' + (e && e.stack || e), srvLog.slice(-2000));
     } finally { await stopServer(); }
     // —— 服务器 4(修订):换上去的镜像源站,出网时再判地址(静态 + 连接那一刻 safeLookup):镜像指到内网(这里 = 本机替身 127.0.0.1)→ 直连拒、一个请求都不打 ——
     try {

@@ -1890,6 +1890,19 @@ console.log('⑤ 页面接线 / sw.js');
     ok((settings.match(/v-if="!adultMode"/g) || []).length === 1 && (settings.match(/v-if="!adultMode \|\| adult\.intro"/g) || []).length === 2,
         '设置:过滤成人内容 在成人站隐藏;跳过按钮 / 自动跳过 只在站长开了片头学习时显示');
     ok(/<button v-if="requestsEnabled"/.test(HTML) && /v-if="pushUi !== 'hidden'"/.test(HTML), '求片 / 推送 设置行跟着 /api/config(成人站默认关)');
+    ok(/v-if="feedbackOn && !isTVMode" type="button" class="btn-feedback" @click="openFeedback\(''\)"/.test(HTML)
+        && /\.btn-feedback ~ \.btn-backpos, \.btn-feedback ~ \.btn-top/.test(HTML)
+        && /\.btn-feedback ~ \.btn-top\.has-backpos/.test(HTML)
+        && /body\.detail-covered #app > \.btn-feedback,/.test(HTML)
+        && /v-if="feedbackOn" class="btn-cast btn-fb"/.test(HTML)
+        && /v-if="feedbackOn" type="button" class="fb-mob-link"/.test(HTML)
+        && /dplayer-setting-item dg-fb-row/.test(HTML)
+        && /fbKindOpts\(\)/.test(HTML) && /fbCatOpts\(\)/.test(HTML) && /_fbSnapshot\(\)/.test(HTML),
+        '反馈中心接线:右下角常驻圆钮 + 与回第 N 页/回顶叠放 + 播放页桌面/手机入口 + DPlayer 齿轮菜单 + 成人适配选项');
+    const ADMIN_HTML = fs.readFileSync(path.join(ROOT, 'public/admin.html'), 'utf8');
+    ok(ADMIN_HTML.includes('/api/admin/feedback') && ADMIN_HTML.includes('class="fb-sw"') && ADMIN_HTML.includes('REQ_KINDS')
+        && ADMIN_HTML.includes('s-processing') && ADMIN_HTML.includes('ctxRows(r)') && ADMIN_HTML.includes("add('番号', c.code)"),
+        '站长后台 admin.html:反馈中心开关 / 类型筛选 / 处理中状态 / 播放现场信息与番号');
     ok(HTML.includes('<button class="btn-cast" v-if="!adultMode || (currentGroup && currentGroup._wk)" tabindex="2" @click="openSharePanel"'), '播放页分享按钮:目录作品显示(链接是短码)');
     // mixin 的 watch / computed / methods 是对象字面量:同名键后一个静默盖掉前一个(2026-11-23 「分享当前画面」入口就这样没出来)
     {
@@ -1912,6 +1925,9 @@ console.log('⑤ 页面接线 / sw.js');
         '首页行两处 + 浏览页:海报上叠 N线(≥2)/ 时长 / 番号');
     ok(/<span v-if="config\.adult && config\.srcLabel" class="dg-row-src" :title="config\.srcTip">\{\{ config\.srcLabel \}\}<\/span>/.test(HTML), '热门行标题旁的来源角标(本站热门 / 外站热门)');
     ok(/<button v-if="key !== 'randomRow'" v-show="!\(config\.adult && !config\.more\)" type="button" class="expand-toggle row-all"/.test(HTML), '没有 more 的目录行(热门)不给「全部」');
+    ok(HTML.includes(":class=\"{ 'row-all-off': config.adult && !config.more }\"")
+        && HTML.includes('.row-all:not(.row-all-off):not(.dg-row-shuf) + .expand-toggle { display: none; }'),
+        '手机窄屏(≤480px):没有「全部」的目录行(猜你喜欢 / 热门)仍保留「展开」按钮,随机发现的「换一批」也不误伤「全部」');
     ok(/<dg-ad-filter v-if="adultMode && !adNoList" ref="adFilter" :sel="browse\.sel"[^>]*:legacy="adTagOpts" @go="adGo" @sheet="adSheet"><\/dg-ad-filter>/.test(HTML), '浏览页:标签行 + 排序 + 筛选面板(<dg-ad-filter>,旧服务器的标签列表当后备)');
     ok(/<div class="search-section" @focusout="adultMode && adSugBlur\(\$event\)"/.test(HTML) && /@keydown="adultMode && adSugKey\(\$event\)" @focus="adultMode && adSugFocus\(\)"/.test(HTML)
         && /<div v-if="adultMode && adult\.sug\.open && adSugRows\.length" class="dg-sug"/.test(HTML) && /@mousedown\.prevent @click="adSugPick\(r\)"/.test(HTML), '搜索建议下拉:焦点离开收起、方向键、点行不先失焦');
