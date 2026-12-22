@@ -111,7 +111,7 @@ if (parse) {
     const P = (v) => { const env = v === undefined ? {} : { ANON_DAILY_MINUTES: v }; return new Function('process', parse[0] + '\nreturn ANON_DAILY_MIN;')({ env }); };
     eq([P(undefined), P(''), P('  '), P('90'), P('0'), P('off'), P('OFF'), P('abc'), P('-5'), P('99999'), P('30.4')], [60, 60, 60, 90, 0, 0, 0, 0, 0, 1440, 30], 'ANON_DAILY_MINUTES:默认 60(2026-12-08 试过 120 又改回),0 / off / 乱写 = 不限,封顶一天');
 }
-ok(/anon_daily_min: member \? 0 : ANON_DAILY_MIN,/.test(SJ), '/api/config:会员(含没账号可登的站)= 0,其余 = ANON_DAILY_MIN');
+ok(/anon_daily_min: member \? 0 : inv \? inv\.min : ANON_DAILY_MIN,/.test(SJ), '/api/config:会员(含没账号可登的站)= 0,其余 = ANON_DAILY_MIN(有邀请加时的加上,见 invite-test)');
 
 console.log('③ 接线(静态)');
 ok(/anon_daily_min/.test(HTML), '网页读 /api/config 的 anon_daily_min');

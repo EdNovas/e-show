@@ -78,12 +78,17 @@ console.log('① 纯函数');
     const eps = [[], [{ name: '正片', url: 'a' }], [{ name: '第01集', url: 'a' }, { name: '第02集', url: 'b' }]];
     let combos = 0, same = 0;
     for (const g of groups) for (const el of eps) for (const cu of ['a', 'b', 'zz']) for (const inc of [false, true]) for (const secs of [0, 754]) for (const st of [false, true]) for (const code of ['', 'AbCdEf1234']) {
-        const s = { origin: 'https://ednovas.video', currentGroup: g, episodeList: el, currentUrl: cu, shareIncludeTime: inc, shareSeconds: secs, watchStatsEnabled: st, shareCode: code };
+        const s = { origin: 'https://ednovas.video', currentGroup: g, episodeList: el, currentUrl: cu, shareIncludeTime: inc, shareSeconds: secs, watchStatsEnabled: st, shareCode: code, invite: { on: false, code: 'InvCode123' } };
         s._shareLinkParts = (t) => parts.call(s, t);
         combos++;
         if (shareUrlFn.call(s) === oldShareUrl(s)) same++;
     }
     eq(same, combos, 'shareUrl(改走 DgFrameShare.link)与改造前逐组合一致(' + combos + ' 组)');
+    {   // 🎁 没登录、邀请开着(v2board 开放访问):链接带的是邀请码,和统计开没开、有没有分享码无关
+        const s = { origin: 'https://ednovas.video', currentGroup: { name: '繁花' }, episodeList: [], currentUrl: '', watchStatsEnabled: false, shareCode: '', invite: { on: true, code: 'InvCode123' } };
+        s._shareLinkParts = (t) => parts.call(s, t);
+        eq(shareUrlFn.call(s), 'https://ednovas.video/?play=%E7%B9%81%E8%8A%B1&s=InvCode123', '没登录:链接带邀请码');
+    }
 
     const L = C.link({ origin: 'https://ednovas.video', name: '繁花', ep: '第02集', t: 784.9, code: 'AbCdEf1234' });
     eq(L, 'https://ednovas.video/?play=%E7%B9%81%E8%8A%B1&ep=%E7%AC%AC02%E9%9B%86&t=784&s=AbCdEf1234', 'link 拼法(t 取整)');
@@ -487,6 +492,7 @@ function makeApp(o) {
         currentGroup: o.group !== undefined ? o.group : { name: '繁花' },
         episodeList: o.episodes || [{ name: '第01集', url: 'u1' }, { name: '第02集', url: 'u2' }],
         currentUrl: 'u2', watchStatsEnabled: o.stats !== false, shareCode: 'PanelCode1', shareIncludeTime: false, shareSeconds: 0,
+        invite: { on: !!o.invite, code: 'InvCode123' }, _inviteAsk: (b) => { (S.invites = S.invites || []).push(b); },
         showSharePanel: true, previewLocked: !!o.preview, _liveActive: !!o.liveActive, showDetail: true, isNativeApp: !!o.native, isTVMode: !!o.tv, searched: false,
         TMDB_BACKDROP_URL: o.tmdbBase || 'https://image.tmdb.org/t/p/original',
         $nextTick: (f) => { f && f(); }, $refs: { fshareBox: null },
@@ -518,6 +524,13 @@ function makeApp(o) {
 }
 
 console.log('④ shareFrame 端到端(假播放器/画布/历史)');
+{
+    // 🎁 没登录、邀请开着:卡片上的二维码也是邀请码;不走会员的分享统计
+    const { app, S } = makeApp({ invite: true });
+    await app.shareFrame();
+    ok(/&s=InvCode123$/.test(app.frameShare.link), '邀请:截帧卡片的链接带邀请码', app.frameShare.link);
+    ok(!S.posts.some(p => p.url === '/api/stats/share') && JSON.stringify(S.invites) === '[{"code":"InvCode123","shared":1}]', '邀请:记「分享过一次」,不登记会员分享码', [S.posts, S.invites]);
+}
 {
     // 正常:hls.js 画面可读
     const { app, S, hist, fire } = makeApp();

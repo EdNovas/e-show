@@ -51,6 +51,30 @@ const BEH = {
     'tok-cfok': ['cf403', 'ok'], 'tok-cfexp': ['cf1020', 'v2b403'], 'tok-v2b403': ['v2b403', 'ok'],
     'tok-404': [404, 'net'], 'tok-405': ['json405', 'timeout'], 'tok-404ok': [404, 'ok'],
 };
+// 注册送会员:[邮箱, 几天前注册, 订阅]。注册时间只有 /user/info 给;fs 里的 buyer.txt 一出现,tok-buyer 就算买了套餐
+const fs = require('fs'), now = () => Math.floor(Date.now() / 1000), NONE = { plan_id: null, expired_at: 0, u: 0, d: 0, transfer_enable: 0 };
+const NEWBIE = {
+    'tok-new': ['new@example.com', 1, NONE], 'tok-buyer': ['buyer@example.com', 0.5, NONE],
+    'tok-short': ['short@example.com', 7 - 6 / 86400, NONE],
+    'tok-ended': ['ended@example.com', 10, NONE], 'tok-ancient': ['ancient@example.com', 400, NONE],
+    'tok-newexp': ['newexp@example.com', 2, { plan_id: 1, expired_at: 1000, u: 0, d: 0, transfer_enable: 0 }],
+    'tok-oldexp': ['oldexp@example.com', 10, { plan_id: 1, expired_at: 1000, u: 0, d: 0, transfer_enable: 0 }],
+    'tok-oldtraffic': ['oldtraffic@example.com', 10, { plan_id: 1, expired_at: 0, u: 10, d: 10, transfer_enable: 5 }],
+    'tok-ms': ['ms@example.com', 'ms', NONE], 'tok-noinfo': ['noinfo@example.com', 'down', NONE],
+};
+const BOOT = now();
+let infoAsked = 0;
+function newbie(auth, url) {
+    const x = NEWBIE[auth];
+    if (/getSubscribe/.test(url)) {
+        if (auth === 'tok-buyer' && fs.existsSync('./buyer.txt')) return { data: { data: { plan_id: 7, expired_at: now() + 30 * 86400, u: 0, d: 0, transfer_enable: 100, email: x[0], plan: { name: '月付' } } } };
+        return { data: { data: Object.assign({ email: x[0] }, x[2]) } };
+    }
+    infoAsked++;
+    console.log('INFO_ASKED ' + auth + ' ' + infoAsked);
+    if (x[1] === 'down') { const e = new Error('timeout of 10000ms exceeded'); e.code = 'ECONNABORTED'; throw e; }
+    return { data: { data: { email: x[0], created_at: x[1] === 'ms' ? Date.now() : Math.round(BOOT - x[1] * 86400), plan_id: x[2].plan_id } } };
+}
 const httpErr = (st, data, headers) => { const e = new Error('Request failed with status code ' + st); e.response = { status: st, data, headers: headers || {} }; return e; };
 function act(kind) {
     if (kind === 'net') { const e = new Error('connect ECONNREFUSED 10.255.255.1:443'); e.code = 'ECONNREFUSED'; throw e; }
@@ -82,6 +106,9 @@ axios.get = async (url, cfg) => {
     const bases = [PANEL, PANEL2];
     for (let i = 0; i < bases.length; i++) {
         if (!url.startsWith(bases[i] + '/')) continue;
+        // 注册送会员只在套餐用不了时问注册时间:原来那批号都是一年多前注册的
+        if ((BEH[auth] || USERS[auth]) && /\\/api\\/v1\\/user\\/info$/.test(url)) return { data: { data: { email: USERS[auth] || auth + '@example.com', created_at: now() - 400 * 86400 } } };
+        if (NEWBIE[auth] && /\\/api\\/v1\\/user\\/(getSubscribe|info)$/.test(url)) return newbie(auth, url);
         if (url.startsWith(bases[i] + '/api/v1/user/getSubscribe')) {
             if (BEH[auth]) return act(BEH[auth][i]);
             const email = USERS[auth];
@@ -96,7 +123,7 @@ axios.post = async (url, body, cfg) => {
     url = String(url);
     if (url === PANEL + '/api/v1/passport/auth/login') {
         const tok = 'tok-' + String(body && body.email || '').split('@')[0].toLowerCase();
-        if (body && body.password === 'pw' && USERS[tok]) return { data: { data: { auth_data: tok } } };
+        if (body && body.password === 'pw' && (USERS[tok] || NEWBIE[tok])) return { data: { data: { auth_data: tok } } };
         return { data: { data: null } };
     }
     if (url.startsWith(PANEL + '/') || url.startsWith(PANEL2 + '/')) throw new Error('unexpected panel POST ' + url);
@@ -296,6 +323,107 @@ try {
     }
     ok(!/TypeError|ReferenceError|清理失败/.test(srvLog), '服务端日志无异常', srvLog.slice(-800));
     await stopServer();
+
+    console.log('⑤ 注册送会员(SIGNUP_MEMBER_DAYS,只在开放访问的站)');
+    let ipN = 0;   // 登录每 IP 每分钟 5 次:每次换个 IP
+    const login = async (who) => (await fetch(`http://127.0.0.1:${port}/api/auth/v2board`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': '203.0.113.' + (++ipN) },
+        body: JSON.stringify({ email: who + '@example.com', password: 'pw' }) })).json();
+    const member = async (tk) => { const j = (await api('GET', '/api/auth/member?token=' + encodeURIComponent(tk))).j; return j && [j.member, j.known]; };
+    await startServer();   // 要登录才能进的站:不送,也不多问面板
+    {
+        const j = await login('new');
+        ok(j && j.success === false && /还没有订阅任何套餐/.test(j.message) && !('trialEnded' in j) && !/INFO_ASKED/.test(srvLog), '没开开放访问:刚注册的照旧要有套餐,不多问面板', j);
+        const c = await check('tok-new');
+        ok(c && c.success === false && c.expired === true, '…续期也一样', c);
+    }
+    await stopServer();
+    await startServer({ OPEN_ACCESS: '1' });
+    {
+        const t0 = Date.now();
+        let j = await login('short');   // 注册满 7 天还差 6 秒
+        const S = j && j.userToken;
+        ok(j && j.success === true && (await member(S))[0] === true, '还差几秒满 7 天:照样是会员', j);
+
+        j = await login('new');
+        const N = v2t('new@example.com');
+        ok(j && j.success === true && j.userToken === N && j.v2boardToken === 'tok-new' && j.syncEnabled === true && j.email === 'new@example.com', '注册 1 天、没套餐:登录成功', j);
+        ok(j && j.plan && j.plan.trial === true && /注册送 7 天/.test(j.plan.name) && Math.abs(j.plan.expiresAt - (Date.now() + 6 * 86400e3)) < 60e3, '…到期 = 注册时间 + 7 天', j && j.plan);
+        ok(JSON.stringify(await member(N)) === '[true,true]' && await syncOf(N) === true, '…服务器认他是会员、能同步');
+        const cfg = (await api('GET', '/api/config?token=' + N)).j, anon = (await api('GET', '/api/config')).j;
+        ok(cfg.anon_daily_min === 0 && anon.anon_daily_min === 60, '…会员不限时;没登录的照旧每天 60 分钟', [cfg.anon_daily_min, anon.anon_daily_min]);
+        // 🎁 邀请加时长的接口(规则本身在 invite-test):没登录、带了设备号才有;看满了 /api/config 直接把时长加上
+        const visit = (vid, sid, land, sec) => fetch(`http://127.0.0.1:${port}/api/stats/visit`, { method: 'POST', headers: { 'content-type': 'text/plain', 'x-real-ip': '203.0.113.200', 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36' },
+            body: JSON.stringify({ v: 1, sid, vid, src: 'spa', t0: Date.now(), land, pg: 1, ms: 1, pl: sec ? [['剧', '第1集', sec, 0]] : [] }) });
+        const conf = async (vid, tk) => (await api('GET', '/api/config?vid=' + vid + (tk ? '&token=' + tk : ''))).j;
+        const AMY = 'amy0000000000000', BOB = 'bob0000000000000';
+        ok(anon.invite === null && cfg.invite === null && (await conf(AMY, N)).invite === null && (await conf('bad')).invite === null, '邀请:没带设备号 / 会员 / 乱写的设备号 = null');
+        j = (await api('POST', '/api/invite', { vid: AMY, code: 'AmyCode123', shared: 1 })).j;
+        ok(j && j.invite && j.invite.code === 'AmyCode123' && j.invite.shared === true && j.invite.min === 60, '…POST /api/invite 登记邀请码', j);
+        await visit(BOB, 'b100000000000000', '/?play=x&s=AmyCode123', 0);
+        j = await conf(BOB);
+        ok(j.invite && j.invite.mine === 'wait' && j.invite.left === 300 && j.anon_daily_min === 60 && (await conf(AMY)).invite.wait === 1, '…朋友从链接进来:记上了', j.invite);
+        await visit(BOB, 'b100000000000000', '/?play=x&s=AmyCode123', 200); await visit(BOB, 'b200000000000000', '/', 99);
+        ok((await conf(BOB)).anon_daily_min === 60, '…299 秒:还没加');
+        await visit(BOB, 'b200000000000000', '/', 100);
+        ok((await conf(BOB)).anon_daily_min === 120 && (await conf(AMY)).anon_daily_min === 120, '…看满 5 分钟:两边的 anon_daily_min 都变 120');
+        ok((await api('POST', '/api/invite', 'x')).status < 500 && (await api('POST', '/api/invite', {})).j.invite === null, '…乱发的不出错');
+
+        ok((j = await login('newexp')) && j.success === true && j.plan.trial === true, '注册 2 天、套餐已过期:照样是会员', j);
+        j = await login('ended');
+        ok(j && j.success === false && j.trialEnded === true && j.expired === true && /7 天影视会员到期了/.test(j.message) && !(await member(v2t('ended@example.com')))[1], '注册 10 天、没买过:说「送的到期了」,不登记', j);
+        j = await login('ancient');
+        ok(j && j.success === false && /还没有订阅任何套餐/.test(j.message) && !('trialEnded' in j), '注册一年多:还是原来那句', j);
+        j = await login('oldexp');
+        ok(j && j.success === false && /套餐已过期/.test(j.message) && j.expired === true && !('trialEnded' in j), '注册 10 天、买过的套餐过期:还是「请续费」', j);
+        j = await login('oldtraffic');
+        ok(j && j.success === false && j.trafficExhausted === true && /请购买更多流量/.test(j.message), '注册 10 天、流量用完:还是原来那句', j);
+        j = await login('ms');
+        ok(j && j.success === false, '面板给的注册时间不对劲(毫秒):不送,免得成了几万年的会员', j);
+        j = await login('noinfo');
+        ok(j && j.success === false && /再点一次登录/.test(j.message), '注册时间没问到:让他再点一次,不说没套餐', j);
+
+        // 续期
+        j = await check('tok-new');
+        ok(j && j.success === true && j.userToken === N && j.plan.trial === true, '续期:还在 7 天里 → 成功', j);
+        j = await check('tok-ended');
+        ok(j && j.success === false && j.trialEnded === true && !('unreachable' in j), '续期:到期了 → trialEnded', j);
+        j = await check('tok-noinfo');
+        ok(j && j.success === false && j.unreachable === true && !('expired' in j), '续期:注册时间没问到 → unreachable,不登出', j);
+        j = await check('tok-traffic');
+        ok(j && j.success === false && j.trafficExhausted === true, '续期:老号流量用完照旧', j);
+
+        // 先用送的,后来买了套餐
+        const B = v2t('buyer@example.com');
+        ok((j = await login('buyer')) && j.plan.trial === true, '新号先用送的', j);
+        fs.writeFileSync(path.join(tmp, 'buyer.txt'), '1');
+        j = await check('tok-buyer');
+        ok(j && j.success === true && j.plan.id === 7 && !j.plan.trial && (await member(B))[0] === true, '…买了套餐,下次续期就是正式会员', j && j.plan);
+        await login('buyer');
+        const asked = (srvLog.match(/INFO_ASKED tok-buyer/g) || []).length;
+        ok(asked === 1, '…有套餐以后不再多问面板', asked);
+
+        const g = await fetch(`http://127.0.0.1:${port}/api/admin/growth`, { headers: { 'X-Admin-Token': 'adm' } }).then(x => x.json());
+        ok(JSON.stringify(g.signup) === JSON.stringify({ days: 7, d30: { used: 4, paid: 1 }, all: { used: 4, paid: 1 } }), '后台:4 个号用过送的,1 个后来买了', g.signup);
+
+        while (Date.now() < t0 + 8000) await sleep(200);
+        ok(JSON.stringify(await member(S)) === '[false,false]', '满 7 天那一刻起服务器就不认了', await member(S));
+        j = await check('tok-short');
+        ok(j && j.success === false && j.trialEnded === true, '…再续期就是到期', j);
+    }
+    ok(!/TypeError|ReferenceError|\[SignupMember\]/.test(srvLog), '服务端日志无异常', srvLog.slice(-800));
+    await stopServer();
+    await startServer({ OPEN_ACCESS: '1', SIGNUP_MEMBER_DAYS: '0' });
+    {
+        const j = await login('new'), c = (await api('GET', '/api/auth/check')).j;
+        ok(j && j.success === false && /还没有订阅任何套餐/.test(j.message) && c.signupDays === 0, 'SIGNUP_MEMBER_DAYS=0:不送,登录框也不写', [j, c.signupDays]);
+    }
+    await stopServer();
+    {
+        const { parseDays, giftOf } = require(path.join(ROOT, 'lib/signup-member'));
+        ok(JSON.stringify([undefined, '', ' ', '3', '0', 'off', 'x', '-1', '0.4', '999'].map(parseDays)) === '[7,7,7,3,0,0,0,0,1,30]', '天数:不填 7、0 / off / 乱填 = 不送、最多 30');
+        const D = 86400, n = Date.now(), s = Math.floor(n / 1000);
+        ok(giftOf(s, 0, n) === null && giftOf(null, 3, n) === null && giftOf('abc', 3, n) === null && giftOf(s - 31 * D, 3, n) === null && giftOf(String(s - D), 3, n).until > n && giftOf(s - 5 * D, 3, n).ended === true, 'giftOf 边界');
+    }
 
     console.log('④ 没有 SQLite:同样只活在内存');
     await startServer({ CACHE_TYPE: 'json' });

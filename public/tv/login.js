@@ -9,6 +9,7 @@
     var TV = window.TV;
 
     TV.screen('login', function (params) {
+        var days = (TV.api && TV.api.signupDays) || 0;   // 🎁 注册送几天影视会员(0 = 不送)
         var el = TV.el(
             '<div class="lg">' +
             '<div class="lg-brand"><img src="/libs/img/logo-128.jpg" alt=""><b>E</b>视界</div>' +
@@ -22,7 +23,7 @@
             '    <div class="btn pri f" data-act="login">登录</div>' +
             '    <div class="lg-msg"></div>' +
             '    <div class="lg-alt"><span class="chip f" data-act="pwdonly">我只有访问密码</span></div>' +
-            (params.open ? '    <div class="lg-buy"><span class="chip f" data-act="buy">开通 VPN · 送影视会员</span>' +
+            (params.open ? '    <div class="lg-buy"><span class="chip f" data-act="buy">' + (days ? '免费注册，送 ' + days + ' 天会员' : '开通 VPN · 送影视会员') + '</span>' +
                 (TV.noBackKey ? '<span class="chip f" data-act="back">返回</span>' : '') + '</div>' : '') +   // 旧版 App 返回键用不了(见 core.js TV.noBackKey)
             '  </div>' +
             '</div>' +
@@ -103,10 +104,14 @@
             if (window.dgVisit) { try { window.dgVisit.buy('tv-qr'); } catch (e) { } }   // 访客记录(站长后台「访客」):出了购买二维码(立刻发一次)
             var url = 'https://domain.ednovas.me/#/register', img = '';
             try { var q = window.qrcode(0, 'M'); q.addData(url); q.make(); img = '<img alt="" src="' + q.createDataURL(8, 0) + '">'; } catch (e) { }
-            var box = TV.el('<div class="mnu"><div class="mnu-box cfm appq"><div class="mnu-t">开通 VPN · 送影视会员</div>' +
-                '<div class="appq-r"><div class="lg-qrbox appq-qr">' + img + '</div><div class="cfm-x">手机扫码注册账号，再选一个 VPN 套餐。<br>' +
-                '下单时填优惠码 <b class="appq-code">e.show</b> 打 8 折，折后 <b>¥8</b>/月起。<br>' +
-                '翻墙、回国节点都有;套餐有效期内送影视会员:自动去广告、跳过片头、追剧提醒、多设备同步。<br>开通后回到这里,用 VPN 账号登录。</div></div>' +
+            var text = days
+                ? '手机扫码注册账号，注册好回到这里，用同一个邮箱和密码登录，先免费用 ' + days + ' 天影视会员:自动去广告、跳过片头、追剧提醒、多设备同步。<br>' +
+                    '之后开通 VPN 套餐接着用:翻墙、回国节点都有，优惠码 <b class="appq-code">e.show</b> 打 8 折，折后 <b>¥8</b>/月起。'
+                : '手机扫码注册账号，再选一个 VPN 套餐。<br>' +
+                    '下单时填优惠码 <b class="appq-code">e.show</b> 打 8 折，折后 <b>¥8</b>/月起。<br>' +
+                    '翻墙、回国节点都有;套餐有效期内送影视会员:自动去广告、跳过片头、追剧提醒、多设备同步。<br>开通后回到这里,用 VPN 账号登录。';
+            var box = TV.el('<div class="mnu"><div class="mnu-box cfm appq"><div class="mnu-t">' + (days ? '免费注册，送 ' + days + ' 天会员' : '开通 VPN · 送影视会员') + '</div>' +
+                '<div class="appq-r"><div class="lg-qrbox appq-qr">' + img + '</div><div class="cfm-x">' + text + '</div></div>' +
                 '<div class="cfm-b"><div class="btn f" data-first>知道了</div></div></div></div>');
             var L = TV.layer(box);
             TV.on(box, 'tvok', function () { L.close(); });

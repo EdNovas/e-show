@@ -1511,6 +1511,17 @@
                                 </div>
                             </div>
 
+                            <!-- 🎁 注册送会员 / 邀请加时长(老服务器没有这两个字段 = 不出) -->
+                            <div v-if="gr.data.signup && gr.data.invite" class="panel">
+                                <div class="panel-h"><h2>注册送会员 · 邀请加时长</h2><span class="muted">近 30 天</span></div>
+                                <div class="kpis gr-kpis">
+                                    <div class="kpi"><div class="k-l">新账号用上送的会员</div><div class="k-v">{{ fmtNum(gr.data.signup.d30.used) }}</div><div class="k-s">{{ gr.data.signup.days ? '注册送 ' + gr.data.signup.days + ' 天' : '现在关着' }} · 后来买了套餐 {{ fmtNum(gr.data.signup.d30.paid) }}</div></div>
+                                    <div class="kpi"><div class="k-l">分享了邀请链接的设备</div><div class="k-v">{{ fmtNum(gr.data.invite.d30.shared) }}</div><div class="k-s">打开过分享面板 {{ fmtNum(gr.data.invite.d30.opened) }}</div></div>
+                                    <div class="kpi"><div class="k-l">链接带来的新朋友</div><div class="k-v">{{ fmtNum(gr.data.invite.d30.friends) }}</div><div class="k-s">看满 5 分钟 {{ fmtNum(gr.data.invite.d30.done) }} · 会员分享来的 {{ fmtNum(gr.data.invite.d30.member) }}</div></div>
+                                </div>
+                                <p v-if="!gr.data.invite.per" class="sub" style="margin-top:8px">邀请加时长现在关着(INVITE_BONUS_MINUTES=0)。</p>
+                            </div>
+
                             <div class="panel">
                                 <div class="panel-h"><h2>访问情况</h2><span class="muted">每天按独立设备数人头，这里只存人数、不存 IP；没登录的人每次访问的明细见 <button type="button" class="linkish" @click="setTab('visitors')">👣 访客</button></span></div>
                                 <div class="kpis gr-kpis">
@@ -2899,7 +2910,8 @@
                     siteUrl: String(d.siteUrl || '').trim().replace(/[/]+$/, ''),
                     seo: d.seo && typeof d.seo === 'object' ? d.seo : null,
                     traffic: { today: grDay(tr.today, bjDay(Date.now())), days },
-                    indexnow: grInNorm(d.indexnow)
+                    indexnow: grInNorm(d.indexnow),
+                    signup: d.signup || null, invite: d.invite || null
                 };
             }
             // 🔔 IndexNow 现状归一(老服务器没有这个字段 = null)
@@ -2957,7 +2969,7 @@
             const VI_ENTRY = { seo: '落地页', spa: '网页版', tv: '电视版' };
             const VI_APP = { app: 'App', pwa: '主屏 / 桌面应用', tv: '电视版' };
             const VI_LOGIN = { v2b: '机场账号', pwd: '访问密码' };
-            const VI_BUY_AT = { link: '页面上的链接', login: '登录框', tv: '电视版', 'tv-qr': '电视版二维码', promo: '复制优惠码', stall: '卡顿提示' };
+            const VI_BUY_AT = { link: '页面上的链接', login: '登录框', tv: '电视版', 'tv-qr': '电视版二维码', promo: '复制优惠码', stall: '卡顿提示', daily: '免费时间用完' };
             const ccName = c => CC_NAME[c] || c || '';
             const viTitle = t => String(t || '').replace(/\s*[-|·–—]\s*E视界\s*$/, '');   // 页面标题末尾的「 - E视界」不用每行都写
             // 网址里的 %E7%B9%81 这种转义还原成中文再显示(只是显示,链接照旧用原串)
@@ -5809,7 +5821,9 @@
                     };
                     return {
                         openAccess: { effective: !GR_NOACCT && (grOver === null ? GR_ENV.open : grOver), env: GR_ENV.open, override: grOver, accounts: !GR_NOACCT },
-                        verify: v, siteUrl: site, seo, traffic: { today: GR_DAYS[0], days: GR_DAYS }, indexnow
+                        verify: v, siteUrl: site, seo, traffic: { today: GR_DAYS[0], days: GR_DAYS }, indexnow,
+                        signup: { days: 7, d30: { used: 46, paid: 9 }, all: { used: 46, paid: 9 } },
+                        invite: { per: 60, d30: { opened: 118, shared: 63, friends: 41, done: 24, member: 5 }, all: { opened: 118, shared: 63, friends: 41, done: 24, member: 5 } }
                     };
                 }
                 // 🚫 下架示例

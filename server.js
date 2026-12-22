@@ -2999,12 +2999,15 @@ app.get('/api/config', (req, res) => {
     // 👑 去广告代理(CF worker)地址只给会员:以前发给每个打开页面的人,没登录的照样能拿它去广告。
     //    没登录的直连资源站(本来就是);只能经代理才放得出来的线路他们放不了,自动换下一条。没账号可登的站照旧发给所有人
     const member = memberOrOpen(userToken);
+    const inv = member ? null : inviteInfo(req.query.vid);
 
     res.set('Cache-Control', 'private, no-store');   // 按令牌回的不一样(代理地址只给会员):别让任何共享缓存记住
     res.json({
         member,
-        // ⏳ 没登录每天免费看几分钟(0 = 不限;会员 / 没账号可登的站 = 0)
-        anon_daily_min: member ? 0 : ANON_DAILY_MIN,
+        // ⏳ 没登录每天免费看几分钟(0 = 不限;会员 / 没账号可登的站 = 0;这台设备有邀请加时的已经加上)
+        anon_daily_min: member ? 0 : inv ? inv.min : ANON_DAILY_MIN,
+        // 🎁 邀请加时长的现状(带了 ?vid= 的没登录设备才有,见 inviteInfo);null = 没开
+        invite: inv,
         // 👀 没登录能点的资源站 key(别的线路照样显示、挂「会员」锁;见 searchSitesFor)。会员 / 不降级 = null
         anon_sites: (member || !ANON_SEARCH) ? null : anonOpenSites(sitesSafe()).map(s => s.key),
         // 🔑 TMDB key 不再下发(以前原样发给任何打开页面的人):前端只拿它当「配没配 TMDB」的开关,真正的请求全走 /api/tmdb-proxy。
@@ -3874,7 +3877,11 @@ function growthState(req) {
         seo: seoSt,
         traffic: traffic || emptyTrafficReport(30),
         // 🔔 IndexNow 现状(lib/seo-indexnow 的 status():开没开 / 为什么没开、密钥、今天交了多少、最近一次的结果);模块没加载 = null
-        indexnow: inSt
+        indexnow: inSt,
+        // 🎁 注册送会员(lib/signup-member):送几天、多少账号用过、后来多少买了套餐
+        signup: signupMember.stats(),
+        // 🎁 邀请加时长(lib/invite):多少设备打开过 / 分享了,带来几个新朋友、几个看满 5 分钟
+        invite: invite.stats()
     };
 }
 app.get('/api/admin/growth', (req, res) => {
@@ -3999,10 +4006,30 @@ try {
         log: (...a) => console.warn('[Visitors]', ...a),
         isBot: require('./lib/traffic-stats').isBot,
         deviceOf: require('./lib/user-stats').deviceOf,
-        loginOf: visitorLoginOf
+        loginOf: visitorLoginOf,
+        onRow: (row) => { if (inviteOn()) invite.onVisit(row); }
     });
     if (!process.env.VERCEL) visitorLog.start();   // 每小时删一次超期的(定时器 unref,不拖住退出)
 } catch (e) { console.warn('[Visitors] 模块加载失败,不记访客:', e.message); visitorLog = null; }
+// 🎁 邀请加时长(见 lib/invite):没登录的人分享链接带来的新朋友看满 5 分钟 → 两边 7 天里每天多看 INVITE_BONUS_MINUTES 分钟(默认 60;0 = 不开)。
+//    要:开放访问、没登录有每天时长限制、访客记录开着(朋友看了多久靠它)、sqlite。现状跟着 /api/config?vid= 走,
+//    POST /api/invite { vid, code?, shared? } 登记邀请码(打开分享面板时)/ 问现状 → { invite: null | {…} }
+const invite = require('./lib/invite').createInvite({
+    db: () => REQ_DB_OK() ? cacheManager.db : null,
+    minutes: process.env.INVITE_BONUS_MINUTES,
+    memberCode: (code) => { try { return !!cacheManager.db.prepare('SELECT 1 FROM share_links WHERE code = ?').get(code); } catch (e) { return false; } }   // 关了统计 = 没有这张表
+});
+function inviteOn() { return invite.per > 0 && ANON_DAILY_MIN > 0 && openAccessOn() && accountsExist() && !!visitorLog && visitorLog.settings().enabled; }
+function inviteInfo(vid) {
+    const o = inviteOn() ? invite.info(vid) : null;
+    return o && Object.assign(o, { min: ANON_DAILY_MIN + o.bonus });
+}
+app.post('/api/invite', rateLimit({ windowMs: 60 * 1000, max: 60, legacyHeaders: false, keyGenerator: ipKey, handler: rateLimitedNoStore({ invite: null }) }), (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const b = req.body && typeof req.body === 'object' ? req.body : {};
+    if (typeof b.code === 'string' && inviteOn()) invite.claim(b.vid, b.code, !!b.shared);
+    res.json({ invite: inviteInfo(b.vid) });
+});
 function visitorAdmin(fn) {
     return (req, res) => {
         res.set('Cache-Control', 'no-store');
@@ -6448,6 +6475,44 @@ setInterval(() => {
     }
 }, 10 * 60 * 1000);
 
+// 🎁 注册送会员(lib/signup-member,SIGNUP_MEMBER_DAYS 默认 7 天):新注册的 VPN 账号这几天里没买套餐也是影视会员。
+//    只在开放访问的站送 —— 要登录才能进的站,进门就看有没有套餐,不能注册个号就进来
+const signupMember = require('./lib/signup-member').createSignupMember({ db: () => REQ_DB_OK() ? cacheManager.db : null, days: process.env.SIGNUP_MEMBER_DAYS });
+const signupDays = () => openAccessOn() ? signupMember.days : 0;
+// 面板说套餐用不了(没买 / 过期 / 流量用完)→ 还在送的期限里就照登录成功回,不在就回 body(原来的话)。注册时间要多问面板一次,所以只在这时候问。
+//   o: { domain, auth, body, noPlan 从没买过套餐, check 是续期(/check)来的, revoke 确定不是会员时撤掉登记过的令牌 }
+async function v2bDeny(res, o) {
+    const days = signupDays();
+    let body = o.body;
+    if (days) {
+        let info = null;
+        try {
+            const r = await axios.get(`${o.domain}/api/v1/user/info`, { timeout: 10000, headers: { 'Authorization': o.auth } });
+            if (r.data && r.data.data && typeof r.data.data === 'object') info = r.data.data;
+        } catch (e) { console.log(`[V2Board] 问注册时间失败: ${e.message}`); }
+        // 没问到:续期来的说「暂时连不上」,别把还在送的期限里的人登出去;登录来的让他再点一次,别跟刚注册的人说「没有套餐」
+        if (!info && o.check) return res.json({ success: false, unreachable: true, message: 'VPN 服务暂时连不上，请稍后再试' });
+        if (!info && o.noPlan) return res.json({ success: false, message: '暂时没查到账号信息，请再点一次登录' });
+        const email = String((info && info.email) || '').trim();
+        const gift = email ? signupMember.giftOf(info.created_at) : null;
+        if (gift && gift.until) {
+            const userToken = 'v2board_' + crypto.createHash('sha256').update(email.toLowerCase()).digest('hex');
+            registerV2boardToken(userToken, v2bTokenInfo(gift.until));
+            touchUser(userToken, { label: email, login: true });
+            signupMember.used(userToken, gift.at);
+            if (!o.check && trafficStats) trafficStats.login('v2b');
+            console.log(`[V2Board] 用户 ${email} 登录成功, 注册送的 ${days} 天会员, 到 ${new Date(gift.until).toISOString()}`);
+            return res.json({
+                success: true, email, userToken, v2boardToken: o.auth, syncEnabled: true,
+                plan: { id: 0, name: `影视会员体验（注册送 ${days} 天）`, type: 'limited', expiresAt: gift.until, traffic: null, trial: true }
+            });
+        }
+        if (gift && gift.ended && o.noPlan) body = { success: false, message: `注册送的 ${days} 天影视会员到期了，开通任意 VPN 套餐就能接着用`, expired: true, trialEnded: true };
+    }
+    if (o.revoke) o.revoke();
+    return res.json(body);
+}
+
 app.post('/api/auth/v2board', async (req, res) => {
     // 用真实客户端 IP 限流（CF-Connecting-IP/X-Real-IP，并归一化 IPv6 子网），裸 req.ip 在反代后是反代 IP
     const clientIP = ipKey(req);
@@ -6526,9 +6591,11 @@ app.post('/api/auth/v2board', async (req, res) => {
 
             const subscription = subData.data;
 
+            const deny = (body, noPlan) => v2bDeny(res, { domain, auth: authToken, body, noPlan });   // 刚注册的照样是会员,见 v2bDeny
+
             // Step 3: 检查套餐有效性
             if (!subscription.plan_id && subscription.plan_id !== 0) {
-                return res.json({ success: false, message: '您还没有订阅任何套餐，请先购买套餐' });
+                return await deny({ success: false, message: '您还没有订阅任何套餐，请先购买套餐' }, true);
             }
 
             // Step 4: 检查过期时间
@@ -6538,7 +6605,7 @@ app.post('/api/auth/v2board', async (req, res) => {
                 // 有明确过期时间，检查是否已过期
                 const expireTimestamp = expiredAt * 1000; // V2Board 使用秒级时间戳
                 if (Date.now() > expireTimestamp) {
-                    return res.json({
+                    return await deny({
                         success: false,
                         message: '您的套餐已过期，请续费后再使用',
                         expired: true
@@ -6555,7 +6622,7 @@ app.post('/api/auth/v2board', async (req, res) => {
             if (totalTraffic > 0 && usedTraffic >= totalTraffic) {
                 const usedGB = (usedTraffic / (1024 * 1024 * 1024)).toFixed(2);
                 const totalGB = (totalTraffic / (1024 * 1024 * 1024)).toFixed(2);
-                return res.json({
+                return await deny({
                     success: false,
                     message: `流量已用尽 (${usedGB}GB / ${totalGB}GB)，请购买更多流量或等待重置`,
                     trafficExhausted: true
@@ -6571,6 +6638,7 @@ app.post('/api/auth/v2board', async (req, res) => {
             // 统计：记录登录时间 + email 身份（站长后台用）
             touchUser(v2boardUserToken, { label: email, login: true });
             if (trafficStats) trafficStats.login('v2b');   // 📈 后台「开放 / SEO」页的登录数(只计数)
+            signupMember.paid(v2boardUserToken);
 
             // 计算过期信息
             let expiresAt = null;
@@ -6764,19 +6832,18 @@ app.post('/api/auth/v2board/check', async (req, res) => {
                 const em = String(subscription.email || '').trim().toLowerCase();
                 if (em) delete PASSWORD_HASH_MAP['v2board_' + crypto.createHash('sha256').update(em).digest('hex')];
             };
+            const deny = (body, noPlan) => v2bDeny(res, { domain, auth: v2boardToken, body, noPlan, check: true, revoke });   // 刚注册的照样是会员,见 v2bDeny
 
             // 没套餐(以前续期不看这个,只有登录看:退订 / 套餐被收回的号续期照样成功)
             if (!subscription.plan_id && subscription.plan_id !== 0) {
-                revoke();
-                return res.json({ success: false, message: '您还没有订阅任何套餐，请先购买套餐', expired: true });
+                return await deny({ success: false, message: '您还没有订阅任何套餐，请先购买套餐', expired: true }, true);
             }
 
             // 检查是否过期
             if (expiredAt && expiredAt !== 0) {
                 const expiredMs = expiredAt * 1000;
                 if (Date.now() > expiredMs) {
-                    revoke();
-                    return res.json({
+                    return await deny({
                         success: false,
                         message: '您的套餐已过期，请续费后再使用',
                         expired: true
@@ -6790,8 +6857,7 @@ app.post('/api/auth/v2board/check', async (req, res) => {
             if (totalTraffic > 0 && usedTraffic >= totalTraffic) {
                 const usedGB = (usedTraffic / (1024 * 1024 * 1024)).toFixed(2);
                 const totalGB = (totalTraffic / (1024 * 1024 * 1024)).toFixed(2);
-                revoke();
-                return res.json({
+                return await deny({
                     success: false,
                     message: `流量已用尽 (${usedGB}GB / ${totalGB}GB)`,
                     trafficExhausted: true
@@ -6830,6 +6896,7 @@ app.post('/api/auth/v2board/check', async (req, res) => {
             registerV2boardToken(v2boardUserToken, v2bTokenInfo(expiresAt));
             // 统计：免密续期(回访用户主要走这条)也记登录时间 + email，否则"上次登录"对老用户永远缺失
             touchUser(v2boardUserToken, { label: realEmail, login: true });
+            signupMember.paid(v2boardUserToken);
 
             console.log(`[V2Board] Token 验证成功: ${realEmail}`);
 
@@ -6923,7 +6990,8 @@ app.get('/api/auth/check', (req, res) => {
             qrLogin: !!qrLogin,
             openAccess: true,
             loginAvailable: true,
-            passwordLogin: ACCESS_PASSWORDS.length > 0
+            passwordLogin: ACCESS_PASSWORDS.length > 0,
+            signupDays: signupDays()   // 🎁 注册 VPN 账号送几天影视会员(0 = 不送),登录框的文案看它
         });
     }
     // 检查是否需要密码

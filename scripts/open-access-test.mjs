@@ -81,12 +81,12 @@ function serverPieces(env, passwords, opt) {
         siteSettings: opt.settings === undefined ? null : opt.settings, trafficStats: opt.traffic === undefined ? null : opt.traffic,
         getClientIP: (req) => (req && req.ip) || '203.0.113.9',
         SHARE_TRIAL_SEC: opt.trial === undefined ? 300 : opt.trial, qrLogin: opt.qr === undefined ? {} : opt.qr,
-        isBanned: t => t === BANNED, crypto, touchUser: () => { }, userStats: null, console
+        isBanned: t => t === BANNED, crypto, touchUser: () => { }, userStats: null, console, signupDays: () => 7
     });
 }
 // 老版 /api/auth/check 的回包(开放访问关着时必须逐字节一样)
 const legacyCheck = (P, trial, qr) => JSON.stringify({ requirePassword: P.length > 0, multiUserMode: P.length > 1, v2boardEnabled: true, shareTrial: trial, qrLogin: !!qr && P.length > 0 });
-const openCheck = (P, qr) => JSON.stringify({ requirePassword: false, multiUserMode: P.length > 1, v2boardEnabled: true, shareTrial: 0, qrLogin: !!qr, openAccess: true, loginAvailable: true, passwordLogin: P.length > 0 });
+const openCheck = (P, qr) => JSON.stringify({ requirePassword: false, multiUserMode: P.length > 1, v2boardEnabled: true, shareTrial: 0, qrLogin: !!qr, openAccess: true, loginAvailable: true, passwordLogin: P.length > 0, signupDays: 7 });
 
 console.log('① 开关与两个判断');
 {
@@ -317,7 +317,7 @@ axios.post = async (url, body, cfg) => {
         });
         await run({ ACCESS_PASSWORD: '', OPEN_ACCESS: '1' }, async (X) => {
             const c = await req(X, 'GET', '/api/auth/check');
-            ok(c.text === '{"requirePassword":false,"multiUserMode":false,"v2boardEnabled":true,"shareTrial":0,"qrLogin":true,"openAccess":true,"loginAvailable":true,"passwordLogin":false}',
+            ok(c.text === '{"requirePassword":false,"multiUserMode":false,"v2boardEnabled":true,"shareTrial":0,"qrLogin":true,"openAccess":true,"loginAvailable":true,"passwordLogin":false,"signupDays":7}',
                 '开着 + 只有 VPN 账号:不要求登录、可选登录、扫码开着、没有密码登录、不试看', c.text);
             ok((await req(X, 'POST', '/api/auth/qr/new')).status === 200, '…扫码登录开着(VPN 账号能扫)');
             ok((await mark(X)).status === 401, '…片头标记(自动跳过片头是登录才有的):没登录 401');
@@ -333,7 +333,7 @@ axios.post = async (url, body, cfg) => {
         });
         await run({ ACCESS_PASSWORD: 'mainpw,alice', OPEN_ACCESS: 'true', SHARE_TRIAL_MINUTES: '3' }, async (X) => {
             const c = await req(X, 'GET', '/api/auth/check');
-            ok(c.text === '{"requirePassword":false,"multiUserMode":true,"v2boardEnabled":true,"shareTrial":0,"qrLogin":true,"openAccess":true,"loginAvailable":true,"passwordLogin":true}',
+            ok(c.text === '{"requirePassword":false,"multiUserMode":true,"v2boardEnabled":true,"shareTrial":0,"qrLogin":true,"openAccess":true,"loginAvailable":true,"passwordLogin":true,"signupDays":7}',
                 '开着 + 配了密码:不要求登录、可选登录(密码 + 机场)、不试看', c.text);
             const v = await req(X, 'POST', '/api/auth/verify', { password: 'alice' });
             ok(v.j && v.j.success === true && v.j.passwordHash === sha('alice'), '…独立密码照常能登', v.j);

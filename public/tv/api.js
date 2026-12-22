@@ -177,6 +177,7 @@
     //   以 /api/auth/check 的 openAccess 为准,记一份给断网启动用(没开过的站这里永远是 false,和以前一模一样)
     var openMode = lsRaw('tv_open_access') === '1';
     function isGuest() { return openMode && !token(); }
+    api.signupDays = 0;   // 🎁 注册 VPN 账号送几天影视会员(/api/auth/check 的 signupDays;0 = 不送),登录页的文案看它
     api.openAccess = function () { return openMode; };
     api.isGuest = isGuest;
     function isV2b() { return lsRaw(K_TYPE) === 'v2board'; }
@@ -223,15 +224,16 @@
         revalOnce = revalidate().then(function (r) {
             if (r === true) return true;
             if (r && typeof r === 'object' && r.unreachable === true) return true;
-            hardLogout(r && r.message, !!(r && r.expired));
+            hardLogout(r && r.message, !!(r && r.expired), !!(r && r.trialEnded));
             return false;
         });
         return revalOnce;
     };
-    function hardLogout(message, expired) {
+    // trialEnded = 注册送的会员到期了(message 是服务器那句「…到期了，开通…」)
+    function hardLogout(message, expired, trialEnded) {
         clearAuthState();
         resetAccountState();
-        fire('tv:logout', { message: message || '', expired: !!expired });
+        fire('tv:logout', { message: message || '', expired: !!expired, trialEnded: !!trialEnded });
         fire('tv:user');
     }
     // 套餐到期检测(每 2 小时,同网页版 startV2boardExpiryTimer):电视常年开着
@@ -246,6 +248,7 @@
             revalidate().then(function (r) {
                 if (r === true || (r && r.unreachable === true)) return;
                 if (r && r.tokenExpired && !r.expired) hardLogout('登录已失效，请重新登录', false);
+                else if (r && r.trialEnded) hardLogout(r.message, true, true);
                 else hardLogout('您的 VPN 套餐已到期，请续费后重新登录', true);
             });
         }, 2 * 3600 * 1000);
@@ -259,6 +262,7 @@
             // v2board(VPN 账号)登录只有 v2board 分支的服务器有,它会明说 v2boardEnabled:true;main 分支没有这个字段 → 只有访问密码
             var base = { qrLogin: data.qrLogin === true, passwordMode: !!data.requirePassword, v2board: data.v2boardEnabled === true };
             openMode = data.openAccess === true;
+            api.signupDays = Math.max(0, Math.round(+data.signupDays || 0));
             lsSet('tv_open_access', openMode ? '1' : '0');
             if (openMode) base.open = true;
             var hadCreds = false;
@@ -266,7 +270,7 @@
             function res(need, message, r) {
                 var o = assign({ need: need && !openMode }, base);
                 if (message) o.message = message;
-                if (openMode && need && hadCreds) { o.loggedOut = true; if (r && r.expired) o.expired = true; }
+                if (openMode && need && hadCreds) { o.loggedOut = true; if (r && r.expired) o.expired = true; if (r && r.trialEnded) o.trialEnded = str(r.message); }
                 if (!o.need) fire('tv:user');
                 return o;
             }
@@ -329,7 +333,7 @@
         return postJ('/api/auth/v2board', { email: email, password: str(pwd) }, 15000).then(function (d) {
             if (!d || !d.success) {
                 var m = (d && d.message) || '登录失败';
-                if (d && d.expired) m += ',请前往 domain.ednovas.xyz 续费';
+                if (d && d.expired) m += ',请前往 domain.ednovas.xyz ' + (d.trialEnded ? '开通' : '续费');
                 return { ok: false, message: m, expired: !!(d && d.expired), trafficExhausted: !!(d && d.trafficExhausted) };
             }
             lsSet(K_HASH, d.userToken);

@@ -5029,6 +5029,19 @@ try {
         /* 🎟️ 分享链接试看:剩余时间 + 登录;时间到了的遮罩要盖过播放器暂停时的大播放键(.desktop-play-overlay z-index 1000)和控制栏 */
         .preview-lock-overlay.trial-end { z-index: 2000; }
         .player-box.trial-ended .desktop-play-overlay { display: none; }
+        .preview-lock-card > i { color: #fff; }   /* 卡片一直是黑底:亮色主题下图标别跟着变黑(锁图标另有主色) */
+        /* 「今天的免费时间用完了」卡片里,登录按钮下面的另外两条路(注册送会员 / 邀请朋友) */
+        .daily-alt { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 22px; margin-top: 14px; font-size: 13px; }
+        .daily-alt a, .daily-alt button { padding: 0; border: 0; background: none; color: #fff; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.45); text-underline-offset: 4px; cursor: pointer; }
+        .daily-alt a:hover, .daily-alt button:hover { text-decoration-color: currentColor; }
+        /* 🎁 邀请加时长:倒计时条上的第二个按钮(描边,不抢「登录不限时」)、分享面板顶上的规则 */
+        .daily-bar .trial-login.daily-inv { padding: 3px 11px; border: 1px solid currentColor; background: none; color: inherit; box-shadow: none; }
+        .invite-box {
+            display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; padding: 12px 14px; font-size: 13px; line-height: 1.6; color: var(--text-5);
+            background: rgba(var(--accent-rgb), 0.08); border: 1px solid rgba(var(--accent-rgb), 0.3); border-radius: calc(12px * var(--radius-k));
+        }
+        .invite-box b { font-size: 15px; color: var(--text-1); }
+        .invite-now { color: var(--accent-text); }
         .trial-bar {
             display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px;
             padding: 6px 8px 6px 12px; border-radius: calc(999px * var(--radius-k)); font-size: 13px; color: var(--gold);
@@ -6703,75 +6716,68 @@ try {
             font-size: 14px;
         }
 
-        /* 唯一的次要按钮:「还没有 VPN？开通 VPN · 送影视会员 →」 */
+        /* 唯一的次要按钮(描边,和上面实心的「登录」分主次):按钮里只有一句话;「没有账号？」是上面的小字(两边一条细线),价格在下面的优惠码那行 */
         .login-register-link {
-            margin-top: 12px;
+            margin-top: 16px;
+        }
+
+        .login-buy-q {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 12px;
+            color: var(--text-7);
+            font-size: 13px;
+            line-height: 1.4;
+        }
+
+        .login-buy-q::before,
+        .login-buy-q::after {
+            content: '';
+            flex: 1 1 0;
+            height: 1px;
+            background: rgba(var(--fg-rgb), 0.12);
         }
 
         .login-buy {
             display: flex;
-            flex-wrap: wrap;
             align-items: center;
             justify-content: center;
-            column-gap: 6px;
+            gap: 9px;
             min-height: 50px;
             padding: 8px 16px;
-            border: 1.5px solid rgba(var(--fg-rgb), 0.16);
+            border: 1.5px solid rgba(var(--accent-rgb), 0.6);
             border-radius: calc(14px * var(--radius-k));
-            font-size: 14px;
+            color: var(--text-1);
+            font-size: 16px;
+            font-weight: 700;
             line-height: 1.4;
             text-align: center;
             text-decoration: none;
             transition: border-color 0.2s ease, background 0.2s ease;
         }
 
-        .login-buy-q {
-            color: var(--text-7);
-        }
-
-        .login-buy-go {
-            color: var(--text-1);
-            font-weight: 700;
-        }
-
-        /* 按钮里第二行:「折后 ¥8/月起」 */
-        .login-buy-price {
-            flex: 0 0 100%;
-            color: var(--text-7);
-            font-size: 13px;
-        }
-
-        .login-buy-price b {
-            margin: 0 1px 0 3px;
-            color: var(--accent-text);
-            font-size: 17px;
-            font-weight: 800;
-        }
-
         .login-buy i {
             color: var(--accent-text);
-            font-size: 12px;
-            transition: transform 0.2s ease;
+            font-size: 15px;
         }
 
         .login-buy:hover {
-            border-color: rgba(var(--accent-rgb), 0.55);
-            background: rgba(var(--accent-rgb), 0.06);
+            border-color: var(--accent);
+            background: rgba(var(--accent-rgb), 0.1);
+            color: var(--text-1);
             text-decoration: none;
         }
 
-        .login-buy:hover i {
-            transform: translateX(3px);
-        }
-
-        /* 「8 折优惠码 e.show 复制」:开通按钮下面一行小字,点整行复制 */
+        /* 「8 折优惠码 e.show 复制 · 折后 ¥8/月起」:注册按钮下面一行小字,点整行复制 */
         .login-promo {
             display: flex;
+            flex-wrap: wrap;
             align-items: center;
             justify-content: center;
-            gap: 8px;
+            gap: 4px 8px;
             width: 100%;
-            margin-top: 8px;
+            margin-top: 10px;
             padding: 6px 10px;
             border: 0;
             background: none;
@@ -6796,6 +6802,15 @@ try {
         .login-promo-cp {
             color: var(--accent-text);
             font-weight: 700;
+        }
+
+        .login-promo-price::before {
+            content: '·';
+            margin-right: 8px;
+        }
+
+        .login-promo-price b {
+            color: var(--text-1);
         }
 
         .login-promo:hover .login-promo-code {
@@ -6965,7 +6980,7 @@ try {
             }
 
             .login-buy {
-                font-size: 13px;
+                font-size: 15px;
                 padding: 8px 10px;
             }
         }
@@ -10621,21 +10636,20 @@ try {
                     </button>
                 </div>
 
-                <!-- 唯一的次要按钮:还没有机场 → 去开通(独立密码表单不显示) -->
+                <!-- 唯一的次要按钮:还没有机场 → 去开通(独立密码表单不显示)。服务器说注册送会员(signupDays)时换成「免费注册，送 N 天会员」,见 dgSignupOffer -->
                 <div id="register-link" class="login-register-link">
+                    <div class="login-buy-q">还没有 VPN？</div>
                     <a class="login-buy" href="https://domain.ednovas.me/#/register" target="_blank" rel="noopener noreferrer">
-                        <span class="login-buy-q">还没有 VPN？</span><span class="login-buy-go">开通 VPN · 送影视会员</span><i class="fas fa-arrow-right" aria-hidden="true"></i>
-                        <!-- 最便宜的套餐用 e.show 打完 8 折的价;套餐改价时和 tv/login.js 的 buyQr 一起改 -->
-                        <span class="login-buy-price">折后<b>¥8</b>/月起</span>
+                        <i class="fas fa-user-plus" aria-hidden="true"></i><span class="login-buy-go">开通 VPN，送影视会员</span>
                     </a>
-                    <!-- 注册 / 下单时填的 8 折优惠码:点一下复制 -->
-                    <button type="button" class="login-promo" onclick="dgCopyPromo(this)" aria-label="复制 8 折优惠码 e.show">
-                        <span class="login-promo-t">8 折优惠码</span><b class="login-promo-code">e.show</b><span class="login-promo-cp">复制</span>
+                    <!-- 下单时填的 8 折优惠码:点一下复制。价格 = 最便宜的套餐打完 8 折;套餐改价时和 tv/login.js 的 buyQr 一起改 -->
+                    <button type="button" class="login-promo" onclick="dgCopyPromo(this)" aria-label="复制 8 折优惠码 e.show，折后 8 元每月起">
+                        <span class="login-promo-t">8 折优惠码</span><b class="login-promo-code">e.show</b><span class="login-promo-cp">复制</span><span class="login-promo-price">折后 <b>¥8</b>/月起</span>
                     </button>
                 </div>
 
                 <!-- 🌐 开放访问才有(.is-open):登录是可选的 -->
-                <button type="button" class="login-guest" onclick="dismissDeepLinkLogin()">先不登录，继续看</button>
+                <button type="button" class="login-guest" onclick="dgLoginGuest()">先不登录，继续看</button>
             </section>
         </div>
     </div>
@@ -12681,6 +12695,13 @@ try {
                         <button @click="showSharePanel = false" aria-label="关闭" style="background:none; border:none; color:var(--text-8); font-size:22px; line-height:1; cursor:pointer;">&times;</button>
                     </div>
 
+                    <!-- 🎁 邀请加时长(没登录才有):只在自己这里写,发出去的链接和文字里不提奖励(微信把有奖转发算违规) -->
+                    <div v-if="invite.on" class="invite-box">
+                        <b>邀请朋友，每天多看 {{ inviteGain }}</b>
+                        <span>朋友第一次来，用这个链接看满 {{ invite.need }} 分钟，你们俩接下来 {{ invite.days }} 天每天都多 {{ inviteGain }}。多邀请几位可以叠加，最多每天多 {{ inviteMax }}。</span>
+                        <span v-if="inviteState" class="invite-now">{{ inviteState }}</span>
+                    </div>
+
                     <!-- 社交平台快捷分享 -->
                     <div class="share-soc-row">
                         <button class="share-soc" @click="shareTo('wechat')"><span class="ico" style="background:#07c160;"><i class="fab fa-weixin"></i></span><div>微信</div></button>
@@ -12783,6 +12804,7 @@ try {
                             <span v-else-if="daily.blocked">今天的免费时间用完了 · 登录后接着看</span>
                             <span v-else>今天的免费时间用完了 · 这一集可以看完</span>
                             <button type="button" class="trial-login" @click="dailyLogin">登录不限时</button>
+                            <button v-if="invite.on && !isTVMode" type="button" class="trial-login daily-inv" @click="openSharePanel">邀请朋友 +{{ inviteGain }}</button>
                         </div>
                     </div>
                     <!-- 分享 / 投屏:未登录预览与试看时不显示(投屏到电视上播不计试看时长);📣 反馈一直有(站长开了求片 / 反馈才显示) -->
@@ -12841,11 +12863,22 @@ try {
                     </div>
                     <!-- ⏳ 每天免费的时间用完了,又开了新的一集 / 别的剧:盖住播放器,登录后从这一集接着看 -->
                     <div v-if="daily.blocked" class="preview-lock-overlay trial-end">
-                        <div class="preview-lock-card">
+                        <!-- 🎁 盖着卡片的时候朋友看满了:又有时间了,点一下接着放(要点一下才能带声音播) -->
+                        <div v-if="daily.left > 0" class="preview-lock-card">
+                            <i class="fas fa-user-plus" aria-hidden="true"></i>
+                            <div class="preview-lock-title">朋友看满 {{ invite.need }} 分钟了</div>
+                            <div class="preview-lock-sub">接下来 {{ invite.days }} 天，每天多看 {{ inviteGain }}</div>
+                            <button class="preview-lock-btn" @click="dailyResume">接着看</button>
+                        </div>
+                        <div v-else class="preview-lock-card">
                             <i class="fas fa-hourglass-half" aria-hidden="true"></i>
                             <div class="preview-lock-title">今天的免费时间用完了</div>
-                            <div class="preview-lock-sub">没登录每天免费看 {{ dailyLimitText }} · 登录后不限时，从这一集接着看</div>
+                            <div class="preview-lock-sub">登录后不限时，从这一集接着看</div>
                             <button class="preview-lock-btn" @click="dailyLogin">立即登录</button>
+                            <div v-if="signupDays || invite.on" class="daily-alt">
+                                <a v-if="signupDays" href="https://domain.ednovas.me/#/register" target="_blank" rel="noopener noreferrer" data-buy="daily">注册送 {{ signupDays }} 天会员</a>
+                                <button v-if="invite.on && !isTVMode" type="button" @click="openSharePanel">邀请朋友 +{{ inviteGain }}</button>
+                            </div>
                         </div>
                     </div>
                     <!-- 自动切换线路提示 -->
@@ -12908,7 +12941,7 @@ try {
                         <div v-if="(dgAnon || trial.on) && !previewLocked && !isTVMode && !currentGroup._offlineCtx" class="dg-lag-tip">
                             <div class="dg-lag-tip-txt"><i class="fas fa-lightbulb" aria-hidden="true"></i><b>播放卡顿？</b>资源站大多在海外，国内建议开代理访问，或换条线路试试。</div>
                             <div class="dg-lag-tip-acts">
-                                <a class="trial-login dg-lag-tip-buy" href="https://domain.ednovas.me/#/register" target="_blank" rel="noopener noreferrer" data-buy="stall" title="开通 VPN 登录后解锁全部线路，还会自动测速、选最快的">开通 VPN · 解锁全部线路</a>
+                                <a class="trial-login dg-lag-tip-buy" href="https://domain.ednovas.me/#/register" target="_blank" rel="noopener noreferrer" data-buy="stall" title="登录后解锁全部线路，还会自动测速、选最快的">{{ signupDays ? '注册送 ' + signupDays + ' 天会员' : '开通 VPN' }} · 解锁全部线路</a>
                                 <button type="button" class="dg-lag-tip-login" @click="stallLogin">登录</button>
                             </div>
                         </div>
@@ -13655,6 +13688,7 @@ try {
         let v2boardExpiryTimer = null;
         let SHARE_TRIAL_SEC = 0;   // 🎟️ 分享链接没登录可试看的秒数(/api/auth/check 的 shareTrial;0 = 不试看)
         let QR_LOGIN = false;      // 📱 本站开了扫码登录(/api/auth/check 的 qrLogin:server.js 部署 + 配了访问密码;Vercel 没有)
+        let SIGNUP_DAYS = 0;       // 🎁 注册 VPN 账号送几天影视会员(/api/auth/check 的 signupDays;0 = 不送)
         let PWD_LOGIN = true;      // 🔑 本站有独立访问密码可登(/api/auth/check 的 passwordLogin;只有开放访问的回包带它 —— 不开放的站出登录墙就说明配了密码)
 
         // 🌐 开放访问(服务器 OPEN_ACCESS):不登录也能搜、能播,登录只是解锁账号功能(去广告 / 收藏追剧 / 多端同步……)
@@ -13675,6 +13709,20 @@ try {
                 if (s && /^[A-Za-z0-9]{6,16}$/.test(s)) sessionStorage.setItem('donggua_share_ref', s);
             } catch (e) { }
         })();
+
+        // 🎁 注册送会员:登录框的开通按钮换成「免费注册，送 N 天会员」(n = 0 → 保持原来的「开通 VPN」);播放页的几处文案由 Vue 的 signupDays 换
+        function dgSignupOffer(n) {
+            SIGNUP_DAYS = Math.max(0, Math.round(Number(n) || 0));
+            if (!SIGNUP_DAYS) return;
+            try {
+                const box = document.getElementById('register-link'), set = (c, t) => { const el = box.querySelector(c); if (el) el.textContent = t; };
+                set('.login-buy-q', '没有账号？注册后回这里登录');
+                set('.login-buy-go', '免费注册，送 ' + SIGNUP_DAYS + ' 天会员');
+            } catch (e) { }
+        }
+        window.dgSignupDays = function () { return SIGNUP_DAYS; };
+        // 服务器说不再是会员了 → 给用户看的一句话:注册送的到期了用服务器那句「开通…」,买过的套餐到期说「续费」
+        function dgExpiredText(r) { return r && r.trialEnded && r.message ? String(r.message) : 'VPN 套餐到期了，续费后影视会员自动恢复'; }
 
         // V2Board 套餐到期实时检测（每2小时检查一次）
         //   2026-12 起:本地记的到期时间过了,或者离上次找面板核实超过一天,都调 API 核一次 —— 页面一直开着不关的也每天核;
@@ -13734,7 +13782,7 @@ try {
                     clearAuthState();
                     // 面板说令牌失效(不是套餐到期 / 流量用完)→ 只说登录失效,别叫人去续费
                     if (failData && failData.tokenExpired && !failData.expired) alert('登录已失效，重新登录就能恢复会员功能。');
-                    else alert('VPN 套餐到期了，续费后影视会员自动恢复。\n\n前往续费: domain.ednovas.xyz');
+                    else alert(dgExpiredText(failData) + '。\n\n前往' + (failData && failData.trialEnded ? '开通' : '续费') + ': domain.ednovas.xyz');
                     location.reload();
                 }
             }, 2 * 60 * 60 * 1000); // 每2小时检查
@@ -14038,11 +14086,20 @@ try {
             hideLoginScreen();
         }
 
-        // Show error message
-        function showPasswordError(message) {
+        // Show error message。goDo = '续费' / '开通' → 下面多一行去面板的链接(以前把 <a> 拼进 message,结果整段代码原样显示出来)
+        function showPasswordError(message, goDo) {
             const errorDiv = document.getElementById('password-error');
             const errorText = document.getElementById('password-error-text');
             errorText.textContent = message;  // 用 textContent 防止服务器返回的错误信息触发 XSS
+            if (goDo) {
+                const a = document.createElement('a');
+                a.href = 'https://domain.ednovas.xyz';
+                a.target = '_blank';
+                a.rel = 'noopener noreferrer';
+                a.textContent = 'domain.ednovas.xyz';
+                a.style.cssText = 'color:var(--accent-text);text-decoration:underline;';
+                errorText.append(document.createElement('br'), '请前往 ', a, ' ' + goDo);
+            }
             errorDiv.style.display = 'flex';
         }
 
@@ -14127,14 +14184,8 @@ try {
                     hideLoginScreen();
                 } else {
                     // 显示具体错误
-                    let errorMsg = data.message || '登录失败';
-                    if (data.expired) {
-                        errorMsg = '⚠️ ' + errorMsg + '<br>请前往 <a href="https://domain.ednovas.xyz" target="_blank" style="color:var(--accent-text);text-decoration:underline;">domain.ednovas.xyz</a> 续费';
-                    }
-                    if (data.trafficExhausted) {
-                        errorMsg = '⚠️ ' + errorMsg;
-                    }
-                    showPasswordError(errorMsg);
+                    showPasswordError((data.expired || data.trafficExhausted ? '⚠️ ' : '') + (data.message || '登录失败'),
+                        data.expired ? (data.trialEnded ? '开通' : '续费') : '');
                     passwordInput.value = '';
                     passwordInput.focus();
                 }
@@ -14272,6 +14323,7 @@ try {
                 SHARE_TRIAL_SEC = Math.max(0, Number(data.shareTrial) || 0);
                 QR_LOGIN = data.qrLogin === true;
                 PWD_LOGIN = data.passwordLogin !== false;   // 没配访问密码的开放站不给「访问密码」标签
+                dgSignupOffer(data.signupDays);
                 // 🌐 开放访问(OPEN_ACCESS):不出登录墙。有本机凭据照下面同样的规则核实,核实不过就当没登录的访客(见 dgOpenAccessBoot)
                 try { localStorage.setItem('donggua_open_access', data.openAccess === true ? '1' : '0'); } catch (e) { }
                 if (data.openAccess === true) { await dgOpenAccessBoot(); return; }
@@ -14337,13 +14389,7 @@ try {
                         showLoginScreen();
 
                         if (renewResult && renewResult.message) {
-                            setTimeout(() => {
-                                let msg = renewResult.message;
-                                if (renewResult.expired) {
-                                    msg += '<br>请前往 <a href="https://domain.ednovas.xyz" target="_blank" style="color:var(--accent-text);text-decoration:underline;">domain.ednovas.xyz</a> 续费';
-                                }
-                                showPasswordError('⚠️ 登录已过期: ' + msg);
-                            }, 200);
+                            setTimeout(() => showPasswordError('⚠️ 登录已过期: ' + renewResult.message, renewResult.expired ? '续费' : ''), 200);
                         }
                         return;
                     }
@@ -14436,7 +14482,7 @@ try {
                     if (r === true) { localStorage.setItem(AUTH_EXPIRY_KEY, String(Date.now() + 365 * 24 * 60 * 60 * 1000)); return ''; }
                 }
                 clearAuthState();
-                if (r && r.expired) return 'VPN 套餐到期了，续费后影视会员自动恢复';
+                if (r && r.expired) return dgExpiredText(r);
                 return '登录已失效' + (r && r.message ? '（' + String(r.message).slice(0, 60) + '）' : '') + '，重新登录就能恢复账号功能';
             }
             if (!isExpired) {
@@ -14695,6 +14741,18 @@ try {
             // 🌐 开放访问:登录可选 → 出「先不登录，继续看」(.is-open)、不出「请登录以继续」;不开放的站(分享链接的锁定框架)副标题照 showLoginScreen 设的
             if (window.dgOpenAccess === true) { screen.classList.add('is-open'); dgLoginSubtitle(true); }
             else screen.classList.remove('is-open');
+            // 🎁 今天的免费时间用完了:「继续看」看不成,换成邀请朋友(加时长)
+            try {
+                const a = window.vueApp;
+                screen._dgInvite = !!(a && a.daily.blocked && a.invite.on);
+                screen.querySelector('.login-guest').textContent = screen._dgInvite ? '邀请朋友来看，每天多 ' + a.inviteGain : '先不登录，继续看';
+            } catch (e) { }
+        };
+        // 登录框最下面那个按钮:关掉登录框;写的是邀请朋友时再打开分享面板
+        window.dgLoginGuest = function () {
+            window.dismissDeepLinkLogin();
+            const screen = document.getElementById('password-screen');
+            if (screen && screen._dgInvite) window.vueApp.openSharePanel();
         };
 
         // 🔗 关闭深链登录浮层(回看背景框架；仅隐藏浮层，不改变登录状态)
@@ -22820,6 +22878,9 @@ try {
                     // ⏳ 开放访问没登录:每天免费看 limit 秒(DgDaily 记在本机)。left 只是粗略值(十几秒更新一次,秒数由 _dailyTick 直接写进 .dg-daily-left);
                     //   warn = 最后 5 分钟;over = 今天用完了(时间到时在看的那一集可以看完);blocked = 新开的一集被拦下、盖着登录卡
                     daily: { on: false, limit: 0, left: 0, warn: false, over: false, blocked: false },
+                    signupDays: 0,   // 🎁 注册 VPN 账号送几天影视会员(登录门从 /api/auth/check 读的;0 = 不送),没登录的几处文案看它
+                    // 🎁 邀请加时长(没登录才有):on = 本站开着;code = 这台设备的邀请码(分享链接的 ?s=);其余是服务器回的现状(lib/invite 的 info),见 _inviteApply
+                    invite: { on: false, per: 60, days: 7, need: 5, max: 3, code: '', bonus: 0, until: 0, shared: false, done: 0, wait: 0, mine: '', left: 0 },
                     // 📱 扫码登录(手机这一侧):state = loading | confirm | sending | done | error
                     tvLogin: { show: false, state: '', code: '', device: '', msg: '' },
                     deepLinkLoading: false,  // ⏳ 已登录深链：立即显示播放页框架(加载态)，搜索/测速在后台进行，避免先闪搜索结果页
@@ -23632,6 +23693,16 @@ try {
                 trialLimitText() { const s = this.trial.limit; return s % 60 ? DgTrial.fmt(s) : (s / 60) + ' 分钟'; },
                 dailyLeftText() { return DgDaily.clock(this.daily.left); },
                 dailyLimitText() { return DgDaily.limitText(this.daily.limit); },
+                inviteGain() { return DgDaily.fmtLeft(this.invite.per * 60); },   // 一位朋友加多少:「1 小时」
+                inviteMax() { return DgDaily.fmtLeft(this.invite.per * this.invite.max * 60); },
+                // 分享面板里的现状:「1 位朋友来了，还没看满 · 2 位朋友看满了 · 现在每天能看 3 小时，到 12 月 28 日」
+                inviteState() {
+                    const v = this.invite, out = [], d = new Date(v.until - 1);
+                    if (v.wait) out.push(v.wait + ' 位朋友来了，还没看满');
+                    if (v.done) out.push(v.done + ' 位朋友看满了');
+                    if (v.bonus) out.push('现在每天能看 ' + this.dailyLimitText + '，到 ' + (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日');
+                    return out.join(' · ');
+                },
                 catTypes() { return DgCatalog.TYPES; },
                 shortsTags() { return DG_SHORTS_TAGS; },
                 catDir() { return DgCatalog.directory(); },
@@ -23894,7 +23965,7 @@ try {
                             expiryText = d.toLocaleDateString() + (remain > 0 ? ` (剩余${remain}天)` : ' (已过期)');
                         }
 
-                        let trafficText = '无限流量';
+                        let trafficText = plan.trial ? '还没有 VPN 套餐' : '无限流量';
                         if (plan.traffic && !plan.traffic.unlimited && plan.traffic.total > 0) {
                             const usedGB = (plan.traffic.used / (1024 ** 3)).toFixed(2);
                             const totalGB = (plan.traffic.total / (1024 ** 3)).toFixed(2);
@@ -24162,7 +24233,9 @@ try {
                         let config;
                         try {
                             // 👑 带上登录令牌:去广告代理地址服务器只发给会员(没登录 / 服务器不认的拿不到,直连资源站)
-                            const res = await fetchT('/api/config' + (globalThis.dgTokQ ? globalThis.dgTokQ('?') : ''), null, 8000);
+                            //    没登录的带上访客记录的设备号:有没有邀请加的时长(invite / anon_daily_min)
+                            const _tq = globalThis.dgTokQ ? globalThis.dgTokQ('?') : '', _vid = _tq ? '' : this._inviteVid();
+                            const res = await fetchT('/api/config' + (_tq || (_vid && '?vid=' + _vid)), null, 8000);
                             config = await res.json();
                             try { localStorage.setItem('donggua_config_cache', JSON.stringify({ ts: Date.now(), config })); } catch (e) { }
                         } catch (e) {
@@ -24226,6 +24299,8 @@ try {
                         this.liveEnabled = this._cfgLive && !this.dgAnon;
                         // ⏳ 开放访问没登录:每天免费看几分钟(服务器 ANON_DAILY_MINUTES,默认 60;会员 / 站长关了 = 0)
                         this._dailyInit(this.dgAnon ? +config.anon_daily_min || 0 : 0);
+                        this._inviteApply(config.invite);
+                        this.signupDays = typeof window.dgSignupDays === 'function' ? window.dgSignupDays() : 0;
                         this.anonSites = Array.isArray(config.anon_sites) ? config.anon_sites.map(String) : null;
                         // 🧱 站长没开直播 / 没开观看统计(大家都在看靠它):占位立刻收起(这时 loader 还盖着)
                         if (!this.liveEnabled) this._homeDone('live', null);
@@ -25061,7 +25136,7 @@ try {
                                 localStorage.setItem('emax_v2board_plan', JSON.stringify(data.plan));
                                 if (data.plan.expiresAt) {
                                     localStorage.setItem('emax_v2board_expires', data.plan.expiresAt.toString());
-                                }
+                                } else localStorage.removeItem('emax_v2board_expires');   // 送的会员换成了不限期的套餐
                             }
                             this.v2bRefreshMsg = '✅ 订阅信息已更新';
                             this.v2bRefreshOk = true;
@@ -25075,7 +25150,7 @@ try {
                                 setTimeout(() => {
                                     clearAuthState();   // 被动登出只清登录态(收藏/推送留着,同一个人续费后重登照旧)
                                     // 🌐 开放访问:没有登录墙,刷新后当访客接着看(套餐到期的话刷新后提示一句)
-                                    if (window.dgOpenAccess === true) { try { if (data.expired) sessionStorage.setItem('donggua_auth_note', 'VPN 套餐到期了，续费后影视会员自动恢复'); } catch (e) { } }
+                                    if (window.dgOpenAccess === true) { try { if (data.expired) sessionStorage.setItem('donggua_auth_note', dgExpiredText(data)); } catch (e) { } }
                                     else showLoginScreen();
                                     location.reload();
                                 }, 3000);
@@ -27139,6 +27214,7 @@ try {
                     // ✂️ 分享原时间轴的秒数(收到的人可能走没剪的线路/设备;打开时再按自己的剪段换算)
                     this.shareSeconds = (typeof dp !== 'undefined' && dp && dp.video) ? Math.floor(this._cutToBase(dp.video.currentTime || 0)) : 0;
                     this.shareCode = this._shareCanTrack() ? this._shareNewCode() : '';   // 📊 每次开面板一个新码
+                    if (this.invite.on) this._inviteAsk({ code: this.invite.code });   // 🎁 没登录:链接带的是这台设备固定的邀请码,先登记好
                     this.showSharePanel = true;
                 },
                 // ========== 📊 分享统计(站长后台:谁分享了什么、发到哪个渠道、带来多少打开/登录) ==========
@@ -27159,6 +27235,7 @@ try {
                 //   tAt:截帧分享自带时间点(原时间轴秒数),不看面板上的"开始时间"勾选
                 _shareTrack(channel, tAt) {
                     try {
+                        if (this.invite.on) { this._inviteAsk({ code: this.invite.code, shared: 1 }); return; }
                         if (!this._shareCanTrack()) return;
                         if (!this.shareCode) this.shareCode = this._shareNewCode();
                         const g = this.currentGroup || {}, live = !!g._isLive;
@@ -27264,7 +27341,8 @@ try {
                         ep: (cur && cur.name) || '',
                         work: (g._workLabel && g._workSig) ? g._workSig : '',   // 🧩 同名多部:分享出去也开这一部
                         t: t > 0 ? t : 0,
-                        code: (this.watchStatsEnabled && this.shareCode) ? this.shareCode : ''   // 📊 分享码(统计开启 + 已登录才有,见 _shareCanTrack)
+                        code: this.invite.on ? this.invite.code   // 🎁 没登录:邀请码
+                            : (this.watchStatsEnabled && this.shareCode) ? this.shareCode : ''   // 📊 分享码(统计开启 + 已登录才有,见 _shareCanTrack)
                     };
                 },
                 // ========== 📸 截一帧分享(分享当前画面):截下这一帧 → 画成「剧名 · 第N集 · 12:34」+ 二维码的卡片 ==========
@@ -27795,14 +27873,14 @@ try {
                     } catch (e) { }
                 },
                 // 轻量 toast（复制成功等提示）
-                showMiniToast(msg) {
+                showMiniToast(msg, ms) {
                     try {
                         const t = document.createElement('div');
                         t.className = 'dg-mini-toast';   // 🔔 开启提醒小卡片等 toast 消失再出来(_pushAskBlocked 认这个类)
                         t.textContent = msg;
                         t.style.cssText = 'position:fixed;left:50%;bottom:40px;transform:translateX(-50%);background:rgba(0,0,0,0.88);color:#fff;padding:12px 22px;border-radius:24px;z-index:2147483600;font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.4);border:1px solid rgba(229,9,20,.4);';
                         document.body.appendChild(t);
-                        setTimeout(() => { t.style.transition = 'opacity .4s'; t.style.opacity = '0'; setTimeout(() => t.remove(), 400); }, 1800);
+                        setTimeout(() => { t.style.transition = 'opacity .4s'; t.style.opacity = '0'; setTimeout(() => t.remove(), 400); }, ms || 1800);
                     } catch (e) { }
                 },
                 // 📺 解析 ?live=频道名 深链：等频道表就绪后按名匹配打开直播
@@ -28161,6 +28239,7 @@ try {
                         this._dailyDone = '';
                         if (d.blocked) d.blocked = false;
                     }
+                    this._inviteTick(now);
                     const v = (typeof dp !== 'undefined' && dp) ? dp.video : null;
                     const src = v ? String(v.currentSrc || v.src || '') : '';
                     if (v !== this._dailyVid || src !== this._dailySrc) { this._dailyVid = v; this._dailySrc = src; this._dailyCt = -1; }   // 换了播放器 / 片源:这一拍只记起点
@@ -28179,6 +28258,7 @@ try {
                     if (this._dailyDone && this._dailyDone === key && !DgDaily.canStart(st, lim, key)) { this._dailyBlock(this.currentUrl); return; }
                     const sec = DgDaily.step(adv, dt, v.playbackRate);
                     if (!(sec > 0)) return;
+                    this._invLeft -= sec;
                     const ev = DgDaily.add(st, sec, lim, key);
                     this._dailyPend += sec;
                     this._dailyShow(ev.length > 0);
@@ -28204,11 +28284,24 @@ try {
                         this._dailySt = st;
                     } catch (e) { }   // 存不了(隐私模式 / 满了):只在这个页面里接着算
                 },
-                // 播放器里的提示条(注入 #dplayer,全屏时也看得见),几秒后自己消失;点「登录不限时」= 登录框
-                _dailyTip(kind) {
-                    const txt = kind === 'w5' ? '今天的免费时间还剩 5 分钟' : kind === 'w1' ? '今天的免费时间还剩 1 分钟'
-                        : kind === 'over' ? '今天的免费时间用完了 · 这一集可以看完' : '';
+                // 🎁 邀请加的时间到账:当场换今天的上限,不用刷新。又有时间了 → 剩 5 分钟 / 1 分钟的提醒、「这一集可以看完」都重新来
+                _dailySetLimit(min) {
+                    const d = this.daily, lim = Math.round(+min || 0) * 60;
+                    if (!d.on || !(lim > 0) || lim === this._dailyLim) return;
+                    this._dailyLim = d.limit = lim;
+                    if (DgDaily.left(this._dailySt, lim) > 300) {
+                        this._dailySave();
+                        Object.assign(this._dailySt, { grace: '', w5: 0, w1: 0 });
+                        try { localStorage.setItem(DgDaily.KEY, JSON.stringify(this._dailySt)); } catch (e) { }
+                    }
+                    this._dailyShow(true);
+                },
+                // 播放器里的提示条(注入 #dplayer,全屏时也看得见),几秒后自己消失;点「登录不限时」= 登录框。gift = 邀请到账说的话(没有按钮;不在播放页就用普通提示)
+                _dailyTip(kind, gift) {
+                    const txt = gift || (kind === 'w5' ? '今天的免费时间还剩 5 分钟' : kind === 'w1' ? '今天的免费时间还剩 1 分钟'
+                        : kind === 'over' ? '今天的免费时间用完了 · 这一集可以看完' : '');
                     if (!txt) return;
+                    if (gift && !this.showDetail) { this.showMiniToast('🎁 ' + gift, 6000); return; }
                     try {
                         const box = document.getElementById('dplayer');
                         if (!box) return;
@@ -28225,9 +28318,10 @@ try {
                         b.addEventListener('click', (e) => { e.stopPropagation(); el.remove(); this.dailyLogin(); });
                         el.addEventListener('click', (e) => e.stopPropagation());   // 别点穿到播放器(暂停 / 播放)
                         el.appendChild(s);
-                        el.appendChild(b);
+                        if (gift) { s.textContent = '🎁 ' + gift; el.style.paddingRight = '14px'; }
+                        else el.appendChild(b);
                         box.appendChild(el);
-                        setTimeout(() => { try { el.remove(); } catch (e) { } }, kind === 'over' ? 12000 : 8000);
+                        setTimeout(() => { try { el.remove(); } catch (e) { } }, kind === 'over' || gift ? 12000 : 8000);
                     } catch (e) { }
                 },
                 // play() 开头调:今天的免费时间用完了,要开的又不是时间到时在看的那一集 → 拦下(返回 true,play 不往下走)
@@ -28244,6 +28338,7 @@ try {
                 // 拦下:地址栏写成要开的那一集(登录后刷新从这一集开始),暂停,退出全屏 / 画中画(那里面看不到遮罩和登录框),盖登录卡,出登录框
                 _dailyBlock(url) {
                     const d = this.daily;
+                    this._dailyWant = url;
                     try {
                         const g = this.currentGroup;
                         if (g && g.name && !g._isLive) {
@@ -28288,6 +28383,47 @@ try {
                     return true;
                 },
                 dailyLogin() { if (!this._dgNeedLogin('daily')) this.promptLogin(); },
+                // 🎁 盖着卡片的时候朋友看满了 → 点「接着看」:放刚才要开的那一集
+                dailyResume() { this.daily.blocked = false; this.play(this._dailyWant || this.currentUrl); },
+                // ========== 🎁 邀请加时长(服务器 lib/invite;开放访问没登录、有每天免费时长才有) ==========
+                //   分享链接的 ?s= 带上这台设备的邀请码,朋友第一次来、看满 5 分钟 → 两边 7 天里每天多看 1 小时。朋友看了多久由服务器按访客记录算,
+                //   这里只管登记邀请码、问现状、到账当场生效。奖励只写在自己页面上;朋友那边看满了才告诉他
+                _inviteVid() { try { const v = localStorage.getItem('donggua_vid') || ''; return /^[a-z0-9]{16}$/.test(v) ? v : ''; } catch (e) { return ''; } },
+                // 服务器回的现状(/api/config 的 invite,或 /api/invite);null = 没开
+                _inviteApply(o) {
+                    if (!o || !this.daily.on) return;
+                    let mem = null;
+                    try { mem = JSON.parse(localStorage.getItem('donggua_invite')); } catch (e) { }
+                    mem = Object.assign({ code: '', done: 0, mine: '' }, mem);
+                    const code = o.code || mem.code || this._shareNewCode(), n = o.done - mem.done, friend = o.mine === 'ok' && mem.mine !== 'ok';
+                    this.invite = Object.assign({ on: true }, o, { code });
+                    this._invAt = Date.now();
+                    this._invLeft = o.left + 3;
+                    try { localStorage.setItem('donggua_invite', JSON.stringify({ code, done: o.done, mine: o.mine })); } catch (e) { }
+                    this._dailySetLimit(o.min);
+                    if (o.bonus && (friend || n > 0) && !this.daily.blocked)
+                        this._dailyTip('', (friend ? '看满 ' + o.need + ' 分钟了' : (n > 1 ? n + ' 位' : '') + '朋友看满 ' + o.need + ' 分钟了') + ' · 接下来 ' + o.days + ' 天每天多看 ' + this.inviteGain);
+                    // 刚从朋友的链接进来,配置比第一份访客记录先到 → 服务器还不知道:过一会儿再问一次
+                    try { if (!o.mine && !this._invRef && sessionStorage.getItem('donggua_share_ref')) { this._invRef = true; setTimeout(() => this._inviteAsk(), 8000); } } catch (e) { }
+                },
+                // 问现状;more = { code } 登记邀请码(打开了分享面板),{ code, shared: 1 } 真的分享了一次
+                _inviteAsk(more) {
+                    const vid = this._inviteVid();
+                    if (!vid || !this.invite.on) return;
+                    this._invAt = Date.now();
+                    fetch('/api/invite', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ vid }, more)), keepalive: true })
+                        .then(r => r.ok ? r.json() : null).then(j => { if (j) this._inviteApply(j.invite); }).catch(() => { });
+                },
+                // 每秒一次(_dailyTick):我是朋友带来的、看满了 → 把观看记录交上去再问;我的链接发出去了 / 朋友还在看 → 页面开着就每分钟问一次
+                _inviteTick(now) {
+                    const v = this.invite, gap = now - this._invAt;
+                    if (!v.on || document.hidden || gap < 10000) return;
+                    if (v.mine === 'wait' && this._invLeft <= 0) {
+                        this._invAt = now;
+                        try { window.dgVisit.flush(); } catch (e) { }
+                        setTimeout(() => this._inviteAsk(), 1500);
+                    } else if (gap > 60000 && (v.wait || v.shared)) this._inviteAsk();
+                },
                 // 🐢 线路区「播放卡顿？」提示的「登录」:没登录 → 出登录框,「全部线路 · 自动选最快」那条高亮,访客记录记 stall;
                 //   分享试看(dgAnon 为假,_dgNeedLogin 不管)退回普通登录框,原因照记
                 stallLogin() {

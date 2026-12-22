@@ -205,6 +205,8 @@ node server.js                       # 或 pm2 start server.js --name donggua-tv
 | `SHARE_TRIAL_MINUTES` | `5` | 未登录打开分享链接可试看几分钟；`0` = 不试看 |
 | `TRUSTED_PROXY_CIDRS` | — | 前面是别家 CDN / 负载均衡直连 node 时填它的回源网段（逗号分隔），才读它写的真实 IP 头；本机 nginx、docker、Cloudflare 不用填 |
 | `TMDB_RPS` | `30` | 全站每秒最多请求 TMDB 几次 |
+| `SIGNUP_MEMBER_DAYS` | `7` | 开放访问的站：新注册的机场账号，注册后几天内没买套餐也有会员功能；`0` = 不送 |
+| `INVITE_BONUS_MINUTES` | `60` | 开放访问的站：没登录的人分享链接，新朋友看满 5 分钟，两边接下来 7 天每天多看几分钟（最多叠 3 份）；`0` = 不开。要 SQLite，且后台「访客」页的明细记录开着 |
 | `OPEN_ACCESS` | — | `1` = 不登录也能搜和看全站；登录（机场账号 / 独立密码）才有观看历史、多设备同步、收藏追剧提醒、去广告、自动跳过片头、离线下载、AI 找片。开了就不再试看。也能在后台「开放 / SEO」页随时开关（盖过这里，不用重启；没有 SQLite 时重启后回到这里的值） |
 
 **采集源与网络**

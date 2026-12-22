@@ -252,7 +252,8 @@ console.log('③ server.js 接线');
     ok(/if \(trafficStats && openAccessOn\(\)\) trafficStats\.anonPlay\(ipKey\(req\), String\(req\.headers\['user-agent'\] \|\| ''\)\);/.test(a) && /res\.status\(204\)\.end\(\);/.test(a), '匿名播放:开放访问开着才算、按 ipKey 限次、永远 204');
     const check = route("app.get('/api/auth/check', (req, res) => {");
     ok(/if \(trafficStats\) trafficStats\.visit\(getClientIP\(req\), req\.headers\['user-agent'\]\);/.test(check) && /if \(openAccessOn\(\) && accountsExist\(\)\) \{/.test(check), '/api/auth/check:记访客、开关现取');
-    ok(/touchUser\(v2boardUserToken, \{ label: email, login: true \}\);\n\s*if \(trafficStats\) trafficStats\.login\('v2b'\);/.test(SJ) && SJ.split("trafficStats.login('v2b')").length === 2, 'VPN 账号登录成功记一次(免密续期 /check 不记)');
+    ok(/touchUser\(v2boardUserToken, \{ label: email, login: true \}\);\n\s*if \(trafficStats\) trafficStats\.login\('v2b'\);/.test(SJ) && SJ.split("trafficStats.login('v2b')").length === 3
+        && /if \(!o\.check && trafficStats\) trafficStats\.login\('v2b'\);/.test(SJ), 'VPN 账号登录成功记一次(正常套餐 / 注册送的会员各一处;免密续期 /check 不记)');
     ok(/if \(password && !passwordHash\) \{\n\s*touchUser\(inputHash, \{ login: true \}\);\n\s*if \(trafficStats\) trafficStats\.login\('pwd'\);/.test(SJ) && SJ.split("trafficStats.login('pwd')").length === 2, '独立密码:只有输了密码的真登录记一次');
     const qa = SJ.indexOf("app.post('/api/auth/qr/approve', (req, res, next) => {"), qr = SJ.indexOf('qrLogin.registerRoutes(app);');
     ok(qa > 0 && qa < qr && /if \(o && o\.ok === true && trafficStats\) trafficStats\.login\('qr'\);/.test(SJ.slice(qa, qr)), '扫码登录:挂在模块的 /approve 前面,回 ok:true 才记');
@@ -376,7 +377,9 @@ function inShapeOk(n) {
     return '';
 }
 function stateShapeOk(s) {
-    if (!s || !same(Object.keys(s), ['openAccess', 'verify', 'siteUrl', 'seo', 'traffic', 'indexnow'])) return 'top';
+    if (!s || !same(Object.keys(s), ['openAccess', 'verify', 'siteUrl', 'seo', 'traffic', 'indexnow', 'signup', 'invite'])) return 'top';
+    if (!same(Object.keys(s.invite), ['per', 'd30', 'all']) || !['d30', 'all'].every(k => same(Object.keys(s.invite[k]), ['opened', 'shared', 'friends', 'done', 'member']))) return 'invite';
+    if (!same(Object.keys(s.signup), ['days', 'd30', 'all']) || !['d30', 'all'].every(k => same(Object.keys(s.signup[k]), ['used', 'paid']))) return 'signup';
     if (s.indexnow !== null && inShapeOk(s.indexnow)) return 'indexnow:' + inShapeOk(s.indexnow);
     if (!same(Object.keys(s.openAccess), ['effective', 'env', 'override', 'accounts']) || !['effective', 'env', 'accounts'].every(k => typeof s.openAccess[k] === 'boolean')
         || !(s.openAccess.override === null || typeof s.openAccess.override === 'boolean')) return 'openAccess';
@@ -386,7 +389,7 @@ function stateShapeOk(s) {
     if (!(s.seo === null || (typeof s.seo === 'object' && !Array.isArray(s.seo)))) return 'seo';
     return reportOk(s.traffic, 30, cnToday()) ? 'traffic:' + reportOk(s.traffic, 30, cnToday()) : '';
 }
-const OPEN_PW = '{"requirePassword":false,"multiUserMode":true,"v2boardEnabled":true,"shareTrial":0,"qrLogin":true,"openAccess":true,"loginAvailable":true,"passwordLogin":true}';
+const OPEN_PW = '{"requirePassword":false,"multiUserMode":true,"v2boardEnabled":true,"shareTrial":0,"qrLogin":true,"openAccess":true,"loginAvailable":true,"passwordLogin":true,"signupDays":7}';
 const CLOSED_PW = '{"requirePassword":true,"multiUserMode":true,"v2boardEnabled":true,"shareTrial":300,"qrLogin":true}';
 
 if (!Database) ok(false, '装不上 better-sqlite3,端到端没跑');
