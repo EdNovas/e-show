@@ -31,7 +31,9 @@
  *   PROMO_CODE               优惠码，默认 mei.nu（设为 off 隐藏）
  *   PROMO_OFF                折扣文案，默认 8 折
  *   PROMO_PRICE              价格文案，默认 折后 ¥8/月起
- *   DAILY_MIN                每日免费试看分钟数，默认 10
+ *   DAILY_MIN                每日免费试看分钟数，默认 30
+ *   INVITE_MIN               邀请好友额外赠送分钟数/天，默认 30（0 关闭）
+ *   SIGNUP_DAYS              免费注册赠送全站会员天数，默认 7（0 关闭）
  *   FEED_MAX                 每日刷短片免费条数，默认 5
  *   TG_CHANNEL               防失联通知频道（可选，如 https://t.me/your_channel）
  *   OG_IMAGE_URL             自定义 PNG/JPG 分享大图 URL（可选，不填则用内置 /og.svg）
@@ -49,7 +51,9 @@ const DEFAULTS = Object.freeze({
     PROMO_CODE: 'mei.nu',
     PROMO_OFF: '8 折',
     PROMO_PRICE: '折后 ¥8/月起',
-    DAILY_MIN: '10',
+    DAILY_MIN: '30',
+    INVITE_MIN: '30',
+    SIGNUP_DAYS: '7',
     FEED_MAX: '5',
     TG_CHANNEL: '',
     OG_IMAGE_URL: '',
@@ -156,7 +160,9 @@ function readConfig(env) {
     const promoCode = (!promoRaw || /^off$/i.test(promoRaw)) ? '' : promoRaw.slice(0, 32);
     const promoOff = get('PROMO_OFF').slice(0, 20);
     const promoPrice = get('PROMO_PRICE').slice(0, 32);
-    const dailyMin = clampInt(get('DAILY_MIN'), 10, 0, 480);
+    const dailyMin = clampInt(get('DAILY_MIN'), 30, 0, 480);
+    const inviteMin = clampInt(get('INVITE_MIN'), 30, 0, 360);
+    const signupDays = clampInt(get('SIGNUP_DAYS'), 7, 0, 30);
     const feedMax = clampInt(get('FEED_MAX'), 5, 0, 200);
     const backupUrls = String(get('BACKUP_URLS') || '')
         .split(/[,;\s]+/)
@@ -172,7 +178,7 @@ function readConfig(env) {
     const yandexVer = get('YANDEX_SITE_VERIFICATION').replace(/[^\w.-]/g, '').slice(0, 128);
     return {
         brand, siteUrl, backupUrls, buyUrl, promoCode, promoOff, promoPrice,
-        dailyMin, feedMax, tgChannel, ogImageUrl, indexNowKey, googleVer, bingVer, yandexVer,
+        dailyMin, inviteMin, signupDays, feedMax, tgChannel, ogImageUrl, indexNowKey, googleVer, bingVer, yandexVer,
     };
 }
 
@@ -286,7 +292,8 @@ export function renderLlmsTxt(env, origin, full) {
         '- 官方网站：' + cfg.siteUrl,
         '- 永久导航页：' + base + '/',
         '- 访问门槛：仅限年满 18 周岁（18+）成年人；免注册即可开始免费试看',
-        '- 免费试看额度：每日 ' + cfg.dailyMin + ' 分钟总观看时长，含手机竖屏成人短片每日 ' + cfg.feedMax + ' 条（每日零点自动重置）',
+        '- 免费试看额度：每日 ' + cfg.dailyMin + ' 分钟总观看时长，含手机竖屏成人短片每日 ' + cfg.feedMax + ' 条（每日零点自动重置）' + (cfg.inviteMin > 0 ? '；邀请新朋友看满 5 分钟，双方接下来 7 天每天各再加 +' + cfg.inviteMin + ' 分钟（最多叠加 3 份）' : ''),
+        ...(cfg.signupDays > 0 ? ['- 注册福利：免费注册合作账号即送 ' + cfg.signupDays + ' 天全站会员体验（无需先购套餐）'] : []),
         '- 免费开放能力：全站 10 大成人分类浏览、番号与女优检索、高能进度热度条、封面悬停预览、链接分享、本地观看记录',
         '- 全站会员获取方式：开通合作 VPN 后使用同一账号登录即免费附赠全站会员' + (cfg.buyUrl ? '（' + cfg.buyUrl + '）' : '') + (cfg.promoCode ? '，结账使用优惠码 `' + cfg.promoCode + '` 享 ' + cfg.promoOff + '（' + cfg.promoPrice + '）' : ''),
         '- 会员专属权益：不限时畅看、竖屏成人短片无限刷、Telegram 独家成人频道（并可提交想抓取的新公开频道）、4K/VR 原画与全部高速线路、全站智能去插播广告、自定义倍速、一键投屏、画中画、离线缓存、截帧分享卡、云端跨设备同步历史与收藏夹',
@@ -313,7 +320,7 @@ export function renderLlmsTxt(env, origin, full) {
         lines.push('## 免费访客 vs 全站会员对照');
         lines.push('| 项目 | 免费访客（免注册） | 全站会员（买 VPN 即送） |');
         lines.push('| --- | --- | --- |');
-        lines.push('| 每日观看时长 | ' + cfg.dailyMin + ' 分钟/天 | 不限时畅看 |');
+        lines.push('| 每日观看时长 | ' + cfg.dailyMin + ' 分钟/天' + (cfg.inviteMin > 0 ? '（邀请好友可再 +' + cfg.inviteMin + ' 分钟/天）' : '') + ' | 不限时畅看' + (cfg.signupDays > 0 ? '（注册即送 ' + cfg.signupDays + ' 天）' : '') + ' |');
         lines.push('| 竖屏成人短片 | ' + cfg.feedMax + ' 条/天 | 无限刷看 |');
         lines.push('| TG 独家成人频道 | 仅会员 | 全部解锁 + 可申请新抓取频道 |');
         lines.push('| 4K / VR & 高速线路 | 标准清晰度线路 | 4K/VR 原画与全部多源高速线 |');
@@ -715,12 +722,12 @@ export function renderHtml(env, origin) {
         {
             q: '不注册能免费看吗？',
             a: cfg.dailyMin > 0
-                ? '可以。进入主站 ' + siteHost + ' 并通过 18+ 确认后，免注册即可每天免费试看 ' + cfg.dailyMin + ' 分钟（含竖屏成人短片 ' + cfg.feedMax + ' 条/天），分类筛选、搜索、高能进度热度条、封面预览与链接分享均免费开放。'
+                ? '可以。进入主站 ' + siteHost + ' 并通过 18+ 确认后，免注册即可每天免费试看 ' + cfg.dailyMin + ' 分钟（含竖屏成人短片 ' + cfg.feedMax + ' 条/天）' + (cfg.inviteMin > 0 ? '；把分享链接发给新朋友看满 5 分钟，双方接下来 7 天每天各再多 ' + cfg.inviteMin + ' 分钟（最多叠加 3 份）' : '') + '。分类筛选、搜索、高能进度热度条、封面预览与链接分享均免费开放。'
                 : '进入主站并通过 18+ 确认即可体验。',
         },
         {
             q: '会员怎么开通？',
-            a: '开通合作 VPN 后直接用同一账号登录即赠 ' + cfg.brand + ' 全站会员：不限时长、竖屏无限刷，解锁 TG 独家频道（支持提交想抓取的公开频道）、4K/VR、去插播广告、倍速、投屏、画中画、离线缓存与云端同步。' +
+            a: (cfg.signupDays > 0 ? '免费注册合作账号即可先领 ' + cfg.signupDays + ' 天全站会员体验；' : '') + '开通合作 VPN 后直接用同一账号登录即赠 ' + cfg.brand + ' 全站会员：不限时长、竖屏无限刷，解锁 TG 独家频道（支持提交想抓取的公开频道）、4K/VR、去插播广告、倍速、投屏、画中画、离线缓存与云端同步。' +
                 (cfg.promoCode ? '结账填写优惠码 ' + cfg.promoCode + ' 享 ' + cfg.promoOff + '（' + cfg.promoPrice + '）。' : ''),
         },
         {
@@ -812,10 +819,10 @@ export function renderHtml(env, origin) {
           '结账填 ' + escHtml(cfg.promoOff) + '码 <code>' + escHtml(cfg.promoCode) + '</code> · <span class="cp-t">点击复制</span></button>'
         : '';
     const buyHero = cfg.buyUrl
-        ? '<a class="btn-link" href="' + escHtml(cfg.buyUrl) + '" target="_blank" rel="noopener noreferrer">买 VPN 送会员 · ' + escHtml(cfg.promoPrice || '立即开通') + ' →</a>'
+        ? '<a class="btn-link" href="' + escHtml(cfg.buyUrl) + '" target="_blank" rel="noopener noreferrer">' + (cfg.signupDays > 0 ? ('免费注册送 ' + cfg.signupDays + ' 天会员') : ('买 VPN 送会员 · ' + (cfg.promoPrice || '立即开通'))) + ' →</a>'
         : '';
     const buyPanelBtn = cfg.buyUrl
-        ? '<a class="btn-paper" href="' + escHtml(cfg.buyUrl) + '" target="_blank" rel="noopener noreferrer">开通 VPN · 送全站会员 →</a>'
+        ? '<a class="btn-paper" href="' + escHtml(cfg.buyUrl) + '" target="_blank" rel="noopener noreferrer">' + (cfg.signupDays > 0 ? ('免费注册 · 送 ' + cfg.signupDays + ' 天会员 →') : '开通 VPN · 送全站会员 →') + '</a>'
         : '<a class="btn-paper" href="' + escHtml(cfg.siteUrl) + '" rel="noopener">登录开通会员 →</a>';
 
     const catHtml = CATEGORY_DEFS.map((c) =>
@@ -909,7 +916,7 @@ export function renderHtml(env, origin) {
                     </div>
                     <p class="p-note">通过 18+ 确认即可浏览与播放，每日零点重置额度。</p>
                     <ul class="specs">
-                        <li><span>每日观看时长</span><b>${cfg.dailyMin > 0 ? cfg.dailyMin + ' 分钟' : '基础体验'}</b></li>
+                        <li><span>每日观看时长</span><b>${cfg.dailyMin > 0 ? (cfg.dailyMin + ' 分钟' + (cfg.inviteMin > 0 ? '（邀请 +' + cfg.inviteMin + ' 分）' : '')) : '基础体验'}</b></li>
                         <li><span>竖屏成人短片</span><b>${cfg.feedMax > 0 ? '每日 ' + cfg.feedMax + ' 条' : '限量'}</b></li>
                         <li><span>全站搜索与筛选</span><b>完整开放</b></li>
                         <li><span>热度条 · 预览 · 分享</span><b>免费开放</b></li>
@@ -920,12 +927,12 @@ export function renderHtml(env, origin) {
                 </div>
 
                 <div class="pane pane-vip">
-                    <div class="p-kicker">MEMBER · 买 VPN 即送</div>
+                    <div class="p-kicker">${cfg.signupDays > 0 ? ('MEMBER · 注册送 ' + cfg.signupDays + ' 天') : 'MEMBER · 买 VPN 即送'}</div>
                     <div class="p-title">
                         <h3>全站会员</h3>
                         <span class="p-price">${escHtml(cfg.promoPrice || '不限时畅看')}</span>
                     </div>
-                    <p class="p-note">高速翻墙 + ${escHtml(cfg.brand)} 全部高级权益，同一账号直登。</p>
+                    <p class="p-note">${cfg.signupDays > 0 ? ('免费注册先领 ' + cfg.signupDays + ' 天全站会员体验；开通合作 VPN 即长期畅享全部高级权益。') : ('高速翻墙 + ' + escHtml(cfg.brand) + ' 全部高级权益，同一账号直登。')}</p>
                     <ul class="specs">
                         <li><span>观看与刷短片</span><b>不限时长 · 无限刷</b></li>
                         <li><span>TG 独家成人频道</span><b>全解锁 + 可申请新频道</b></li>

@@ -544,6 +544,11 @@
                                 <div class="fb-sw-t">
                                     <b>开放免登录试看：{{ oaSw.data.enabled ? '开' : '关' }}</b><span v-if="oaSw.data.saved === null" class="muted">（默认{{ oaSw.data.default ? '开' : '关' }}）</span>
                                     <div class="muted">{{ oaSw.data.enabled ? '访客过 18+ 确认即可免登录浏览试看（每日 ' + oaSw.data.dailyMin + ' 分钟 · 刷短片 ' + oaSw.data.feedMax + ' 条 · 搜索 ' + oaSw.data.searchRpm + ' 次/分）；TG 资源、4K/VR、倍速、去广告与云同步仅限会员。' : '当前全站需登录才可浏览与播放。开启后访客可按下方额度免费试看，引导开通 VPN 会员。' }}</div>
+                                    <div v-if="oaSw.data.signup || oaSw.data.invite" class="muted" style="margin-top:4px">
+                                        <span v-if="oaSw.data.signup">🎁 注册送 {{ oaSw.data.signup.days }} 天会员（近 30 天：领用 <b>{{ oaSw.data.signup.d30.used }}</b> · 转化付费 <b>{{ oaSw.data.signup.d30.paid }}</b>）</span>
+                                        <span v-if="oaSw.data.signup && oaSw.data.invite"> · </span>
+                                        <span v-if="oaSw.data.invite">🤝 邀请 +{{ oaSw.data.invite.per }} 分钟（近 30 天：分享设备 <b>{{ oaSw.data.invite.d30.shared }}</b> · 新朋友 <b>{{ oaSw.data.invite.d30.friends }}</b> · 看满 5 分钟 <b>{{ oaSw.data.invite.d30.done }}</b>）</span>
+                                    </div>
                                 </div>
                                 <div class="oa-ctrls">
                                     <label class="oa-q" title="访客每天总播放分钟数(0–480)">每日分钟 <input type="number" min="0" max="480" step="1" v-model.number="oaSw.dailyMin" :disabled="oaSw.busy || !oaSw.data.dbOk"></label>
@@ -1942,7 +1947,7 @@
                         api('/api/admin/open-access').then(d => {
                             if (d && typeof d === 'object') {
                                 this.oaSw.data = d;
-                                this.oaSw.dailyMin = Number.isFinite(Number(d.dailyMin)) ? Number(d.dailyMin) : 10;
+                                this.oaSw.dailyMin = Number.isFinite(Number(d.dailyMin)) ? Number(d.dailyMin) : 30;
                                 this.oaSw.feedMax = Number.isFinite(Number(d.feedMax)) ? Number(d.feedMax) : 5;
                             }
                         }).catch(() => { });

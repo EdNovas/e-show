@@ -1573,11 +1573,100 @@ console.log('⑥ 第四阶段:相关 / 短片流 / 热度 / 换域名接线 / �
         const cMix = catCommon.card({ wk: 't:mix1', name: '混合作品', sites: 'tg_demo,a', first_seen: cardCtx.t }, cardCtx);
         ok(cTg.tg === 1 && !cMix.tg, 'common.card:纯 TG 作品标 tg=1,含常规线路的混合作品不标 tg=1', { tg: cTg.tg, mix: cMix.tg });
 
-        // 2) 端到端 server.js(OPEN_ACCESS=1)
+        // 1b) lib/signup-member & lib/invite 纯单元 + SQLite 回归(含防秒刷墙钟封顶、叠加 3 份封顶、老设备与自邀拒绝)
+        const Database = require('better-sqlite3');
+        const signupMod = require(path.join(ROOT, 'lib/signup-member'));
+        const inviteMod = require(path.join(ROOT, 'lib/invite'));
+        const memDb = new Database(':memory:');
+        memDb.exec('CREATE TABLE share_links (code TEXT PRIMARY KEY)');
+        memDb.prepare('INSERT INTO share_links (code) VALUES (?)').run('MemShare01');
+        let fakeNow = Date.UTC(2026, 11, 21, 12, 0, 0);
+        const sm = signupMod.createSignupMember({ db: () => memDb, days: '' });
+        ok(sm.days === 7 && signupMod.parseDays('0') === 0 && signupMod.parseDays('off') === 0 && signupMod.parseDays('14') === 14,
+            'lib/signup-member parseDays:默认 7, 0/off=0, 自定义生效');
+        const gNew = sm.giftOf(Math.floor((fakeNow - 2 * 86400e3) / 1000), fakeNow);
+        const gEnd = sm.giftOf(Math.floor((fakeNow - 10 * 86400e3) / 1000), fakeNow);
+        const gOld = sm.giftOf(Math.floor((fakeNow - 45 * 86400e3) / 1000), fakeNow);
+        const gMs = sm.giftOf(fakeNow, fakeNow);
+        ok(gNew && gNew.until > fakeNow && gEnd && gEnd.ended === true && gOld === null && gMs === null,
+            'lib/signup-member giftOf:7天内有效 / 8-30天标 ended / >30天 null / 毫秒防呆 null', { gNew, gEnd, gOld, gMs });
+        sm.used('v2board_aaa', fakeNow - 86400e3);
+        sm.used('v2board_bbb', fakeNow - 86400e3);
+        sm.paid('v2board_aaa');
+        const smSt = sm.stats();
+        ok(smSt.days === 7 && smSt.all.used === 2 && smSt.all.paid === 1, 'lib/signup-member stats:正确统计领用与转化付费', smSt);
+
+        const inv = inviteMod.createInvite({
+            db: () => memDb, minutes: '', now: () => fakeNow,
+            memberCode: (c) => !!memDb.prepare('SELECT 1 FROM share_links WHERE code = ?').get(c)
+        });
+        ok(inv.per === 30 && inviteMod.parseMinutes('0') === 0 && inviteMod.parseMinutes('off') === 0 && inviteMod.parseMinutes('60') === 60,
+            'lib/invite parseMinutes:成人站默认 +30 分钟, 0/off=0');
+        const V_AMY = 'amy0000000000001', V_BOB = 'bob0000000000001', V_OLD = 'old0000000000001', V_MEMF = 'mfr0000000000001';
+        inv.touch(V_OLD);
+        fakeNow += 2 * 86400e3;
+        inv.claim(V_AMY, 'AmyInv0001', true);
+        inv.bind(V_AMY, 'AmyInv0001');
+        inv.bind(V_OLD, 'AmyInv0001');
+        ok(inv.info(V_AMY).mine === '' && inv.info(V_OLD).mine === '' && inv.info(V_AMY).wait === 0,
+            'lib/invite:自邀与 24h 前老设备均不绑定');
+        inv.bind(V_BOB, 'AmyInv0001');
+        inv.recordWatch(V_BOB, 300);
+        const bobCheat = inv.info(V_BOB);
+        ok(bobCheat.mine === 'wait' && bobCheat.bonus === 0 && bobCheat.left >= 290,
+            'lib/invite 防秒刷:0 秒瞬发 300s 被墙钟封顶拦截,未提前解锁', bobCheat);
+        for (let i = 0; i < 6; i++) { fakeNow += 60e3; inv.recordWatch(V_BOB, 60); }
+        const bobDone = inv.info(V_BOB), amyDone = inv.info(V_AMY);
+        ok(bobDone.mine === 'ok' && bobDone.bonus === 30 && bobDone.left === 0
+            && amyDone.done === 1 && amyDone.bonus === 30 && amyDone.until > fakeNow + 6 * 86400e3,
+            'lib/invite:新朋友实播满 5 分钟 → 双方立即各 +30 分钟/天(持续当天+7天)', { bobDone, amyDone });
+        for (let k = 2; k <= 4; k++) {
+            const vf = 'frd000000000000' + k;
+            inv.bind(vf, 'AmyInv0001');
+            for (let i = 0; i < 6; i++) { fakeNow += 60e3; inv.recordWatch(vf, 60); }
+        }
+        ok(inv.info(V_AMY).done === 4 && inv.info(V_AMY).bonus === 90,
+            'lib/invite:4 位朋友看满最多叠加 3 份(+90 分钟/天)', inv.info(V_AMY));
+        inv.bind(V_MEMF, 'MemShare01');
+        for (let i = 0; i < 6; i++) { fakeNow += 60e3; inv.recordWatch(V_MEMF, 60); }
+        const invSt = inv.stats();
+        ok(inv.info(V_MEMF).mine === 'ok' && inv.info(V_MEMF).bonus === 30 && invSt.all.member === 1 && invSt.all.done === 5,
+            'lib/invite:会员分享码带来新朋友同样加 +30 分钟且 stats 计入 member', { mf: inv.info(V_MEMF), invSt });
+        memDb.close();
+
+        // 1c) 本地假 V2Board 面板(测注册送 7 天会员端到端登录/续期/过期/转付费)
+        const v2bSrv = http.createServer((req, res) => {
+            let raw = '';
+            req.on('data', c => { raw += c; });
+            req.on('end', () => {
+                const auth = String(req.headers.authorization || '');
+                const send = (j) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(j)); };
+                if (req.url === '/api/v1/passport/auth/login') {
+                    const b = JSON.parse(raw || '{}');
+                    return send({ data: { auth_data: 'tok:' + (b.email || '') } });
+                }
+                const em = auth.startsWith('tok:') ? auth.slice(4) : '';
+                const nowS = Math.floor(Date.now() / 1000);
+                if (req.url === '/api/v1/user/getSubscribe') {
+                    if (em === 'paid@test.com') return send({ data: { email: em, plan_id: 2, plan: { name: '月付' }, expired_at: nowS + 30 * 86400, u: 0, d: 0, transfer_enable: 100e9 } });
+                    return send({ data: { email: em, plan_id: null, expired_at: null, u: 0, d: 0, transfer_enable: 0 } });
+                }
+                if (req.url === '/api/v1/user/info') {
+                    const created = em === 'new7@test.com' ? nowS - 2 * 86400 : (em === 'old10@test.com' ? nowS - 10 * 86400 : nowS - 60 * 86400);
+                    return send({ data: { email: em, created_at: created } });
+                }
+                res.writeHead(404); res.end('{}');
+            });
+        });
+        await new Promise(r => v2bSrv.listen(0, '127.0.0.1', r));
+        const v2bPort = v2bSrv.address().port;
+
+        // 2) 端到端 server.js(OPEN_ACCESS=1;不设 ANON_DAILY_MINUTES 以测默认 30 分钟)
         const OA_DB = path.join(P4DIR, 'cache-oa.db');
         const oaBase = Object.assign({}, base, {
             CACHE_DB_PATH: OA_DB, ADMIN_TOKEN: ADMIN,
-            OPEN_ACCESS: '1', ANON_DAILY_MINUTES: '10', ANON_FEED_MAX: '5', ANON_SEARCH_RPM: '3',
+            OPEN_ACCESS: '1', ANON_FEED_MAX: '5', ANON_SEARCH_RPM: '3',
+            V2BOARD_API_DOMAINS: `http://127.0.0.1:${v2bPort}`,
             ADULT_SEO_INDEX: '1', SITE_URL: 'https://mei.nu', INDEXNOW_KEY: 'meinu-idx-server-9876',
             GOOGLE_SITE_VERIFICATION: 'g-main-1', BING_SITE_VERIFICATION: 'b-main-2', YANDEX_SITE_VERIFICATION: 'y-main-3',
             ADULT_CORS_PROXY_URL: 'https://adult-proxy.example.test',
@@ -1625,8 +1714,8 @@ console.log('⑥ 第四阶段:相关 / 短片流 / 热度 / 换域名接线 / �
                 [seoRob.status, seoMap.status, seoLlms.status, seoIn.status]);
             // /api/auth/check
             const ac = await api('GET', '/api/auth/check');
-            ok(ac.status === 200 && ac.j && ac.j.requirePassword === false && ac.j.openAccess === true && ac.j.loginAvailable === true && ac.j.passwordLogin === true,
-                'OPEN_ACCESS=1:/api/auth/check 返回 requirePassword:false, openAccess:true, loginAvailable:true', ac.j);
+            ok(ac.status === 200 && ac.j && ac.j.requirePassword === false && ac.j.openAccess === true && ac.j.loginAvailable === true && ac.j.passwordLogin === true && ac.j.signupDays === 7,
+                'OPEN_ACCESS=1:/api/auth/check 返回 requirePassword:false, openAccess:true, loginAvailable:true, signupDays:7', ac.j);
             // 未过年龄门 → 401 AGE_REQUIRED
             const noAgeHome = await api('GET', '/api/catalog/home');
             const noAgeSearch = await api('GET', '/api/search?wd=' + encodeURIComponent('周末'));
@@ -1657,17 +1746,42 @@ console.log('⑥ 第四阶段:相关 / 短片流 / 热度 / 换域名接线 / �
             ok(fdG.status === 200 && !(fdG.j.items || []).some(x => x.wk === 't:feed_tg')
                 && fdM.status === 200 && (fdM.j.items || []).some(x => x.wk === 't:feed_tg'),
                 '/api/catalog/feed:访客过滤 tg_* 线路(TG 短片不出),会员正常返回', [fdG.j && fdG.j.items.map(x => x.wk), fdM.j && fdM.j.items.map(x => x.wk)]);
-            // /api/config 访客 vs 会员分流(代理去广告仅会员、额度仅访客、优惠码与购买链接就位)
-            const cfgG = (await api('GET', '/api/config', { cookie: AGE })).j || {};
-            const cfgM = (await api('GET', '/api/config', { cookie: MEM_CK })).j || {};
-            ok(cfgG.open_access === true && cfgG.is_member === false && cfgG.anon_daily_min === 10 && cfgG.anon_feed_max === 5
+            // /api/config 访客 vs 会员分流(代理去广告仅会员、默认每日 30 分钟、带 vid 返回邀请现状、signup_days=7)
+            const VID_A = 'meinu0000000000a', VID_B = 'meinu0000000000b';
+            const cfgG = (await api('GET', '/api/config?vid=' + VID_A, { cookie: AGE })).j || {};
+            const cfgM = (await api('GET', '/api/config?vid=' + VID_A, { cookie: MEM_CK })).j || {};
+            ok(cfgG.open_access === true && cfgG.is_member === false && cfgG.anon_daily_min === 30 && cfgG.anon_feed_max === 5
+                && cfgG.signup_days === 7 && cfgG.invite && cfgG.invite.per === 30 && cfgG.invite.min === 30
                 && cfgG.cors_proxy_url === null && Array.isArray(cfgG.cors_proxy_urls) && cfgG.cors_proxy_urls.length === 0
                 && cfgG.hls_cut === false && cfgG.feedback_anon === true
                 && cfgG.buy_url === 'https://domain.ednovas.me/#/register' && cfgG.promo_code === 'mei.nu',
-                '/api/config(访客):去广告代理与 hls_cut 关闭,下发每日 10 分钟 / 刷短片 5 条 / buy_url / promo_code', cfgG);
-            ok(cfgM.open_access === true && cfgM.is_member === true && cfgM.anon_daily_min === 0 && cfgM.anon_feed_max === 0
+                '/api/config(访客):去广告代理与 hls_cut 关闭,下发默认每日 30 分钟 / 邀请 +30 分钟 / 注册送 7 天 / buy_url / promo_code', cfgG);
+            ok(cfgM.open_access === true && cfgM.is_member === true && cfgM.anon_daily_min === 0 && cfgM.anon_feed_max === 0 && cfgM.invite === null
                 && cfgM.cors_proxy_url === 'https://adult-proxy.example.test' && cfgM.hls_cut === true,
-                '/api/config(会员):恢复去广告代理与 hls_cut,试看额度为 0(不限)', cfgM);
+                '/api/config(会员):恢复去广告代理与 hls_cut,试看额度为 0(不限),invite 为 null', cfgM);
+            // POST /api/invite 端到端:A 登记邀请码 → B 携 ref 访问被绑定 → 瞬刷 300s 被拦截
+            const invClaim = (await api('POST', '/api/invite', { json: { vid: VID_A, code: 'MeinuInv01', shared: 1 } })).j || {};
+            const cfgB = (await api('GET', '/api/config?vid=' + VID_B + '&ref=MeinuInv01', { cookie: AGE })).j || {};
+            const invCheat = (await api('POST', '/api/invite', { json: { vid: VID_B, watch: 300 } })).j || {};
+            const invA2 = (await api('POST', '/api/invite', { json: { vid: VID_A } })).j || {};
+            ok(invClaim.invite && invClaim.invite.code === 'MeinuInv01' && invClaim.invite.shared === true
+                && cfgB.invite && cfgB.invite.mine === 'wait' && cfgB.invite.left === 300
+                && invCheat.invite && invCheat.invite.mine === 'wait' && invCheat.invite.bonus === 0
+                && invA2.invite && invA2.invite.wait === 1,
+                'POST /api/invite 端到端:登记邀请码、新朋友绑定、墙钟防瞬刷、邀请人看到 wait=1', [invClaim, cfgB.invite, invCheat.invite, invA2.invite]);
+            // 注册免费送 7 天会员端到端(/api/auth/v2board & /api/auth/v2board/check)
+            const vNew = (await api('POST', '/api/auth/v2board', { json: { email: 'new7@test.com', password: 'pw' } })).j || {};
+            const vNewCfg = vNew.userToken ? ((await api('GET', '/api/config?token=' + encodeURIComponent(vNew.userToken), { cookie: AGE })).j || {}) : {};
+            const vNewChk = (await api('POST', '/api/auth/v2board/check', { json: { v2boardToken: 'tok:new7@test.com', email: 'new7@test.com' } })).j || {};
+            const vOld = (await api('POST', '/api/auth/v2board', { json: { email: 'old10@test.com', password: 'pw' } })).j || {};
+            const vPaid = (await api('POST', '/api/auth/v2board', { json: { email: 'paid@test.com', password: 'pw' } })).j || {};
+            ok(vNew.success === true && vNew.plan && vNew.plan.trial === true && /注册送 7 天/.test(vNew.plan.name)
+                && vNewCfg.is_member === true && vNewCfg.anon_daily_min === 0
+                && vNewChk.success === true && vNewChk.plan && vNewChk.plan.trial === true
+                && vOld.success === false && vOld.expired === true && vOld.trialEnded === true
+                && vPaid.success === true && vPaid.plan && !vPaid.plan.trial,
+                '注册免费送 7 天会员(端到端):7 天内无套餐授予会员(/login 与 /check 均通)且 /api/config 认作会员,10 天过期回 trialEnded:true,付费用户照常',
+                { vNew: vNew.plan, vNewCfg: [vNewCfg.is_member, vNewCfg.anon_daily_min], vOld, vPaid: vPaid.success });
             // TG 详情门禁:访客 GET/POST /api/detail?site_key=tg_* → 403 TG_MEMBER_ONLY
             const tgDetG = await api('GET', '/api/detail?id=42&site_key=tg_demochan', { cookie: AGE });
             const tgDetP = await api('POST', '/api/detail', { cookie: AGE, json: { id: '42', siteKey: 'tg_demochan' } });
@@ -1708,15 +1822,17 @@ console.log('⑥ 第四阶段:相关 / 短片流 / 热度 / 换域名接线 / �
             const homeOff = await api('GET', '/api/catalog/home', { cookie: AGE });
             const oaOn = await api('POST', '/api/admin/open-access', { headers: AH('198.51.100.70'), json: { enabled: true } });
             const homeOn = await api('GET', '/api/catalog/home', { cookie: AGE });
-            ok(oaNoAuth.status === 403 && oaGet.status === 200 && oaGet.j.enabled === true && oaGet.j.dailyMin === 10 && oaGet.j.feedMax === 5 && oaGet.j.searchRpm === 3,
-                'GET /api/admin/open-access:无令牌 403,有令牌返回当前开关与额度', [oaNoAuth.status, oaGet.j]);
+            ok(oaNoAuth.status === 403 && oaGet.status === 200 && oaGet.j.enabled === true && oaGet.j.dailyMin === 30 && oaGet.j.feedMax === 5 && oaGet.j.searchRpm === 3
+                && oaGet.j.signup && oaGet.j.signup.days === 7 && oaGet.j.signup.all.used >= 1
+                && oaGet.j.invite && oaGet.j.invite.per === 30 && oaGet.j.invite.all.shared >= 1 && oaGet.j.invite.all.friends >= 1,
+                'GET /api/admin/open-access:无令牌 403,有令牌返回默认 30 分钟额度及注册送会员/邀请统计', [oaNoAuth.status, oaGet.j]);
             ok(oaQuota.status === 200 && cfgG2.anon_daily_min === 15 && cfgG2.anon_feed_max === 8
                 && oaOff.status === 200 && oaOff.j.enabled === false && acOff.requirePassword === true && acOff.openAccess === false && homeOff.status === 401
                 && oaOn.status === 200 && oaOn.j.enabled === true && homeOn.status === 200,
                 'POST /api/admin/open-access:调额度与开关免重启即时生效(关后立刻恢复 401 登录墙,重开即刻恢复 200)', [cfgG2.anon_daily_min, cfgG2.anon_feed_max, acOff, homeOff.status, homeOn.status]);
         } catch (e) {
             ok(false, '⑦ 服务器 5(开放试看)异常: ' + (e && e.stack || e), srvLog.slice(-2000));
-        } finally { await stopServer(); }
+        } finally { await stopServer(); try { v2bSrv.close(); } catch (_) { } }
     }
     async function work4(cookie) { return api('GET', '/api/catalog/work?k=' + encodeURIComponent('c:SSIS-001'), { cookie }); }
 }

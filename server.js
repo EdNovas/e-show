@@ -156,6 +156,10 @@ function registerV2boardToken(token, info) {
     }
     PASSWORD_HASH_MAP[token] = info;
 }
+function v2bTokenInfo(expiresAtMs) {
+    const exp = Number(expiresAtMs);
+    return { index: -1, syncEnabled: true, exp: Number.isFinite(exp) && exp > 0 ? exp : 0, at: Date.now() };
+}
 
 // [v2board 分支专用] 机场令牌故意只活在内存、绝不落盘/重启恢复:令牌 = 'v2board_' + 未加盐 sha256(邮箱),
 //   谁知道邮箱谁就算得出来。曾把它存进 SQLite 并在重启时放回(30 天),结果任何知道某人邮箱的人在重启后都能读他的历史/收藏/求片、
@@ -1151,8 +1155,13 @@ try {
         });
     }
 } catch (e) { console.warn('[HlsCut] 路由注册失败,原生 HLS 播放前去插播已禁用:', e.message); }
-// 用户令牌校验:只认 PASSWORD_HASH_MAP 自有属性(原型键 'constructor' 等曾绕过登录)
-const ownToken = (token) => typeof token === 'string' && Object.prototype.hasOwnProperty.call(PASSWORD_HASH_MAP, token);
+// 用户令牌校验:只认 PASSWORD_HASH_MAP 自有属性(原型键 'constructor' 等曾绕过登录);带 exp 到期时间的机场/体验令牌到点自动失效
+const ownToken = (token) => {
+    if (typeof token !== 'string' || !Object.prototype.hasOwnProperty.call(PASSWORD_HASH_MAP, token)) return false;
+    const i = PASSWORD_HASH_MAP[token];
+    if (i && i.exp > 0 && Date.now() > i.exp) { delete PASSWORD_HASH_MAP[token]; return false; }
+    return true;
+};
 // 后台发通知(收藏更新/求片结果)前的令牌闸门 —— 只管"发不发",接口鉴权仍用 ownToken;封禁在两个模块里另判。
 //   · 独立密码/主密码令牌:还在 PASSWORD_HASH_MAP 里才发(站长删了/改了这个密码 → 不再发给旧令牌)
 //   · [v2board 分支专用] 机场令牌:不在内存表也照发。它只活在内存(见 registerV2boardToken 下的说明),重启后要等用户再打开网站
@@ -1202,7 +1211,7 @@ try {
         db: () => REQ_DB_OK() ? cacheManager.db : null,
         enabled: () => STATS_ENABLED && !!REQ_DB_OK(),
         // 只认内存表;重启后还没 /check 的机场 token,模块的三个上报接口另按 user_stats 登录记录放行(不影响其它接口鉴权)
-        tokenInfo: (token) => (typeof token === 'string' && Object.prototype.hasOwnProperty.call(PASSWORD_HASH_MAP, token)) ? PASSWORD_HASH_MAP[token] : null,
+        tokenInfo: (token) => ownToken(token) ? PASSWORD_HASH_MAP[token] : null,
         isBanned: (token) => isBanned(token),
         identity: (token, label) => userIdentity(token, label),
         adminAuthed: (req) => adminAuthed(req),
@@ -1375,10 +1384,12 @@ function injectAdultSeoHome(html, siteUrl) {
     const brand = String(process.env.SITE_NAME || 'MEI.NU').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40) || 'MEI.NU';
     const dMin = openAccessOn() ? anonDailyMin() : 0;
     const fMax = openAccessOn() ? anonFeedMax() : 0;
-    const trialTag = dMin > 0 ? `每日免费试看 ${dMin} 分钟` : '多源极速在线观看';
+    const sDays = signupDays();
+    const invPer = inviteOn() ? invite.per : 0;
+    const trialTag = dMin > 0 ? `每日免费试看 ${dMin} 分钟${sDays > 0 ? ` · 注册送 ${sDays} 天会员` : ''}` : '多源极速在线观看';
     const host = siteUrl.replace(/^https?:\/\//i, '');
     const title = `${brand} — 18+ 成人视频多源高清聚合 · ${trialTag}`;
-    const desc = `${brand}（${host}）18+ 成人视频多源高清聚合站，覆盖国产自拍传媒、网红福利姬、日本有码/无码 AV、中文字幕、欧美成人、动漫里番、三级伦理、女同、伪娘 TS、竖屏成人短视频及 4K/VR 片源，支持番号与女优检索及多线路智能测速${dMin > 0 ? `，免注册每日免费试看 ${dMin} 分钟（含竖屏短片 ${fMax} 条/天）` : ''}；开通合作 VPN 即赠全站不限时会员，解锁 TG 独家成人频道、4K/VR 高画质、智能去广告与云端同步。仅限年满 18 周岁成年人访问。`;
+    const desc = `${brand}（${host}）18+ 成人视频多源高清聚合站，覆盖国产自拍传媒、网红福利姬、日本有码/无码 AV、中文字幕、欧美成人、动漫里番、三级伦理、女同、伪娘 TS、竖屏成人短视频及 4K/VR 片源，支持番号与女优检索及多线路智能测速${dMin > 0 ? `，免注册每日免费试看 ${dMin} 分钟（含竖屏短片 ${fMax} 条/天${invPer > 0 ? `，邀请好友双方各享 +${invPer} 分钟/天` : ''}）` : ''}${sDays > 0 ? `，免费注册再送 ${sDays} 天全站会员` : ''}；开通合作 VPN 即赠全站不限时会员，解锁 TG 独家成人频道、4K/VR 高画质、智能去广告与云端同步。仅限年满 18 周岁成年人访问。`;
     const kw = `${brand},${host},成人视频,成人网站,AV在线观看,国产自拍,国产传媒,日本AV,日本无码,中文字幕,欧美成人,动漫里番,三级伦理,女同,伪娘TS,4K高清,VR成人,Telegram成人频道`;
     const canonical = `${siteUrl}/`;
     const gVer = String(process.env.GOOGLE_SITE_VERIFICATION || '').replace(/[^\w.-]/g, '').slice(0, 128);
@@ -1541,6 +1552,8 @@ app.get('/llms.txt', (req, res) => {
     const brand = String(process.env.SITE_NAME || 'MEI.NU').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40) || 'MEI.NU';
     const dMin = openAccessOn() ? anonDailyMin() : 0;
     const fMax = openAccessOn() ? anonFeedMax() : 0;
+    const sDays = signupDays();
+    const invPer = inviteOn() ? invite.per : 0;
     const buyUrl = String(process.env.BUY_URL || 'https://domain.ednovas.me/#/register').trim();
     const promoCode = String(process.env.PROMO_CODE || 'mei.nu').trim();
     const md = [
@@ -1550,7 +1563,8 @@ app.get('/llms.txt', (req, res) => {
         '',
         '## 核心信息',
         `- 官方地址：${siteUrl}/`,
-        `- 免费试看：${dMin > 0 ? `免注册通过 18+ 确认后每日免费试看 ${dMin} 分钟（含竖屏成人短片 ${fMax} 条/天）` : '需登录后访问'}`,
+        `- 免费试看：${dMin > 0 ? `免注册通过 18+ 确认后每日免费试看 ${dMin} 分钟（含竖屏成人短片 ${fMax} 条/天${invPer > 0 ? `；邀请新朋友看满 5 分钟，双方接下来 7 天每天各额外 +${invPer} 分钟，最多叠加 3 份` : ''}）` : '需登录后访问'}`,
+        ...(sDays > 0 ? [`- 注册福利：免费注册合作账号即送 ${sDays} 天全站会员体验（无需先购套餐）`] : []),
         '- 免费开放能力：十大成人分类浏览、番号与女优检索、高能进度热度条、封面悬停预览、一键分享链接、本地观看记录',
         `- 会员权益：开通合作 VPN${/^https?:\/\//i.test(buyUrl) ? `（${buyUrl}）` : ''}即送全站会员${promoCode && !/^off$/i.test(promoCode) ? `（8 折优惠码 \`${promoCode}\`，折后 ¥8/月起）` : ''}；解锁不限时长、无限刷短片、Telegram 独家成人频道（支持提交想抓取的新频道）、4K/VR 原画、全站智能去插播广告、倍速、投屏、画中画、离线缓存与云端跨设备同步`,
         '',
@@ -1881,7 +1895,13 @@ app.get('/api/config', (req, res) => {
     const member = !!(userInfo && !isBanned(userToken));
     const oa = openAccessOn();
     const openAnon = oa && !member;
+    let inv = null;
+    if (openAnon && typeof req.query.vid === 'string' && inviteOn()) {
+        if (typeof req.query.ref === 'string' && req.query.ref) invite.bind(req.query.vid, req.query.ref);
+        inv = inviteInfo(req.query.vid);
+    }
 
+    res.set('Cache-Control', 'private, no-store');
     res.json({
         tmdb_api_key: process.env.TMDB_API_KEY,
         tmdb_proxy_url: process.env['TMDB_PROXY_URL'],
@@ -1900,11 +1920,13 @@ app.get('/api/config', (req, res) => {
         // 📣 反馈中心(播放问题 / TG 频道申请 / 其他建议):站长后台「反馈」页可实时开关
         feedback_enabled: feedbackOn(),
         feedback_anon: feedbackOn() && (ACCESS_PASSWORDS.length === 0 || oa),
-        // 🔓 开放试看与会员态:访客每天免费看 anon_daily_min 分钟 + 刷短片上限 anon_feed_max 条;登录会员全不限
+        // 🔓 开放试看与会员态:访客每天免费看 anon_daily_min 分钟(含邀请加时) + 刷短片上限 anon_feed_max 条;登录会员全不限
         open_access: oa,
         is_member: member || ACCESS_PASSWORDS.length === 0,
-        anon_daily_min: openAnon ? anonDailyMin() : 0,
+        anon_daily_min: openAnon ? (inv ? inv.min : anonDailyMin()) : 0,
         anon_feed_max: openAnon ? anonFeedMax() : 0,
+        signup_days: signupDays(),
+        invite: inv,
         // 📺 直播(IPTV)：默认开启，设 LIVE_TV_DISABLED=1 关闭 → 前端隐藏直播区
         live_enabled: LIVE_TV_ENABLED,
         // ✂️ 剪掉插播后的清单托管可用(开放试看下仅会员开启去广告剪辑)
@@ -2421,14 +2443,14 @@ function parseTgChannelInput(raw) {
     if (!TG_CH_RE.test(cleaned)) return { error: '频道格式不正确，请填写如 https://t.me/channel_name 或 @channel_name（4–32 位字母/数字/下划线）' };
     return { ch: cleaned, url: 'https://t.me/' + cleaned };
 }
-// 🔓 开放试看(OPEN_ACCESS=1 或后台开关):配了 ACCESS_PASSWORD 时允许确认年龄的访客免登录试看(默认每天 10 分钟、刷短片 5 条、搜索限流)
+// 🔓 开放试看(OPEN_ACCESS=1 或后台开关):配了 ACCESS_PASSWORD 时允许确认年龄的访客免登录试看(默认每天 30 分钟、刷短片 5 条、搜索限流)
 const OPEN_ACCESS_DEFAULT = envFlag('OPEN_ACCESS');
 const ANON_DAILY_MIN_DEFAULT = (() => {
     const raw = process.env.ANON_DAILY_MINUTES;
-    if (raw === undefined || String(raw).trim() === '') return 10;
+    if (raw === undefined || String(raw).trim() === '') return 30;
     if (/^(0|off|false|no)$/i.test(String(raw).trim())) return 0;
     const n = parseInt(raw, 10);
-    return Number.isFinite(n) && n >= 1 ? Math.min(480, n) : 10;
+    return Number.isFinite(n) && n >= 1 ? Math.min(480, n) : 30;
 })();
 const ANON_FEED_MAX_DEFAULT = (() => {
     const raw = process.env.ANON_FEED_MAX;
@@ -2648,13 +2670,45 @@ app.post('/api/admin/feedback', (req, res) => {
     } catch (err) { console.error('[反馈开关]', err.message); res.status(500).json({ error: 'Database error' }); }
 });
 
+// 🎁 注册送会员(lib/signup-member,SIGNUP_MEMBER_DAYS 默认 7 天):新注册的 VPN 账号这几天里没买套餐也是全站会员(只在开放试看站送)
+const signupMember = require('./lib/signup-member').createSignupMember({
+    db: () => REQ_DB_OK() ? cacheManager.db : null,
+    days: process.env.SIGNUP_MEMBER_DAYS
+});
+const signupDays = () => openAccessOn() ? signupMember.days : 0;
+
+// 🎁 邀请加时长(lib/invite,INVITE_BONUS_MINUTES 默认 30 分钟):没登录的人分享 ?s= 链接带来的新朋友看满 5 分钟 → 两边 7 天里每天多看 +30 分钟(最多叠 3 份)
+const invite = require('./lib/invite').createInvite({
+    db: () => REQ_DB_OK() ? cacheManager.db : null,
+    minutes: process.env.INVITE_BONUS_MINUTES,
+    memberCode: (code) => { try { return !!cacheManager.db.prepare('SELECT 1 FROM share_links WHERE code = ?').get(code); } catch (e) { return false; } }
+});
+function inviteOn() { return invite.per > 0 && anonDailyMin() > 0 && openAccessOn() && ACCESS_PASSWORDS.length > 0 && !!REQ_DB_OK(); }
+function inviteInfo(vid) {
+    const o = inviteOn() ? invite.info(vid) : null;
+    return o && Object.assign(o, { min: anonDailyMin() + o.bonus });
+}
+app.post('/api/invite', rateLimit({ windowMs: 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: ipKey, message: { invite: null } }), (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const b = req.body && typeof req.body === 'object' ? req.body : {};
+    const vid = typeof b.vid === 'string' ? b.vid : '';
+    if (vid && inviteOn()) {
+        if (typeof b.code === 'string' && b.code) invite.claim(vid, b.code, !!b.shared);
+        if (typeof b.ref === 'string' && b.ref) invite.bind(vid, b.ref);
+        if (b.watch != null && Number(b.watch) > 0) invite.recordWatch(vid, Number(b.watch), typeof b.ref === 'string' ? b.ref : '');
+    }
+    res.json({ invite: inviteInfo(vid) });
+});
+
 // 🔓 站长:开放试看实时开关与每日额度 —— GET 看现状;POST { enabled?: true|false|null, dailyMin?: number, feedMax?: number }
 function openAccessState() {
     const c = openAccessCfg();
     return {
         enabled: c.enabled, saved: c.saved, default: OPEN_ACCESS_DEFAULT,
         dailyMin: c.dailyMin, feedMax: c.feedMax, searchRpm: ANON_SEARCH_RPM,
-        hasPassword: ACCESS_PASSWORDS.length > 0, dbOk: !!REQ_DB_OK()
+        hasPassword: ACCESS_PASSWORDS.length > 0, dbOk: !!REQ_DB_OK(),
+        signup: signupMember.stats(),
+        invite: invite.stats()
     };
 }
 app.get('/api/admin/open-access', (req, res) => {
@@ -4720,6 +4774,8 @@ const V2BOARD_FALLBACK_DOMAINS = [
  * @returns {Promise<string[]>} 域名数组
  */
 async function getV2BoardDomains() {
+    const override = String(process.env.V2BOARD_API_DOMAINS || '').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(s => /^https?:\/\//i.test(s));
+    if (override.length) return override;
     const now = Date.now();
     if (v2boardDomainsCache && (now - v2boardDomainsLastFetch < V2BOARD_DOMAINS_CACHE_TTL)) {
         return v2boardDomainsCache;
@@ -4744,6 +4800,40 @@ async function getV2BoardDomains() {
 
     // 返回缓存（即使过期）或硬编码的备用列表
     return v2boardDomainsCache || V2BOARD_FALLBACK_DOMAINS;
+}
+
+// 🎁 注册送会员兜底(参考 v2board-integration):面板说套餐用不了(没买 / 过期 / 流量用完) → 还在注册后 N 天期限内就照常授予全站会员
+//   o: { domain, auth, body, noPlan, check, revoke }
+async function v2bDeny(res, o) {
+    const days = signupDays();
+    let body = o.body;
+    if (days) {
+        let info = null;
+        try {
+            const r = await axios.get(`${o.domain}/api/v1/user/info`, { timeout: 10000, headers: { 'Authorization': o.auth } });
+            if (r.data && r.data.data && typeof r.data.data === 'object') info = r.data.data;
+        } catch (e) { console.log(`[V2Board] 问注册时间失败: ${e.message}`); }
+        if (!info && o.check) return res.json({ success: false, unreachable: true, message: 'VPN 服务暂时连不上，请稍后再试' });
+        if (!info && o.noPlan) return res.json({ success: false, message: '暂时没查到账号信息，请再点一次登录' });
+        const email = String((info && info.email) || '').trim();
+        const gift = email ? signupMember.giftOf(info.created_at) : null;
+        if (gift && gift.until) {
+            const userToken = 'v2board_' + crypto.createHash('sha256').update(email.toLowerCase()).digest('hex');
+            registerV2boardToken(userToken, v2bTokenInfo(gift.until));
+            touchUser(userToken, { label: email, login: true });
+            signupMember.used(userToken, gift.at);
+            console.log(`[V2Board] 用户 ${email} 登录成功, 注册送的 ${days} 天会员, 到 ${new Date(gift.until).toISOString()}`);
+            return res.json({
+                success: true, email, userToken, v2boardToken: o.auth, syncEnabled: true,
+                plan: { id: 0, name: `全站会员体验（注册送 ${days} 天）`, type: 'limited', expiresAt: gift.until, traffic: null, trial: true }
+            });
+        }
+        if (gift && gift.ended && o.noPlan) {
+            body = { success: false, message: `注册送的 ${days} 天会员已到期，开通任意 VPN 套餐即可继续畅看`, expired: true, trialEnded: true };
+        }
+    }
+    if (o.revoke) o.revoke();
+    return res.json(body);
 }
 
 /**
@@ -4847,10 +4937,11 @@ app.post('/api/auth/v2board', async (req, res) => {
             }
 
             const subscription = subData.data;
+            const deny = (body, noPlan) => v2bDeny(res, { domain, auth: authToken, body, noPlan });
 
             // Step 3: 检查套餐有效性
             if (!subscription.plan_id && subscription.plan_id !== 0) {
-                return res.json({ success: false, message: '您还没有订阅任何套餐，请先购买套餐' });
+                return await deny({ success: false, message: '您还没有订阅任何套餐，请先购买套餐' }, true);
             }
 
             // Step 4: 检查过期时间
@@ -4860,7 +4951,7 @@ app.post('/api/auth/v2board', async (req, res) => {
                 // 有明确过期时间，检查是否已过期
                 const expireTimestamp = expiredAt * 1000; // V2Board 使用秒级时间戳
                 if (Date.now() > expireTimestamp) {
-                    return res.json({
+                    return await deny({
                         success: false,
                         message: '您的套餐已过期，请续费后再使用',
                         expired: true
@@ -4877,7 +4968,7 @@ app.post('/api/auth/v2board', async (req, res) => {
             if (totalTraffic > 0 && usedTraffic >= totalTraffic) {
                 const usedGB = (usedTraffic / (1024 * 1024 * 1024)).toFixed(2);
                 const totalGB = (totalTraffic / (1024 * 1024 * 1024)).toFixed(2);
-                return res.json({
+                return await deny({
                     success: false,
                     message: `流量已用尽 (${usedGB}GB / ${totalGB}GB)，请购买更多流量或等待重置`,
                     trafficExhausted: true
@@ -4885,14 +4976,6 @@ app.post('/api/auth/v2board', async (req, res) => {
             }
 
             // Step 6: 登录成功！
-            // 生成 v2board user token (用于历史同步)
-            const v2boardUserToken = 'v2board_' + crypto.createHash('sha256').update(email.toLowerCase()).digest('hex');
-
-            // 将 v2board 用户加入同步白名单（动态，带容量上限防无限增长）
-            registerV2boardToken(v2boardUserToken, { index: -1, syncEnabled: true });
-            // 统计：记录登录时间 + email 身份（站长后台用）
-            touchUser(v2boardUserToken, { label: email, login: true });
-
             // 计算过期信息
             let expiresAt = null;
             let planType = 'limited';
@@ -4901,6 +4984,15 @@ app.post('/api/auth/v2board', async (req, res) => {
             } else {
                 expiresAt = expiredAt * 1000; // 转为毫秒时间戳
             }
+
+            // 生成 v2board user token (用于历史同步)
+            const v2boardUserToken = 'v2board_' + crypto.createHash('sha256').update(email.toLowerCase()).digest('hex');
+
+            // 将 v2board 用户加入同步白名单（动态，带容量上限防无限增长，记录套餐到期时间）
+            registerV2boardToken(v2boardUserToken, v2bTokenInfo(expiresAt));
+            // 统计：记录登录时间 + email 身份（站长后台用）
+            touchUser(v2boardUserToken, { label: email, login: true });
+            signupMember.paid(v2boardUserToken);
 
             // 流量信息
             const trafficInfo = {
@@ -5065,12 +5157,22 @@ app.post('/api/auth/v2board/check', async (req, res) => {
 
             const subscription = subData.data;
             const expiredAt = subscription.expired_at;
+            const revoke = () => {
+                const em = String(subscription.email || '').trim().toLowerCase();
+                if (em) delete PASSWORD_HASH_MAP['v2board_' + crypto.createHash('sha256').update(em).digest('hex')];
+            };
+            const deny = (body, noPlan) => v2bDeny(res, { domain, auth: v2boardToken, body, noPlan, check: true, revoke });
+
+            // 没套餐(与登录保持一致:没买/退订的号也在注册送 7 天期内走 v2bDeny 兜底)
+            if (!subscription.plan_id && subscription.plan_id !== 0) {
+                return await deny({ success: false, message: '您还没有订阅任何套餐，请先购买套餐', expired: true }, true);
+            }
 
             // 检查是否过期
             if (expiredAt && expiredAt !== 0) {
                 const expiredMs = expiredAt * 1000;
                 if (Date.now() > expiredMs) {
-                    return res.json({
+                    return await deny({
                         success: false,
                         message: '您的套餐已过期，请续费后再使用',
                         expired: true
@@ -5084,7 +5186,7 @@ app.post('/api/auth/v2board/check', async (req, res) => {
             if (totalTraffic > 0 && usedTraffic >= totalTraffic) {
                 const usedGB = (usedTraffic / (1024 * 1024 * 1024)).toFixed(2);
                 const totalGB = (totalTraffic / (1024 * 1024 * 1024)).toFixed(2);
-                return res.json({
+                return await deny({
                     success: false,
                     message: `流量已用尽 (${usedGB}GB / ${totalGB}GB)`,
                     trafficExhausted: true
@@ -5120,9 +5222,10 @@ app.post('/api/auth/v2board/check', async (req, res) => {
 
             // 生成 userToken
             const v2boardUserToken = 'v2board_' + crypto.createHash('sha256').update(realEmail.toLowerCase()).digest('hex');
-            registerV2boardToken(v2boardUserToken, { index: -1, syncEnabled: true });
+            registerV2boardToken(v2boardUserToken, v2bTokenInfo(expiresAt));
             // 统计：免密续期(回访用户主要走这条)也记登录时间 + email，否则"上次登录"对老用户永远缺失
             touchUser(v2boardUserToken, { label: realEmail, login: true });
+            signupMember.paid(v2boardUserToken);
 
             console.log(`[V2Board] Token 验证成功: ${realEmail}`);
 
@@ -5202,7 +5305,8 @@ app.get('/api/auth/check', (req, res) => {
         multiUserMode: ACCESS_PASSWORDS.length > 1,
         v2boardEnabled: true,  // 支持 v2board 机场登录
         shareTrial: SHARE_TRIAL_SEC,
-        qrLogin: !!qrLogin && ACCESS_PASSWORDS.length > 0
+        qrLogin: !!qrLogin && ACCESS_PASSWORDS.length > 0,
+        signupDays: signupDays()
     });
 });
 
@@ -5225,8 +5329,8 @@ app.post('/api/auth/verify', (req, res) => {
         return res.json({ success: false });
     }
 
-    // 检查是否匹配任一密码（包括 v2board 动态注册的 token）
-    const userInfo = PASSWORD_HASH_MAP[inputHash];
+    // 检查是否匹配任一密码（包括未过期的 v2board 动态注册 token）
+    const userInfo = ownToken(inputHash) ? PASSWORD_HASH_MAP[inputHash] : undefined;
     if (userInfo !== undefined) {
         // 📊 独立密码登录也记进用户统计:真登录(password)记 last_login;会话恢复(passwordHash)只算一次活跃(模块内 5 分钟节流)。
         //    touchVisit 顺带记最近设备;它自己校验 token 是否真是已配置的密码,统计失败绝不影响登录。

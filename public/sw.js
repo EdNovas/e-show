@@ -77,7 +77,7 @@
 // [adult] -adult29:adult.js?v=29(手机上字号大 / 特大时浏览网格一排一张)、preview.js?v=7(手机跟随预览同一排两张一起放;TG 作品放中转做的预览片,iPhone 也能放)。
 // [adult] -adult30:adult.js?v=30 + preview.js?v=8(搜索结果里目录还没有的作品用搜索自己的线路预览;多线路作品 TG 预览片补成第三条兜底)。
 const CACHE_VERSION = 'v43';
-const ADULT_REV = '-adult38';   // [adult] 成人站改了 SW 行为/预缓存就 +1(adult2…):缓存名跟着换 = 新 SW 重新预缓存、activate 清掉旧缓存
+const ADULT_REV = '-adult39';   // [adult] 成人站改了 SW 行为/预缓存就 +1(adult2…):缓存名跟着换 = 新 SW 重新预缓存、activate 清掉旧缓存
 const ADULT_SITE = true;   // [adult] 成人站分支:海报不缓存、内容接口不缓存(见上)
 const STATIC_CACHE = 'donggua-static-' + CACHE_VERSION + ADULT_REV;
 const IMAGE_CACHE = 'donggua-images-' + CACHE_VERSION + ADULT_REV;
@@ -106,7 +106,7 @@ const STATIC_URLS = [
     './adult/player-x.js?v=5',   // [adult] -adult5:四个 p4 扩展模块(defer;预缓存走 SWR,弱网不拖住 DOMContentLoaded)。后台 admin.html/admin.js 不预缓存
     './adult/privacy.js?v=3',
     './adult/preview.js?v=9',
-    './adult/feed.js?v=8'
+    './adult/feed.js?v=9'
 ];
 
 // 图片缓存配置

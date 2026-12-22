@@ -1944,7 +1944,8 @@ console.log('⑤ 页面接线 / sw.js');
     ok(/if \(this\.adultMode\) \{ try \{ this\._adBeaconFail\(failingSource, v\); \} catch \(e\) \{ \} \}[^\n]*\n\s*failingSource\.latency = 9998;/.test(HTML) && /this\._adBeaconFail\(failingSource, v0\)/.test(HTML), '线路反馈:自动换源确认放不了 / 全部试完时报失败');
     ok(/if \(this\.adultMode && dp\.video\) \{ try \{ this\._adBeaconTick\(dp\.video\); \} catch \(e\) \{ \} \}/.test(HTML), '线路反馈:timeupdate 里报起播(出错也不影响播放器的其他 tick)');
     ok(/\.\.\.\(\(data\._adult && this\.adultMode\) \? this\._adSrcExtra\(item\) : \{\}\)/.test(HTML) && /if \(!u \|\| it\._family\) \{ result\.push\(it\); return; \}/.test(HTML), 'refreshSources 保留成人字段;同片源去重不吃同家镜像');
-    ok((HTML.match(/window\.DgAdult\.brand\.renew(Html|Text)\(\)/g) || []).length === 3, '三处续费提示:成人站用 /api/config 的 purchase_url(默认主站 ednovas.me,站长关掉就不提)');
+    ok(HTML.includes('window.DgAdult.brand.renewText()') && HTML.includes('window.DgAdult.brand.buyUrl()') && HTML.includes("showPasswordError(message, goDo)"),
+        '续费/开通提示:成人站用 /api/config 的 purchase_url(默认主站 ednovas.me,站长关掉就不提)并以真实 DOM <a> 渲染');
     ok(/class="dg-home-note"/.test(HTML) && /adult.home === 'off'/.test(HTML) && /adult.home === 'empty'/.test(HTML) && /adult.home === 'error'/.test(HTML) && /CACHE_TYPE=sqlite/.test(HTML), '首页目录没起来 / 片库还空 / 拉不到:给一句提示,不留整页空白');
     ok(/<div class="set-row" v-if="adultMode">[\s\S]{0,400}模糊封面[\s\S]{0,600}@change="adSetBlur\(\$event\.target\.checked\)"/.test(HTML), '设置里的「模糊封面」开关');
     // 标了 [adult] 的行里注释不在标签中间(浏览器会把它当属性,模板整个坏掉)
@@ -2805,7 +2806,7 @@ async function feedWorld(o) {
     // ---- index.html 接线(p4)----
     const head = HTML.slice(0, HTML.indexOf('</head>'));
     const iSeek = head.indexOf('libs/js/seek-preview.js');
-    const tags = ['adult/player-x.js?v=5', 'adult/privacy.js?v=3', 'adult/preview.js?v=9', 'adult/feed.js?v=8'].map(s => head.indexOf('<script data-cfasync="false" src="' + s + '" defer></script>'));
+    const tags = ['adult/player-x.js?v=5', 'adult/privacy.js?v=3', 'adult/preview.js?v=9', 'adult/feed.js?v=9'].map(s => head.indexOf('<script data-cfasync="false" src="' + s + '" defer></script>'));
     // 修订:head 里的隐私预锁片段(设过 PIN 才加 dgp-prelock;privacy.js 10 秒没起来就撤掉),要在任何 body 内容之前
     const iPre = head.indexOf('dgp-prelock body > *:not(.dgp-layer)'), iPreJs = head.indexOf("localStorage.getItem('dgp_pin')");
     ok(iPre > 0 && iPreJs > iPre && iPreJs < head.indexOf('adult/adult.js?v=') && /if \(!window\.dgPrivacy\) d\.classList\.remove\('dgp-prelock'\); \}, 10000\)/.test(head), 'head:隐私预锁(CSS + 设过 PIN 才加类 + 10 秒兜底撤掉),在 adult.js 之前', [iPre, iPreJs]);
@@ -2889,9 +2890,30 @@ console.log('⑨ 开放试看 / 会员分级 / VPN 推广登录框 / 后台 / CF
         && HTML.includes('class="dg-lag-tip"') && HTML.includes('tgLockedOnly') && HTML.includes('tgLockModal')
         && HTML.includes('srcVipLocked(source)') && HTML.includes('申请抓取频道')
         && HTML.includes('id="login-promo-code">mei.nu<') && !HTML.includes("dgPromoCode: 'e.show'")
+        && HTML.includes('dgSignupOffer') && HTML.includes('dgLoginGuest') && HTML.includes('class="invite-box"')
+        && HTML.includes('daily-inv') && HTML.includes('dailyResume') && HTML.includes('_inviteVid') && HTML.includes('_inviteWatch')
+        && !HTML.includes('每日 10 分钟限制')
         && !HTML.includes('group.sources.every(s => this.srcVipLocked(s))')
         && HTML.includes('_openSrcs.every(s => !s || s._tgLocked || this.srcIsHdVip(s))'),
-        'index.html:导航登录按钮 / TG 徽标 / 10 分钟倒计时 / 卡顿提示 / TG 专属锁 / 会员线路标 / 频道申请表单 / 优惠码 mei.nu / openDetail 不误锁普通多源');
+        'index.html:导航登录按钮 / TG 徽标 / 倒计时与邀请按钮 / 卡顿提示 / TG 专属锁 / 会员线路标 / 频道申请 / 注册送 7 天 / 优惠码 mei.nu / openDetail 不误锁普通多源');
+
+    // 3a) DgDaily.fmtLeft + shareUrl 邀请码 ?s= 拼装(必须在 #/v/ 前)
+    {
+        const mDaily = HTML.match(/\/\/ <dg-daily-core>([\s\S]*?)\/\/ <\/dg-daily-core>/);
+        const D = mDaily && vm.runInNewContext(mDaily[1] + '\nDgDaily;');
+        ok(D && D.fmtLeft(1800) === '30 分钟' && D.fmtLeft(3600) === '1 小时' && D.fmtLeft(5400) === '1 小时 30 分钟',
+            'DgDaily.fmtLeft:正确格式化 30 分钟 / 1 小时 / 1 小时 30 分钟', D && [D.fmtLeft(1800), D.fmtLeft(3600), D.fmtLeft(5400)]);
+        const mShare = HTML.match(/\n                (shareUrl\(\) \{[\s\S]*?\n                \},)\s*\n                canNativeShare\(/);
+        ok(!!mShare, 'index.html 可抽出 shareUrl() 方法');
+        const su = vm.runInNewContext(`({ ${mShare[1]} })`, { location: { origin: 'https://mei.nu' }, DgFrameShare: { link: () => '' } });
+        const uWork = su.shareUrl.call({ adultMode: true, shareIncludeTime: false, shareSeconds: 0, invite: { on: true, code: 'InvCode123' }, adShareUrl: () => 'https://mei.nu/#/v/SdrYJXhf1H' });
+        const uWorkT = su.shareUrl.call({ adultMode: true, shareIncludeTime: true, shareSeconds: 95, invite: { on: true, code: 'InvCode123' }, adShareUrl: (t) => 'https://mei.nu/#/v/SdrYJXhf1H?t=' + t });
+        const uHome = su.shareUrl.call({ adultMode: true, shareIncludeTime: false, shareSeconds: 0, invite: { on: true, code: 'InvCode123' }, adShareUrl: () => '' });
+        ok(uWork === 'https://mei.nu/?s=InvCode123#/v/SdrYJXhf1H'
+            && uWorkT === 'https://mei.nu/?s=InvCode123#/v/SdrYJXhf1H?t=95'
+            && uHome === 'https://mei.nu/?s=InvCode123',
+            'shareUrl(成人站+邀请):?s=<邀请码> 插在 #/v/<短码> 之前,无作品短码时回落到站点邀请链接', [uWork, uWorkT, uHome]);
+    }
 
     // 3b) srcVipLocked / srcIsHdVip / _srcTestOrder 真实执行回归(含 Vue 3 Reactive Proxy 身份错配回归)
     {
@@ -3021,8 +3043,9 @@ console.log('⑨ 开放试看 / 会员分级 / VPN 推广登录框 / 后台 / CF
         && /viewBox="5 4 300 96"/.test(hTxt)
         && hTxt.includes('href="https://mei.nu"') && hTxt.includes('href="https://domain.ednovas.me/#/register"')
         && hTxt.includes('data-code="mei.nu"') && hTxt.includes('https://b1.example.com')
+        && hTxt.includes('30 分钟') && hTxt.includes('送 7 天会员') && hTxt.includes('邀请 +30 分')
         && !/\.m3u8|vod_play_url|SSIS-|\/api\/catalog/.test(hTxt),
-        'cloudflare-landing-worker.js GET /:200 HTML、SEO/GEO @graph/Link/验证码/RTA、MEI.NU 字标、主站与 VPN CTA、优惠码、零片库泄露');
+        'cloudflare-landing-worker.js GET /:200 HTML、SEO/GEO @graph/Link/验证码/RTA、MEI.NU 字标、30 分钟+邀请+7 天注册福利、优惠码、零片库泄露');
     const rRob = await worker.handleRequest(new Request('https://nav.example.com/robots.txt'), env);
     const robTxt = await rRob.text();
     const rMap = await worker.handleRequest(new Request('https://nav.example.com/sitemap.xml'), env);

@@ -320,7 +320,8 @@
         const card = h('div', 'dg-fs-lock-card');
         const ic = icon('fa-crown');
         const ttl = h('div', 'dg-fs-lock-t');
-        ttl.textContent = (st && st.reason === 'daily') ? '今日 10 分钟免费试看已用完' : ('今日免费刷短片已达上限（' + ((st && st.max) || 5) + ' 条）');
+        const dMin = Math.max(1, Math.round(((st && st.dailyLimit) || 1800) / 60));
+        ttl.textContent = (st && st.reason === 'daily') ? ('今日 ' + dMin + ' 分钟免费试看已用完') : ('今日免费刷短片已达上限（' + ((st && st.max) || 5) + ' 条）');
         const sub = h('div', 'dg-fs-lock-s');
         sub.textContent = '开通 VPN 送全站会员 · 无限时长刷短片 · 去广告 · 解锁 TG 独家频道与 4K/VR';
         const acts = h('div', 'dg-fs-lock-acts');
@@ -331,8 +332,9 @@
         let buyHref = '';
         try { const a = A(); buyHref = (a && a.brand && typeof a.brand.regUrl === 'function' && a.brand.regUrl()) || ''; } catch (e) { }
         if (buyHref) {
+            const sDays = (typeof root.dgSignupDays === 'function' && root.dgSignupDays()) || 0;
             const bBuy = h('a', 'dg-fs-lock-btn dg-buy', { href: buyHref, target: '_blank', rel: 'noopener noreferrer' });
-            bBuy.textContent = '开通 VPN · 折后 ¥8/月起';
+            bBuy.textContent = sDays > 0 ? ('免费注册 · 送 ' + sDays + ' 天会员') : '开通 VPN · 折后 ¥8/月起';
             bBuy.addEventListener('click', (e) => { e.stopPropagation(); });
             acts.appendChild(bBuy);
         }
