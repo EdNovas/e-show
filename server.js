@@ -1073,7 +1073,11 @@ if (cacheManager.type === 'sqlite' && cacheManager.db && !process.env.VERCEL) {
             if (!/^https?:\/\//i.test(u) || /\.(m3u8|ts|m4s|mp4|key|jpe?g|png|gif|webp|avif)$/i.test(u.split(/[?#]/)[0])) throw new Error('catalog: 只许调 API,拒绝 ' + u.slice(0, 80));
             let data;
             try {   // [adult] p4:结果报给换域名跟随(失败计数 / 成功样本做指纹快照)
-                ({ data } = await fetchWithProxyFallback(u, { timeout: (o && o.timeout) || 10000, maxContentLength: 16 * 1024 * 1024, headers: CATALOG_UA, bg: true }, sk));
+                // 部分站点(如 X资源联盟 /api/json.php)对浏览器 Mozilla UA 返回 429 JS 验证页,标准 API 客户端 UA 直通
+                const siteCfg = sk ? allSites().find(s => s && s.key === sk) : null;
+                const reqOpts = { timeout: (o && o.timeout) || 10000, maxContentLength: 16 * 1024 * 1024, bg: true };
+                if (!(siteCfg && siteCfg.bareUa === true)) reqOpts.headers = CATALOG_UA;
+                ({ data } = await fetchWithProxyFallback(u, reqOpts, sk));
                 if (typeof data === 'string') data = JSON.parse(data.replace(/^\uFEFF/, ''));   // 不是 JSON → 抛
                 if (!data || typeof data !== 'object') throw new Error('catalog: 空响应');
             } catch (e) { adultMirrorReport(sk, false, e, u); throw e; }
