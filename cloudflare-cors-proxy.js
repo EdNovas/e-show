@@ -192,19 +192,24 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
             //   ① 拿不准的组(v2.7,plan.verify):规则删掉的组里救回正片、规则留着的组里删掉藏着的插播 —— 带着结论重跑一遍出那个版本;
             //   ② 假断点(v2.5 / 2.6,plan.merge):在①定下的那个版本上,PTS 真连续的标记去掉(①沿正片时钟核过的接缝不再抽片)。
             //   结论按上游清单结构指纹缓存 {k, d, s}:有缓存谁来都直接用(Chrome 也一样拿到救回的正片、不用等)。没缓存时:
-            //   原生播放器自己来拉(wantsMerge)→ 当场核,最多等 3 秒;hls.js 播放器来拉(playerFetch,v2.8)→ 照今天的规则马上交、一点不多等,
-            //   同一份核对放到后台,核完存结论 —— 下一个来拉的(谁都行)拿干净的;页面自己的 fetch(测速 / 嗅探 / 补测)什么都不做。
+            //   播放器自己来拉 → 当场核:原生播放器(wantsMerge)最多等 3 秒;hls.js(playerFetch,v2.11)最多等 1.5 秒,一般几百毫秒就核完。
+            //   到点没核完先交已经核上的,其余放后台。例外:定长切块(如意 / 西瓜)要核上百片,hls.js 来拉不等 —— 照今天的规则马上交、
+            //   整份放后台(v2.8),下一个来拉的拿干净的;页面自己的 fetch(测速 / 嗅探 / 补测)什么都不做。
             //   同一份清单本 isolate 里同时只核一遍(startMergeRun / liveMergeRun)。?merge=0 = 只用今天的规则(不核、不用缓存)
             if ((plan.merge || plan.verify) && mergeParam(request) !== '0') {
                 const key = await mergeCacheKey(currentOrigin, targetURL, m3u8Content);
                 const hit = await mergeCacheGet(key);
                 const bg = (ctx && typeof ctx.waitUntil === 'function') ? (pr => ctx.waitUntil(pr)) : null;
                 let res = null, how = '';
+                const native = wantsMerge(request), player = !native && !!bg && playerFetch(request);
+                // hls.js 当场核:定长切块除外;同时在核的清单太多(MERGE_RUNS_MAX)又没有一遍可挂 → 这次不等
+                const wait = native || (player && !(plan.merge && plan.merge.chunk) && (!!liveMergeRun(key) || liveMergeRuns() < MERGE_RUNS_MAX));
                 if (hit) {
                     res = applyRefine(m3u8Content, targetURL, currentOrigin, plan, rewrittenContent, hit);
                     how = 'cached';
-                } else if (wantsMerge(request)) {
-                    // 最多当场等 MERGE_PROBE_MS:到点先交已经核上的(定组没核完就先交今天的版本);没核完的放到后台(ctx.waitUntil)
+                } else if (wait) {
+                    const waitMs = native ? MERGE_PROBE_MS : MERGE_PLAYER_MS;
+                    // 最多当场等 waitMs:到点先交已经核上的(定组没核完就先交今天的版本);没核完的放到后台(ctx.waitUntil)
                     //   接着核,核完存成完整结论 —— 头一个人只等这几秒,之后谁来都直接用。①②共用一个探片器,同一片只取一次。
                     //   本 isolate 里已经有一遍在核(hls.js 起的后台 / 另一个原生请求)→ 不再起,等那一遍(轮询它的结果),
                     //   结论 {k, d, s} 套到自己这份清单上(分片地址的签名每次拉都不同,不能直接用别人那份输出)
@@ -212,10 +217,10 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
                     const run = cur || startMergeRun(key, m3u8Content, targetURL, currentOrigin, plan, rewrittenContent, bg);
                     let r;
                     if (cur) {
-                        r = await pollMergeRun(cur, MERGE_PROBE_MS);
+                        r = await pollMergeRun(cur, waitMs);
                     } else {
                         let waitT;
-                        r = await Promise.race([run.finish.catch(() => null), new Promise(rs => { waitT = setTimeout(() => rs(null), MERGE_PROBE_MS); })]);
+                        r = await Promise.race([run.finish.catch(() => null), new Promise(rs => { waitT = setTimeout(() => rs(null), waitMs); })]);
                         clearTimeout(waitT);
                     }
                     const mine = v => (cur ? applyRefine(m3u8Content, targetURL, currentOrigin, plan, rewrittenContent, v) : null);
@@ -225,13 +230,13 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
                     } else {
                         const snap = run.job.snapshot();
                         res = mine(snap.v) || snap;
-                        how = `${MERGE_PROBE_MS}ms partial${cur ? ' (joined run)' : ''}: ${snap.how}` + (bg || cur ? ', rest in background' : '');
+                        how = `${waitMs}ms partial${cur ? ' (joined run)' : ''}: ${snap.how}` + (bg || cur ? ', rest in background' : '');
                         // 部分结论只记在本 isolate 内存(不排在没取完的探片后面写 Cache API,3 秒上限才守得住);
                         //   完整结论已经开始写了就不再写,免得 60 秒的部分结论盖掉 24 小时的完整结论
                         if (!run.settled) mergeCachePut(key, snap.v, MERGE_PARTIAL_SEC, true);
                     }
-                } else if (bg && playerFetch(request)) {
-                    // v2.8:hls.js(网页 / 电视版播放器)来拉:响应照今天的规则马上交,核对整个放到后台(ctx.waitUntil,MERGE_BG_MS 内)。
+                } else if (player) {
+                    // 定长切块(或同时在核的太多):响应照今天的规则马上交,核对整个放到后台(ctx.waitUntil,MERGE_BG_MS 内)。
                     //   本 isolate 里已经有一遍在核 → 不再起;同时在核的清单太多(MERGE_RUNS_MAX)→ 这次不起(下一个来拉的再起)
                     const cur = liveMergeRun(key);
                     const busy = !cur && liveMergeRuns() >= MERGE_RUNS_MAX;
@@ -312,6 +317,9 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
  *     碎块不再先删后救 —— 后台核对只在第二个人那里生效,冷门剧每个机房头一个看的人都少 100-240s 正片(闪电《一年一度喜剧大赛第二季》)。
  *   - v2.10 定长切块里一段被打断的组中有外来短组(整组在少见的广告目录)时,插播按目录认,其余在正片主目录、节奏是正片的组留下 ——
  *     集尾余数块被插播打断、片尾再贴一条(ikun / 模都同一后端:4 | 广告 | 12 | 广告),两段插播之间 / 之后的 8-12 片正片不再被删(B② 那段)。
+ *   - v2.11 hls.js 来拉也当场核,最多等 MERGE_PLAYER_MS(v2.8 是马上交、后台核):每集每个机房头一个看的人整集都带着 70-400 个假断点,
+ *     hls.js 每到一个画面就多停 60-75ms(2026-12-21 用户:纯净「一两分钟卡一下」;逐帧实测断点几个停几次,去掉一次不停)。
+ *     纯净 / 最大 / 闪电 / OK 这一系只多等 0.3-0.5 秒。定长切块(如意 / 西瓜)要核上百片,照旧不等、后台核。
  */
 function rewriteM3u8(content, baseUrl, proxyOrigin, plan, decided) {
     const baseOrigin = baseUrl.origin;
@@ -733,7 +741,7 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan, decided) {
     // 第三步 C：场景切块的假断点(v2.5)。qwe132456 系(纯净/最大/鸭鸭/闪电…同一后端)按镜头切块转码后拼回一条流再切片,
     //    每集 ~140 个 DISCONTINUITY,可标记前后 PTS 一帧不差、音频也是连着的(2026-11-30 抽 3 部剧 18 个断点逐片 ffprobe +
     //    解码比对)。只是每个断点后音频都比画面早 60-78ms 开始 —— Safari / iPad 原生 HLS 在这种断点上会把声音顿一下
-    //    (零点几秒,画面照常、不跑同步;WebKit bug 256038 一类),hls.js 按每个 cc 的最早 PTS 重新对齐,所以电脑上没事。
+    //    (零点几秒,画面照常、不跑同步;WebKit bug 256038 一类),hls.js 每个断点把下一片接在上一片(音画里长的那条)后面,画面多停 60-75ms(v2.11)。
     //    v2.6 删掉插播的接缝(2026-12-01):非凡 / 纯净 / 最大 / ikun / 1080 这类插播自带一条时间轴(PTS 从 1.4s 重启),正片时钟
     //    跨过插播原样接上 —— worker 删掉插播后,接缝两边的正片 PTS 一帧不差,可这里一直照留 DISCONTINUITY:非凡每集固定在
     //    第 6 / 28 分钟各顿一下,纯净每集 1-3 下(2026-12-01 普查 非凡/纯净/魔都/量子/ikun/1080/优质/360 约 20 集,接缝两边
@@ -741,8 +749,8 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan, decided) {
     //    那一片时长 才去标记;时钟架桥(差一个插播长)/ 重启的照留。
     //    定长切块(如意/西瓜/dytt)worker 不碰:每 5-6 片一个标记,只核首尾会把"切成同样块、PTS 重启、正片时钟架桥"的藏身插播
     //    两边也一起去掉;逐组核对要上百个子请求。iOS 上如意 / dytt 由页面的播放前剪插播(adCut,本来就逐组读首片)顺手去掉。
-    //    当场核(等着交)只给苹果原生播放器做(见 wantsMerge):hls.js 按每个 cc 重新对齐,多等几百毫秒对它毫无用处;
-    //    v2.8 起 hls.js 来拉时不等、在后台核(见 playerFetch)—— 假标记上 hls.js 会把时间轴每分钟拉长 ~0.22s,v2.7 救回的正片也要有结论才拿得到。
+    //    播放器来拉都当场核(见 wantsMerge / playerFetch,v2.11):假标记上 hls.js 每个断点画面停一下、时间轴每分钟拉长 ~0.22s,
+    //    v2.7 救回的正片也要有结论才拿得到。只有定长切块 hls.js 不等(上百片,1.5 秒核不完),放后台。
     const mergeUnits = (build) => {
         if (!plan || keptGroups.length < 2) return;
         plan.build = build;                  // 缓存命中时按存下的边界下标直接出(不管这次计划里有没有那几个单位)
@@ -924,6 +932,7 @@ function rewriteM3u8(content, baseUrl, proxyOrigin, plan, decided) {
 const MERGE_PROBES_MAX = 20;
 const MERGE_GROUP_PROBES_MAX = 240;   // 定长切块逐组核:每组 1 片(一集 90-110 组);再长的只核前 240 组
 const MERGE_PROBE_MS = 3000;
+const MERGE_PLAYER_MS = 1500;         // hls.js 来拉时最多当场等多久(v2.11;纯净这一系 2026-12-21 实测只多等 0.3-0.5 秒就核完)
 const MERGE_BG_MS = 25000;            // 后台(ctx.waitUntil)接着核的总时限(响应之后最多还能跑 30 秒)
 const MERGE_PARTIAL_SEC = 60;         // 当场没核完、后台还在核时,先存的"部分结论"多久过期(后台核完会覆盖)
 const MERGE_RUNS_MAX = 16;            // 一个 isolate 里 hls.js 起的后台核对最多同时几遍(每遍攥着一份清单 + 计划;多了这次先不起,原生播放器不受限)
@@ -948,9 +957,8 @@ function segListOf(segLines, baseOrigin, basePath) {
 }
 
 /**
- * 当场核对只给"原生播放器自己来拉清单"做:苹果原生 HLS(iPhone / iPad / Mac Safari 的 <video>、AVPlayer、AirPlay)在假断点上
- *   顿声音,值得多等几百毫秒;页面自己的 fetch()(测速 / 嗅探分辨率 / 预拉下一集 / adCut 拉清单)和 hls.js 的 XHR 不该等
- *   (hls.js 来拉的在后台核,见 playerFetch)。
+ * 当场核对只给"播放器自己来拉清单"做:苹果原生 HLS(iPhone / iPad / Mac Safari 的 <video>、AVPlayer、AirPlay)在假断点上
+ *   顿声音,值得多等几百毫秒;hls.js 见 playerFetch。页面自己的 fetch()(测速 / 嗅探分辨率 / 预拉下一集 / adCut 拉清单)不该等。
  *   区分靠请求头(2026-12-01 iPad 模拟器实测):原生播放器带 X-Playback-Session-Id、Sec-Fetch-Dest: video;页面 fetch 是
  *   Sec-Fetch-Dest: empty(UA 分不出来:iPad 的 Safari 默认发 Mac 桌面 UA,页面和播放器同一个 UA)。老系统 / AirPlay 接收端
  *   是 AppleCoreMedia/… UA。?merge=1 / ?merge=0 强制开 / 关(测试用;0 连缓存的结论也不用)。
@@ -969,7 +977,7 @@ function wantsMerge(request) {
         return /AppleCoreMedia/i.test(h.get('user-agent') || '');
     } catch (e) { return false; }
 }
-// hls.js 播放器自己拉清单(v2.8):响应不等,核对放后台(核完存结论,下一个来拉的拿干净的)。请求头上分不出 hls.js 的 XHR 和页面
+// hls.js 播放器自己拉清单(v2.8 起认得出;v2.11 起当场核,最多等 MERGE_PLAYER_MS,定长切块仍放后台)。请求头上分不出 hls.js 的 XHR 和页面
 //   自己的 fetch(都是 Sec-Fetch-Dest: empty、Accept: */*,同一个 UA、同一个地址),所以由播放器自己打标记:网页(index.html 的
 //   OfflineLoader,只对 manifest / level 清单)和电视版(tv/play.js 的 xhrSetup,只对经 worker 的 ?url= 地址)拉清单时带
 //   Accept: application/vnd.apple.mpegurl, */*;q=0.8 —— CORS 安全头,不触发预检;测速 / 嗅探 / 补测 / 分诊 / 离线下载这些
