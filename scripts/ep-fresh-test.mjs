@@ -137,6 +137,27 @@ console.log('⑦ 页面接线');
     ok(/latency: s\.latency \|\| 500,\s*_epOld: true/.test(HTML), '继续观看恢复的线路先当旧快照');
     ok((HTML.match(/_epOld = false/g) || []).length >= 3, '刷新集数 / 补齐线路比过以后不再算旧快照');
 
+    // 线路上标什么(epFresh 的 ui):有线路落后 → 落后的标「到…」、有最新一集的都标「最新」(不管占多数还是少数);都一样新 → 不标
+    const em = /\n {16}epFresh\(\) \{\n([\s\S]*?)\n {16}\},\n/.exec(HTML);
+    ok(em, '找到 epFresh');
+    const marks = (lines) => {
+        const self = { currentGroup: { name: 'x' }, previewLocked: false, currentSource: null, episodeList: [], availableSources: lines, _srcEpNames: s => s.names };
+        const r = new Function('DgEpFresh', 'Date', 'return function () {\n' + em[1] + '\n};')(F, { now: () => NOW }).call(self);
+        const o = {};
+        r.ui.forEach((x, l) => { o[l.id] = x.t; });
+        return o;
+    };
+    {
+        const xy = marks(card('xysz')), rest = Object.keys(xy).filter(k => k !== 'maotaizy');
+        eq(xy.maotaizy, '到第8集', '驯养守则:茅台落后,标「到第8集」');
+        ok(rest.length >= 20 && rest.every(k => xy[k] === '最新'), '其余二十多条都有最新一集 → 都标「最新」(以前占多数就不标,看不出哪条最新)', xy);
+        eq(marks(card('xr3')), { mgzy: '没有正片' }, '喜人奇妙夜3 各线路一样新:不标「最新」,只有芒果标「没有正片」');
+        const behind = ['ffzy', 'rycj', 'bdzy'];
+        const ni = marks(card('xr3', (site, n) => behind.includes(site) && /2026121[9]|2026122/.test(n)));
+        eq([ni.ffzy, ni.rycj, ni.mgzy], ['到12-18', '到12-18上', '没有正片'], '三条还没有 12-19:标「到12-18」');
+        eq(Object.keys(ni).filter(k => ni[k] === '最新').length, 18, '其余 18 条都标「最新」');
+    }
+
     // playEpExtra:按线路列表的顺序挑第一条能去的
     const m = /\n\s+playEpExtra\(x\) \{([\s\S]*?)\n {16}\},\n/.exec(HTML);
     ok(m, '找到 playEpExtra');
