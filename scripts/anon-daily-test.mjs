@@ -2,6 +2,7 @@
 //  ① <dg-daily-core> 纯函数(网页 / 电视版逐字同一段):按天重置、只算画面往前走的时间、5 / 1 分钟提醒只一次、用完那一集能看完、多标签页存盘不互相覆盖
 //  ② 服务器 /api/config 的 anon_daily_min(ANON_DAILY_MINUTES 解析;会员 / 没账号可登的站 = 0)
 //  ③ 网页 / 电视版接线(静态)
+//  ④ 网页的计时代码真的跑一遍:用完后多看的不记,邀请加的时长到账后足足多看那么久
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -54,6 +55,7 @@ if (D) {
     eq(D.add(st, 60, LIM, 'A|1'), ['over'], '用完 → over');
     eq(st.grace, 'A|1', '用完时在看的那一集记成 grace');
     eq(D.add(st, 600, LIM, 'A|1'), [], '用完之后接着看这一集 → 不再出提醒');
+    eq(st.used, LIM, '…多看的那段不记');
     ok(D.canStart(st, LIM, 'A|1'), '同一集(重开 / 换线路 / 刷新)→ 能接着看完');
     ok(!D.canStart(st, LIM, 'A|2'), '下一集 → 要登录');
     ok(!D.canStart(st, LIM, 'B|1'), '别的剧 → 要登录');
@@ -109,7 +111,7 @@ const parse = /const ANON_DAILY_MIN = \(\(\) => \{[\s\S]*?\n\}\)\(\);/.exec(SJ);
 ok(!!parse, 'server.js 有 ANON_DAILY_MIN');
 if (parse) {
     const P = (v) => { const env = v === undefined ? {} : { ANON_DAILY_MINUTES: v }; return new Function('process', parse[0] + '\nreturn ANON_DAILY_MIN;')({ env }); };
-    eq([P(undefined), P(''), P('  '), P('90'), P('0'), P('off'), P('OFF'), P('abc'), P('-5'), P('99999'), P('30.4')], [60, 60, 60, 90, 0, 0, 0, 0, 0, 1440, 30], 'ANON_DAILY_MINUTES:默认 60(2026-12-08 试过 120 又改回),0 / off / 乱写 = 不限,封顶一天');
+    eq([P(undefined), P(''), P('  '), P('90'), P('0'), P('off'), P('OFF'), P('abc'), P('-5'), P('99999'), P('30.4')], [30, 30, 30, 90, 0, 0, 0, 0, 0, 1440, 30], 'ANON_DAILY_MINUTES:默认 30(2026-12-21 从 60 改的;2026-12-08 试过 120 又改回),0 / off / 乱写 = 不限,封顶一天');
 }
 ok(/anon_daily_min: member \? 0 : inv \? inv\.min : ANON_DAILY_MIN,/.test(SJ), '/api/config:会员(含没账号可登的站)= 0,其余 = ANON_DAILY_MIN(有邀请加时的加上,见 invite-test)');
 
@@ -122,7 +124,45 @@ ok(/if \(this\.dgAnon && !this\._dailyEnded\(\)\) this\._dgNeedLogin\('ended'\);
 ok((HTML.match(/if \(window\.dgOpenAccess === true\) \{ dgReloadAfterLogin\(\); return/g) || []).length === 3, '网页:三处登录成功刷新前都记下位置(?play=&ep=&t=)');
 ok(/daily: '[^']+'/.test(HTML), '网页:登录提示有 daily 这一条');
 ok(/class="trial-bar daily-bar"/.test(HTML) && /class="dg-daily-left"/.test(HTML), '网页:播放页标题下面的倒计时条');
+
+console.log('④ 网页的计时真的跑一遍:用完后多看的不记,加的时长到账后足足多看那么久');
+{
+    const T0 = new Date(2026, 11, 7, 20, 0, 0).getTime();
+    const cut = (a, b) => { const i = HTML.indexOf(a), j = HTML.indexOf(b, i); if (i < 0 || j < 0) throw new Error('index.html 里找不到:' + (i < 0 ? a : b)); return HTML.slice(i, j); };
+    const src = cut('                _dailyInit(min) {', '                // 播放器里的提示条');
+    const mk = (saved) => {
+        const store = saved ? { [D.KEY]: JSON.stringify(saved) } : {}, clock = { t: T0 }, video = { currentTime: 0, paused: false, ended: false, readyState: 4, playbackRate: 1, currentSrc: 'blob:1' };
+        const env = { DgDaily: D, dp: { video, pause() { video.paused = true; } }, setInterval: () => 1, Date: { now: () => clock.t }, window: { addEventListener() { } }, document: { hidden: false, addEventListener() { }, querySelectorAll: () => [] },
+            localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } } };
+        // 打开一次页面(同一台设备:本机记录留着)
+        const open = (min) => {
+            const vm = Object.assign(new Function(...Object.keys(env), 'return {\n' + src + '\n};')(...Object.values(env)), { daily: { on: false }, tips: [], blocked: 0, showDetail: true, currentGroup: { name: 'A剧' }, episodeList: [{ url: 'u1', name: '第1集' }, { url: 'u2', name: '第2集' }], currentUrl: 'u1', _invLeft: 0, _inviteTick() { }, _dailyTip(k) { this.tips.push(k); }, _dailyBlock() { this.blocked++; } });
+            vm._dailyInit(min);
+            return vm;
+        };
+        const watch = (vm, min) => { for (let i = 0; i < min * 60; i++) { clock.t += 1000; video.currentTime += 1; vm._dailyTick(); } vm._dailySave(); };
+        return { open, watch, left: (vm) => Math.round(D.left(vm._dailySt, vm._dailyLim) / 60 * 10) / 10, saved: () => JSON.parse(store[D.KEY]) };
+    };
+    let S = mk(), vm = S.open(30);
+    S.watch(vm, 45);
+    eq([vm.tips, S.left(vm), vm.daily.over, vm.blocked], [['w5', 'w1', 'over'], 0, true, 0], '上限 30 分钟、把那一集看到 45 分钟:三次提醒都出,没被打断');
+    ok(S.saved().used === 1800, '…本机只记 30 分钟', S.saved());
+    const later = S.open(90);
+    eq(S.left(later), 60, '…关了页面以后才到账:再打开还剩 60 分钟');
+    vm._dailySetLimit(90);
+    eq([S.left(vm), vm.daily.over], [60, false], '…页面开着时到账:当场还剩 60 分钟');
+    S.watch(vm, 5);
+    ok(Math.abs(S.left(vm) - 55) < 0.2, '…到账以后接着倒数', S.left(vm));
+    S = mk(); vm = S.open(30);
+    S.watch(vm, 10); vm._dailySetLimit(90);
+    ok(Math.abs(S.left(vm) - 80) < 0.2, '没用完时到账:剩的 20 分钟 + 1 小时', S.left(vm));
+    S = mk({ d: D.day(T0), used: 5400, grace: '', w5: 1, w1: 1 }); vm = S.open(30);
+    ok(S.left(vm) === 0 && S.saved().used === 1800, '以前记了 90 分钟(旧版会一直往上记):打开时按用完 30 分钟算', S.saved());
+    vm._dailySetLimit(90);
+    eq(S.left(vm), 60, '…到账后照样还剩 60 分钟');
+}
 const TVP = read('public/tv/player.js');
+ok(/var u0 = dSt\.used, ev = DgDaily\.add\(dSt, sec, dLim, k\);\n\s*dPend \+= dSt\.used - u0;/.test(TVP) && /if \(dSt\.used > dLim\) \{[^\n]*\n\s*dSt\.used = dLim;/.test(TVP), '电视版:多看的不记,旧记录按上限算');
 ok(/function gotoEp\(i, at\) \{\n[^\n]*\n\s*if \(dGate\(i, at\)\) return true;/.test(TVP), '电视版:换集先问 dGate');
 ok(/if \(dGate\(epIdx, params\.at \|\| 0\)\)[^\n]*\n\s*else start\(params\.at \|\| 0, params\.ads\);/.test(TVP), '电视版:打开播放页先问 dGate');
 ok(/save\(true\); if \(dEnded\(\)\) return; askNext\(\);/.test(TVP), '电视版:一集放完用完了 → 不出「即将播放」');

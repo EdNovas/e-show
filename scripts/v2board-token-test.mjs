@@ -350,7 +350,7 @@ try {
         ok(j && j.plan && j.plan.trial === true && /注册送 7 天/.test(j.plan.name) && Math.abs(j.plan.expiresAt - (Date.now() + 6 * 86400e3)) < 60e3, '…到期 = 注册时间 + 7 天', j && j.plan);
         ok(JSON.stringify(await member(N)) === '[true,true]' && await syncOf(N) === true, '…服务器认他是会员、能同步');
         const cfg = (await api('GET', '/api/config?token=' + N)).j, anon = (await api('GET', '/api/config')).j;
-        ok(cfg.anon_daily_min === 0 && anon.anon_daily_min === 60, '…会员不限时;没登录的照旧每天 60 分钟', [cfg.anon_daily_min, anon.anon_daily_min]);
+        ok(cfg.anon_daily_min === 0 && anon.anon_daily_min === 30, '…会员不限时;没登录的照旧每天 30 分钟', [cfg.anon_daily_min, anon.anon_daily_min]);
         // 🎁 邀请加时长的接口(规则本身在 invite-test):没登录、带了设备号才有;看满了 /api/config 直接把时长加上
         const visit = (vid, sid, land, sec) => fetch(`http://127.0.0.1:${port}/api/stats/visit`, { method: 'POST', headers: { 'content-type': 'text/plain', 'x-real-ip': '203.0.113.200', 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36' },
             body: JSON.stringify({ v: 1, sid, vid, src: 'spa', t0: Date.now(), land, pg: 1, ms: 1, pl: sec ? [['剧', '第1集', sec, 0]] : [] }) });
@@ -358,14 +358,14 @@ try {
         const AMY = 'amy0000000000000', BOB = 'bob0000000000000';
         ok(anon.invite === null && cfg.invite === null && (await conf(AMY, N)).invite === null && (await conf('bad')).invite === null, '邀请:没带设备号 / 会员 / 乱写的设备号 = null');
         j = (await api('POST', '/api/invite', { vid: AMY, code: 'AmyCode123', shared: 1 })).j;
-        ok(j && j.invite && j.invite.code === 'AmyCode123' && j.invite.shared === true && j.invite.min === 60, '…POST /api/invite 登记邀请码', j);
+        ok(j && j.invite && j.invite.code === 'AmyCode123' && j.invite.shared === true && j.invite.min === 30, '…POST /api/invite 登记邀请码', j);
         await visit(BOB, 'b100000000000000', '/?play=x&s=AmyCode123', 0);
         j = await conf(BOB);
-        ok(j.invite && j.invite.mine === 'wait' && j.invite.left === 300 && j.anon_daily_min === 60 && (await conf(AMY)).invite.wait === 1, '…朋友从链接进来:记上了', j.invite);
+        ok(j.invite && j.invite.mine === 'wait' && j.invite.left === 300 && j.anon_daily_min === 30 && (await conf(AMY)).invite.wait === 1, '…朋友从链接进来:记上了', j.invite);
         await visit(BOB, 'b100000000000000', '/?play=x&s=AmyCode123', 200); await visit(BOB, 'b200000000000000', '/', 99);
-        ok((await conf(BOB)).anon_daily_min === 60, '…299 秒:还没加');
+        ok((await conf(BOB)).anon_daily_min === 30, '…299 秒:还没加');
         await visit(BOB, 'b200000000000000', '/', 100);
-        ok((await conf(BOB)).anon_daily_min === 120 && (await conf(AMY)).anon_daily_min === 120, '…看满 5 分钟:两边的 anon_daily_min 都变 120');
+        ok((await conf(BOB)).anon_daily_min === 90 && (await conf(AMY)).anon_daily_min === 90, '…看满 5 分钟:两边都变 90 分钟(30 + 60)');
         ok((await api('POST', '/api/invite', 'x')).status < 500 && (await api('POST', '/api/invite', {})).j.invite === null, '…乱发的不出错');
 
         ok((j = await login('newexp')) && j.success === true && j.plan.trial === true, '注册 2 天、套餐已过期:照样是会员', j);

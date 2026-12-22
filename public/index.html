@@ -5052,7 +5052,7 @@ try {
             border: none; border-radius: calc(999px * var(--radius-k)); padding: 4px 12px; font-size: 12px; font-weight: 600; color: var(--on-accent); cursor: pointer;
             background: linear-gradient(135deg, var(--accent), var(--accent-deep));
         }
-        /* ⏳ 没登录每天免费看 1 小时:最后 5 分钟 / 用完了换醒目的颜色。
+        /* ⏳ 没登录每天的免费时长:最后 5 分钟 / 用完了换醒目的颜色。
            播放器里剩 5 分钟 / 1 分钟 / 用完的提示条由 _dailyTip 注入 #dplayer(全屏时也看得见;dp.notice 被样式藏了) */
         .daily-bar.warn { color: var(--accent); background: rgba(var(--accent-rgb), 0.1); border-color: rgba(var(--accent-rgb), 0.45); }
         .dg-daily-tip {
@@ -12797,7 +12797,7 @@ try {
                             <span v-else>试看已结束</span>
                             <button type="button" class="trial-login" @click="promptLogin">登录看完整版</button>
                         </div>
-                        <!-- ⏳ 开放访问没登录:每天免费看 1 小时的倒计时(只在画面真正往前走时倒数;秒数 _dailyTick 每秒直接写进 .dg-daily-left,不走响应式) -->
+                        <!-- ⏳ 开放访问没登录:每天免费时长的倒计时(只在画面真正往前走时倒数;秒数 _dailyTick 每秒直接写进 .dg-daily-left,不走响应式) -->
                         <div v-if="daily.on && !previewLocked && !currentGroup._isLive" class="trial-bar daily-bar" :class="{ warn: daily.warn || daily.over }">
                             <i class="fas fa-hourglass-half" aria-hidden="true"></i>
                             <span v-if="!daily.over">没登录每天免费看 {{ dailyLimitText }} · 今天还剩 <b class="dg-daily-left">{{ dailyLeftText }}</b></span>
@@ -22286,7 +22286,7 @@ try {
         // ⏳ 开放访问没登录:每天免费看 N 分钟(/api/config 的 anon_daily_min)。网页和电视版逐字同一段(ES5),scripts/anon-daily-test.mjs 直接测。
         //   · 只算画面真正往前走的时间:一拍最多算「流逝时间 × 倍速 + 0.2 秒」,暂停 / 缓冲 / 拖进度条跳过去的不算
         //   · 按本机、按浏览器时区的自然日;几个标签页同时开着各自只把「自己新看的秒数」加到本机记录上(不互相覆盖)
-        //   · 时间到的那一集(grace)可以看完;之后开播别的集 / 别的剧要登录
+        //   · 时间到的那一集(grace)可以看完,看完它多出来的时间不记(邀请加的时长到账后足足多看那么久);之后开播别的集 / 别的剧要登录
         var DgDaily = (function () {
             var KEY = 'donggua_anon_daily';
             function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -22305,17 +22305,14 @@ try {
                 var cap = Math.min(dtMs, 70000) / 1000 * Math.max(1, +rate || 1) + 0.2;
                 return Math.min(adv, cap);
             }
-            // 把 sec 秒加到记录上,返回这次跨过的提醒:'w5'(剩 5 分钟)、'w1'(剩 1 分钟)、'over'(用完了,epKey 这一集可以看完)
+            // 把 sec 秒加到记录上(到上限为止,多看的不记),返回这次跨过的提醒:'w5'(剩 5 分钟)、'w1'(剩 1 分钟)、'over'(用完了,epKey 这一集可以看完)
             function add(st, sec, limitSec, epKey) {
                 var ev = [];
-                if (!(limitSec > 0) || !(sec > 0)) return ev;
-                var before = st.used;
-                st.used = before + sec;
-                if (before < limitSec) {
-                    if (!st.w5 && limitSec > 600 && st.used >= limitSec - 300 && st.used < limitSec - 60) { st.w5 = 1; ev.push('w5'); }
-                    if (!st.w1 && limitSec > 120 && st.used >= limitSec - 60 && st.used < limitSec) { st.w1 = 1; st.w5 = 1; ev.push('w1'); }
-                    if (st.used >= limitSec) { st.w5 = 1; st.w1 = 1; st.grace = String(epKey || ''); ev.push('over'); }
-                }
+                if (!(limitSec > 0) || !(sec > 0) || st.used >= limitSec) return ev;
+                st.used = Math.min(limitSec, st.used + sec);
+                if (!st.w5 && limitSec > 600 && st.used >= limitSec - 300 && st.used < limitSec - 60) { st.w5 = 1; ev.push('w5'); }
+                if (!st.w1 && limitSec > 120 && st.used >= limitSec - 60 && st.used < limitSec) { st.w1 = 1; st.w5 = 1; ev.push('w1'); }
+                if (st.used >= limitSec) { st.w5 = 1; st.w1 = 1; st.grace = String(epKey || ''); ev.push('over'); }
                 return ev;
             }
             // 新开播的这一集能不能放:没限 / 还有时间 / 正是时间到时在看的那一集(重开、换线路、刷新都算同一集)
@@ -24297,7 +24294,7 @@ try {
                         // 👑 直播只给登录的人:没登录的整块不出(首页直播行 / 直播页),?live= 深链出登录提示(_resolveLiveDeepLink)
                         this._cfgLive = !!config.live_enabled;
                         this.liveEnabled = this._cfgLive && !this.dgAnon;
-                        // ⏳ 开放访问没登录:每天免费看几分钟(服务器 ANON_DAILY_MINUTES,默认 60;会员 / 站长关了 = 0)
+                        // ⏳ 开放访问没登录:每天免费看几分钟(服务器 ANON_DAILY_MINUTES,默认 30;会员 / 站长关了 = 0)
                         this._dailyInit(this.dgAnon ? +config.anon_daily_min || 0 : 0);
                         this._inviteApply(config.invite);
                         this.signupDays = typeof window.dgSignupDays === 'function' ? window.dgSignupDays() : 0;
@@ -27772,7 +27769,7 @@ try {
                             pip: '登录后可以画中画',
                             skip: '登录后一键跳过片头片尾',
                             shorts: '登录后竖屏刷短剧',
-                            daily: '今天的免费时间用完了 · 登录不限时',   // ⏳ 没登录每天免费看 1 小时:用完后开了新的一集 / 点了倒计时旁的「登录不限时」
+                            daily: '今天的免费时间用完了 · 登录不限时',   // ⏳ 没登录每天的免费时长:用完后开了新的一集 / 点了倒计时旁的「登录不限时」
                             stall: '登录后解锁全部线路，自动选最快的',   // 🐢 线路区「播放卡顿？」提示里的「登录」(stallLogin)
                         };
                         const msg = Object.prototype.hasOwnProperty.call(MSG, kind) ? MSG[kind] : '';
@@ -28213,6 +28210,10 @@ try {
                     if (!lim || this._dailyTimer) return;
                     let st = null;
                     try { st = DgDaily.read(localStorage.getItem(DgDaily.KEY), Date.now()); } catch (e) { st = DgDaily.read('', Date.now()); }
+                    if (st.used > lim) {   // 以前记得比现在的上限多(时长改短了):按用完算,邀请加的时长才是足足的
+                        st.used = lim;
+                        try { localStorage.setItem(DgDaily.KEY, JSON.stringify(st)); } catch (e) { }
+                    }
                     this._dailySt = st; this._dailyPend = 0; this._dailyAt = Date.now(); this._dailySavedAt = Date.now();
                     this._dailyCt = -1; this._dailyVid = null; this._dailySrc = ''; this._dailyDone = '';
                     const left = DgDaily.left(st, lim);
@@ -28259,8 +28260,8 @@ try {
                     const sec = DgDaily.step(adv, dt, v.playbackRate);
                     if (!(sec > 0)) return;
                     this._invLeft -= sec;
-                    const ev = DgDaily.add(st, sec, lim, key);
-                    this._dailyPend += sec;
+                    const u0 = st.used, ev = DgDaily.add(st, sec, lim, key);
+                    this._dailyPend += st.used - u0;
                     this._dailyShow(ev.length > 0);
                     ev.forEach(e => this._dailyTip(e));
                     if (ev.length || now - this._dailySavedAt > 5000) this._dailySave();

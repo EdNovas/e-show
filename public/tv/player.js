@@ -17,7 +17,7 @@
     // ⏳ 开放访问没登录:每天免费看 N 分钟(/api/config 的 anon_daily_min)。网页和电视版逐字同一段(ES5),scripts/anon-daily-test.mjs 直接测。
     //   · 只算画面真正往前走的时间:一拍最多算「流逝时间 × 倍速 + 0.2 秒」,暂停 / 缓冲 / 拖进度条跳过去的不算
     //   · 按本机、按浏览器时区的自然日;几个标签页同时开着各自只把「自己新看的秒数」加到本机记录上(不互相覆盖)
-    //   · 时间到的那一集(grace)可以看完;之后开播别的集 / 别的剧要登录
+    //   · 时间到的那一集(grace)可以看完,看完它多出来的时间不记(邀请加的时长到账后足足多看那么久);之后开播别的集 / 别的剧要登录
     var DgDaily = (function () {
         var KEY = 'donggua_anon_daily';
         function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -36,17 +36,14 @@
             var cap = Math.min(dtMs, 70000) / 1000 * Math.max(1, +rate || 1) + 0.2;
             return Math.min(adv, cap);
         }
-        // 把 sec 秒加到记录上,返回这次跨过的提醒:'w5'(剩 5 分钟)、'w1'(剩 1 分钟)、'over'(用完了,epKey 这一集可以看完)
+        // 把 sec 秒加到记录上(到上限为止,多看的不记),返回这次跨过的提醒:'w5'(剩 5 分钟)、'w1'(剩 1 分钟)、'over'(用完了,epKey 这一集可以看完)
         function add(st, sec, limitSec, epKey) {
             var ev = [];
-            if (!(limitSec > 0) || !(sec > 0)) return ev;
-            var before = st.used;
-            st.used = before + sec;
-            if (before < limitSec) {
-                if (!st.w5 && limitSec > 600 && st.used >= limitSec - 300 && st.used < limitSec - 60) { st.w5 = 1; ev.push('w5'); }
-                if (!st.w1 && limitSec > 120 && st.used >= limitSec - 60 && st.used < limitSec) { st.w1 = 1; st.w5 = 1; ev.push('w1'); }
-                if (st.used >= limitSec) { st.w5 = 1; st.w1 = 1; st.grace = String(epKey || ''); ev.push('over'); }
-            }
+            if (!(limitSec > 0) || !(sec > 0) || st.used >= limitSec) return ev;
+            st.used = Math.min(limitSec, st.used + sec);
+            if (!st.w5 && limitSec > 600 && st.used >= limitSec - 300 && st.used < limitSec - 60) { st.w5 = 1; ev.push('w5'); }
+            if (!st.w1 && limitSec > 120 && st.used >= limitSec - 60 && st.used < limitSec) { st.w1 = 1; st.w5 = 1; ev.push('w1'); }
+            if (st.used >= limitSec) { st.w5 = 1; st.w1 = 1; st.grace = String(epKey || ''); ev.push('over'); }
             return ev;
         }
         // 新开播的这一集能不能放:没限 / 还有时间 / 正是时间到时在看的那一集(重开、换线路、刷新都算同一集)
@@ -300,8 +297,8 @@
             if (dDone && dDone === k && !DgDaily.canStart(dSt, dLim, k)) { dBlock(epIdx, 0); return; }   // 看完了的那一集又放起来
             var sec = DgDaily.step(adv, dt, v.playbackRate);
             if (!(sec > 0)) return;
-            var ev = DgDaily.add(dSt, sec, dLim, k);
-            dPend += sec;
+            var u0 = dSt.used, ev = DgDaily.add(dSt, sec, dLim, k);
+            dPend += dSt.used - u0;
             dShow();
             for (var i = 0; i < ev.length; i++) dTip(ev[i]);
             if (ev.length || now - dSaved > 5000) dSave();
@@ -310,6 +307,10 @@
             dLim = dLimit();
             if (!dLim) { dShow(); return; }
             dSt = DgDaily.read(TV.store.raw(DgDaily.KEY), TV.now());
+            if (dSt.used > dLim) {   // 以前记得比现在的上限多(时长改短了):按用完算
+                dSt.used = dLim;
+                try { localStorage.setItem(DgDaily.KEY, JSON.stringify(dSt)); } catch (e) { }
+            }
             dAt = TV.now(); dSaved = dAt;
             dTimer = setInterval(dTick, 1000);
             dShow();
