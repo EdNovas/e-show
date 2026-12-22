@@ -191,4 +191,171 @@ function applyBytePatch(buf, chunkStart, patch) {
 
 const log = (...a) => console.log(new Date().toISOString().slice(0, 19).replace('T', ' '), ...a);
 
-module.exports = { loadEnv, sign, verify, sameSecret, readJson, writeJson, log, parseRange, withTimeout, moovPrefetchPlan, moovEndOf, detectMultiMdatPatch, applyBytePatch, CH_RE, SIG_LEN };
+// ---------- 配文补齐:跨页相册 + "先发文字/预览图贴、紧接着发无配文视频" ----------
+const INTRO_LINK_RE = /(?:https?:\/\/|www\.)\S+|(?:t|telegram)\.me\/\S*|@[A-Za-z][A-Za-z0-9_]{3,}/giu;
+const INTRO_EMOJI_RE = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{FE0F}\u{200D}\u{20E3}]/gu;
+const INTRO_PROMO_CUT_RE = /想看完整|完整版(?:请|点|在|见|看)|点(?:击|我)(?:加入|进入|订阅|下方|链接|观看)|加入(?:会员|频道|群)|解锁(?:全部|完整|更多)|更多(?:精彩|资源|视频)(?:请|点|在|加)|订阅(?:频道|本频道)|关注(?:频道|本频道)|投稿(?:请|联系|找)|商务合作|广告合作|防失联|备用频道|频道导航|福利群|VIP群|联系(?:客服|管理)/iu;
+const INTRO_PROMO_LINE_RE = /^(?:频道|群组|主频道|备用|投稿|商务|客服|导航|官方|联系|关注|订阅|会员|VIP|福利)(?:[\s:：]|$)/iu;
+const INTRO_TAG_RE = /[#＃]([\p{L}\p{N}_]{1,30})/gu;
+const INTRO_MAX_GAP_SEC = 600;   // 前置介绍贴与紧随视频最多相隔 10 分钟
+const INTRO_STEP_IDS = 8;        // 与上一条同组消息 ID 差 ≤8
+const INTRO_SPAN_IDS = 20;       // 整串连发最多跨 20 个消息号
+
+function replyIdOf(m) {
+    const r = m && m.replyTo;
+    const id = Number(r && (r.replyToMsgId || r.reply_to_msg_id));
+    return Number.isInteger(id) && id > 0 ? id : 0;
+}
+
+// 判断一条非视频消息是不是有效的前置介绍文案(排除纯链接 / @引流 / 纯广告横幅)
+function hasIntroText(text) {
+    const t = String(text || '').normalize('NFKC');
+    if (!t.trim()) return false;
+    for (const m of t.matchAll(INTRO_TAG_RE)) if (/\p{L}/u.test(m[1])) return true;
+    const lines = [];
+    for (const raw of t.split(/\r?\n/)) {
+        let l = raw.replace(INTRO_LINK_RE, ' ').replace(INTRO_TAG_RE, ' ').replace(INTRO_EMOJI_RE, ' ');
+        const cut = l.search(INTRO_PROMO_CUT_RE);
+        const stop = cut >= 0;
+        if (stop) l = l.slice(0, cut);
+        l = l.replace(/[\s　]+/g, ' ').replace(/^[\s\-—_|·•.,，。:：!！?？~～*>─━═]+|[\s\-—_|·•,，:：*>─━═]+$/g, '').trim();
+        if (l && !INTRO_PROMO_LINE_RE.test(l)) lines.push(l);
+        if (stop) break;
+    }
+    const body = lines.join('\n');
+    const cjk = (body.match(/[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]/g) || []).length;
+    const words = (body.match(/[A-Za-z]{2,}/g) || []).length;
+    return cjk >= 2 || words >= 2;
+}
+
+// 计算 /api/list 分页边界上需要补查的相邻消息 ID(跨页相册 + 跨页前置介绍贴 + replyTo 引用的介绍贴);普通页返回 [] 零额外请求
+function boundaryProbeIds(msgs, done, isVideoFn) {
+    const list = (Array.isArray(msgs) ? msgs : []).filter((m) => m && m.id > 0).sort((a, b) => a.id - b.id);
+    if (!list.length) return [];
+    const isVid = typeof isVideoFn === 'function' ? isVideoFn : (m) => !!(m && m.video);
+    const byId = new Set(list.map((m) => m.id));
+    const capOf = new Map();
+    for (const m of list) {
+        const g = m.groupedId ? m.groupedId.toString() : '';
+        if (g && String(m.message || '').trim()) capOf.set(g, true);
+    }
+    const want = new Set();
+    const addRange = (from, to) => { for (let x = Math.max(1, from); x <= to; x++) if (!byId.has(x)) want.add(x); };
+
+    const m0 = list[0];
+    const g0 = m0.groupedId ? m0.groupedId.toString() : '';
+    if (g0 && !capOf.has(g0)) addRange(m0.id - 9, m0.id - 1);
+    else if (isVid(m0) && !String(m0.message || '').trim()) addRange(m0.id - 5, m0.id - 1);
+
+    for (const m of list) {
+        if (!isVid(m) || String(m.message || '').trim()) continue;
+        const g = m.groupedId ? m.groupedId.toString() : '';
+        if (g && capOf.has(g)) continue;
+        const rid = replyIdOf(m);
+        if (rid > 0 && !byId.has(rid) && want.size < 40) want.add(rid);
+    }
+
+    if (!done) {
+        const mL = list[list.length - 1];
+        const gL = mL.groupedId ? mL.groupedId.toString() : '';
+        if (gL && !capOf.has(gL)) addRange(mL.id + 1, mL.id + 9);
+        else if (isVid(mL) && !String(mL.message || '').trim()) addRange(mL.id + 1, mL.id + 3);
+    }
+    return [...want].sort((a, b) => a - b);
+}
+
+// 统一解析一页(或单条 + 邻近上下文)视频消息的配文与分组号:
+//   1) 同一 groupedId 相册(含跨 100 条分页边界补查到的成员)共享配文;
+//   2) 回复(replyToMsgId)指向的非视频介绍贴;
+//   3) 紧邻在前(≤10 分钟、ID 连续)的非视频介绍贴(纯文字或预览图/预览相册),多条无配文视频共用同一介绍贴时赋合成组号 p<介绍消息id> 防误去重。
+function resolveListCaptions(msgs, extraMsgs, isVideoFn) {
+    const isVid = typeof isVideoFn === 'function' ? isVideoFn : (m) => !!(m && m.video);
+    const byId = new Map();
+    for (const m of (Array.isArray(extraMsgs) ? extraMsgs : [])) if (m && m.id > 0) byId.set(m.id, m);
+    for (const m of (Array.isArray(msgs) ? msgs : [])) if (m && m.id > 0) byId.set(m.id, m);
+    const all = [...byId.values()].sort((a, b) => a.id - b.id);
+
+    const capOf = new Map();
+    for (const m of all) {
+        const g = m.groupedId ? m.groupedId.toString() : '';
+        if (g && String(m.message || '').trim() && !capOf.has(g)) capOf.set(g, String(m.message));
+    }
+
+    const picked = new Map();   // msg.id -> { text, gid, introId }
+    const introCnt = new Map(); // introId -> 继承它的无配文视频数
+    let intro = null;           // { id, gid, lastId, lastDate, text }
+
+    for (const m of all) {
+        const gid = m.groupedId ? m.groupedId.toString() : '';
+        const own = String(m.message || '');
+        const ownTrim = own.trim();
+        const gcap = gid ? (capOf.get(gid) || '') : '';
+        const dt = Number(m.date) | 0;
+
+        if (!isVid(m)) {
+            const eff = ownTrim ? own : gcap;
+            if (eff && hasIntroText(eff)) {
+                if (gid && intro && intro.gid === gid) {
+                    intro.lastId = m.id;
+                    if (dt > 0) intro.lastDate = dt;
+                } else {
+                    intro = { id: m.id, gid, lastId: m.id, lastDate: dt, text: eff };
+                }
+            } else if (gid && intro && intro.gid && intro.gid === gid) {
+                // 预览图相册里的第 2..N 张无字图片:顺延介绍贴窗口,让紧跟在图集后面的正片视频能接上
+                intro.lastId = m.id;
+                if (dt > 0) intro.lastDate = dt;
+            } else if (ownTrim) {
+                // 纯引流广告贴隔在中间 → 清掉更早的介绍贴,防跨广告串标题
+                intro = null;
+            }
+            continue;
+        }
+
+        if (ownTrim || gcap) {
+            picked.set(m.id, { text: ownTrim ? own : gcap, gid, introId: 0 });
+            // 有自带/相册配文的独立视频出现后,前面的文字介绍使命结束,不跨过它传给后面的无字视频
+            intro = null;
+            continue;
+        }
+
+        let inhText = '', inhId = 0;
+        const rid = replyIdOf(m);
+        if (rid > 0) {
+            const rm = byId.get(rid);
+            if (rm && !isVid(rm)) {
+                const rg = rm.groupedId ? rm.groupedId.toString() : '';
+                const rt = String(rm.message || (rg && capOf.get(rg)) || '');
+                if (hasIntroText(rt)) { inhText = rt; inhId = rm.id; }
+            }
+        }
+        if (!inhText && intro && m.id > intro.id && (m.id - intro.lastId) <= INTRO_STEP_IDS && (m.id - intro.id) <= INTRO_SPAN_IDS) {
+            const gapOk = !(dt > 0 && intro.lastDate > 0) || Math.abs(dt - intro.lastDate) <= INTRO_MAX_GAP_SEC;
+            if (gapOk) {
+                inhText = intro.text;
+                inhId = intro.id;
+                intro.lastId = m.id;
+                if (dt > 0) intro.lastDate = dt;
+            } else {
+                intro = null;
+            }
+        }
+        if (inhId > 0) introCnt.set(inhId, (introCnt.get(inhId) || 0) + 1);
+        picked.set(m.id, { text: inhText, gid, introId: inhId });
+    }
+
+    const out = new Map();
+    for (const m of (Array.isArray(msgs) ? msgs : [])) {
+        if (!m || !(m.id > 0) || !picked.has(m.id)) continue;
+        const p = picked.get(m.id);
+        const synGid = !p.gid && p.introId > 0 && (introCnt.get(p.introId) || 0) > 1 ? ('p' + p.introId) : p.gid;
+        out.set(m.id, { text: p.text, gid: synGid });
+    }
+    return out;
+}
+
+module.exports = {
+    loadEnv, sign, verify, sameSecret, readJson, writeJson, log, parseRange, withTimeout,
+    moovPrefetchPlan, moovEndOf, detectMultiMdatPatch, applyBytePatch,
+    hasIntroText, boundaryProbeIds, resolveListCaptions, CH_RE, SIG_LEN,
+};

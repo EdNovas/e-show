@@ -73,7 +73,7 @@ const ENV = { ADULT_TG_RELAY: 'https://relay.example.com', ADULT_TG_SECRET: SECR
     ok(TGL.playUrl(cfg, 'TS88158', '123', NOW) === TGL.playUrl(cfg, 'TS88158', '123', NOW + 30), '同一小时内地址不变(浏览器缓存得住)');
     const tu = new URL(TGL.thumbUrl(cfg, 'TS88158', '123'));
     ok(/^\/t\/TS88158\/123\.jpg$/.test(tu.pathname) && tu.searchParams.get('v') === '2' && RC.verify(SECRET, 't', 'TS88158', '123', tu.searchParams.get('e'), tu.searchParams.get('s'), NOW), '封面地址:长期有效、带 v=2 缓存破除、中转验得过', tu.href);
-    ok(TGL.TG_RULES >= 5, 'TG_RULES 已升级到 >=5(刷新旧黑屏封面与无自带缩略图作品)', TGL.TG_RULES);
+    ok(TGL.TG_RULES >= 6, 'TG_RULES 已升级到 >=6(文件名取片名 + 跨页/前置配文补齐 + 纯无字无标题收录)', TGL.TG_RULES);
     ok(TGL.signPlayUrls(cfg, '正片$tg://TS88158/123', NOW) === '正片$' + pu, 'tg:// → 签名地址');
     ok(TGL.signPlayUrls(cfg, '第1集$https://x.com/a.m3u8', NOW) === '第1集$https://x.com/a.m3u8', '别的地址不动');
     // 卡片预览片地址(/p/,签名种类 p:拿播放 / 封面的签名换不来)
@@ -145,10 +145,29 @@ const ENV = { ADULT_TG_RELAY: 'https://relay.example.com', ADULT_TG_SECRET: SECR
     // 用户 2026-11-24:只有标签也收(标签当片名过硬过滤、算比例);片名带消息号,一个字都没有的才不收
     const d = TGL.toVod(cfg, ch, Object.assign({}, base, { text: '#锅包柚 #伪娘 #男娘 #TS极品 #TS 109V' }), '伪娘');
     ok(d.ok && d.counted && d.vod.vod_name === '锅包柚 伪娘 男娘 TS极品 TS · 109V #5' && d.vod.vod_tag === '锅包柚,伪娘,男娘,TS极品,TS', '只有标签:收,片名 = 标签 + 剩下几个字 + 消息号', d.vod);
+    // 用户 2026-12-22:一个字都没有 / 纯数字标签 / 只有链接和引流 / 机器文件名 → 以「无标题 #<id>」收录并归入频道分类,但 counted=false(不稀释未成年比例分母)
     for (const t of ['', '   ', '#2023 #12', 'https://t.me/abcde @somechannel 🔥🔥🔥', '投稿: @xxxx\n商务: @yyyy']) {
         const e = TGL.toVod(cfg, ch, Object.assign({}, base, { text: t }), '伪娘');
-        ok(!e.ok && !e.counted && e.reason === 'tg:notext', '一个字都没有 / 纯数字标签 / 只有链接和引流 → 不收、不算比例: ' + JSON.stringify(t), e);
+        ok(e.ok && !e.counted && e.vod.vod_name === '无标题 #5' && e.vod.type_name === '伪娘' && e.vod.tg_untitled === 1,
+            '纯无文字视频 → 收为「无标题 #5」且归入频道分类,counted=false 不稀释比例: ' + JSON.stringify(t), e);
     }
+    const shortNoText = TGL.toVod(cfg, ch, Object.assign({}, base, { text: '', dur: 60 }), '伪娘');
+    ok(!shortNoText.ok && !shortNoText.counted && shortNoText.reason === 'tg:short', '纯无文字但太短的视频仍不收(tg:short)');
+    // 视频文件名(msg.name)提取真实片名 / 番号,机器文件名排除,违规文件名照样过硬过滤
+    for (const badFn of ['VID_20251201_183012.mp4', 'IMG_4821.MOV', 'document_59128374123.mp4', 'wx_camera_1701234567.mp4',
+        'v0200fg10000c1234567890abcdef.mp4', 'a8f3e29c1b4d7081e9f0a1b2c3d4e5f6.mp4', '11月28日 (1)(15).mp4', '52721 TG频道@TBBAD.mp4', '高清完整版.mp4']) {
+        ok(TGL.cleanFileName(badFn) === null, '机器/日期/纯数字文件名排除: ' + badFn);
+    }
+    const fnVod1 = TGL.toVod(cfg, ch, Object.assign({}, base, { text: '', name: '(EROTICA)性感泳装 发表会 #中文 TG频道@TBBAD.mp4' }), '伪娘');
+    ok(fnVod1.ok && fnVod1.counted && fnVod1.vod.vod_name === '(EROTICA)性感泳装 发表会' && fnVod1.vod.vod_tag === '中文' && !fnVod1.vod.tg_untitled,
+        '无配文但文件名有片名+#标签:提取真实片名与标签,去掉 TG频道@引流尾巴', fnVod1.vod);
+    const fnVod2 = TGL.toVod(cfg, ch, Object.assign({}, base, { text: '#中文字幕', name: 'SSIS-600.mp4' }), '日本+中文字幕');
+    ok(fnVod2.ok && fnVod2.counted && fnVod2.vod.vod_name === 'SSIS-600' && fnVod2.vod.vod_tag === '中文字幕',
+        '配文只有 #标签 + 文件名是真实番号:用番号做片名并合并配文标签', fnVod2.vod);
+    const fnBad = TGL.toVod(cfg, ch, Object.assign({}, base, { text: '', name: '极品萝莉学生妹自拍.mp4' }), '伪娘');
+    const PM0 = require(path.join(ROOT, 'lib/adult/policy.js'));
+    ok(fnBad.counted && !PM0.checkItem(fnBad.vod, { strict: true, strictFloor: false, siteTrust: false }).ok,
+        '文件名里的违规词照样被硬过滤拦截并计入未成年比例', fnBad.vod);
     const g1 = TGL.toVod(cfg, ch, Object.assign({}, base, { gid: '123' }), '伪娘'), g2 = TGL.toVod(cfg, ch, Object.assign({}, base, { id: 6, gid: '123' }), '伪娘');
     ok(g1.vod.vod_name === '黑丝伪娘在酒店自慰 射了好多 #5' && g2.vod.vod_name === '黑丝伪娘在酒店自慰 射了好多 #6' && a.vod.vod_name === '黑丝伪娘在酒店自慰 射了好多', '相册里共用配文的片名带消息号(不然按片名并成一部);单条不带(能和资源站按片名合并)', [g1.vod.vod_name, a.vod.vod_name]);
     const TT = require(path.join(ROOT, 'lib/adult/title.js'));
@@ -284,10 +303,14 @@ function mkRelay() {
     await cat.tgKick();
     const rows = (site) => db.prepare('SELECT * FROM adult_items WHERE site=?').all(site);
     const ts = rows('tg_ts88158');
-    // 30 条:7 太短、8 没正文、9 未成年(被硬过滤拦)→ 收 27
-    ok(ts.length === 27, 'TS88158 收 27 条', { n: ts.length, logs: logs.slice(-5) });
+    // 30 条:7 太短、8 没正文(收为「无标题 #8」且归入伪娘分类,不计入 st.n)、9 未成年(被硬过滤拦)→ 收 28
+    ok(ts.length === 28, 'TS88158 收 28 条(含无标题 #8)', { n: ts.length, logs: logs.slice(-5) });
     ok(ts.every((r) => /^正片\$tg:\/\/TS88158\/\d+$/.test(r.play_url)), '库里存 tg://(不存签名地址)');
-    ok(!ts.some((r) => ['7', '8', '9'].includes(String(r.vod_id))), '太短 / 没正文 / 未成年 都不在库里');
+    ok(!ts.some((r) => ['7', '9'].includes(String(r.vod_id))), '太短 / 未成年 都不在库里');
+    const t8 = ts.find((r) => String(r.vod_id) === '8');
+    const w8 = t8 ? db.prepare('SELECT name, bucket, tags FROM adult_works WHERE wk=?').get(t8.wk) : null;
+    ok(t8 && w8 && w8.name === '无标题 #8' && w8.bucket === 'trans' && /(^|,)trans(,|$)/.test(w8.tags),
+        '无配文视频收为「无标题 #8」(消息号不被剥掉),并自动继承频道分类与标签(trans)', { t8, w8 });
     const t10 = ts.find((r) => String(r.vod_id) === '10');
     ok(t10 && t10.name === '伪娘博主小美 人妖 #10', '只有标签的帖子收进来,片名带消息号', t10 && t10.name);
     ok(ts.every((r) => /^https:\/\/relay\.example\.com\/t\/TS88158\//.test(r.pic)), '封面是中转地址');
@@ -314,12 +337,12 @@ function mkRelay() {
     await cat.tgKick();
     ok(relay.calls.some((c) => /ch=TS88158&after=30&/.test(c)), '第二轮从上次的进度往后拉', relay.calls);
     ok(!relay.calls.some((c) => /ch=AI538|ch=ntong_1/.test(c)), '停用的频道不再去拉', relay.calls);
-    ok(rows('tg_ts88158').length === 28, '新帖子收进来');
+    ok(rows('tg_ts88158').length === 29, '新帖子收进来');
     const sts = cat.tgStatus();
     ok(sts.length === 3 && sts.find((x) => x.ch === 'AI538').killed && sts.find((x) => x.ch === 'TS88158').cur === 31, 'tgStatus', sts);
     const sTs = sts.find((x) => x.ch === 'TS88158'), sAi = sts.find((x) => x.ch === 'AI538');
-    ok(sTs.items === 28 && sAi.items === 0, '后台:收录数 = 库里还在的线路(停用的删光 = 0)', { ts: sTs.items, ai: sAi.items });
-    ok(sTs.sk.short === 1 && sTs.sk.notext === 1 && sTs.rej === 1 && sTs.cls === '伪娘' && !sTs.err && sTs.at > 0, '后台:累计 太短 / 没正文 / 入库被拦,配置的分类', sTs);
+    ok(sTs.items === 29 && sAi.items === 0, '后台:收录数 = 库里还在的线路(停用的删光 = 0)', { ts: sTs.items, ai: sAi.items });
+    ok(sTs.sk.short === 1 && !sTs.sk.notext && sTs.rej === 1 && sTs.cls === '伪娘' && !sTs.err && sTs.at > 0, '后台:累计 太短 / 入库被拦,配置的分类(纯无字已直接收录)', sTs);
     ok(/^未成年 \d+\/\d+$/.test(sAi.killed) && sAi.killedAt > 0, '后台:停用原因和时间', sAi);
     const info = await cat.tgInfo();
     ok(info.on === true && !info.problems.length && info.relay === 'https://relay.example.com' && !JSON.stringify(info).includes(SECRET), '后台:配置齐、给中转地址、不带密钥', info);
@@ -341,7 +364,7 @@ function mkRelay() {
         await cat.tgKick(true);
         const st2 = meta('tg:tg_ts88158');
         ok(relay.calls.some((c) => /ch=TS88158&after=0&/.test(c)) && st2.rv === TGL.TG_RULES && st2.cur === 31 && st2.n === stOld.n && st2.minor === stOld.minor, '规则升级:从头再读,计数重算不翻倍', { calls: relay.calls, st2, stOld });
-        ok(rows('tg_ts88158').length === 28 && logs.some((l) => /TS88158:收录规则改到 v\d+,从头再读一遍/.test(l)), '规则升级:线路不重复、写日志');
+        ok(rows('tg_ts88158').length === 29 && logs.some((l) => /TS88158:收录规则改到 v\d+,从头再读一遍/.test(l)), '规则升级:线路不重复、写日志');
         relay.calls.length = 0;
         await cat.tgKick(true);
         ok(relay.calls.some((c) => /ch=TS88158&after=31&/.test(c)), '升级完之后照常往后拉', relay.calls);
@@ -373,7 +396,7 @@ function mkRelay() {
         await r.c.tgKick(true);
         let ts2 = rows('tg_ts88158');
         ok(relay.calls.some((c) => /ch=TS88158&after=0&/.test(c)) && r.lg.some((l) => /TS88158:分类改成「欧美」,从头再读一遍/.test(l)), '改分类:从头再读、写日志', { calls: relay.calls, lg: r.lg });
-        ok(ts2.length === 28 && ts2.every((x) => x.type_name === '欧美') && ts2.some((x, i) => x.bucket !== b0[i]), '改分类:已收的改成新分类和大类、不重复', ts2.map((x) => [x.type_name, x.bucket]).slice(0, 3));
+        ok(ts2.length === 29 && ts2.every((x) => x.type_name === '欧美') && ts2.some((x, i) => x.bucket !== b0[i]), '改分类:已收的改成新分类和大类、不重复', ts2.map((x) => [x.type_name, x.bucket]).slice(0, 3));
         ok(meta('tg:tg_ts88158').cur === 31 && meta('tg:tg_ts88158').cfgCls === '欧美', '改分类:读完进度回到原处', meta('tg:tg_ts88158'));
         relay.calls.length = 0;
         await r.c.tgKick(true);
@@ -383,7 +406,7 @@ function mkRelay() {
         await r.c.tgKick(true);
         ts2 = rows('tg_ts88158');
         const wtags = db.prepare(`SELECT tags FROM adult_works WHERE wk=?`).get(ts2[0].wk).tags || '';
-        ok(ts2.length === 28 && ts2.every((x) => x.type_name === '日本+中文字幕' && x.bucket === 'jp_subbed') && /(^|,)subbed(,|$)/.test(wtags), '多分类词:日本·中文字幕大类 + 中字标签', { b: ts2.map((x) => [x.type_name, x.bucket]).slice(0, 2), wtags });
+        ok(ts2.length === 29 && ts2.every((x) => x.type_name === '日本+中文字幕' && x.bucket === 'jp_subbed') && /(^|,)subbed(,|$)/.test(wtags), '多分类词:日本·中文字幕大类 + 中字标签', { b: ts2.map((x) => [x.type_name, x.bucket]).slice(0, 2), wtags });
         // 部署前就改过(旧进度没记 cfgCls,库里分类名对不上)→ 也从头再读
         dropCfg();
         relay.calls.length = 0;
@@ -836,7 +859,7 @@ if (relayDeps) {
         // withTimeout:按时完成 / 超时立刻 ETIMEDOUT
         ok((await RC.withTimeout(Promise.resolve('ok'), 200)) === 'ok', 'withTimeout 正常返回');
         let te = null;
-        try { await RC.withTimeout(new Promise(() => {}), 30, 'part-timeout'); } catch (e) { te = e; }
+        try { await RC.withTimeout(new Promise(() => { }), 30, 'part-timeout'); } catch (e) { te = e; }
         ok(te && te.code === 'ETIMEDOUT' && te.message === 'part-timeout', 'withTimeout 超时报 ETIMEDOUT', te);
 
         // 单片下载超时自动故障转移到另一个健康账号,并软冷却卡死账号(单号时照常用不误报 503)
@@ -861,7 +884,7 @@ if (relayDeps) {
                 client: {
                     getSender: async () => ({}),
                     invokeWithSender: async () => {
-                        if (hang) { a1Calls++; return new Promise(() => {}); }
+                        if (hang) { a1Calls++; return new Promise(() => { }); }
                         a2Calls++;
                         return new Api.upload.File({ type: new Api.storage.FileMp4(), mtime: NOW, bytes: payload });
                     },
@@ -1037,7 +1060,7 @@ if (relayDeps) {
                 ok(r31 && !r31.noStore && !(await te.inspectJpeg(r31.buf)).blank && te.fromSib === sibBefore31 && vidReqs > reqsBefore31, '多视频相册不共用同组配图,改从各自视频抽帧', te.stat());
 
                 // G: 并发队列满(transient busy)→ 退回旧图且 noStore:true,不落盘 .v2.jpg
-                te.running = te.par; te.waiting = new Array(te.queueMax).fill(() => {});
+                te.running = te.par; te.waiting = new Array(te.queueMax).fill(() => { });
                 const r40 = await media.thumb('TestCh', '40');
                 te.running = 0; te.waiting = [];
                 ok(r40 && r40.noStore === true && r40.buf.equals(blackJpg) && !fs.existsSync(path.join(tDir, 'testch_40.v2.jpg')), '忙时退回旧图带 noStore 且不写入 .v2.jpg(下次自动重试)');
@@ -1096,6 +1119,87 @@ if (relayDeps) {
         await new Promise((r) => setTimeout(r, 300));
         fs.rmSync(data, { recursive: true, force: true });
     }
+}
+
+// ---------- 9. TG_RULES 6:跨页相册配文 + 前置文字/预览图贴继承 + 无标题跨频道隔离与同名文件自动升级标题 ----------
+{
+    // 9a. boundaryProbeIds & resolveListCaptions
+    const normalPage = [
+        { id: 10, date: NOW, message: '正常带字视频A', video: true },
+        { id: 11, date: NOW + 5, message: '正常带字视频B', video: true },
+    ];
+    ok(RC.boundaryProbeIds(normalPage, false).length === 0, '普通页首尾均有自带配文 → 零额外探测请求');
+
+    // 跨页相册:第 1 页末尾 #98 带配文,第 2 页开头 #101..#102 同 groupedId 无配文;第 2 页末尾 #200 同组配文在下一页 #202
+    const page2 = [
+        { id: 101, date: NOW, message: '', groupedId: 'G1', video: true },
+        { id: 102, date: NOW, message: '', groupedId: 'G1', video: true },
+        { id: 150, date: NOW + 60, message: '推特反差女神私拍合集 #网红 #反差', video: false },
+        { id: 151, date: NOW + 63, message: '', video: true },
+        { id: 152, date: NOW + 66, message: '', video: true },
+        { id: 160, date: NOW + 120, message: '【单部精选】白丝女仆酒店调教', groupedId: 'P1', video: false },
+        { id: 161, date: NOW + 120, message: '', groupedId: 'P1', video: false },
+        { id: 162, date: NOW + 125, message: '', video: true },
+        { id: 170, date: NOW + 200, message: '自带标题的独立视频', video: true },
+        { id: 171, date: NOW + 205, message: '', video: true },
+        { id: 180, date: NOW + 300, message: '🔥防失联备用频道 https://t.me/xxx @somebot', video: false },
+        { id: 181, date: NOW + 305, message: '', video: true },
+        { id: 190, date: NOW + 400, message: '早先发布的预告介绍贴 #人妻', video: false },
+        { id: 195, date: NOW + 2000, message: '', replyTo: { replyToMsgId: 190 }, video: true },
+        { id: 200, date: NOW + 2100, message: '', groupedId: 'G2', video: true },
+    ];
+    const pIds = RC.boundaryProbeIds(page2, false);
+    ok(pIds.includes(98) && pIds.includes(202), '分页边界切开相册时自动探测前后相邻消息 ID', pIds);
+    const extra = [
+        { id: 98, date: NOW - 1, message: '跨页相册头配文 #伪娘', groupedId: 'G1', video: true },
+        { id: 202, date: NOW + 2101, message: '跨页相册尾配文 #女同', groupedId: 'G2', video: true },
+    ];
+    const resMap = RC.resolveListCaptions(page2, extra);
+    ok(resMap.get(101).text === '跨页相册头配文 #伪娘' && resMap.get(102).text === '跨页相册头配文 #伪娘' && resMap.get(200).text === '跨页相册尾配文 #女同',
+        '跨页相册首尾双向均能找回同组配文', [resMap.get(101), resMap.get(200)]);
+    ok(resMap.get(151).text.includes('推特反差女神') && resMap.get(152).text.includes('推特反差女神')
+        && resMap.get(151).gid === 'p150' && resMap.get(152).gid === 'p150',
+        '前置文字贴紧跟多条无配文视频:全部继承配文并赋合成组号 p150 防误当重发删掉', [resMap.get(151), resMap.get(152)]);
+    ok(resMap.get(162).text === '【单部精选】白丝女仆酒店调教' && resMap.get(162).gid === '',
+        '预览图相册(多图仅首图带字)紧跟单条无配文正片:顺延继承首图配文,单条不加合成组号', resMap.get(162));
+    ok(resMap.get(171).text === '' && resMap.get(181).text === '',
+        '前一条是自带配文的视频(#170)或纯引流广告贴(#180)时,绝不串标题给后面的无字视频', [resMap.get(171), resMap.get(181)]);
+    ok(resMap.get(195).text === '早先发布的预告介绍贴 #人妻',
+        '超时但明确通过 replyTo 回复前置介绍贴的视频也能继承配文', resMap.get(195));
+
+    // 9b. 无标题跨频道不误并,同文件跨频道合并且有真实标题到来时自动升级作品名
+    const envU = { ADULT_TG_RELAY: 'https://relay.example.com', ADULT_TG_SECRET: SECRET, ADULT_TG_CHANNELS: 'ChanU1:伪娘, ChanU2:伪娘' };
+    const tgU = TGL.createTg(envU);
+    const chU = {
+        ChanU1: [
+            { id: 88, date: NOW - 300, text: '', name: 'VID_20251201_01.mp4', dur: 500, w: 1280, h: 720, size: 111000000, mime: 'video/mp4', thumb: true },
+            { id: 89, date: NOW - 200, text: '', name: '', dur: 620, w: 1920, h: 1080, size: 222000000, mime: 'video/mp4', thumb: true },
+        ],
+        ChanU2: [
+            // 与 ChanU1 #88 同消息号、时长相近,但文件不同 → 必须独立成两部,绝不按「无标题 #88」合并
+            { id: 88, date: NOW - 250, text: '', name: 'IMG_0088.MOV', dur: 502, w: 1280, h: 720, size: 155000000, mime: 'video/quicktime', thumb: true },
+            // 与 ChanU1 #89 完全同一文件(字节数+时长一致),且 ChanU2 给了真实片名 → 合并成一部并把作品名从「无标题 #89」升级为真实片名
+            { id: 305, date: NOW - 100, text: '黑丝伪娘酒店调教完整版 #伪娘', name: '', dur: 620, w: 1920, h: 1080, size: 222000000, mime: 'video/mp4', thumb: true },
+        ],
+    };
+    const fetchU = async (url) => {
+        const u = new URL(url);
+        const ch = u.searchParams.get('ch');
+        const after = Number(u.searchParams.get('after')) || 0;
+        const list = (chU[ch] || []).filter((m) => m.id > after);
+        return { ok: true, status: 200, json: async () => ({ ok: true, ch, info: { title: ch, about: '', members: 10, top: 400 }, next: list.length ? list[list.length - 1].id : after, done: true, items: list }) };
+    };
+    const dbU = new Database(':memory:');
+    const catU = createCatalog({ db: dbU, getSites: () => tgU.sites(), adult, httpGet: async () => { throw new Error('x'); }, log: () => { }, env: {}, now: () => NOW * 1000, sleep: async () => { }, tg: tgU, fetch: fetchU });
+    await catU.tgKick(true);
+    const worksU = dbU.prepare('SELECT wk, name, n_sites, bucket FROM adult_works ORDER BY id').all();
+    const w88s = worksU.filter((w) => /^无标题 #88/.test(w.name));
+    const wMerged = worksU.find((w) => w.n_sites === 2);
+    ok(worksU.length === 3 && w88s.length === 2 && w88s[0].wk !== w88s[1].wk,
+        '两个频道各自的无字 #88 不会因同消息号误并成一部', worksU);
+    ok(wMerged && wMerged.name === '黑丝伪娘酒店调教' && wMerged.bucket === 'trans',
+        '先收了无标题 #89、后在别的频道收到同文件带真实标题时,自动合并并升级为真实片名', wMerged);
+    await catU.close();
 }
 
 console.log(`\ntg-test: ${pass} passed, ${fail} failed`);

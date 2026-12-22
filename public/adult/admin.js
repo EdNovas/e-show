@@ -16,7 +16,7 @@
     'use strict';
     const TOKEN_KEY = 'dgx_admin_token';
     const BASE = '/api/adult/admin';
-    const MAX_WORDS = 500, WORD_MIN = 2, WORD_MAX = 40;
+    const MAX_WORDS = 500, WORD_MIN = 2, WORD_MAX = 40, REQ_TIMEOUT_MS = 15000;
     const TABS = [
         ['overview', '概览'], ['test', '规则测试'], ['words', '附加屏蔽词'], ['hidden', '隐藏作品'], ['sites', '资源站'], ['tg', 'TG 频道'], ['mirrors', '镜像'],
     ];
@@ -159,6 +159,7 @@
         if (!r) return '出错了';
         const code = r.data && typeof r.data.error === 'string' ? r.data.error : '';
         const detail = r.data && typeof r.data.detail === 'string' ? r.data.detail : '';
+        if (r.kind === 'timeout') return '请求超时（服务器正在忙或连接中断），请重试';
         if (r.kind === 'network') return '连不上服务器';
         if (r.status === 404 && (code === 'NOT_AVAILABLE' || ctx === 'auth')) return '后台没有开启：服务器没有设置 ADULT_ADMIN_TOKEN 或 ADMIN_TOKEN（或设了 ADULT_ADMIN_TOKEN=off）';
         if (r.status === 401) return '管理令牌不对';
@@ -169,20 +170,50 @@
         if (r.status === 400) return '输入不对' + (detail ? '：' + str(detail, 120) : (code ? '（' + code + '）' : ''));
         return 'HTTP ' + r.status + (code ? '（' + str(code, 40) + '）' : '');
     }
-    // 统一的请求:{ ok, status, data, kind } 绝不抛
-    function createClient(fetchFn, getToken) {
-        return async function call(method, path, body) {
+    // 统一的请求:{ ok, status, data, kind } 绝不抛;默认 15 秒超时(与主后台一致,绝不永久卡在「加载中…」)
+    function createClient(fetchFn, getToken, defaultTimeout, AbortCtor) {
+        const baseMs = num(defaultTimeout) > 0 ? num(defaultTimeout) : REQ_TIMEOUT_MS;
+        return async function call(method, path, body, opts) {
             const headers = { 'Accept': 'application/json', 'X-Admin-Token': String(getToken() || '') };
             if (body !== undefined) headers['Content-Type'] = 'application/json';
-            let r;
-            try { r = await fetchFn(BASE + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: 'same-origin', cache: 'no-store' }); }
-            catch (e) { return { ok: false, status: 0, kind: 'network', data: null }; }
-            let text = '';
-            try { text = await r.text(); } catch (e) { }
-            let data = null;
-            if (text) { try { data = JSON.parse(text); } catch (e) { data = null; } }
-            if (r.ok) return { ok: true, status: r.status, data, kind: 'ok' };
-            return { ok: false, status: r.status, data, kind: r.status === 401 ? 'auth' : r.status === 429 ? 'locked' : r.status === 404 ? 'notfound' : 'error' };
+            const ms = opts && num(opts.timeout) > 0 ? num(opts.timeout) : baseMs;
+            let ac = null, tm = null, timedOut = false;
+            const req = { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: 'same-origin', cache: 'no-store' };
+            if (ms > 0 && typeof AbortCtor === 'function') {
+                ac = new AbortCtor();
+                req.signal = ac.signal;
+            }
+            const timerP = ms > 0 ? new Promise((resolve) => {
+                tm = setTimeout(() => {
+                    timedOut = true;
+                    if (ac) { try { ac.abort(); } catch (_) { } }
+                    resolve({ __timeout: true });
+                }, ms);
+            }) : null;
+            try {
+                const fp = Promise.resolve().then(() => fetchFn(BASE + path, req));
+                fp.catch(() => { });
+                const r = timerP ? await Promise.race([fp, timerP]) : await fp;
+                if (r && r.__timeout) return { ok: false, status: 0, kind: 'timeout', data: null };
+                let text = '';
+                try {
+                    const tp = Promise.resolve().then(() => r.text());
+                    tp.catch(() => { });
+                    const tr = timerP ? await Promise.race([tp, timerP]) : await tp;
+                    if (tr && typeof tr === 'object' && tr.__timeout) return { ok: false, status: 0, kind: 'timeout', data: null };
+                    text = String(tr || '');
+                } catch (e) {
+                    if (timedOut) return { ok: false, status: 0, kind: 'timeout', data: null };
+                }
+                let data = null;
+                if (text) { try { data = JSON.parse(text); } catch (e) { data = null; } }
+                if (r.ok) return { ok: true, status: r.status, data, kind: 'ok' };
+                return { ok: false, status: r.status, data, kind: r.status === 401 ? 'auth' : r.status === 429 ? 'locked' : r.status === 404 ? 'notfound' : 'error' };
+            } catch (e) {
+                return { ok: false, status: 0, kind: timedOut ? 'timeout' : 'network', data: null };
+            } finally {
+                if (tm) clearTimeout(tm);
+            }
         };
     }
 
@@ -195,7 +226,7 @@
         let memToken = '';
         const getToken = () => { try { return (ss && ss.getItem(TOKEN_KEY)) || memToken; } catch (e) { return memToken; } };
         const setToken = (t) => { memToken = t || ''; try { if (!ss) return; if (t) ss.setItem(TOKEN_KEY, t); else ss.removeItem(TOKEN_KEY); } catch (e) { } };
-        const call = createClient(fetchFn, getToken);
+        const call = createClient(fetchFn, getToken, opts.timeout, W && W.AbortController);
         // 嵌在站长后台 /admin 的「片库管理」页签里(?embed=1):不出自己的标题和「退出」(外层后台管登录 / 退出,令牌同一个 sessionStorage 键)
         try { if (/[?&]embed=1(&|$)/.test(String((W.location && W.location.search) || '')) && doc.body && doc.body.classList) doc.body.classList.add('adm-embed'); } catch (e) { }
 
@@ -319,7 +350,7 @@
                 return true;
             }
             clear(box);
-            box.appendChild(msg(errText(r), 'err'));
+            box.appendChild(h('div', { class: 'adm-row' }, [msg(errText(r), 'err'), h('button', { type: 'button', class: 'adm-btn small', onclick: () => load(current) }, '重试')]));
             return false;
         }
         async function load(tab, preload) {
@@ -648,7 +679,7 @@
                             const b = h('button', { type: 'button', class: 'adm-btn small' }, '探测');
                             b.addEventListener('click', async () => {
                                 b.disabled = true; m.className = 'adm-msg'; m.textContent = '探测 ' + str(s.key, 64) + ' 中…（最多几十秒）';
-                                const x = await call('POST', '/mirror/probe', { key: s.key });
+                                const x = await call('POST', '/mirror/probe', { key: s.key }, { timeout: 60000 });
                                 b.disabled = false;
                                 if (!x.ok) { if (x.status === 401 || x.status === 429) return failed(x, box); m.className = 'adm-msg err'; m.textContent = errText(x); return; }
                                 m.className = 'adm-msg ok'; m.textContent = str(s.key, 64) + ' 探测完成';

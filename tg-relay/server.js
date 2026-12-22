@@ -12,7 +12,7 @@
 // 账号:node login.js 登录(可以登录多个,读频道和下载会分摊到各个账号上)
 const http = require('http');
 const path = require('path');
-const { loadEnv, verify, sameSecret, log, parseRange, moovPrefetchPlan, moovEndOf, detectMultiMdatPatch, applyBytePatch, CH_RE, sign } = require('./lib/common');
+const { loadEnv, verify, sameSecret, log, parseRange, moovPrefetchPlan, moovEndOf, detectMultiMdatPatch, applyBytePatch, boundaryProbeIds, resolveListCaptions, CH_RE, sign } = require('./lib/common');
 
 loadEnv(__dirname);
 const { Pool, videoOf, errName } = require('./lib/pool');
@@ -319,10 +319,13 @@ async function serveThumb(req, res, ch, id) {
     res.end(req.method === 'HEAD' ? undefined : r.buf);
 }
 
-// 一条视频消息给成人站的样子(配文为空时用同一相册里别的消息的配文)
-function itemOf(m, v, groupCaption) {
+// 一条视频消息给成人站的样子(配文为空时用同一相册或紧邻前置介绍贴的配文)
+function itemOf(m, v, resolved) {
+    const r = resolved && typeof resolved === 'object' ? resolved : null;
+    const text = r ? r.text : (typeof resolved === 'string' ? resolved : '');
+    const gid = r && r.gid != null ? r.gid : (m.groupedId ? m.groupedId.toString() : '');
     return {
-        id: m.id, date: m.date | 0, text: String(m.message || groupCaption || '').slice(0, 4000), gid: m.groupedId ? m.groupedId.toString() : '',
+        id: m.id, date: m.date | 0, text: String(m.message || text || '').slice(0, 4000), gid: String(gid || ''),
         dur: v.dur, w: v.w, h: v.h, size: v.size, mime: v.mime, stream: v.stream, thumb: v.thumbs.length > 0, name: v.name,
         views: m.views | 0, fwd: !!m.fwdFrom,
     };
@@ -337,15 +340,17 @@ async function apiMsg(u, res) {
         const m = await pool.message(a, ch, id);
         const v = videoOf(m);
         if (!v) return null;
-        let cap = '';
-        if (!m.message && m.groupedId) {
-            // 相册:配文在同组别的消息上(同组消息 id 相邻)
+        let resolved = null;
+        if (!String(m.message || '').trim()) {
+            // 相册兄弟或紧邻在前的前置文字/预览图贴(含 replyTo 引用的介绍贴)
             const peer = await pool.peer(a, ch);
-            const near = await a.client.getMessages(peer, { ids: [-9, -8, -7, -6, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => Number(id) + d).filter((x) => x > 0) });
-            const g = (near || []).find((x) => x && x.groupedId && x.groupedId.toString() === m.groupedId.toString() && x.message);
-            cap = g ? g.message : '';
+            const want = new Set([-9, -8, -7, -6, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => Number(id) + d).filter((x) => x > 0));
+            const rid = Number(m.replyTo && (m.replyTo.replyToMsgId || m.replyTo.reply_to_msg_id)) || 0;
+            if (rid > 0) want.add(rid);
+            const near = await a.client.getMessages(peer, { ids: [...want] });
+            resolved = resolveListCaptions([m], near || [], (x) => !!videoOf(x)).get(m.id) || null;
         }
-        return itemOf(m, v, cap);
+        return itemOf(m, v, resolved);
     });
     if (!item) { fail(res, 404, 'NOT_VIDEO'); return; }
     json(res, 200, { ok: true, ch, item });
@@ -375,9 +380,14 @@ async function apiList(u, res) {
                 noforwards: !!chat.noforwards,
             };
         }
-        // 相册(一组多条消息)的配文常只写在其中一条上:同组的视频共用它
-        const capOf = new Map();
-        for (const m of msgs) if (m && m.groupedId && m.message) capOf.set(m.groupedId.toString(), m.message);
+        const done = msgs.length < limit;
+        const isVid = (x) => !!videoOf(x);
+        const probeIds = boundaryProbeIds(msgs, done, isVid);
+        let extra = [];
+        if (probeIds.length) {
+            try { extra = (await a.client.getMessages(peer, { ids: probeIds })) || []; } catch (_) { extra = []; }
+        }
+        const resolvedMap = resolveListCaptions(msgs, extra, isVid);
         const items = [];
         let next = after;
         for (const m of msgs) {
@@ -385,10 +395,9 @@ async function apiList(u, res) {
             next = Math.max(next, m.id);
             const v = videoOf(m);
             if (!v) continue;
-            const gid = m.groupedId ? m.groupedId.toString() : '';
-            items.push(itemOf(m, v, gid && capOf.get(gid)));
+            items.push(itemOf(m, v, resolvedMap.get(m.id)));
         }
-        return { ok: true, ch, info, next, done: msgs.length < limit, items };
+        return { ok: true, ch, info, next, done, items };
     });
     json(res, 200, out);
 }

@@ -1916,7 +1916,7 @@ console.log('⑤ 页面接线 / sw.js');
     ok(HTML.includes('<button class="btn-cast" v-if="!adultMode || (currentGroup && currentGroup._wk)" tabindex="2" @click="openSharePanel"'), '播放页分享按钮:目录作品显示(链接是短码)');
     // mixin 的 watch / computed / methods 是对象字面量:同名键后一个静默盖掉前一个(2026-11-23 「分享当前画面」入口就这样没出来)
     {
-        const src = fs.readFileSync(path.join(ROOT, 'public/adult/adult.js'), 'utf8');
+        const src = fs.readFileSync(path.join(ROOT, 'public/adult/adult.js'), 'utf8').replace(/\r\n/g, '\n');
         const blk = (name) => { const i = src.indexOf('\n        ' + name + ': {\n', src.indexOf('const mixin = {')); if (i < 0) return []; const end = src.indexOf('\n        },\n', i); return [...src.slice(i, end).matchAll(/^ {12}(?:async )?([A-Za-z_$][\w$]*)\s*\(/gm)].map(m => m[1]); };
         const dups = ['watch', 'computed', 'methods'].map(n => { const ks = blk(n); return [n, ks.length, ks.filter((k, i) => ks.indexOf(k) !== i)]; });
         ok(dups.every(d => d[1] > 0 && !d[2].length) && String(A.mixin.watch.currentGroup).includes('dg-can-share'), 'adult.js mixin 的 watch / computed / methods 没有重名键', dups);

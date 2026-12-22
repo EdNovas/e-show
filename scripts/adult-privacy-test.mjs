@@ -206,7 +206,7 @@ function makeClock(start) {
         pending: () => q.size,
         async advance(ms) {
             const end = t + ms;
-            for (;;) {
+            for (; ;) {
                 let nx = null;
                 for (const [i, x] of q) if (x.at <= end && (!nx || x.at < nx[1].at)) nx = [i, x];
                 if (!nx) break;
@@ -850,9 +850,13 @@ console.log('⑦ admin.js');
         'POST /site': { body: { ok: true } },
         'GET /mirrors': { body: [{ key: 'av_s01', primary: 'https://a.example/api.php', current: XSS, since: Date.now(), fails: 3, lastProbe: 0, candidates: 2, reason: XSS2 }] },
         'POST /mirror/probe': { body: { ok: false, tried: [XSS], reason: XSS2 } },
-        'GET /tg': { body: { on: true, problems: [], relay: XSS, minSec: 180, account: { ok: true, usable: 1, streams: 0, cache: { bytes: 0, cap: 1 }, fromTg: 0, accounts: [{ name: XSS, ok: true, floodSec: 0 }, { name: 'a2', ok: false, dead: XSS2 }] },
-            channels: [{ key: 'tg_x', ch: XSS, title: XSS2, cls: XSS, cur: 5, top: 9, n: 4, minor: 0, sk: { [XSS]: 2, short: 1 }, rej: 1, items: 3, killed: '', err: XSS, nextAt: Date.now() + 120e3, at: Date.now() },
-                { key: 'tg_y', ch: 'y', title: 'Y', cur: 9, top: 9, n: 9, minor: 3, sk: {}, rej: 0, items: 0, killed: '未成年 3/9', killedAt: Date.now(), err: '', at: Date.now() }] } },
+        'GET /tg': {
+            body: {
+                on: true, problems: [], relay: XSS, minSec: 180, account: { ok: true, usable: 1, streams: 0, cache: { bytes: 0, cap: 1 }, fromTg: 0, accounts: [{ name: XSS, ok: true, floodSec: 0 }, { name: 'a2', ok: false, dead: XSS2 }] },
+                channels: [{ key: 'tg_x', ch: XSS, title: XSS2, cls: XSS, cur: 5, top: 9, n: 4, minor: 0, sk: { [XSS]: 2, short: 1 }, rej: 1, items: 3, killed: '', err: XSS, nextAt: Date.now() + 120e3, at: Date.now() },
+                { key: 'tg_y', ch: 'y', title: 'Y', cur: 9, top: 9, n: 9, minor: 3, sk: {}, rej: 0, items: 0, killed: '未成年 3/9', killedAt: Date.now(), err: '', at: Date.now() }]
+            }
+        },
         'POST /tg/sync': { body: { ok: true } },
     };
     const A = adminEnv((k) => evil[k] || { status: 404, body: { error: 'NOT_FOUND' } }, { token: 'T0K' });
@@ -973,7 +977,7 @@ console.log('⑧ 审查修复(PRIV-1..4)');
     const PARTS = {
         srcRes: [['_srcResMemo() {', '_srcResOf(s, p) {'], ['_srcSetRes(s, w, h, from) {', '// 测速拿到的清单正文']],
         history: [['loadWatchHistory() {', '// 清理过期的进度记忆'], ['saveWatchHistoryToStorage() {', '// ========== 📡 历史同步功能 =========='],
-            ['pushHistoryToServer(immediate = false) {', '// 使用 sendBeacon 进行最后一次推送'], ['_loadTombstones() {', '// 从历史记录直接播放']],
+        ['pushHistoryToServer(immediate = false) {', '// 使用 sendBeacon 进行最后一次推送'], ['_loadTombstones() {', '// 从历史记录直接播放']],
     };
     const QUIET = { log() { }, warn() { }, error() { }, info() { }, debug() { } };
     const mkApp = (env, part, state) => {
