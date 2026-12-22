@@ -1,0 +1,165 @@
+// 按别名 / 按相似度搜(lib/title-alias + lib/title-fix/similar)。不联网:node scripts/title-alias-test.mjs
+//   ① 又名拆开 ② 该再搜哪些名字(2026-12-21 求片反馈里搜不到的那几部 + 线上真实搜索词)③ 收又名:挑站 / 断点 / 增量 / 坏页
+//   ④ 后台线程从片库读又名 ⑤ 相关度:短的又名只认片名就是它的 ⑥ 服务器 / 网页 / 电视版接上了
+import { createRequire } from 'module';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { fileURLToPath } from 'url';
+const require = createRequire(import.meta.url);
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const core = require('../lib/title-fix/core');
+const { createSimilar, splitAlias } = require('../lib/title-fix/similar');
+let pass = 0, fail = 0;
+const ok = (c, m, x) => { if (c) pass++; else { fail++; console.log('  ✗', m, x === undefined ? '' : JSON.stringify(x)); } };
+const eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), m, a);
+
+console.log('① 又名拆开');
+eq(splitAlias('Weak Hero Class 1 / 弱美男英雄 / 弱小英雄'), ['Weak Hero Class 1', '弱美男英雄', '弱小英雄'], '斜杠');
+eq(splitAlias('亲爱的占卜师,My Magic Prophecy,คำทำนายที่ร่ายรัก').slice(1), ['亲爱的占卜师', 'My Magic Prophecy', 'คำทำนายที่ร่ายรัก'], '逗号');
+ok(splitAlias('你好，李焕英 / Hi, Mom').includes('你好，李焕英'), '片名自己带逗号的,整段也留着');
+eq(splitAlias('爱在黎明破晓时(台) / 谍报暗线（港/台）'), ['爱在黎明破晓时', '谍报暗线'], '哪里的叫法去掉');
+eq(splitAlias('暂无'), [], '占位词不要'); eq(splitAlias(''), [], '空'); eq(splitAlias(null), [], 'null');
+
+// 小片库:n = 几个站有;又名照资源站的写法
+const TITLES = [
+    ['我的魔法预言', 13], ['我的占卜师男友', 2], ['你却爱着一个他', 12], ['古乐风华录', 8], ['相亲结婚日语', 3], ['我会永远保护你', 12],
+    ['我们的蓝调', 13], ['我们的蓝调时光 我們的藍調時光', 1], ['学生会也有洞！', 12], ['致命游戏', 12], ['恶之花', 9], ['活着', 13], ['只有爱能让我生存', 13],
+    ['攻略我的女上司', 13], ['她的私信', 4], ['分手的决心', 12], ['欢迎来龙餐馆', 10], ['喜人奇妙夜', 13], ['喜人奇妙夜3', 11], ['海贼王', 13], ['海贼王女', 9],
+    ['亲密', 12], ['亲密敌人', 12], ['三生三世十里桃花', 13], ['郭富山', 1], ['庆余年', 13], ['庆余年 第二季', 12], ['冬城猎凶', 6], ['疯狂的石头', 13], ['疯狂的麦咭', 9], ['亲爱的，热爱的', 13], ['朝九晚五', 6], ['消失的裂痕', 2], ['三八佳人', 9],
+    ['短剧甲', 2], ['短剧乙', 2], ['短剧丙', 2], ['短剧丁', 2], ['短剧戊', 2], ['短剧己', 2], ['短剧庚', 2], ['某某预告片合集', 3],
+    // 填一些常见字,让「的 / 我 / 爱」这类字的分量像真片库一样轻
+    ...Array.from({ length: 400 }, (_, i) => ['我的爱人的故事' + String.fromCharCode(0x5200 + i * 7) + String.fromCharCode(0x6200 + i * 5), 1]),
+];
+const ALIASES = [
+    ['我的魔法预言', 'คำทำนายที่ร่ายรัก,亲爱的占卜师,天定言情,My Magic Prophecy'], ['我的占卜师男友', '亲爱占卜师'], ['我们的蓝调', '我们的蓝调时光 / Our Blues'],
+    ['我会永远保护你', '情敌保护令 / I Will Always Save You'], ['学生会也有洞！', '脑洞学生会 / 学生会也有洞'], ['致命游戏', '死亡万花筒 / The Spirealm'], ['恶之花', '邪恶之花 / Flower of Evil'],
+    ['疯狂的石头', '疯狂的宝石'], ['疯狂的麦咭', '疯狂的石头'], ['三八佳人', '朝九晚五'], ['只有爱能让我生存', '活着'], ['攻略我的女上司', '她的私心交易'], ['亲密', 'CLOSe'],
+    ...['甲', '乙', '丙', '丁', '戊', '己', '庚'].map((x) => ['短剧' + x, '都市热播短剧']),
+];
+const F = core.createFixer(TITLES.map(([name, n]) => ({ name, n })));
+const S = createSimilar({ base: F.tables, aliases: ALIASES.map(([name, sub]) => ({ name, sub })) });
+const find = (kw, forms, full) => S.find(kw, forms || [], full !== false, F.suggest);
+const got = (kw, forms, full) => { const r = find(kw, forms, full); return r ? r.how + ':' + r.list.map((x) => x.name).join('|') : null; };
+
+console.log('② 该再搜哪些名字');
+eq(got('亲爱的占卜师'), 'alias:我的魔法预言', '求片 #36:首页叫《亲爱的占卜师》,资源站叫《我的魔法预言》');
+eq(got('亲爱的占卜师', [], false), 'alias:我的魔法预言', '没登录:又名也给');
+eq(got('亲愛的占卜師'), 'alias:我的魔法预言', '繁体');
+eq(got('天定的言情', ['My Magic Prophecy']), 'alias:我的魔法预言', '首页卡片带来的原名也是又名');
+eq(got('天定的言情', [], false), 'alias:我的魔法预言', '又名里没有「的」、搜的时候多打了一个(没登录也给)');
+eq(got('疯狂石头', [], false), 'alias:疯狂的石头', '少个「的」:先认片名,不被别的片填错的又名带走(没登录也给)');
+eq(got('亲爱热爱', [], false), 'alias:亲爱的，热爱的', '少两个「的」'); eq(got('朝九晚五之', [], false), 'alias:朝九晚五', '多一个「之」,而它又是别的片的又名');
+eq(got('消失的裂痕', [], false), null, '本来就是一部片(只有 2 个站有):不说「它在资源站叫它自己」'); eq(got('消失裂痕', [], false), 'alias:消失的裂痕', '少个「的」');
+eq(got('疯狂宝石', [], false), 'alias:疯狂的石头', '又名里有「的」、搜的时候少打了'); eq(got('天定言语', [], false), null, '没登录:错一个字的不猜');
+ok(/^similar:你却爱着一个他/.test(got('你却爱着那个他') || ''), '求片 #34:记错一个词', got('你却爱着那个他'));
+eq(got('你却爱着那个他', [], false), null, '没登录:不猜');
+ok(/古乐风华录/.test(got('古月风华录') || ''), '求片 #24:错一个字', got('古月风华录'));
+ok(/^similar:我的占卜师男友|^similar:我的魔法预言/.test(got('亲爱占卜师们') || ''), '多一个字也找得到', got('亲爱占卜师们'));
+ok(/我会永远保护你/.test(got('情敌保护') || ''), '又名只打了一半', got('情敌保护'));
+eq(got('我们的蓝调时光'), 'alias:我们的蓝调', '只有 1 个站叫这个名字,别的站都叫《我们的蓝调》');
+eq(got('脑洞学生会'), 'alias:学生会也有洞！', '又名'); eq(got('邪恶之花'), 'alias:恶之花', '又名'); eq(got('死亡万花筒'), 'alias:致命游戏', '又名');
+ok(/分手的决心/.test(got('分手的决定') || '') && /欢迎来龙餐馆/.test(got('欢迎来龙餐厅') || ''), '错一个字的长片名', [got('分手的决定'), got('欢迎来龙餐厅')]);
+ok(/攻略我的女上司/.test(got('她的私心') || '') && /她的私信/.test(got('她的私心') || ''), '又名打了一半 + 也像打错字:两个都给', got('她的私心'));
+eq(got('活着'), null, '本来就有 13 个站的片名:不拿别的片的又名添乱');
+eq(got('庆余年'), null, '搜得到的不动'); eq(got('庆余年第3季', ['庆余年']), null, '去掉季数搜得到的不动');
+eq(got('都市热播短剧'), null, '挂在一大堆片上的又名是杂词');
+eq(got('东城猎凶'), 'sound:冬城猎凶'.replace('sound', (find('东城猎凶') || {}).how), '打错字的老路照旧');
+eq(got('郭富城'), null, '三个字的人名不硬凑'); eq(got('顶级差距'), null, '真没有的就没有'); eq(got('预告片合集大全'), null, '预告不算');
+ok(find('你却爱着那个他').list.every((x) => x.score >= 0.7) && S.similar('的的的的的').length === 0, '分数不够的不给');
+eq(S.support('庆余年') >= 4 && S.support('顶级差距'), 0, 'support:几个站有');
+ok(S._weight('的') < S._weight('占') / 2, '「的」的分量比「占」轻得多', [S._weight('的'), S._weight('占')]);
+
+console.log('③ 收又名');
+{
+    const { createTitleAlias } = require('../lib/title-alias');
+    const mk = (names, o = {}) => { const s = Object.assign({ list: names.map((n, i) => ({ vod_id: i + 1, vod_name: n[0], vod_sub: n[1] })), recent: [], calls: [], bad: new Set(), per: 100, total: 0 }, o); s.handle = (p) => { s.calls.push(p.toString()); const pg = +p.get('pg'); if (s.down || s.bad.has(pg)) throw new Error('timeout'); const src = p.get('h') ? s.recent : s.list, per = Math.min(+p.get('pagesize'), s.per); return JSON.stringify({ code: 1, page: pg, pagecount: Math.max(1, Math.ceil(src.length / per)), total: s.total || src.length, list: src.slice((pg - 1) * per, pg * per) }); }; return s; };
+    const many = (n, share, tag) => Array.from({ length: n }, (_, i) => [tag + '片' + i, i % 100 < share ? tag + '又叫' + i : tag + '片' + i]);
+    const H = { ff: mk(many(950, 60, '飞')), a1: mk(many(900, 50, '甲')), a2: mk(many(900, 50, '甲')), b: mk(many(800, 40, '乙')), c: mk(many(700, 5, '丙')), d: mk(many(900, 70, '丁'), { per: 20 }) };
+    const SITES = [['c', 'c'], ['a1', 'a1'], ['a2', 'a2'], ['ffzy', 'ff'], ['b', 'b'], ['d', 'd']].map(([key, h]) => ({ key, name: '站' + key, api: 'https://' + h + '.test/api.php/provide/vod' }));
+    const httpGet = async (u) => { const x = new URL(u); return H[x.host.split('.')[0]].handle(x.searchParams); };
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'talias-')), dbFile = path.join(dir, 't.db');
+    let T = 1.8e12, told = 0;
+    const O = (o = {}) => Object.assign({ dbFile, sites: () => SITES, httpGet, now: () => T, onUpdate: () => told++, opts: { pageGapMs: 0, pagesPerTick: 4, minAliases: 100, probesPerTick: 10, updateRows: 300, updateGapMs: 0, sitesMax: 3 } }, o);
+    let ta = createTitleAlias(O());
+    await ta.tick();
+    eq(ta.status().sites.map((s) => s.key).sort(), ['a1', 'b', 'ffzy'], '先用认得的(非凡),再按又名多少挑:镜像只留一个,又名少的、一页给不到 50 部的不要');
+    ok(ta.status().sites.every((s) => s.pg === 5 && !s.done) && ta.status().n > 0 && told >= 1, '一轮翻几页,记下翻到哪;攒够一批就叫查找线程重读', [ta.status().sites, told]);
+    ta.stop();
+    H.b.calls.length = 0;
+    ta = createTitleAlias(O());   // 重启接着翻
+    await ta.tick();
+    ok(/pg=4/.test(H.b.calls[0]) && !H.b.calls.some((c) => /pg=1(&|$)/.test(c)), '重启从断点接着翻', H.b.calls);
+    for (let i = 0; i < 3; i++) { T += 60e3; await ta.tick(); }
+    const st = ta.status();
+    ok(st.sites.every((s) => s.done), '翻完了', st.sites); eq(st.sites.find((s) => s.key === 'ffzy').n, 590, '只存有别的名字的(和片名一样的不存)');
+    const Database = require('better-sqlite3'), db = new Database(dbFile);
+    eq(db.prepare("SELECT name, sub FROM ta_alias WHERE site = 'ffzy' AND vod_id = '3'").get(), { name: '飞片2', sub: '飞又叫2' }, '存的是片名 + 又名原文');
+    // 增量
+    const before = H.ff.calls.length; T += 3600e3; await ta.tick(); eq(H.ff.calls.length, before, '6 小时内不再翻');
+    H.ff.recent = [{ vod_id: 9001, vod_name: '新片', vod_sub: '新片的又名' }]; T += 6 * 3600e3; told = 0; await ta.tick();
+    ok(/h=\d+/.test(H.ff.calls[H.ff.calls.length - 1]) && db.prepare("SELECT 1 FROM ta_alias WHERE site = 'ffzy' AND vod_id = '9001'").get(), '之后只收新片', H.ff.calls.slice(-1));
+    // 新片一轮翻不完(整站重新传过一遍):下一轮接着翻,不是每轮都从第 1 页来
+    H.ff.recent = Array.from({ length: 950 }, (_, i) => ({ vod_id: 20000 + i, vod_name: '补' + i, vod_sub: '补的又名' + i })); T += 7 * 3600e3; H.ff.calls.length = 0;
+    for (let i = 0; i < 3; i++) { await ta.tick(); T += 60e3; }
+    eq(H.ff.calls.map((c) => +/pg=(\d+)/.exec(c)[1]), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], '新片多:几轮接着翻完'); eq(new Set(H.ff.calls.map((c) => /h=(\d+)/.exec(c)[1])).size, 1, '几轮用同一个 h');
+    H.ff.calls.length = 0; await ta.tick(); eq(H.ff.calls.length, 0, '翻完了就等下一个 6 小时');
+    // 坏页:连着失败 3 次就跳过
+    SITES.push({ key: 'czzy', name: '厂长', api: 'https://cz.test/api.php/provide/vod' }); H.cz = mk(many(350, 50, '厂')); H.cz.bad.add(2);
+    const only = createTitleAlias(O({ only: ['czzy'] }));
+    for (let i = 0; i < 8; i++) { await only.tick(); T += 3700e3; }
+    const cz = only.status().sites; eq(cz.map((s) => s.key), ['czzy'], 'ALIAS_SITES 指定的站:别的不用');
+    ok(cz[0].done && cz[0].n === 150, '有一页怎么都拿不到 → 跳过它,后面的照收', cz[0]);
+    // 换接口地址 = 重来;整站挂了不抛错
+    SITES[SITES.length - 1].api = 'https://cz.test/api2.php'; H.cz.down = true; await only.tick(); eq(only.status().n, 0, '换了接口地址 → 清掉重收;站挂了不抛错');
+    eq(db.prepare("SELECT COUNT(*) AS c FROM ta_alias WHERE site = 'czzy'").get().c, 0, '旧的又名真删了'); ok(db.prepare("SELECT COUNT(*) AS c FROM ta_alias WHERE site = 'ffzy'").get().c > 1400, '别的站的不动');
+    // 默认用 3 个:非凡 + 魔都 + 如意,够了就不去试别的站
+    const f2 = path.join(dir, 't2.db'), S2 = [['b', 'b'], ['rycj', 'a1'], ['moduzy', 'c'], ['ffzy', 'ff']].map(([key, h]) => ({ key, name: key, api: 'https://' + h + '.test/x' })); for (const k of ['b', 'c']) H[k].calls.length = 0;
+    const two = createTitleAlias({ dbFile: f2, sites: () => S2, httpGet, now: () => T, opts: { pageGapMs: 0, pagesPerTick: 1 } }); await two.tick();
+    eq([two.status().sites.map((s) => s.key).sort(), H.b.calls.length], [['ffzy', 'moduzy', 'rycj'], 0], '默认:非凡 + 魔都 + 如意'); two.stop();
+    only.stop(); ta.stop();
+
+    console.log('④ 后台线程:片名 + 又名一起读');
+    db.exec('CREATE TABLE ti_titles (site TEXT NOT NULL, vod_id TEXT NOT NULL, name TEXT NOT NULL, norm TEXT NOT NULL, tname TEXT NOT NULL DEFAULT \'\', t INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (site, vod_id)) WITHOUT ROWID');
+    const ins = db.prepare('INSERT INTO ti_titles (site, vod_id, name, norm) VALUES (?, ?, ?, ?)'); let id = 0;
+    db.transaction(() => { for (const [name, n] of TITLES) for (let k = 0; k < n; k++) ins.run('s' + k, String(++id), name, core.simpleNorm(name)); })();
+    const { createTitleFix } = require('../lib/title-fix');
+    const tf = createTitleFix({ dbFile, opts: { startDelayMs: 0, minRows: 1, timeoutMs: 3000 } });
+    const wait = async (f) => { const t0 = Date.now(); while (!f() && Date.now() - t0 < 15000) await new Promise((r) => setTimeout(r, 40)); return f(); };
+    tf.start(); await wait(() => tf.status().ready);
+    ok((await tf.find('你却爱着那个他', [])).list[0].name === '你却爱着一个他', '线程里找相近的');
+    eq(await tf.find('亲爱的占卜师', [], { full: false }), null, '又名还没收到');
+    const pa = db.prepare('INSERT INTO ta_alias (site, vod_id, name, sub) VALUES (?, ?, ?, ?)'); ALIASES.forEach(([n, s], i) => pa.run('x', String(i), n, s)); db.close();
+    const at = tf.status().builtAt; await new Promise((r) => setTimeout(r, 5)); tf.reload(); await wait(() => tf.status().builtAt !== at);
+    const r = await tf.find('亲爱的占卜师', [], { full: false });
+    ok(r && r.how === 'alias' && r.list[0].name === '我的魔法预言' && tf.status().aliases > 5, '收到以后重读就有', [r, tf.status()]);
+    eq(await tf.find('你却爱着那个他', [], { full: false }), null, 'full:false 只给又名(和带相近的不共用缓存)');
+    ok((await tf.suggest('东城猎凶', [])).to === '冬城猎凶', '只纠错的老接口照旧');
+    tf.stop();
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { /* Windows 上线程可能还占着文件 */ }
+}
+
+console.log('⑤ 相关度:又名很短的,片名得就是它');
+{
+    const R = require('../lib/search-relevance');
+    const it = (n) => ({ vod_id: n, vod_name: n, site_key: 'a' });
+    const run = (exact) => { R._reset(); const K = R.keywords('CLOSe', ['亲密', '你却爱着一个他']); if (exact) R.exactOnly(K, ['亲密', '你却爱着一个他']); return R.filter(['亲密', '亲密第二季', '亲密2023', '亲密敌人', '亲密关系', '你却爱着一个他国语版花絮'].map(it), K).map((x) => x.vod_name); };
+    eq(run(true), ['亲密', '亲密第二季', '亲密2023', '你却爱着一个他国语版花絮'], '「亲密」不带出「亲密XX」;长片名照样认包含');
+    eq(run(false).length, 6, '不是又名来的词照旧');
+}
+
+console.log('⑥ 接上了');
+{
+    const rd = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\r\n/g, '\n');
+    const sv = rd('server.js'), pg = rd('public/index.html'), ta = rd('public/tv/api.js'), ts = rd('public/tv/search.js');
+    ok(/titleFix\.find\(keyword, searchKeywords\.slice\(1\), \{ full: req\.query\.fix === '1' \}\)/.test(sv), 'server.js:?fix=alias 只按又名');
+    const sr = sv.slice(sv.indexOf("app.get('/api/search'"), sv.indexOf("app.post('/api/search'"));
+    ok(sr.length > 5000 && !/!lite/.test(sr) && /if \(lite\) res\.write\(`event: lite/.test(sr), '没登录的搜索不降级(2026-12-21 用户定的):lite 只用来告诉前端哪些线路点不了');
+    ok(/app\.post\('\/api\/ai\/find'[\s\S]{0,200}aiCaller\(req\)/.test(sv), 'AI 找片还是要登录');
+    ok(/envFlag\('TITLE_ALIAS_DISABLE'\)/.test(sv) && /onUpdate: \(\) => titleFix\.reload\(\)/.test(sv) && /relevance\.exactOnly\(relK, fix\.names\)/.test(sv), 'server.js:开关 / 重读 / 短又名');
+    ok(/names: fix\.names/.test(sv) && /searchFix\.how === 'alias'/.test(pg) && /在资源站叫/.test(pg) && /this\.searchFix \? this\.searchFix\.names : \[\]/.test(pg), '网页:提示和排序用上全部名字');
+    ok(/this\._originalFor === this\.keyword/.test(pg) && /this\._originalFor = name/.test(pg), '网页:卡片的原名只给那张卡的片名用,打别的词不带');
+    ok(/fix: 'alias'/.test(ta) && /pickAka/.test(ta) && /在资源站叫/.test(ts), '电视版:点首页卡片按又名打开;搜索页有提示');
+}
+console.log(`\n${fail ? '❌' : '✅'} title-alias-test: ${pass} 通过, ${fail} 失败`);
+process.exit(fail ? 1 : 0);

@@ -1331,6 +1331,11 @@
                                     <div class="kpi"><div class="k-l">已收录片名</div><div class="k-v">{{ fmtNum(tiStats.rows) }}</div><div class="k-s">资源站共 {{ fmtNum(tiStats.total) }}</div></div>
                                     <div class="kpi"><div class="k-l">搜索正常的站</div><div class="k-v">{{ tiStats.ok }}</div><div class="k-s">不用建索引</div></div>
                                     <div class="kpi"><div class="k-l">未确认</div><div class="k-v">{{ tiStats.unknown }}</div><div class="k-s">打不开 / 限海外，2 小时后再探</div></div>
+                                    <!-- 🏷️ 又名库(lib/title-alias):titleAlias = 哪几个站收了多少部,titleFix.aliases = 查找线程里现在认得多少个名字 -->
+                                    <div v-if="ti.data.titleAlias && ti.data.titleAlias.enabled" class="kpi" title="同一部剧各处叫法不一样：把资源站自带的「又名」收进片库，搜别名也找得到">
+                                        <div class="k-l">认得的又名</div><div class="k-v">{{ fmtNum((ti.data.titleFix && ti.data.titleFix.aliases) || 0) }}</div>
+                                        <div class="k-s"><template v-for="(s, i) in ti.data.titleAlias.sites" :key="s.key">{{ i ? '、' : '' }}{{ s.name }}{{ s.done ? '' : ' ' + (s.pages ? Math.min(99, Math.floor(s.pg / s.pages * 100)) : 0) + '%' }}</template>{{ ti.data.titleAlias.sites.length ? '' : '还没开始收' }}</div>
+                                    </div>
                                 </div>
                                 <div class="toolbar">
                                     <button type="button" class="btn btn-sm" :disabled="ti.busy.all" @click="tiAct('probe', '')">全部重新探测</button>
@@ -5536,6 +5541,7 @@
                     const t = Date.now();
                     return {
                         available: true, enabled: true, running: true, now: t, worker: 'thread',
+                        titleFix: { ready: true, size: 214270, aliases: 146267 }, titleAlias: { enabled: true, n: 171000, sites: [{ key: 'ffzy', name: '非凡资源', n: 54658, pg: 998, pages: 998, done: t - 3600e3 }, { key: 'mdzy', name: '魔都资源', n: 21000, pg: 430, pages: 937, done: 0 }] },
                         sites: TI_SITES.map(s => Object.assign({ api: 'https://example.com/api.php/provide/vod', configured: true, forced: '', paused: false, probed_at: t - 5 * 3600e3, probe_note: s.mode === 'nosearch' ? '暂不支持搜索' : '', fails: 0, last_err: '', next_at: 0, gone_at: 0 }, s, { active: s.mode === 'nosearch' && !s.paused && s.rows > 0 }))
                     };
                 }

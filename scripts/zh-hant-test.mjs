@@ -59,7 +59,7 @@ ok(/this\.searchHans = '';\s*\n\s*this\._evtSource = new EventSource/.test(html.
 ok(/\/当前速度\|當前速度\/\.test\(item\.textContent\)/.test(html), '右键菜单「当前速度」繁体时也认得');
 const srv = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
 ok(/const keyword = req\.query\.site_key \? rawKeyword : toHans\(rawKeyword\);/.test(srv), 'server.js:繁体词换成简体搜(指定站的不换)');
-ok(/event: hans\\ndata:/.test(srv) && /if \(keyword !== rawKeyword && smartSearch && !lite\) searchKeywords\.push\(rawKeyword\);/.test(srv), 'server.js:发 event: hans,登录了原词也搜');
+ok(/event: hans\\ndata:/.test(srv) && /if \(keyword !== rawKeyword && smartSearch\) searchKeywords\.push\(rawKeyword\);/.test(srv), 'server.js:发 event: hans,原词也搜(没登录也一样)');
 const vc = fs.readFileSync(path.join(ROOT, 'api/index.js'), 'utf8');
 ok(/toHans\(rawKeyword\)/.test(vc) && /event: hans\\ndata:/.test(vc), 'api/index.js(Vercel)也换');
 

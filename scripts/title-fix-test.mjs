@@ -150,7 +150,7 @@ console.log('④ 网页 / 电视版 / 服务器接上了');
     ok(fill && !fill.includes('fix=1'), '网页:后台按片名补线路(_srcFill)不纠错');
     const tvApi = fs.readFileSync(path.join(ROOT, 'public/tv/api.js'), 'utf8');
     const tvSearch = fs.readFileSync(path.join(ROOT, 'public/tv/search.js'), 'utf8');
-    ok(tvApi.includes("(opt.fix ? '&fix=1' : '')") && tvApi.includes("addEventListener('fix'"), '电视版 api:opt.fix / onFix');
+    ok(tvApi.includes("(opt.fix ? '&fix=' + (opt.fix === 'alias' ? 'alias' : '1') : '')") && tvApi.includes("addEventListener('fix'"), '电视版 api:opt.fix / onFix');
     ok(tvSearch.includes('fix: !noFix') && tvSearch.includes("data-op=\"nofix\""), '电视版搜索页:提示 + 只搜原词');
 }
 

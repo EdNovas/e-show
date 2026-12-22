@@ -3391,6 +3391,7 @@ try {
         .dg-sfix { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: -28px 0 22px; color: var(--text-6); font-size: 14px; }
         html[data-style="magazine"] .dg-sfix { margin: -4px 0 16px; }   /* 杂志风上面那行只留 16px 下边距 */
         .dg-sfix > i { color: var(--accent); }
+        .dg-sfix > span { max-width: calc(100% - 30px); }   /* 手机上一行放不下时只折字,别把前面的图标单独留在上一行 */
         .dg-sfix b { color: var(--text-1); }
         .dg-sfix-btn { border: 1px solid rgba(var(--fg-rgb), 0.22); background: transparent; color: var(--text-4); border-radius: calc(999px * var(--radius-k)); padding: 3px 12px; font-size: 13px; cursor: pointer; }
         .dg-sfix-btn:hover, .dg-sfix-btn:focus-visible { border-color: var(--accent); color: var(--text-1); }
@@ -10523,7 +10524,7 @@ try {
                 <ul class="login-perks">
                     <!-- data-perk:点了哪个会员功能出的登录框,就高亮哪一条(dgOpenLoginFor / DG_PERK_OF) -->
                     <li data-perk="ads"><i class="fas fa-forward" aria-hidden="true"></i><span><b>跳过广告 · 片头片尾</b><small>看剧不被打断</small></span></li>
-                    <li data-perk="hd"><i class="fas fa-gem" aria-hidden="true"></i><span><b>全部线路 · 2K · 4K</b><small>搜全部资源站，自动选最快</small></span></li>
+                    <li data-perk="hd"><i class="fas fa-gem" aria-hidden="true"></i><span><b>全部线路 · 2K · 4K</b><small>1080P 全开，自动选最快</small></span></li>
                     <li data-perk="play"><i class="fas fa-comment-dots" aria-hidden="true"></i><span><b>直播 · 弹幕 · 倍速</b><small>投屏、画中画、竖屏刷短剧</small></span></li>
                     <li data-perk="sync"><i class="fas fa-computer" aria-hidden="true"></i><span><b>换设备接着看</b><small>历史和进度多端同步</small></span></li>
                     <li data-perk="follow"><i class="fas fa-bell" aria-hidden="true"></i><span><b>追剧更新提醒</b><small>收藏的剧上新就通知</small></span></li>
@@ -12071,16 +12072,17 @@ try {
                     <i class="fas fa-paper-plane me-0 me-md-2"></i><span class="d-none d-md-inline">求片</span>
                 </button>
             </div>
-            <!-- 🔤 打错字纠错(服务器 SSE event: fix):片库里没有原词,这次也按最像的那部搜了;点「只搜原词」带 fix=0 重搜 -->
+            <!-- 🔤 名字对不上(服务器 SSE event: fix):资源站叫别的名字(how = alias)/ 相近的片名(similar)/ 打错字,这次一起搜了;点「只搜原词」不带 fix 重搜 -->
             <div v-if="searchFix" class="dg-sfix">
                 <i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i>
-                <span>没找到「{{ searchFix.from }}」,已按「<b>{{ searchFix.to }}</b>」搜索</span>
+                <span v-if="searchFix.how === 'alias'">「{{ searchFix.from }}」在资源站叫<template v-for="(n, i) in searchFix.names" :key="n">{{ i ? '、' : '' }}「<b>{{ n }}</b>」</template>,已一起搜索</span>
+                <span v-else>没找到「{{ searchFix.from }}」,已按{{ searchFix.how === 'similar' ? '相近的片名' : '' }}<template v-for="(n, i) in searchFix.names" :key="n">{{ i ? '、' : '' }}「<b>{{ n }}</b>」</template>搜索</span>
                 <button type="button" class="dg-sfix-btn" @click="searchNoFix">只搜「{{ searchFix.from }}」</button>
             </div>
             <!-- 👑 没登录(服务器 SSE event: lite):全部线路都列出来,标清 / 720P 都能点、1080P 一半的站能点,标「会员」的登录后能看 -->
             <div v-if="searchLite && !searchFix" class="dg-sfix">
                 <i class="fas fa-crown" aria-hidden="true"></i>
-                <span>标清、720P 线路免费看;标「会员」的(更多 1080P、2K / 4K)登录后能看,搜索还支持模糊匹配</span>
+                <span>标清、720P 线路免费看;标「会员」的(更多 1080P、2K / 4K)登录后能看</span>
                 <button type="button" class="dg-sfix-btn" @click="needLogin('search')">登录</button>
             </div>
 
@@ -23791,7 +23793,7 @@ try {
                     });
                     // 排序:片名就是搜的词的排最前(12-08 用户:搜「繁花」那部被一堆「繁花XX」短剧挤到第 16 个)→ 只多了季数 / 版本的 → 其他;
                     //   同一档里线路多的在前(以前只看线路多少)。搜的词用 searchedKw(这次真正发出去的词,不跟着输入框变)+ 繁体换成的简体词 + 纠错后的词
-                    const qs = [this.searchedKw, this.searchHans, this.searchFix && this.searchFix.to], rk = new Map();
+                    const qs = [this.searchedKw, this.searchHans, ...(this.searchFix ? this.searchFix.names : [])], rk = new Map();
                     const rankOf = g => { let r = rk.get(g); if (r === undefined) { r = DgTitle.rank(g.name, qs); rk.set(g, r); } return r; };
                     return this._kzSnapGroups(out).sort((a, b) => (rankOf(a) - rankOf(b)) || (b.sources.length - a.sources.length));
                 },
@@ -31404,6 +31406,7 @@ try {
                 autoSearch(name, originalTitle = '') {
                     this.keyword = name;
                     this._originalTitle = originalTitle;  // 保存原始标题用于搜索
+                    this._originalFor = name;   // 只给这个片名用:之后在搜索框里打别的词,不能再把上一张卡的原名带去一起搜
                     this.doSearch();
                 },
                 clearSearch() { this.searched = false; this.keyword = ''; this.rawList = []; this._originalTitle = ''; this.searchFix = null; this.searchLite = null; this.searchedKw = ''; this.searchHans = ''; },
@@ -31451,15 +31454,15 @@ try {
 
                     // 构建搜索 URL，包含原始标题用于智能搜索
                     let url = `/api/search?wd=${encodeURIComponent(this.keyword)}&stream=true`;
-                    if (this._originalTitle && this._originalTitle !== this.keyword) {
+                    if (this._originalTitle && this._originalFor === this.keyword && this._originalTitle !== this.keyword) {
                         url += `&original=${encodeURIComponent(this._originalTitle)}`;
                     }
-                    // 🔤 打错字纠错:服务器在片库里对不上原词时按最像的那部一起搜,发 event: fix。深链(片名是准的)和点了「只搜原词」的不纠
+                    // 🔤 名字对不上:原词在资源站里搜不到时,服务器把又名是它的 / 打错字的 / 相近的片名一起搜,发 event: fix。深链(片名是准的)和点了「只搜原词」的不要
                     const _fixOn = !this._noFixOnce && !(this._deepLink && !this._deepLink.done);
                     this._noFixOnce = false;
                     this.searchFix = null;
                     if (_fixOn) url += '&fix=1';
-                    url += (globalThis.dgTokQ ? globalThis.dgTokQ() : '');   // 👑 没登录(不带令牌)服务器只搜一部分站,发 event: lite
+                    url += (globalThis.dgTokQ ? globalThis.dgTokQ() : '');   // 👑 没登录(不带令牌)服务器发 event: lite:搜得一样全,只是有的线路点不了
                     this.searchLite = null;
                     this.searchHans = '';
                     this._evtSource = new EventSource(url);
@@ -31469,7 +31472,7 @@ try {
                         try { const f = JSON.parse(e.data); if (f && f.to && this._evtSource === _fixEs) this.searchHans = String(f.to); } catch (err) { }
                     });
                     this._evtSource.addEventListener('fix', (e) => {
-                        try { const f = JSON.parse(e.data); if (f && f.to && this._evtSource === _fixEs) this.searchFix = { from: String(f.from || this.keyword), to: String(f.to) }; } catch (err) { }
+                        try { const f = JSON.parse(e.data); if (f && f.to && this._evtSource === _fixEs) this.searchFix = { from: String(f.from || this.keyword), to: String(f.to), how: String(f.how || ''), names: (Array.isArray(f.names) && f.names.length ? f.names : [f.to]).map(String) }; } catch (err) { }
                     });
                     this._evtSource.addEventListener('lite', (e) => {
                         try { const f = JSON.parse(e.data); if (f && this._evtSource === _fixEs) { this.searchLite = { sites: +f.sites || 0, total: +f.total || 0 }; if (Array.isArray(f.open)) this.anonSites = f.open.map(String); } } catch (err) { }
