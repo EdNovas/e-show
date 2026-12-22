@@ -73,7 +73,7 @@ ok(S._weight('的') < S._weight('占') / 2, '「的」的分量比「占」轻�
 console.log('③ 收又名');
 {
     const { createTitleAlias } = require('../lib/title-alias');
-    const mk = (names, o = {}) => { const s = Object.assign({ list: names.map((n, i) => ({ vod_id: i + 1, vod_name: n[0], vod_sub: n[1] })), recent: [], calls: [], bad: new Set(), per: 100, total: 0 }, o); s.handle = (p) => { s.calls.push(p.toString()); const pg = +p.get('pg'); if (s.down || s.bad.has(pg)) throw new Error('timeout'); const src = p.get('h') ? s.recent : s.list, per = Math.min(+p.get('pagesize'), s.per); return JSON.stringify({ code: 1, page: pg, pagecount: Math.max(1, Math.ceil(src.length / per)), total: s.total || src.length, list: src.slice((pg - 1) * per, pg * per) }); }; return s; };
+    const mk = (names, o = {}) => { const s = Object.assign({ list: names.map((n, i) => ({ vod_id: i + 1, vod_name: n[0], vod_sub: n[1] })), recent: [], calls: [], bad: new Set(), per: 100, total: 0 }, o); s.handle = (p) => { s.calls.push(p.toString()); const pg = +p.get('pg'); if (s.down || s.bad.has(pg)) throw new Error('timeout'); if (s.cut && s.cut[pg]-- > 0) return JSON.stringify({ code: 1, page: pg, pagecount: 1, total: 0, list: [] }); const src = p.get('h') ? s.recent : s.list, per = Math.min(+p.get('pagesize'), s.per); return JSON.stringify({ code: 1, page: pg, pagecount: Math.max(1, Math.ceil(src.length / per)), total: s.total || src.length, list: src.slice((pg - 1) * per, pg * per) }); }; return s; };
     const many = (n, share, tag) => Array.from({ length: n }, (_, i) => [tag + '片' + i, i % 100 < share ? tag + '又叫' + i : tag + '片' + i]);
     const H = { ff: mk(many(950, 60, '飞')), a1: mk(many(900, 50, '甲')), a2: mk(many(900, 50, '甲')), b: mk(many(800, 40, '乙')), c: mk(many(700, 5, '丙')), d: mk(many(900, 70, '丁'), { per: 20 }) };
     const SITES = [['c', 'c'], ['a1', 'a1'], ['a2', 'a2'], ['ffzy', 'ff'], ['b', 'b'], ['d', 'd']].map(([key, h]) => ({ key, name: '站' + key, api: 'https://' + h + '.test/api.php/provide/vod' }));
@@ -110,6 +110,20 @@ console.log('③ 收又名');
     for (let i = 0; i < 8; i++) { await only.tick(); T += 3700e3; }
     const cz = only.status().sites; eq(cz.map((s) => s.key), ['czzy'], 'ALIAS_SITES 指定的站:别的不用');
     ok(cz[0].done && cz[0].n === 150, '有一页怎么都拿不到 → 跳过它,后面的照收', cz[0]);
+    // 翻到一半突然说「没有了 / 一共 1 页」(2026-12-22 上线当天的如意):当这一页失败,过会儿接着翻,不能当成翻完
+    const one = (key, h, o) => createTitleAlias(O({ dbFile: path.join(dir, key + '.db'), sites: () => [{ key, name: key, api: 'https://' + h + '.test/x' }], only: [key] }, o));
+    H.cu = mk(many(650, 50, '断'), { cut: { 3: 1 } });
+    const cu = one('cut1', 'cu'); await cu.tick();
+    ok(!cu.status().sites[0].done && cu.status().sites[0].pages === 7 && cu.status().sites[0].err, '翻到第 3 页突然说一共 1 页:不算翻完,记着原来的总页数', cu.status().sites);
+    H.cu.calls.length = 0; T += 60e3; await cu.tick(); eq(H.cu.calls.length, 0, '先歇一会儿'); for (let i = 0; i < 3; i++) { T += 130e3; await cu.tick(); }
+    ok(cu.status().sites[0].done && cu.status().sites[0].n === 350 && !cu.status().sites[0].err, '过会儿接着翻,一部不少', cu.status().sites); cu.stop();
+    H.cv = mk(many(250, 50, '空'), { cut: { 1: 1 } }); const cv = one('cut2', 'cv'); await cv.tick();
+    ok(!cv.status().sites[0].done, '第 1 页就是空的:也不算翻完'); for (let i = 0; i < 2; i++) { T += 130e3; await cv.tick(); } ok(cv.status().sites[0].done && cv.status().sites[0].n === 150, '过会儿就好了', cv.status().sites); cv.stop();
+    H.cw = mk(many(900, 50, '少')); const cw = one('cut3', 'cw'); await cw.tick(); H.cw.list = H.cw.list.slice(0, 150);
+    for (let i = 0; i < 2; i++) { T += 3700e3; await cw.tick(); } ok(!cw.status().sites[0].done, '头两次先等等', cw.status().sites);
+    T += 3700e3; await cw.tick(); ok(cw.status().sites[0].done && cw.status().sites[0].pages <= 2, '连着 3 次、第 1 页也说只有这么点 → 真的变少了,收工', cw.status().sites); cw.stop();
+    H.cx = mk(many(350, 50, '闲')); const cx = one('cut4', 'cx'); await cx.tick(); T += 7 * 3600e3; for (let i = 0; i < 6; i++) { await cx.tick(); T += 3700e3; }
+    H.cx.calls.length = 0; T += 60e3; await cx.tick(); ok(H.cx.calls.length <= 1 && cx.status().sites[0].done, '6 小时里一部新的都没有的站:试几次就等下一轮,不会没完没了', H.cx.calls); cx.stop();
     // 换接口地址 = 重来;整站挂了不抛错
     SITES[SITES.length - 1].api = 'https://cz.test/api2.php'; H.cz.down = true; await only.tick(); eq(only.status().n, 0, '换了接口地址 → 清掉重收;站挂了不抛错');
     eq(db.prepare("SELECT COUNT(*) AS c FROM ta_alias WHERE site = 'czzy'").get().c, 0, '旧的又名真删了'); ok(db.prepare("SELECT COUNT(*) AS c FROM ta_alias WHERE site = 'ffzy'").get().c > 1400, '别的站的不动');
