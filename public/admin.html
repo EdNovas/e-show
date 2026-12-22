@@ -1024,6 +1024,11 @@
                                                 </template>
                                                 <span v-if="r.fulfill_note">说明：{{ r.fulfill_note }}</span>
                                             </div>
+                                            <!-- ✉️ 回复发到哪个邮箱、发了没有(站长没配发信 = 不显示) -->
+                                            <div v-if="mailLine(r)" class="rc-meta">
+                                                <span :class="{ warnc: r.mail.s === 'fail' }" :title="r.mail.at ? fmtAbs(r.mail.at) : null">{{ mailLine(r) }}</span>
+                                                <button v-if="canMail(r)" type="button" class="linkish" :disabled="!!rq.busy[r.id]" @click="reqMail(r)">{{ r.mail.s ? '再发一次' : '补发邮件' }}</button>
+                                            </div>
                                         </div>
                                         <div class="rc-side">
                                             <button type="button" class="btn btn-sm" :class="{ 'btn-primary': rq.open !== r.id && isOpenSt(r.status) }" :aria-expanded="rq.open === r.id ? 'true' : 'false'" @click="toggleReq(r)">{{ rq.open === r.id ? '收起' : '处理' }}</button>
@@ -4864,6 +4869,28 @@
                         this.rq.open = r.id;
                     },
                     useTpl(r, t) { const d = this.rq.drafts[r.id]; if (!d) return; d.note = t.text; d.suggest = t.st; },
+                    // ✉️ r.mail = { to, s: '' | queued | sent | fail, at, e };没开发信 = null
+                    mailLine(r) {
+                        const m = r.mail; if (!m) return '';
+                        if (!m.to) return this.isAnon(r) ? '没留邮箱，回复只在站内看得到' : '';
+                        if (m.s === 'queued') return '邮件约 1 分钟后发到 ' + m.to;
+                        if (m.s === 'sent') return this.fmtRel(m.at) + '发了邮件到 ' + m.to;
+                        if (m.s === 'fail') return '邮件没发出去：' + m.to + '（' + m.e + '）';
+                        return this.canMail(r) ? '还没发邮件到 ' + m.to : '处理完会发邮件到 ' + m.to;
+                    },
+                    canMail(r) { return !!(r.mail && r.mail.to && r.mail.s !== 'queued' && ['fulfilled', 'need_info', 'rejected'].indexOf(r.status) >= 0); },
+                    async reqMail(r) {
+                        if (this.rq.busy[r.id]) return;
+                        this.rq.busy[r.id] = true;
+                        try {
+                            const res = await api('/api/requests/admin', { method: 'POST', body: { admin: adminToken, id: r.id, action: 'mail' } });
+                            if (!res || !res.ok) throw new ApiError((res && res.error) || '发不了', 'fail');
+                            r.mail = res.mail;
+                            this.toast('约 1 分钟后发出（同一个邮箱的几条会合成一封）', 'ok');
+                        } catch (e) {
+                            if (e.code !== 'auth') this.toast('邮件没发：' + e.message, 'err');
+                        } finally { this.rq.busy[r.id] = false; }
+                    },
                     // 单条处理后就地改数字：counts(当前类型各状态) + kind_counts(各类型「新」，进出 pending 时才变)
                     bumpCount(from, to, kind) {
                         const c = this.rq.data && this.rq.data.counts;
@@ -4905,6 +4932,7 @@
                                 this.toast('已删除' + title, 'ok');
                             } else {
                                 r.status = action; r.fulfill_link = body.fulfill_link; r.fulfill_note = body.fulfill_note; r.updated_at = Date.now();
+                                if (res.mail !== undefined) r.mail = res.mail;
                                 if (this.isMoved(r)) delete this.rq.sel[r.id];   // 变暗卡退出勾选，免得被批量操作顺手改掉
                                 if (old !== action) this.bumpCount(old, action, kind);
                                 this.toast(title + ' → ' + this.statusLabelOf(action, kind), 'ok');
@@ -5459,6 +5487,13 @@
                     return { total: list.length, page, size, shares: out };
                 }
                 // 形状 = 服务器 listRequests：kind 筛类型(老数据为空 = 求片)；counts 只算这个类型；kind_counts = 各类型「新」；
+                // ✉️ 示例:回复过的多半发了邮件,少数没发出去 / 还没发
+                function mockMail(r) {
+                    const done = ['fulfilled', 'need_info', 'rejected'].indexOf(r.status) >= 0, u = byTok[r.user_token];
+                    const to = /^anon:/.test(r.user_token) ? (r.id % 3 ? '' : 'guest' + r.id + '@example.com') : (u && u.row.type === 'airport' ? u.row.identity : '');
+                    const m = r.mail || (to && done && r.id % 5 ? (r.id % 7 ? { s: 'sent', at: r.updated_at + 60e3 } : { s: 'fail', at: r.updated_at + 60e3, e: 'SMTP RCPT TO 550: mailbox unavailable' }) : {});
+                    return { to, s: m.s || '', at: m.at || 0, e: m.e || '' };
+                }
                 // 「几人想看 / 同一部几条」只在同类型里数(求片：同 TMDB 或同名；播放问题：同名；建议恒为 1)
                 function requestsList(p) {
                     const status = p.get('status') || '', q = (p.get('q') || '').toLowerCase(), sort = p.get('sort') || 'new';
@@ -5473,7 +5508,8 @@
                         const open = r.status === 'pending' || r.status === 'processing' || r.status === 'need_info';
                         return Object.assign(clone(r), {
                             kind: kOf(r), identity: anon ? '访客 #' + r.user_token.slice(5, 11) : (u ? u.row.identity : r.user_token.slice(0, 12)),
-                            user_type: anon ? 'anon' : (u ? u.row.type : 'unknown'), dup_count: ids.size, wait_days: Math.floor(((open ? NOW : r.updated_at) - r.created_at) / DAY)
+                            user_type: anon ? 'anon' : (u ? u.row.type : 'unknown'), dup_count: ids.size, wait_days: Math.floor(((open ? NOW : r.updated_at) - r.created_at) / DAY),
+                            mail: mockMail(r)
                         });
                     };
                     let list = requests.filter(r => kind === 'all' || kOf(r) === kind).map(enrich)
@@ -6093,9 +6129,11 @@
                         if (route === '/api/requests/admin') {
                             const i = requests.findIndex(r => r.id === body.id); if (i < 0) return { status: 400, data: { error: 'Bad request' } };
                             if (body.action === 'delete') { const u = byTok[requests[i].user_token]; if (u) u.row.requests--; requests.splice(i, 1); return ok({ ok: true, deleted: true }); }
+                            if (body.action === 'mail') { requests[i].mail = { s: 'queued', at: Date.now() }; return ok({ ok: true, mail: mockMail(requests[i]) }); }
                             if (['pending', 'processing', 'need_info', 'fulfilled', 'rejected'].indexOf(body.status) < 0) return { status: 400, data: { error: 'Bad status' } };
+                            if (requests[i].status !== body.status && ['need_info', 'fulfilled', 'rejected'].indexOf(body.status) >= 0) requests[i].mail = { s: 'queued', at: Date.now() };
                             Object.assign(requests[i], { status: body.status, fulfill_link: String(body.fulfill_link || ''), fulfill_note: String(body.fulfill_note || ''), updated_at: Date.now() });
-                            return ok({ ok: true });
+                            return ok({ ok: true, mail: mockMail(requests[i]) });
                         }
                         if (route === '/api/admin/requests/bulk') {
                             const ids = new Set((body.ids || []).slice(0, 200).map(String)); let changed = 0;

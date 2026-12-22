@@ -5,6 +5,7 @@
 //  ② 按分片估码率(多码率只算在播那档、凑不够 6 秒不说)
 //  ③ 进度条标记:只画已确认的片头结束 / 片尾开始,剪插播后的时间换算,超出 0~1 不画
 //  ④ 接线:新建播放器时 install、每个 hls 实例 hookHls、两处触屏白名单放行选集面板和锁
+//  ⑤ 手机音量滑到 0(<dg-vol-zero>):0 不记、记着 0 的新建播放器时拉回 70%、音量键被收掉时出「点这里打开声音」
 // 改 <dg-player-ctl> / 片头片尾标记格式后跑。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -90,6 +91,53 @@ console.log('④ 接线');
     ok(/e\.target\.closest\('\.dg-eps-panel'\) \|\|\s*e\.target\.closest\('\.dg-lock-btn'\)\) \{/.test(HTML), '单击 / 双击检测放行选集面板和锁');
     const ctl = grab('dg-player-ctl');
     ok(!/fa-(?!lock\b|unlock\b|xmark\b)[a-z-]+/.test(ctl.replace(/'fas /g, '')), '只用 fa-sub 里有的图标(fa-lock / fa-unlock / fa-xmark)');
+}
+
+console.log('⑤ 手机音量滑到 0');
+{
+    // 假播放器:volume() / user 的行为照 DPlayer.min.js(volume(值, 不存, 不提示);设了音量就取消静音)
+    const mk = (stored, keyHidden) => {
+        const store = { volume: stored === undefined ? 0.8 : stored };
+        const kids = [], on = {};
+        const video = { muted: false, _v: 1, get volume() { return this._v; }, set volume(x) { this._v = x; for (const f of on.volumechange || []) f(); } };
+        const container = {
+            querySelector: (s) => s === '.dplayer-volume' ? { hidden: keyHidden } : (kids.find(k => ('.' + k.className.split(' ').pop()) === s) || null),
+            appendChild(el) { kids.push(el); el.remove = () => { const i = kids.indexOf(el); if (i >= 0) kids.splice(i, 1); }; },
+        };
+        const p = {
+            container, video, kids, store,
+            user: { get: k => store[k] },
+            volume(v, noStore) { v = Math.min(1, Math.max(0, parseFloat(v))); if (!noStore) store.volume = v; if (video.muted) video.muted = false; video.volume = v; return v; },
+            on(ev, f) { (on[ev] = on[ev] || []).push(f); },
+        };
+        p.volume(store.volume, true, true);   // DPlayer 新建时按记住的音量设
+        return p;
+    };
+    const Z = vm.runInNewContext((/\/\/ <dg-vol-zero>[^\n]*\n([\s\S]*?)\n\s*\/\/ <\/dg-vol-zero>/.exec(HTML) || ['', ''])[1].replace('const dgVolZero =', 'var dgVolZero =') + '\n;dgVolZero;', {
+        console, getComputedStyle: el => ({ display: el.hidden ? 'none' : 'inline-block' }),
+        dgPlayerSkin: { svg: () => '<svg></svg>' },
+        document: { createElement: () => ({ className: '', innerHTML: '', ls: {}, setAttribute() { }, addEventListener(t, f) { this.ls[t] = f; } }) },
+    });
+    let p = mk(0, true); Z.install(p);
+    ok(p.video.volume === 0.7 && p.store.volume === 0.7 && p.kids.length === 0, '手机:记着的是 0 → 新建播放器时回到 70% 并记住', [p.video.volume, p.store.volume]);
+    p = mk(0, false); Z.install(p);
+    ok(p.video.volume === 0 && p.store.volume === 0, '电脑(音量键看得见):自己拉到 0 的照旧');
+    p = mk(0.4, true); Z.install(p);
+    ok(p.video.volume === 0.4 && p.store.volume === 0.4, '记着听得见的音量:不动');
+    p.volume(0, true, true); Z.save(p);
+    ok(p.video.volume === 0 && p.store.volume === 0.4, '滑到 0 抬手:这次是 0,记住的还是 0.4', [p.video.volume, p.store.volume]);
+    ok(p.kids.length === 1 && /点这里打开声音/.test(p.kids[0].innerHTML), '手机音量是 0:出「点这里打开声音」');
+    let stop = 0; const ev = { cancelable: true, preventDefault() { stop++; }, stopPropagation() { stop++; } };
+    p.kids[0].ls.touchend(ev);
+    ok(p.video.volume === 0.4 && p.kids.length === 0 && stop === 2, '点它:回到上一次听得见的音量、提示收掉、这一下不传给播放器', [p.video.volume, p.kids.length, stop]);
+    p.volume(0.25, true, true); Z.save(p);
+    ok(p.store.volume === 0.25, '滑到 25%:照旧记住');
+    p.volume(0, true, true); p.video.muted = true; p.video.volume = 0;
+    ok(p.kids.length === 0, '静音时归 <dg-auto-mute> 管,这里不出');
+    const d = mk(0.8, false); Z.install(d); d.volume(0, true, true);
+    ok(d.kids.length === 0, '电脑上音量是 0:不出提示(音量键就在控制栏)');
+    ok(/try \{ dgDpClockUi\(dp, document[^\n]*\n\s*try \{ dgVolZero\.install\(dp\); \}/.test(HTML) && /if \(_gmode === 'vol'\) \{ try \{ dgVolZero\.save\(dp\); \}/.test(HTML), '接线:新建播放器时 install、滑动抬手走 save');
+    ok(!/dp\.volume\(dp\.video\.volume, false, true\)/.test(HTML), '没有别处把当前音量原样存回去');
 }
 
 console.log(`\n${fail ? '✗' : '✓'} ${pass} 过 / ${fail} 不过`);
