@@ -2887,8 +2887,98 @@ console.log('⑨ 开放试看 / 会员分级 / VPN 推广登录框 / 后台 / CF
         'index.html:双栏 VPN 推广登录弹窗含 6 项会员权益高亮、优惠码复制、继续试看入口');
     ok(HTML.includes('class="dg-nav-login"') && HTML.includes('class="dg-tg-badge"') && HTML.includes('class="dg-daily-bar"')
         && HTML.includes('class="dg-lag-tip"') && HTML.includes('tgLockedOnly') && HTML.includes('tgLockModal')
-        && HTML.includes('srcVipLocked(source)') && HTML.includes('申请抓取频道'),
-        'index.html:导航登录按钮 / TG 徽标 / 10 分钟倒计时 / 卡顿提示 / TG 专属锁 / 会员线路标 / 频道申请表单');
+        && HTML.includes('srcVipLocked(source)') && HTML.includes('申请抓取频道')
+        && HTML.includes('id="login-promo-code">mei.nu<') && !HTML.includes("dgPromoCode: 'e.show'")
+        && !HTML.includes('group.sources.every(s => this.srcVipLocked(s))')
+        && HTML.includes('_openSrcs.every(s => !s || s._tgLocked || this.srcIsHdVip(s))'),
+        'index.html:导航登录按钮 / TG 徽标 / 10 分钟倒计时 / 卡顿提示 / TG 专属锁 / 会员线路标 / 频道申请表单 / 优惠码 mei.nu / openDetail 不误锁普通多源');
+
+    // 3b) srcVipLocked / srcIsHdVip / _srcTestOrder 真实执行回归(含 Vue 3 Reactive Proxy 身份错配回归)
+    {
+        const mVip = HTML.match(/\n                (_srcVipKey\(s\) \{[\s\S]*?\n                \},)\s*\n                _dailyInit\(/);
+        const mOrd = HTML.match(/\n                (_srcTestOrder\(list\) \{[\s\S]*?\n                \},)\s*\n                _srcLogTag\(/);
+        const mRank = HTML.match(/\n                (_srcResRankOf\(res\) \{[\s\S]*?\n                srcResRank\(s\) \{[^\n]+\n)/);
+        ok(!!(mVip && mOrd && mRank), 'index.html 可抽出 _srcVipKey / srcIsHdVip / srcVipLocked / _srcTestOrder / srcResRank 方法体');
+        const vmObj = vm.runInNewContext(`({
+            ${mRank[1]}
+            ${mVip[1]}
+            ${mOrd[1]}
+        })`);
+        const mkCtx = (sources, extra) => Object.assign({
+            dgAnon: true,
+            currentSource: null,
+            currentGroup: { sources },
+            srcProfile: (s) => (s && s.site_profile) || { tier: 'unknown', res: '', geo: false },
+            _srcResOf(s) {
+                const r = s && s._realRes;
+                if (r && r.w && r.h) {
+                    const L = Math.max(r.w, r.h), S = Math.min(r.w, r.h);
+                    return (L >= 3200 || S >= 2000) ? '4k' : (L >= 2400 || S >= 1400) ? '2k' : (L >= 1800 || S >= 1000) ? '1080p' : (L >= 1200 || S >= 700) ? '720p' : 'sd';
+                }
+                return this.srcProfile(s).res;
+            },
+            srcTierRank: () => 2,
+        }, vmObj, extra || {});
+        // 模拟 Vue 3 reactive(): currentGroup.sources 里存的是 Proxy,但调用方可能传 raw 对象(复现生产全线误锁事故!)
+        const wrapProxy = (arr) => arr.map(x => new Proxy(x, {}));
+        const raw7 = [
+            { site_key: 'av_s00', site_name: '155资源', vod_id: '1', _family: 'fam1', _realRes: { w: 1280, h: 720 } },
+            { site_key: 'av_s04', site_name: '乐播资源', vod_id: '2', _family: 'fam1' },
+            { site_key: 'av_s06', site_name: '奶香香', vod_id: '3', _family: 'fam1' },
+            { site_key: 'av_s07', site_name: '森林资源', vod_id: '4', _family: 'fam1' },
+            { site_key: 'av_s09', site_name: '老色逼资源', vod_id: '5' },
+            { site_key: 'av_s02', site_name: 'JKUN资源', vod_id: '6' },
+            { site_key: 'av_s25', site_name: '搜AV资源', vod_id: '7', _realRes: { w: 1920, h: 1080 } },
+        ];
+        const proxied7 = wrapProxy(raw7);
+        const ctx7 = mkCtx(proxied7);
+        const freeRaw = raw7.filter(s => !ctx7.srcVipLocked(s));
+        const freeProx = proxied7.filter(s => !ctx7.srcVipLocked(s));
+        ok(freeRaw.length === 2 && freeProx.length === 2
+            && freeRaw.map(x => x.site_key).join(',') === freeProx.map(x => x.site_key).join(',')
+            && !raw7.every(s => ctx7.srcVipLocked(s)),
+            'srcVipLocked(Vue3 Proxy 回归):7 源作品无论传原始对象还是 Proxy 均保留恰好 2 条免费常规线,绝不全锁',
+            { raw: freeRaw.map(x => x.site_key), prox: freeProx.map(x => x.site_key) });
+        // 镜像家族去重:5 条同家族 + 2 条独立 → 2 条免费不挤在同一 _family 里
+        const famFree = new Set(freeProx.map(x => x._family || x.site_key));
+        ok(famFree.size === 2, 'srcVipLocked:优先选 2 个不同镜像家族的线路供免费试看', [...famFree]);
+        // 死站/测速失败自动递补:前 2 条超时(9999)后自动把可用常规线补进 2 条免费额
+        freeProx.forEach(s => { s.latency = 9999; });
+        const freeAfterFail = proxied7.filter(s => !ctx7.srcVipLocked(s));
+        ok(freeAfterFail.length === 2 && freeAfterFail.every(s => s.latency !== 9999),
+            'srcVipLocked:免费候选测速失败(>=9000)后自动递补其他可用常规线', freeAfterFail.map(x => x.site_key));
+        // 正在播放的常规线路不中途上锁
+        const playingSrc = proxied7[6]; // 1080P
+        ctx7.currentSource = playingSrc;
+        ok(!ctx7.srcVipLocked(playingSrc) && proxied7.filter(s => !ctx7.srcVipLocked(s)).length === 2,
+            'srcVipLocked:正在播放的常规线路保持解锁且总额仍为 2 条');
+        // _srcTestOrder:访客把 2 条免费线路排最先测速
+        const ord7 = ctx7._srcTestOrder(proxied7);
+        ok(!ctx7.srcVipLocked(ord7[0]) && !ctx7.srcVipLocked(ord7[1]),
+            '_srcTestOrder(访客):2 条免费常规线路优先进首批测速队列', ord7.slice(0, 3).map(x => x.site_key));
+        // 1 源 / 2 源常规、纯 4K/VR、纯 TG、混源、会员模式
+        const ctx1 = mkCtx(wrapProxy([{ site_key: 'av_s42', site_name: 'jp98', vod_id: '9', type_name: '国产自拍' }]));
+        ok(!ctx1.srcVipLocked(ctx1.currentGroup.sources[0]) && !ctx1.srcIsHdVip(ctx1.currentGroup.sources[0]),
+            'srcVipLocked:单源普通作品不锁');
+        const ctx4k = mkCtx(wrapProxy([
+            { site_key: 'av_4k', site_name: '极清', vod_id: '1', _realRes: { w: 3840, h: 2160 } },
+            { site_key: 'av_vr', site_name: 'VR影院', vod_id: '2', type_name: 'VR视角' },
+        ]));
+        ok(ctx4k.currentGroup.sources.every(s => ctx4k.srcIsHdVip(s) && ctx4k.srcVipLocked(s)),
+            'srcVipLocked:纯 4K/VR 作品全线命中 srcIsHdVip 并锁定');
+        const ctxMix = mkCtx(wrapProxy([
+            { site_key: 'tg_a', site_name: 'TG·demo', vod_id: '1', _tgLocked: true },
+            { site_key: 'av_4k', site_name: '4K线', vod_id: '2', _realRes: { w: 3840, h: 2160 } },
+            { site_key: 'av_ok', site_name: '老色逼资源', vod_id: '3', _realRes: { w: 1920, h: 1080 } },
+        ]));
+        ok(ctxMix.srcVipLocked(ctxMix.currentGroup.sources[0])
+            && ctxMix.srcVipLocked(ctxMix.currentGroup.sources[1])
+            && !ctxMix.srcVipLocked(ctxMix.currentGroup.sources[2])
+            && !ctxMix.currentGroup.sources.every(s => !s || s._tgLocked || ctxMix.srcIsHdVip(s)),
+            'srcVipLocked:TG + 4K + 1080P 混源只锁 TG 和 4K,保留 1080P 普通线不触发 vipLockedOnly');
+        const ctxMem = mkCtx(ctx4k.currentGroup.sources, { dgAnon: false });
+        ok(ctxMem.currentGroup.sources.every(s => !ctxMem.srcVipLocked(s)), 'srcVipLocked:登录会员全线不锁');
+    }
     ok(A.cardToItem({ wk: 't:tg1', name: 'TG 合成', tg: 1 })._tg === true && !A.cardToItem({ wk: 't:r1', name: '常规合成' })._tg,
         'adult.js cardToItem:透传 tg=1 → _tg:true');
     const tgGrp = A.workToGroup({
@@ -2913,7 +3003,7 @@ console.log('⑨ 开放试看 / 会员分级 / VPN 推广登录框 / 后台 / CF
         SITE_URL: 'https://mei.nu',
         BACKUP_URLS: 'https://b1.example.com, https://b2.example.com',
         BUY_URL: 'https://domain.ednovas.me/#/register',
-        PROMO_CODE: 'e.show',
+        PROMO_CODE: 'mei.nu',
         INDEXNOW_KEY: 'meinu-idx-key-123456',
         GOOGLE_SITE_VERIFICATION: 'g-ver-123',
         BING_SITE_VERIFICATION: 'b-ver-456',
@@ -2930,7 +3020,7 @@ console.log('⑨ 开放试看 / 会员分级 / VPN 推广登录框 / 后台 / CF
         && /"@graph"/.test(hTxt) && /"@type":"WebApplication"/.test(hTxt) && /"@type":"ItemList"/.test(hTxt) && /"@type":"FAQPage"/.test(hTxt)
         && /viewBox="5 4 300 96"/.test(hTxt)
         && hTxt.includes('href="https://mei.nu"') && hTxt.includes('href="https://domain.ednovas.me/#/register"')
-        && hTxt.includes('data-code="e.show"') && hTxt.includes('https://b1.example.com')
+        && hTxt.includes('data-code="mei.nu"') && hTxt.includes('https://b1.example.com')
         && !/\.m3u8|vod_play_url|SSIS-|\/api\/catalog/.test(hTxt),
         'cloudflare-landing-worker.js GET /:200 HTML、SEO/GEO @graph/Link/验证码/RTA、MEI.NU 字标、主站与 VPN CTA、优惠码、零片库泄露');
     const rRob = await worker.handleRequest(new Request('https://nav.example.com/robots.txt'), env);

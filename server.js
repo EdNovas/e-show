@@ -1385,7 +1385,7 @@ function injectAdultSeoHome(html, siteUrl) {
     const bVer = String(process.env.BING_SITE_VERIFICATION || '').replace(/[^\w.-]/g, '').slice(0, 128);
     const yVer = String(process.env.YANDEX_SITE_VERIFICATION || '').replace(/[^\w.-]/g, '').slice(0, 128);
     const buyUrl = String(process.env.BUY_URL || 'https://domain.ednovas.me/#/register').trim();
-    const promoCode = String(process.env.PROMO_CODE || 'e.show').trim();
+    const promoCode = String(process.env.PROMO_CODE || 'mei.nu').trim();
     const jsonLd = JSON.stringify({
         '@context': 'https://schema.org',
         '@graph': [
@@ -1542,7 +1542,7 @@ app.get('/llms.txt', (req, res) => {
     const dMin = openAccessOn() ? anonDailyMin() : 0;
     const fMax = openAccessOn() ? anonFeedMax() : 0;
     const buyUrl = String(process.env.BUY_URL || 'https://domain.ednovas.me/#/register').trim();
-    const promoCode = String(process.env.PROMO_CODE || 'e.show').trim();
+    const promoCode = String(process.env.PROMO_CODE || 'mei.nu').trim();
     const md = [
         `# ${brand} (${siteUrl.replace(/^https?:\/\//i, '')})`,
         '',

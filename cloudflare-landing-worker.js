@@ -28,7 +28,7 @@
  *   BACKUP_URLS              备用地址（逗号分隔，可选）
  *   BRAND_NAME               站点品牌名，默认 MEI.NU
  *   BUY_URL                  VPN 注册/购买地址，默认 https://domain.ednovas.me/#/register
- *   PROMO_CODE               优惠码，默认 e.show（设为 off 隐藏）
+ *   PROMO_CODE               优惠码，默认 mei.nu（设为 off 隐藏）
  *   PROMO_OFF                折扣文案，默认 8 折
  *   PROMO_PRICE              价格文案，默认 折后 ¥8/月起
  *   DAILY_MIN                每日免费试看分钟数，默认 10
@@ -46,7 +46,7 @@ const DEFAULTS = Object.freeze({
     BACKUP_URLS: '',
     BRAND_NAME: 'MEI.NU',
     BUY_URL: 'https://domain.ednovas.me/#/register',
-    PROMO_CODE: 'e.show',
+    PROMO_CODE: 'mei.nu',
     PROMO_OFF: '8 折',
     PROMO_PRICE: '折后 ¥8/月起',
     DAILY_MIN: '10',

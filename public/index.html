@@ -5807,8 +5807,8 @@
                         <span class="login-buy-q">还没有 VPN？</span><span class="login-buy-go">开通 VPN · 送全站会员</span><i class="fas fa-arrow-right" aria-hidden="true"></i>
                         <span class="login-buy-price" id="login-buy-price">折后<b>¥8</b>/月起</span>
                     </a>
-                    <button type="button" class="login-promo" id="login-promo-btn" onclick="dgCopyPromo(this)" aria-label="复制 8 折优惠码 e.show">
-                        <span class="login-promo-t" id="login-promo-off">8 折优惠码</span><b class="login-promo-code" id="login-promo-code">e.show</b><span class="login-promo-cp">复制</span>
+                    <button type="button" class="login-promo" id="login-promo-btn" onclick="dgCopyPromo(this)" aria-label="复制 8 折优惠码 mei.nu">
+                        <span class="login-promo-t" id="login-promo-off">8 折优惠码</span><b class="login-promo-code" id="login-promo-code">mei.nu</b><span class="login-promo-cp">复制</span>
                     </button>
                 </div>
 
@@ -7661,7 +7661,7 @@
         }
 
         // Toggle password visibility (standalone mode)
-        window._dgPromoCode = 'e.show';
+        window._dgPromoCode = 'mei.nu';
         window.dgApplyPromo = function (c) {
             if (!c || typeof c !== 'object') return;
             try {
@@ -7669,6 +7669,8 @@
                     window._dgPromoCode = c.promo_code.trim();
                     const el = document.getElementById('login-promo-code');
                     if (el) el.textContent = window._dgPromoCode;
+                    const btn = document.getElementById('login-promo-btn');
+                    if (btn) btn.setAttribute('aria-label', '复制 ' + ((typeof c.promo_off === 'string' && c.promo_off.trim()) || '8 折') + '优惠码 ' + window._dgPromoCode);
                 }
                 if (typeof c.promo_off === 'string' && c.promo_off.trim()) {
                     const el = document.getElementById('login-promo-off');
@@ -7681,7 +7683,7 @@
             } catch (e) { }
         };
         function dgCopyPromo(btn) {
-            const code = window._dgPromoCode || 'e.show';
+            const code = window._dgPromoCode || 'mei.nu';
             const cp = btn && btn.querySelector('.login-promo-cp');
             const done = ok => {
                 if (cp) cp.textContent = ok ? '已复制' : '请手动复制';
@@ -13225,7 +13227,7 @@
                     anonDailyMin: 0,
                     anonFeedMax: 0,
                     dgBuyUrl: '',
-                    dgPromoCode: 'e.show',
+                    dgPromoCode: 'mei.nu',
                     dgPromoPrice: '折后 ¥8/月起',
                     daily: { limit: 0, used: 0, ended: false, feedCount: 0, feedMax: 0 },
                     tgLockedOnly: false,
@@ -16590,7 +16592,9 @@
                     return null;
                 },
                 _srcTestOrder(list) {
-                    return (list || []).slice().sort((a, b) => (this.srcTierRank(a) - this.srcTierRank(b))
+                    const vip = this.dgAnon ? (s => this.srcVipLocked(s, list) ? 1 : 0) : null;
+                    return (list || []).slice().sort((a, b) => (vip ? (vip(a) - vip(b)) : 0)
+                        || (this.srcTierRank(a) - this.srcTierRank(b))
                         || ((this.srcProfile(a).geo ? 1 : 0) - (this.srcProfile(b).geo ? 1 : 0)));
                 },
                 _srcLogTag(s) {
@@ -17484,23 +17488,59 @@
                     }
                     return true;
                 },
+                _srcVipKey(s) {
+                    if (!s) return '';
+                    return String(s.site_key || '') + '|' + String(s.vod_id == null ? '' : s.vod_id) + '|' + String(s._variant || '');
+                },
                 srcIsHdVip(s) {
                     if (!s) return false;
                     if (this.srcResRank(s) >= 3) return true;   // 4K / 2K
                     const txt = String(s.site_name || '') + ' ' + String(s._variant || '') + ' ' + String(s.type_name || '');
                     return /(?:^|[^A-Za-z0-9])(?:4k|2160p?|vr)(?:$|[^A-Za-z0-9])/i.test(txt);
                 },
-                srcVipLocked(s) {
+                srcVipLocked(s, list) {
                     if (!this.dgAnon || !s) return false;
                     if (s._tgLocked) return true;
                     if (this.srcIsHdVip(s)) return true;
-                    // 多源普通作品：保留至少 2 条普通非 TG、非 4K/VR 线路供免费试看(优先保留低/常规分辨率)，超出部分标会员优质线
-                    const srcs = (this.currentGroup && Array.isArray(this.currentGroup.sources)) ? this.currentGroup.sources : [];
+                    // 多源普通作品：保留至少 2 条普通非 TG、非 4K/VR 线路供免费试看(优先非失效、可连通、常规分辨率、不同镜像家族)，
+                    // 按稳定键(_srcVipKey)比对——绝不用 Set.has(对象引用)，避免 Vue 3 Reactive Proxy 与原始对象不相等导致全线误锁
+                    const srcs = Array.isArray(list) ? list : ((this.currentGroup && Array.isArray(this.currentGroup.sources)) ? this.currentGroup.sources : []);
                     const regulars = srcs.filter(x => x && !x._tgLocked && !this.srcIsHdVip(x));
                     if (regulars.length <= 2) return false;
-                    const sorted = regulars.slice().sort((a, b) => (this.srcResRank(a) - this.srcResRank(b)) || String(a.site_key || '').localeCompare(String(b.site_key || '')));
-                    const freeSet = new Set(sorted.slice(0, 2));
-                    return !freeSet.has(s);
+                    const sk = this._srcVipKey(s);
+                    const cur = this.currentSource;
+                    const curKey = (cur && !cur._tgLocked && !this.srcIsHdVip(cur)) ? this._srcVipKey(cur) : '';
+                    if (curKey && curKey === sk) return false;
+                    const failRank = (x) => (typeof x.latency === 'number' && x.latency >= 9000) ? 1 : 0;
+                    const sorted = regulars.slice().sort((a, b) =>
+                        ((a._dead === true ? 1 : 0) - (b._dead === true ? 1 : 0))
+                        || (failRank(a) - failRank(b))
+                        || ((a._srvOnly ? 1 : 0) - (b._srvOnly ? 1 : 0))
+                        || (this.srcResRank(a) - this.srcResRank(b))
+                        || this._srcVipKey(a).localeCompare(this._srcVipKey(b))
+                    );
+                    const freeKeys = new Set();
+                    const seenFam = new Set();
+                    if (curKey) {
+                        const cm = regulars.find(x => this._srcVipKey(x) === curKey);
+                        if (cm) {
+                            freeKeys.add(curKey);
+                            if (cm._family) seenFam.add(cm._family);
+                        }
+                    }
+                    for (const x of sorted) {
+                        if (freeKeys.size >= 2) break;
+                        const k = this._srcVipKey(x);
+                        if (freeKeys.has(k)) continue;
+                        if (x._family && seenFam.has(x._family)) continue;
+                        freeKeys.add(k);
+                        if (x._family) seenFam.add(x._family);
+                    }
+                    for (const x of sorted) {
+                        if (freeKeys.size >= 2) break;
+                        freeKeys.add(this._srcVipKey(x));
+                    }
+                    return !freeKeys.has(sk);
                 },
                 _dailyInit() {
                     const self = this;
@@ -19640,17 +19680,19 @@
                     this.currentUrl = '';        // 清空旧剧 URL，防止残留 refresh 误匹配
                     this.episodeList = [];
                     // 👑 开放试看访客打开纯 TG / 纯 4K·VR 会员作品：不测速、不播放，直接展示对应会员提示遮罩
-                    if (this.dgAnon && group && Array.isArray(group.sources) && group.sources.length) {
-                        const allTgLocked = group.sources.every(s => s && s._tgLocked);
+                    const _openSrcs = (this.currentGroup && Array.isArray(this.currentGroup.sources)) ? this.currentGroup.sources : [];
+                    if (this.dgAnon && _openSrcs.length) {
+                        const allTgLocked = _openSrcs.every(s => s && s._tgLocked);
                         if (allTgLocked) {
-                            group.sources.forEach(s => { s.latency = 0; s._testType = 'direct'; });
+                            _openSrcs.forEach(s => { s.latency = 0; s._testType = 'direct'; });
                             this.tgLockedOnly = true;
                             this.isTestingSources = false;
                             try { if (dp) dp.pause(); } catch (e) { }
                             return;
                         }
-                        if (group.sources.every(s => this.srcVipLocked(s))) {
-                            group.sources.forEach(s => { s.latency = 0; s._testType = 'direct'; });
+                        // 只有当全部线路均属于 TG 或 4K/2K/VR 会员专属时才锁全片（只要存在普通非 4K/VR 线路就正常测速起播）
+                        if (_openSrcs.every(s => !s || s._tgLocked || this.srcIsHdVip(s))) {
+                            _openSrcs.forEach(s => { s.latency = 0; s._testType = 'direct'; });
                             this.vipLockedOnly = true;
                             this.isTestingSources = false;
                             try { if (dp) dp.pause(); } catch (e) { }
@@ -20109,6 +20151,10 @@
                     this._swReloadIfPending();   // 🌙 播放页开着时就绪的 SW 新版本:用户关掉播放页 → 现在刷
                 },
                 async switchSource(source) {
+                    if (source && !source._tgLocked && !this.srcVipLocked(source)) {
+                        this.vipLockedOnly = false;
+                        this.tgLockedOnly = false;
+                    }
                     this.currentSource = source;
                     this.loadingDetail = true;
                     this.playbackErrorCount = 0;  // 🔄 每次换源重置错误计数：否则换源链(handlePlaybackError>1 即拦截)会在第二个源就卡死
@@ -20381,6 +20427,7 @@
                             } catch (e) { source.latency = 9999; source._timedOut = true; }
                         };
                         const latencyWorker = async (source) => {
+                            if (source && source._tgLocked) { source.latency = 0; source._testType = 'direct'; return source; }
                             try {
                                 const detailRes = await fetchT(`/api/detail?site_key=${source.site_key}&id=${source.vod_id}&nocache=1`, null, 20000);
                                 const detailData = await detailRes.json();
@@ -20445,7 +20492,15 @@
                             return latA - latB;
                         });
 
-                        // 尝试恢复之前选中的资源站
+                        // 尝试恢复之前选中的资源站；若开放试看刷出常规线路则解除会员遮罩并自动选源
+                        if (this.dgAnon && this.currentGroup.sources.length && !this.currentGroup.sources.every(s => !s || s._tgLocked || this.srcIsHdVip(s))) {
+                            this.tgLockedOnly = false;
+                            this.vipLockedOnly = false;
+                            if (!this.currentSource) {
+                                const pick = this._autoPick(this.currentGroup.sources, 3);
+                                if (pick) this.switchSource(pick);
+                            }
+                        }
                         if (currentSiteKey) {
                             const found = this.currentGroup.sources.find(s => s.site_key === currentSiteKey);
                             if (found) {

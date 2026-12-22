@@ -1663,7 +1663,7 @@ console.log('⑥ 第四阶段:相关 / 短片流 / 热度 / 换域名接线 / �
             ok(cfgG.open_access === true && cfgG.is_member === false && cfgG.anon_daily_min === 10 && cfgG.anon_feed_max === 5
                 && cfgG.cors_proxy_url === null && Array.isArray(cfgG.cors_proxy_urls) && cfgG.cors_proxy_urls.length === 0
                 && cfgG.hls_cut === false && cfgG.feedback_anon === true
-                && cfgG.buy_url === 'https://domain.ednovas.me/#/register' && cfgG.promo_code === 'e.show',
+                && cfgG.buy_url === 'https://domain.ednovas.me/#/register' && cfgG.promo_code === 'mei.nu',
                 '/api/config(访客):去广告代理与 hls_cut 关闭,下发每日 10 分钟 / 刷短片 5 条 / buy_url / promo_code', cfgG);
             ok(cfgM.open_access === true && cfgM.is_member === true && cfgM.anon_daily_min === 0 && cfgM.anon_feed_max === 0
                 && cfgM.cors_proxy_url === 'https://adult-proxy.example.test' && cfgM.hls_cut === true,
