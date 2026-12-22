@@ -2712,6 +2712,33 @@ console.log('⑭ 第四阶段复核(二):首页各行不出审查级 / 猜你喜
     ok(lesRows.length === 2 && lesRows.every((r) => !/人妖|变性|男同/.test(r.name)) && trRows.length === 2 && gayRows.length === 1 && /男同/.test(gayRows[0].name),
         'browse 按女同 / 伪娘·TS / 男同·同性完全隔离(男同女同里的女同自动分到女同)', { les: lesRows.map((x) => x.name), tr: trRows.map((x) => x.name), gay: gayRows.map((x) => x.name) });
 }
+{
+    // 无分类表站点(classless:true,如 X资源联盟 /api/json.php:ac=list 不返 class[]、条目 type_name=null) + 直连免去广告代理(noAdProxy:true)
+    const cX = mkClock(T0), dbX = new Database(':memory:');
+    const xSite = { key: 'xzy1', name: 'X资源测试', api: 'https://xzy1.test/api/json.php', active: true, classless: true, noAdProxy: true };
+    const xItems = [
+        { vod_id: 101, type_id: 26, type_name: null, vod_name: 'SSIS-777 某合成日片测试 new', vod_pic: 'https://img.xzy1.test/1.jpg', vod_duration: '45:00', vod_time: fmt(T0 - HOUR), vod_play_from: 'ckplayer', vod_play_url: 'https://video.xzy1.test/1/index.m3u8' },
+        { vod_id: 102, type_id: 36, type_name: null, vod_name: 'Babes Full SiteRip Test Scene new', vod_pic: 'https://img.xzy1.test/2.jpg', vod_duration: '30:00', vod_time: fmt(T0 - HOUR - MIN), vod_play_from: 'ckplayer', vod_play_url: 'https://video.xzy1.test/2/index.m3u8' },
+        { vod_id: 103, type_id: 20, type_name: null, vod_name: '某合成国产素人自拍视频 new', vod_pic: 'https://img.xzy1.test/3.jpg', vod_duration: '20:00', vod_time: fmt(T0 - HOUR - 2 * MIN), vod_play_from: 'ckplayer', vod_play_url: 'https://video.xzy1.test/3/index.m3u8' },
+    ];
+    const xGet = async (url) => {
+        const u = new URL(url);
+        if (u.searchParams.get('ac') === 'list') return { code: 1, page: 1, pagecount: 1, limit: '20', total: 3, list: xItems.map((x) => ({ vod_id: x.vod_id, vod_name: x.vod_name, type_id: x.type_id, type_name: null, vod_time: x.vod_time })) };
+        return { code: 1, page: 1, pagecount: 1, limit: '20', total: 3, list: xItems };
+    };
+    const catX = createCatalog({ db: dbX, getSites: () => [xSite], adult, httpGet: xGet, log: () => {}, now: cX.now, sleep: cX.sleep, env: { CATALOG_SHORT_BACKFILL: '0', CATALOG_BACKFILL: '0' } });
+    await catX.tick();
+    catX.rebuild();
+    const wJp = workRow(dbX, 'c:SSIS-777');
+    const wEn = dbX.prepare("SELECT * FROM adult_works WHERE name LIKE '%Babes Full SiteRip%'").get();
+    const wCn = dbX.prepare("SELECT * FROM adult_works WHERE name LIKE '%某合成国产素人%'").get();
+    const workJp = await catX.work('c:SSIS-777');
+    ok(wJp && wJp.bucket === 'jp_censored' && wEn && wEn.bucket === 'western' && wCn && wCn.bucket === 'cn_amateur',
+        'classless 站点无 class[] 照常爬取入库并按片名路由(JAV→jp_censored / 纯英文→western / 中文→cn_amateur)',
+        { wJp: wJp && wJp.bucket, wEn: wEn && wEn.bucket, wCn: wCn && wCn.bucket });
+    ok(workJp && workJp.sources && workJp.sources[0] && workJp.sources[0]._noAdProxy === true,
+        'noAdProxy:true 站点在 work() 线路对象上透传 _noAdProxy:true', workJp && workJp.sources);
+}
 
 console.log(`\nsite-catalog-test: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

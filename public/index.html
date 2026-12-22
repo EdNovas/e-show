@@ -21436,6 +21436,9 @@
                 //    ⚠️ v1(donggua_adproxy_bad)因分诊过激会误记好站,已弃用,不再读取。
                 _adProxyBad(siteKey) {
                     if (!siteKey) return false;
+                    // 站点显式声明 noAdProxy(如 X资源联盟纯净直连 m3u8,走 CF Worker 反会 525):直接走原站直连,不绕过滤代理
+                    if (this.sitesMap && this.sitesMap[siteKey] && this.sitesMap[siteKey].noAdProxy) return true;
+                    if (this.currentSource && this.currentSource.site_key === siteKey && this.currentSource._noAdProxy) return true;
                     if (this._adProxyBadSites && this._adProxyBadSites[siteKey]) return true;
                     try {
                         const m = JSON.parse(localStorage.getItem('donggua_adproxy_bad2') || '{}');
