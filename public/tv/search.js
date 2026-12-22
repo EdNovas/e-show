@@ -101,11 +101,13 @@
         });
 
         // ---------- 搜线路 ----------
-        // 打错字纠错(服务器 event: fix):片库里没有这个词,也按最像的那部搜了 → 标题下面一行提示 + 「只搜原词」
+        // 名字对不上(服务器 event: fix):资源站叫别的名字 / 打错字 / 相近的片名,也一起搜了 → 标题下面一行提示 + 「只搜原词」
         var fixInfo = null;
         function fixHtml() {
             if (!fixInfo) return '';
-            return '<div class="sres-fix">没找到「' + TV.esc(fixInfo.from) + '」,已按「' + TV.esc(fixInfo.to) + '」搜索' +
+            var names = '「' + (fixInfo.names || [fixInfo.to]).map(TV.esc).join('」、「') + '」';
+            return '<div class="sres-fix">' + (fixInfo.how === 'alias' ? '「' + TV.esc(fixInfo.from) + '」在资源站叫' + names + ',已一起搜索'
+                : '没找到「' + TV.esc(fixInfo.from) + '」,已按' + (fixInfo.how === 'similar' ? '相近的片名' : '') + names + '搜索') +
                 '<span class="sl-i f sres-nofix" data-op="nofix" data-w="' + TV.esc(fixInfo.from) + '">只搜「' + TV.esc(fixInfo.from) + '」</span></div>';
         }
         function showFix() {

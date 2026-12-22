@@ -1698,18 +1698,18 @@
     }
     var curSearch = null;
     // 搜线路:SSE 流式(先到的站先回调 onPartial,最多 600ms 一次),done 时 resolve;EventSource 没有 / 一开始就断 → 普通 GET。25s 兜底
-    //   opt.fix:用户自己搜的词 → 服务器片库里对不上时按最像的那部一起搜(打错字),opt.onFix({ from, to }) 告诉页面
+    //   opt.fix:名字对不上时服务器把又名是它的(how = alias)/ 相近的(similar)/ 打错字的片名一起搜,opt.onFix({ from, to, how, names }) 告诉页面;'alias' = 只要又名
     api.searchWorks = function (word, onPartial, opt) {
         opt = opt || {};
         word = str(word).trim();
         if (curSearch) curSearch.stop();
         if (!word) return Promise.resolve([]);
         return new Promise(function (resolve, reject) {
-            var raw = [], es = null, done = false, got = false, byKey = {}, lastP = 0, pT = 0, hardT = 0, fixTo = '';
+            var raw = [], es = null, done = false, got = false, byKey = {}, lastP = 0, pT = 0, hardT = 0, fixNames = [];
             var me = { stop: function () { finish(); } };
             curSearch = me;
             function works() {
-                var ws = mergeWorks(groupList(raw, [word, fixTo]), byKey);
+                var ws = mergeWorks(groupList(raw, [word].concat(fixNames)), byKey);
                 byKey = {};
                 TV.each(ws, function (w) { byKey[w.key] = w; });
                 return ws;
@@ -1744,14 +1744,20 @@
                 }, function (e) { finish(e); });
             }
             hardT = setTimeout(function () { finish(); }, opt.timeout || 25000);
-            var url = '/api/search?wd=' + enc(word) + '&stream=true' + (opt.original && opt.original !== word ? '&original=' + enc(opt.original) : '') + (opt.fix ? '&fix=1' : '') + tq();
+            var url = '/api/search?wd=' + enc(word) + '&stream=true' + (opt.original && opt.original !== word ? '&original=' + enc(opt.original) : '') + (opt.fix ? '&fix=' + (opt.fix === 'alias' ? 'alias' : '1') : '') + tq();
             if (!window.EventSource) { plain(); return; }
             try { es = new EventSource(url); } catch (e) { es = null; plain(); return; }
             es.onmessage = function (e) { try { add(JSON.parse(e.data)); } catch (x) { } };
             es.addEventListener('done', function () { finish(); });
             es.addEventListener('fix', function (e) {
                 if (done) return;
-                try { var f = JSON.parse(e.data); if (f && f.to) { fixTo = str(f.to); if (opt.onFix) opt.onFix({ from: str(f.from || word), to: fixTo }); } } catch (x) { }
+                try {
+                    var f = JSON.parse(e.data);
+                    if (f && f.to) {
+                        fixNames = (isArr(f.names) && f.names.length ? f.names : [f.to]).map(str);
+                        if (opt.onFix) opt.onFix({ from: str(f.from || word), to: str(f.to), how: str(f.how), names: fixNames });
+                    }
+                } catch (x) { }
             });
             es.onerror = function () {
                 if (done) return;
@@ -1799,19 +1805,35 @@
         return new Promise(function (resolve, reject) {
             var settled = false, tick = 0;
             function take(w) { if (settled) return; settled = true; clearInterval(tick); resolve(api.snapshotWork(w)); }
+            // 首页(TMDB)和资源站叫法不一样:服务器按又名找到了资源站那边的片名 → 片名就是它、年份也对得上的那部就是要找的
+            var aka = [];
+            function pickAka(ws) {
+                var y = parseInt(o.year, 10) || 0;
+                for (var i = 0; i < aka.length; i++) {
+                    var w = pickWork(ws, aka[i], { year: o.year, media: o.media }), wy = w ? parseInt(w.year, 10) || 0 : 0;
+                    if (w && DgTitle.same(w.title, aka[i]) && !(y && wy && Math.abs(wy - y) > 1)) return w;
+                }
+                return null;
+            }
+            function isIt(w) { return !!w && (normTitle(w.title) === normTitle(title) || !!(o.original && normTitle(w.title) === normTitle(o.original))); }
             function check(ws) {
                 if (settled) return;
                 var w = pickWork(ws || [], title, o);
-                if (!w || normTitle(w.title) !== normTitle(title) && !(o.original && normTitle(w.title) === normTitle(o.original))) return;
+                if (!isIt(w)) w = pickAka(ws || []);
+                if (!w) return;
                 early = w;
                 var t = now() - t0;
                 if ((w.lines.length >= 3 && t > 2500) || t > 5000) { take(w); api.cancelSearch(); }
             }
             var last = null;
             tick = setInterval(function () { if (last) check(last); }, 800);
-            api.searchWorks(title, function (ws) { last = ws; check(ws); }, { original: o.original }).then(function (ws) {
+            api.searchWorks(title, function (ws) { last = ws; check(ws); }, {
+                original: o.original, fix: 'alias',   // 只要又名:打错字 / 相近的可能是另一部,不能直接打开
+                onFix: function (f) { if (f.how === 'alias') aka = f.names; }
+            }).then(function (ws) {
                 if (settled) return;
                 var w = pickWork(ws, title, o);
+                if (!isIt(w)) w = pickAka(ws) || (aka.length ? null : w);
                 if (w) { take(w); return; }
                 clearInterval(tick);
                 if (o.original && o.original !== title) {

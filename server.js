@@ -1310,6 +1310,7 @@ const TITLE_INDEX_DB_FILE = process.env.TITLE_INDEX_DB ? path.resolve(process.en
 let titleIndex = null;
 if (!process.env.VERCEL) {
     try {
+        fs.mkdirSync(path.dirname(TITLE_INDEX_DB_FILE), { recursive: true });   // TITLE_INDEX_DB 指到还没建的目录(Docker 只写了变量、忘了挂目录):自己建,不然索引整个用不了
         titleIndex = require('./lib/title-index').createTitleIndex({
             dbFile: TITLE_INDEX_DB_FILE,
             sites: () => allSites().filter(s => s && s.active !== false && !(kazumi && kazumi.isKzSite(s))),
@@ -1322,8 +1323,9 @@ if (!process.env.VERCEL) {
         titleIndex.start();   // 启动 90s 后第一轮,之后每分钟
     } catch (e) { console.warn('[TitleIndex] 模块加载失败,关了搜索的站继续搜不到:', e.message); titleIndex = null; }
 }
-// 🔤 搜索纠错(见 lib/title-fix):打错字(同音字 / 繁体 / 数字写法 / 多字少字 / 拼音 / 后面带杂词)时,拿片库(上面的 title-index.db)
-//    找最像的那部,插在原词后面一起搜,并告诉前端(SSE event: fix → 「已按「X」搜索 · 只搜原词」)。
+// 🔤 名字对不上时怎么搜(见 lib/title-fix):原词在资源站里(几乎)搜不到时,拿片库(上面的 title-index.db)找
+//    ① 又名就是它的 ② 打错字的(同音字 / 繁体 / 数字写法 / 多字少字 / 拼音 / 后面带杂词)③ 按字和读音算相近的,
+//    插在原词后面一起搜,并告诉前端(SSE event: fix → 「在资源站叫「X」/ 已按「X」搜索 · 只搜原词」)。
 //    只在用户自己发起的搜索(?fix=1)里做;在后台线程里算,等不到 0.4 秒就照常搜。TITLE_FIX_DISABLE=1 关闭
 const TITLE_FIX_ENABLED = !envFlag('TITLE_FIX_DISABLE');
 let titleFix = null;
@@ -1336,6 +1338,25 @@ if (!process.env.VERCEL && titleIndex) {
         });
         titleFix.start();   // 启动 30 秒后建表,之后每 6 小时重读片库
     } catch (e) { console.warn('[TitleFix] 模块加载失败,搜索不纠错:', e.message); titleFix = null; }
+}
+// 🏷️ 又名库(见 lib/title-alias):同一部剧首页(TMDB)和资源站叫法不一样时,按首页的名字搜什么都没有 → 把几个资源站详情里自带的「又名」
+//    收进 title-index.db,搜索时按别名也找得到。默认挑 3 个又名写得全的站(启动 2.5 分钟后开始翻,约 1 小时、300 MB,之后每 6 小时收新片);
+//    ALIAS_SITES=站点key,逗号分隔 指定用哪几个站;TITLE_ALIAS_DISABLE=1 关闭
+let titleAlias = null;
+if (titleFix) {
+    try {
+        titleAlias = require('./lib/title-alias').createTitleAlias({
+            dbFile: TITLE_INDEX_DB_FILE,
+            sites: () => allSites().filter(s => s && s.active !== false && !(kazumi && kazumi.isKzSite(s))),
+            prepare: async () => !(REMOTE_DB_URL && !remoteDbCache && !(await loadRemoteDb())),
+            httpGet: async (url, timeout) => (await axios.get(url, { timeout, responseType: 'text', transformResponse: [(x) => x], maxContentLength: 16 * 1024 * 1024 })).data,
+            only: String(process.env.ALIAS_SITES || '').split(',').map(s => s.trim()).filter(Boolean),
+            enabled: () => TITLE_FIX_ENABLED && TITLE_INDEX_ENABLED && !envFlag('TITLE_ALIAS_DISABLE'),
+            onUpdate: () => titleFix.reload(),   // 新收的又名攒够一批 / 一个站翻完 → 查找线程重读
+            log: (...a) => console.log('[TitleAlias]', ...a)
+        });
+        titleAlias.start();
+    } catch (e) { console.warn('[TitleAlias] 模块加载失败,搜索不认又名:', e.message); titleAlias = null; }
 }
 // 📅 全站追剧周表(见 lib/update-calendar):每 30 分钟拉几个大资源站「最近 N 小时更新」(?ac=detail&h=),按资源站的更新日期归天、
 //    按片名去重,分 电视剧/动漫/综艺/电影/纪录片/短剧 存进 cache.db;首页「追剧日历」读 /api/calendar。
@@ -3170,7 +3191,7 @@ const adminAuthed = (req) => {
 app.get('/api/admin/title-index', (req, res) => {
     if (!adminAuthed(req)) return res.status(403).json({ error: 'Forbidden' });
     if (!titleIndex) return res.json({ available: false, enabled: false, sites: [] });
-    try { res.json(Object.assign({ available: true }, titleIndex.status(), { titleFix: titleFix ? titleFix.status() : null })); }
+    try { res.json(Object.assign({ available: true }, titleIndex.status(), { titleFix: titleFix ? titleFix.status() : null, titleAlias: titleAlias ? titleAlias.status() : null })); }
     catch (e) { res.status(500).json({ error: e.message }); }
 });
 app.get('/api/admin/title-index/sample', (req, res) => {
@@ -4914,15 +4935,24 @@ app.get('/api/search', async (req, res) => {
     // 🈶 繁体换成了简体:原词也搜一遍(少数站片名就是繁体);没登录只搜换过的,和以前一样一个词
     if (keyword !== rawKeyword && smartSearch && !lite && !searchKeywords.includes(rawKeyword)) searchKeywords.push(rawKeyword);
 
-    // 🔤 打错字:原词和它的变体在片库里一部都对不上 → 最像的那部插在原词后面一起搜(原词照搜:片库外的站可能有)
+    // 🔤 名字对不上:原词在资源站里(几乎)搜不到 → 片库里又名是它的、打错字的、相近的那几部,插在原词后面一起搜(原词照搜:片库外的站可能有)。
+    //    ?fix=alias 只按又名找、不猜:电视版点首页卡片直接打开,打错字 / 相近的可能是另一部
     let fix = null;
-    if (titleFix && smartSearch && !lite && req.query.fix === '1') {
-        try { fix = await titleFix.suggest(keyword, searchKeywords.slice(1)); } catch (e) { fix = null; }
-        if (fix && fix.to) {
-            const add = [fix.to, ...generateSearchKeywords(fix.to)].filter((v) => v && !searchKeywords.includes(v));
-            searchKeywords.splice(1, 0, ...new Set(add));
-            console.log(`[Search Fix] ${keyword} → ${fix.to} (${fix.how})`);
-        } else fix = null;
+    if (titleFix && smartSearch && !lite && (req.query.fix === '1' || req.query.fix === 'alias')) {
+        let f = null;
+        try { f = await titleFix.find(keyword, searchKeywords.slice(1), { full: req.query.fix === '1' }); } catch (e) { f = null; }
+        const names = f && f.list ? f.list.map((x) => x.name).slice(0, 3) : [];
+        if (names.length) {
+            const add = new Set();
+            for (const n of names) {
+                add.add(n);
+                // 只有一个名字:和用户自己搜它一样扩词;好几个:只多搜去掉季数的(每多一个词,每个站都多一次请求)
+                (names.length === 1 ? generateSearchKeywords(n) : [n.replace(/\s*第[一二三四五六七八九十\d]+[季部]$/, '')]).forEach((v) => add.add(v));
+            }
+            searchKeywords.splice(1, 0, ...new Set([...add].map((v) => String(v || '').trim()).filter((v) => v && !searchKeywords.includes(v)).slice(0, 6)));
+            fix = { to: names[0], title: f.title || names[0], how: f.how, names };
+            console.log(`[Search Fix] ${keyword} → ${names.join(' | ')} (${f.how})`);
+        }
     }
 
     if (searchKeywords.length > 1) {
@@ -4931,11 +4961,13 @@ app.get('/api/search', async (req, res) => {
 
     // 不相干的结果拦下来(见 lib/search-relevance):对得上的马上发,像的 / 只有简介提到的等没有更好的才发
     const relK = relevance ? relevance.keywords(keyword, originalTitle, searchKeywords) : [];
+    // 又名 / 相近找来的名字很短的(《亲密》《执爱》):片名得就是它,不然「亲密」会带出一大堆「亲密XX」
+    if (fix && /^(?:alias|similar)$/.test(fix.how)) relevance && relevance.exactOnly(relK, fix.names);
     const sseSend = (items) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(items)}\n\n`); };
     const gate = relevance ? relevance.createGate({ K: relK, send: sseSend }) : { push: (k, items) => sseSend(items), end() { } };
     // 🈶 繁体换成简体搜的:告诉前端实际搜的词(结果排序按它认「片名就是搜的词」那部),界面不提示
     if (keyword !== rawKeyword) res.write(`event: hans\ndata: ${JSON.stringify({ from: rawKeyword, to: keyword })}\n\n`);
-    if (fix) res.write(`event: fix\ndata: ${JSON.stringify({ from: rawKeyword, to: fix.to, title: fix.title, how: fix.how })}\n\n`);
+    if (fix) res.write(`event: fix\ndata: ${JSON.stringify({ from: rawKeyword, to: fix.to, title: fix.title, how: fix.how, names: fix.names })}\n\n`);
     // 没登录降级了:告诉前端只搜了几个站
     if (lite) res.write(`event: lite\ndata: ${JSON.stringify({ sites: sites.length, total: siteTotal })}\n\n`);
 

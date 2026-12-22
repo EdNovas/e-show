@@ -111,7 +111,7 @@ https://github.com/user-attachments/assets/1a830e18-a358-4ad3-8b49-da554b206c3b
 
 ```bash
 # 先建好文件，否则 Docker 会把它们当目录挂载（报 EISDIR）
-touch cache.db && echo '{"sites":[]}' > db.json && mkdir -p cache/images
+touch cache.db && echo '{"sites":[]}' > db.json && mkdir -p cache/images index
 
 docker run -d --name donggua-tv --restart unless-stopped -p 3000:3000 \
   -e TMDB_API_KEY="your_api_key" \
@@ -119,9 +119,11 @@ docker run -d --name donggua-tv --restart unless-stopped -p 3000:3000 \
   -e ACCESS_PASSWORD="main_pw,user1_pw,user2_pw" \
   -e ADMIN_TOKEN="a_long_random_string" \
   -e CORS_PROXY_URL="https://cors-proxy.your-name.workers.dev" \
+  -e TITLE_INDEX_DB=/app/index/title-index.db \
   -v $(pwd)/db.json:/app/db.json \
   -v $(pwd)/cache.db:/app/cache.db \
   -v $(pwd)/cache/images:/app/public/cache/images \
+  -v $(pwd)/index:/app/index \
   ednovas/dongguatv:latest
 ```
 
@@ -140,10 +142,12 @@ services:
       - ACCESS_PASSWORD=main_pw,user1_pw
       - ADMIN_TOKEN=a_long_random_string
       - CORS_PROXY_URL=https://cors-proxy.your-name.workers.dev
+      - TITLE_INDEX_DB=/app/index/title-index.db
     volumes:
       - ./db.json:/app/db.json
       - ./cache.db:/app/cache.db
       - ./cache/images:/app/public/cache/images
+      - ./index:/app/index
     restart: unless-stopped
 ```
 
@@ -151,6 +155,7 @@ services:
 </details>
 
 - **重建容器前先 `docker stop`**：SQLite 用 WAL 模式，最近的写入可能还在 `cache.db-wal` 里。
+- **`index` 目录**放片名索引和又名库。以前的命令没有这个目录的，把 `TITLE_INDEX_DB` 和 `index` 那两行加上就行；不加也能用，只是每次重建容器都要重新收一遍（又名约 300 MB）。
 - **更新**：`docker pull ednovas/dongguatv:latest` → `docker stop donggua-tv && docker rm donggua-tv` → 重新创建。Compose：`docker compose pull && docker compose up -d`。
 
 #### 一键脚本
@@ -216,7 +221,9 @@ node server.js                       # 或 pm2 start server.js --name donggua-tv
 | `TMDB_PROXY_URL` | — | TMDB 反代，大陆访客自动走 |
 | `SERVER_IN_CHINA` | — | `true` = 服务器自己的 TMDB 请求也走反代 |
 | `TITLE_INDEX_DISABLE` | — | 关闭片名索引（见[搜索](#搜索与首页)） |
-| `TITLE_INDEX_DB` | `./title-index.db` | 片名索引位置，纯缓存 |
+| `TITLE_INDEX_DB` | `./title-index.db` | 片名索引和又名库的位置，纯缓存 |
+| `ALIAS_SITES` | 自动 | 从哪几个采集站收「又名」，填站点 key，逗号分隔。默认挑 3 个又名写得全的站 |
+| `TITLE_ALIAS_DISABLE` | — | 不收又名（搜别名就找不到片子了；能省下首次约 300 MB 的列表流量和几十 MB 内存） |
 
 **首页与短剧**
 
@@ -342,6 +349,7 @@ docker run -d --name danmu-api --restart unless-stopped -p 127.0.0.1:9321:9321 \
 - 自动生成关键词变体，英文名转中文名。
 - 同一部剧的各站线路合并成一张卡；同名不同作品拆成多张，标年份和集数。
 - **片名索引**：有的采集站关了关键词搜索。服务器每天检查一次，把这些站的片名表爬到本地，搜索时先查本地再取详情。后台「片库」页看进度。
+- **搜别名、打错字也找得到**：同一部剧各处叫法不一样，服务器把几个采集站自带的「又名」收进本地片库（首次约 1 小时，之后只收新片），搜别名时直接按采集站的叫法去搜；少个「的」、错一两个字的，按字和读音找最相近的片名一起搜，页面会说明按什么名字搜的。
 - **语音搜索**：录音交给 Whisper 转文字；没配 AI 时退回浏览器自带识别。
 - **AI 找片**：用一段描述、台词或截图找片。AI 给出候选，再到 TMDB 核实（编造的片名会被筛掉）。
 
@@ -650,7 +658,7 @@ App 有问题时，网页版和 PWA 兼容性最好；电视推荐当贝浏览�
 | `db.json` | 采集源配置 | 否 |
 | `cache.db`（+ `-wal` / `-shm`） | **所有用户数据**：历史、设置、收藏、片单、评论、推送、求片、统计、片头标记；以及各类缓存 | **否** |
 | `shorts-sites.json` | 只给短剧用的站（可选） | 否 |
-| `title-index.db`（+ `-wal` / `-shm`） | 片名索引 | 可以，会自动重爬 |
+| `title-index.db`（+ `-wal` / `-shm`） | 片名索引和又名库 | 可以，会自动重爬 |
 | `public/cache/images/` | TMDB 图片缓存（上限 1GB） | 可以 |
 | `cache_*.json` | 仅 `CACHE_TYPE=json` 时的缓存与片头标记 | 可以，但会丢片头标记 |
 
