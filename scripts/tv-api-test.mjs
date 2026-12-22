@@ -396,6 +396,14 @@ await (async () => {
         ok(rej, '缓存超过 7 天 → init() reject(让页面显示重试)');
     }
 
+    // 输入框里按输入法的「确定」:只离开输入框,不去「点」后面那个按钮(以前会重新打开输入框,把刚填的邮箱 / 密码 / 搜索词清空)
+    {
+        const e = makeEnv(), log = [];
+        const key = (code, tag) => { log.length = 0; e.sb.document.dispatchEvent({ type: 'keydown', keyCode: code, key: code === 13 ? 'Enter' : 'ArrowDown', target: { tagName: tag, blur() { log.push('blur'); } }, preventDefault() { } }); return log.slice(); };
+        e.TV.focused = () => ({}); e.TV._emit = (el, n) => log.push(n); e.TV.move = (n) => log.push('move ' + n);
+        same([key(13, 'INPUT'), key(40, 'INPUT'), key(13, 'DIV')], [['blur'], ['blur', 'move down'], ['tvok']], '输入框里:确定只收起输入框,上下收起并移动焦点;不在输入框里确定照常选中');
+    }
+
     // 登录检查
     {
         const e = makeEnv();
