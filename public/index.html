@@ -1405,6 +1405,7 @@
         #dplayer.dg-locked .mobile-play-overlay,
         #dplayer.dg-locked .desktop-play-overlay,
         #dplayer.dg-locked .intro-skip-btn,
+        #dplayer.dg-locked .dg-vol0-tip,
         #dplayer.dg-locked .dm-settings-panel,
         #dplayer.dg-locked .dg-eps-panel {
             opacity: 0 !important;
@@ -1681,6 +1682,7 @@
         .fb-ctx-t i { color: var(--accent); margin-right: 4px; }
         .fb-ctx-m { color: var(--text-6); font-size: 12px; margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px 12px; }
         .fb-ctx-n { color: var(--text-8); font-size: 11.5px; margin-top: 6px; line-height: 1.5; }
+        .req-form + .fb-end { margin-top: -6px; }
         .fb-anon-hint { margin: -4px 0 12px; }
         .fb-anon-hint i { color: var(--text-8); margin-right: 4px; }
         .fb-tag { flex: none; font-size: 11px; padding: 1px 7px; border-radius: calc(6px * var(--radius-k)); background: rgba(var(--fg-rgb), 0.08); color: var(--text-6); }
@@ -9443,6 +9445,9 @@
             html #dplayer .dg-unmute-tip { top: max(14px, calc(var(--dg-sat, env(safe-area-inset-top, 0px)) + 8px), calc(var(--dg-sb-guard, 0px) + 8px)); }
         }
         html #dplayer .dg-unmute-tip svg.dgi { width: 18px; height: 18px; }
+        /* 🔇 手机上音量是 0 时的「点这里打开声音」(JS 见 <dg-vol-zero>):样子同上,跟着控制栏一起出、一起收 */
+        html #dplayer .dg-vol0-tip { transition: opacity .2s; }
+        html #dplayer.dplayer-hide-controller .dg-vol0-tip { opacity: 0; pointer-events: none; }
         @keyframes dgUnmuteIn { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translateX(-50%); } }
         @keyframes dgUnmutePulse { 0%, 100% { transform: translateX(-50%) scale(1); } 50% { transform: translateX(-50%) scale(1.06); } }
         @media (prefers-reduced-motion: reduce) { html #dplayer .dg-unmute-tip { animation: none; } }
@@ -11455,9 +11460,6 @@
                             </div>
                             <textarea class="req-input" v-model="reqForm.note" rows="2" maxlength="500"
                                 placeholder="补充说明（可选）：第几季、剧情梗概、想要的清晰度等"></textarea>
-                            <button class="btn btn-danger" :disabled="reqSubmitting || !reqForm.name.trim()" @click="submitRequest">
-                                {{ reqSubmitting ? '提交中…' : '提交求片' }}
-                            </button>
                         </div>
 
                         <!-- 播放问题 -->
@@ -11478,17 +11480,25 @@
                             </div>
                             <textarea class="req-input" v-model="reqForm.note" rows="2" maxlength="500"
                                 placeholder="简单说两句（可选）：比如从第几分钟开始、换了线路有没有用"></textarea>
-                            <button class="btn btn-danger" :disabled="reqSubmitting || !fbCat || !((fbCtx && fbCtx.title) || reqForm.name.trim())" @click="submitRequest">
-                                {{ reqSubmitting ? '提交中…' : (fbCat ? '提交反馈' : '先选一下遇到了什么问题') }}
-                            </button>
                         </div>
 
                         <!-- 其他建议 -->
                         <div v-else-if="reqKind === 'other'" class="req-form">
                             <textarea class="req-input" v-model="reqForm.note" rows="4" maxlength="500"
                                 placeholder="想说的都可以写在这里：功能建议、界面问题、别的地方不好用…"></textarea>
-                            <button class="btn btn-danger" :disabled="reqSubmitting || reqForm.note.trim().length < 2" @click="submitRequest">
-                                {{ reqSubmitting ? '提交中…' : '提交建议' }}
+                        </div>
+
+                        <!-- 三种表单共用的结尾:选填的邮箱(站长配了发信才有;机场账号直接发到登录邮箱,不用填)+ 提交 -->
+                        <div v-if="reqKind" class="req-form fb-end">
+                            <template v-if="feedbackMail && !fbAccMail">
+                                <input class="req-input" type="email" v-model="fbEmail" maxlength="254" autocomplete="email" inputmode="email"
+                                    aria-label="邮箱（选填），有回复时发邮件提醒你"
+                                    :placeholder="fbOldMail ? '沿用上次留的邮箱 ' + fbOldMail + '，要换就填新的' : '邮箱（选填）：有回复时发邮件提醒你'">
+                                <p v-if="!fbOldMail" class="req-hint">不填也能提交，那就只在站内回复，要自己回来「{{ feedbackOn ? '我的反馈' : '我的求片' }}」里看。</p>
+                            </template>
+                            <p v-else-if="feedbackMail" class="req-hint">有回复时会发邮件到你的登录邮箱 {{ fbAccMail }}</p>
+                            <button class="btn btn-danger" :disabled="reqSubmitting || !fbReady()" @click="submitRequest">
+                                {{ reqSubmitting ? '提交中…' : reqKind === 'request' ? '提交求片' : reqKind === 'other' ? '提交建议' : fbCat ? '提交反馈' : '先选一下遇到了什么问题' }}
                             </button>
                         </div>
 
@@ -11510,6 +11520,7 @@
                                     <span v-if="r.year">{{ r.year }}</span><span v-if="r.aka">《{{ r.aka }}》</span><span v-if="r.cast_info">{{ r.cast_info }}</span>
                                 </div>
                                 <div v-if="r.note" class="req-note fb-note">{{ r.note }}</div>
+                                <div v-if="r.mail_to && (r.status === 'pending' || r.status === 'processing')" class="req-meta"><span>有回复会发邮件到 {{ r.mail_to }}</span></div>
                                 <div v-if="r.status === 'fulfilled' && r.fulfill_link" class="req-fulfill">
                                     <a :href="safeLink(r.fulfill_link)" target="_blank" rel="noopener" class="req-dl"><i class="fas fa-play-circle"></i> {{ (r.kind || 'request') === 'request' ? '前往观看 / 下载（点此自取）' : '打开站长给的链接' }}</a>
                                     <div v-if="r.fulfill_note" class="req-note fb-reply">站长：{{ r.fulfill_note }}</div>
@@ -17124,6 +17135,51 @@
         })();
         // </dg-auto-mute>
 
+        // <dg-vol-zero> 🔇 手机上「音量滑到 0 以后,每部片都没声音」(2026-12-18 反馈:安卓 Edge,没静音、音量是 0)。
+        //   触屏的控制栏把音量键收掉了(见 (pointer: coarse) 那条样式),网页这边的音量只剩全屏时右侧上下滑能调;滑到 0 抬手还把 0 记进
+        //   dplayer-volume,以后每次新建播放器都从 0 起 —— 画面上看不出来,按手机音量键也没用。现在:
+        //   ① 滑到 0 只管这一次,不记(记住的还是上一次听得见的音量);
+        //   ② 新建播放器时记着的是 0(以前已经滑成 0 的人)→ 回到 70%;
+        //   ③ 音量是 0 时,控制栏出来的同时顶上出「音量是 0，点这里打开声音」。
+        //   ②③ 只管音量键被收掉的(按真实样式看,不猜 UA);电脑上有音量键,自己拉到 0 的照旧记住。iOS 的 video.volume 只读、一直是 1,碰不到。
+        const dgVolZero = (() => {
+            const LOW = 0.05, BACK = 0.7;
+            const noKey = (c) => { try { const b = c.querySelector('.dplayer-volume'); return !b || getComputedStyle(b).display === 'none'; } catch (e) { return false; } };
+            const saved = (p) => { try { return p.user ? +p.user.get('volume') : NaN; } catch (e) { return NaN; } };
+            const paint = (p) => {
+                const c = p && p.container, v = p && p.video;
+                if (!c || !v) return;
+                let el = c.querySelector('.dg-vol0-tip');
+                if (v.muted || !(v.volume <= LOW) || !noKey(c)) { if (el) el.remove(); return; }
+                if (el) return;
+                el = document.createElement('div');
+                el.className = 'dg-unmute-tip dg-vol0-tip';
+                el.setAttribute('role', 'button');
+                el.setAttribute('aria-label', '打开声音');
+                el.innerHTML = dgPlayerSkin.svg('volOff') + '<span>音量是 0，点这里打开声音</span>';
+                const go = (e) => {
+                    if (e.cancelable) e.preventDefault();   // touchend 上拦掉 → 不再合成 click,也不会被当成点画面(切控制栏 / 暂停)
+                    e.stopPropagation();
+                    const s = saved(p);
+                    p.volume(s > LOW ? s : BACK, false, true);
+                };
+                el.addEventListener('touchend', go);
+                el.addEventListener('click', go);
+                c.appendChild(el);
+            };
+            return {
+                // 滑动抬手时存音量:0 不存
+                save(p) { const v = p.video.volume; p.volume(v, v <= LOW, true); },
+                // 新建播放器后(DPlayer 已经按记住的音量设好了)
+                install(p) {
+                    if (!p || !p.video || !p.container) return;
+                    if (saved(p) <= LOW && noKey(p.container)) p.volume(BACK, false, true);
+                    p.on('volumechange', () => paint(p));
+                },
+            };
+        })();
+        // </dg-vol-zero>
+
         // <dg-player-ctl>
         const dgPlayerCtl = (() => {
             const WIDE = 900, PEEK_MS = 3000;
@@ -21042,6 +21098,12 @@
                     fbCtx: null,
                     feedbackAnon: false,
                     feedbackOn: false,   // 📣 站长后台开了反馈中心(/api/config feedback_enabled);关 = 只有原来的求片,不显示各处「反馈」入口
+                    // ✉️ 有回复时发邮件:站长配了发信没有(/api/config feedback_mail)、填的邮箱(打开网页期间留着,再报一条不用重填)、
+                    //   机场账号的登录邮箱(打码;有它就不用填)、「补充信息重新提交」时原来那条留的邮箱(打码;不另填就沿用)
+                    feedbackMail: false,
+                    fbEmail: '',
+                    fbAccMail: '',
+                    fbOldMail: '',
                     fbKinds: [
                         { v: 'playback', label: '播放问题', icon: 'fas fa-play-circle' },
                         { v: 'request', label: '求片', icon: 'fas fa-paper-plane' },
@@ -22207,6 +22269,7 @@
                         this.requestsEnabled = !!config.requests_enabled;
                         this.feedbackOn = !!config.feedback_enabled;
                         this.feedbackAnon = !!config.feedback_anon;   // 📣 没登录也能交反馈(整站登录墙开着时服务器给 false)
+                        this.feedbackMail = !!config.feedback_mail;   // ✉️ 有回复时能发邮件 → 表单里出选填的邮箱
                         // ⏱️ 实测观看时长 + 分享统计(服务器 sqlite 且没设 STATS_DISABLE 才开;离线用缓存配置时照常累计,联网补发)
                         this.watchStatsEnabled = !!config.watch_stats;
                         if (this.watchStatsEnabled) {
@@ -28540,6 +28603,8 @@
                     if (!this.requestsEnabled) return;
                     this.reqForm = { name: '', aka: '', year: '', cast: '', note: '' };
                     this.reqRefillFromId = null;
+                    this.fbOldMail = '';
+                    this.fbAccMail = this.feedbackMail ? this._fbAccountMail() : '';
                     this.fbCat = '';
                     this.fbCtx = (ctx && typeof ctx === 'object') ? ctx : this._fbSnapshot();
                     this.reqKind = !this.feedbackOn ? 'request' : ['request', 'playback', 'other'].includes(kind) ? kind : '';   // 反馈中心关着 = 只有求片
@@ -28547,6 +28612,21 @@
                     this.loadMyRequests();
                 },
                 fbSetKind(k) { this.reqKind = k; },
+                // 必填的都填了没有(提交按钮能不能点)
+                fbReady() {
+                    const k = this.reqKind || 'request', name = this.reqForm.name.trim();
+                    if (k === 'request') return !!name;
+                    if (k === 'playback') return !!(this.fbCat && ((this.fbCtx && this.fbCtx.title) || name));
+                    return this.reqForm.note.trim().length >= 2;
+                },
+                // ✉️ 机场账号的登录邮箱(打码):回复直接发过去,不用再填;没登录 / 独立密码登录 = ''
+                _fbAccountMail() {
+                    try {
+                        if (!/^v2board_/.test(this.syncToken || '') || localStorage.getItem('emax_auth_type') !== 'v2board') return '';
+                        const e = (localStorage.getItem('emax_v2board_email') || '').trim();
+                        return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e.replace(/^(.)[^@]*(@.*)$/, '$1***$2') : '';
+                    } catch (e) { return ''; }
+                },
                 // 没登录时的本机反馈键(随机 32 位;服务器只存它的哈希)。create=false 时没有就返回 ''(只是看「我的反馈」不用生成)
                 _fbAnonKey(create) {
                     try {
@@ -28668,6 +28748,7 @@
                         this.fbCtx = (c && typeof c === 'object') ? c : this._fbSnapshot();
                     }
                     this.reqRefillFromId = r.id || null;
+                    this.fbOldMail = this.feedbackMail && !this.fbAccMail ? (r.mail_to || '') : '';
                     this.$nextTick(() => {
                         const panel = document.querySelector('.req-modal .req-form');
                         if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -28682,10 +28763,9 @@
                 async submitRequest() {
                     const kind = this.reqKind || 'request';
                     const f = this.reqForm;
-                    if (this.reqSubmitting) return;
-                    if (kind === 'request' && !f.name.trim()) return;
-                    if (kind === 'playback' && (!this.fbCat || !((this.fbCtx && this.fbCtx.title) || f.name.trim()))) return;
-                    if (kind === 'other' && f.note.trim().length < 2) return;
+                    if (this.reqSubmitting || !this.fbReady()) return;
+                    const mail = this.feedbackMail && !this.fbAccMail ? String(this.fbEmail || '').trim() : '';
+                    if (mail && !/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(mail)) { alert('邮箱格式不对，检查一下；不想留邮箱就清空'); return; }
                     const auth = (this.syncToken || this.feedbackAnon) ? this._fbAuth(true) : null;
                     if (!auth) { this.showRequestModal = false; if (this.promptLogin) this.promptLogin(); return; }
                     this.reqSubmitting = true;
@@ -28698,6 +28778,8 @@
                             if (kind === 'playback') { body.name = (ctx.title || f.name || '').trim(); body.category = this.fbCat; }
                             body.ctx = ctx;
                         }
+                        if (mail) body.email = mail;
+                        if (this.reqRefillFromId) body.refill = this.reqRefillFromId;   // 没另填邮箱就沿用原来那条留的
                         const r = await fetch('/api/requests', {
                             method: 'POST', headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify(body)
@@ -28716,7 +28798,11 @@
                             this.reqForm = { name: '', aka: '', year: '', cast: '', note: '' };
                             this.fbCat = '';
                             await this.loadMyRequests();
-                            if (this.showMiniToast) this.showMiniToast(kind === 'request' ? '✅ 求片已提交，处理后会在「我的求片」给出结果' : '✅ 收到了，谢谢！处理结果会显示在「我的反馈」里');
+                            const to = mail || this.fbAccMail || this.fbOldMail;
+                            this.fbOldMail = '';
+                            if (this.showMiniToast) this.showMiniToast(kind === 'request'
+                                ? '✅ 求片已提交，' + (to ? '有结果会发邮件到 ' + to : '处理后会在「我的求片」给出结果，记得回来看看')
+                                : '✅ 收到了，谢谢！' + (to ? '有回复会发邮件到 ' + to : '处理结果会显示在「我的反馈」里，记得回来看看'));
                             // 🔔 「有结果时通知你？」:等弹窗关掉、toast 消失后再弹(不叠在弹窗上);没登录没有推送
                             if (this.syncToken) { try { this._pushAskQueue('req'); } catch (e) { } }
                         } else { alert('提交失败: ' + (r.error || '')); }
@@ -32586,6 +32672,7 @@
                         dmResync(dp, document);   // 🗨️ 绕过 dp.seek 的跳转、切后台回来:弹幕读指针对齐到当前时间
                         dmTime.install(dp);   // 🗨️ 弹幕时间映射(新实例的 options.time 是原始的,要重新挂)
                         try { dgDpClockUi(dp, document, /mobile/i.test(navigator.userAgent)); } catch (e) { }   // ⏱️ 进度条显示清单时间(移动端判断与 DPlayer 同一条)
+                        try { dgVolZero.install(dp); } catch (e) { console.warn('[播放器] 音量检查失败:', e && e.message); }   // 🔇 手机上记住的音量是 0 → 恢复
 
                         // ========== 🔧 设置菜单修复 ==========
                         setTimeout(() => {
@@ -35047,7 +35134,7 @@
                                 if (_gmode === 'vol' && dp) {
                                     const v = Math.min(1, Math.max(0, _gstart + delta));
                                     try { dp.volume(v, true, true); } catch (err) { }
-                                    gShow('🔊 音量 ' + Math.round(v * 100) + '%');
+                                    gShow(v > 0.005 ? '🔊 音量 ' + Math.round(v * 100) + '%' : '🔇 音量 0%，往上滑恢复');
                                     _swipeConsumed = true;
                                 } else if (_gmode === 'bri' && dp && dp.video) {
                                     const b = Math.min(2, Math.max(0.2, _gstart + delta * 1.6));
@@ -35058,7 +35145,7 @@
                                 }
                             }, { passive: false });
                             container.addEventListener('touchend', () => {
-                                if (_gmode === 'vol') { try { dp.volume(dp.video.volume, false, true); } catch (err) { } gHide(); }  // 抬手时才落一次音量存储
+                                if (_gmode === 'vol') { try { dgVolZero.save(dp); } catch (err) { } gHide(); }  // 抬手时才落一次音量存储(0 不存,见 <dg-vol-zero>)
                                 else if (_gmode === 'bri') gHide();
                                 _gmode = null;
                             }, { passive: true });
