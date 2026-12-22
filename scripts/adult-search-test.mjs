@@ -178,6 +178,8 @@ function ok(cond, msg, extra) {
         baseItem('20', '三上悠亚极品黑丝中文字幕', '日本中字'),
         baseItem('21', '三上悠亚温泉旅行日记', '日本有码'),
         baseItem('30', '伪娘黑丝大长腿诱惑', '伪娘'),
+        baseItem('31', 'SaiminSheisidouHentai-Pornhub', '动漫里番'),                  // 含子串 heisi 但嵌在拉丁词中间
+        baseItem('32', '黑丝诱惑白旗袍美女', '国产自拍'),
         baseItem('40', 'SSIS-001 三上悠亚出道新作', '日本有码'),
         baseItem('41', 'SSIS-002 其他作品测试', '日本有码'),
     ]);
@@ -214,6 +216,10 @@ function ok(cond, msg, extra) {
     const sgPy = await cat.suggest('weiniang');
     ok(sgPy.kind === 'alias' && sgPy.alias && sgPy.alias.tag === 'trans' && sgPy.fix && sgPy.fix.to === '伪娘' && sgPy.items.length >= 1,
         'suggest 拼音「weiniang」→ 返回 fix「伪娘」+ 伪娘 alias + 匹配卡片', sgPy);
+
+    const sgHeisi = await cat.suggest('heisi');
+    ok(sgHeisi.fix && sgHeisi.fix.to === '黑丝' && sgHeisi.items.length >= 1 && sgHeisi.items[0].name.includes('黑丝'),
+        'suggest 拼音「heisi」→ 中文「黑丝」排在嵌含 heisi 的拉丁词前面', sgHeisi.items.map((x) => x.name));
 
     const sgTypo = await cat.suggest('三上悠雅');
     ok(sgTypo.fix && sgTypo.fix.to === '三上悠亚' && sgTypo.items.some((x) => x.name.includes('三上悠亚')),
