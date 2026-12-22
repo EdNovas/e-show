@@ -825,18 +825,19 @@ console.log('⑦ admin.js');
         const log = [];
         const win = new Target();
         Object.assign(win, { document: doc, localStorage: ls, sessionStorage: ss, URL, console, setTimeout, clearTimeout, __dgAdminNoBoot: true, module: { exports: {} } });
+        if (!opts.noAbort && typeof AbortController === 'function') win.AbortController = AbortController;
         win.window = win; doc.defaultView = win;
         const fetchFn = async (u, o) => {
             log.push({ url: u, method: o.method, body: o.body ? JSON.parse(o.body) : undefined, token: o.headers['X-Admin-Token'] });
             const p = u.replace('/api/adult/admin', '');
-            const r = routes(o.method + ' ' + p, o, log);
+            const r = await routes(o.method + ' ' + p, o, log);
             const status = r.status || 200;
             return { ok: status >= 200 && status < 300, status, text: async () => (r.body === undefined ? '' : JSON.stringify(r.body)), headers: { get: () => null } };
         };
         const ctx = vm.createContext(win);
         vm.runInContext(ADMIN_SRC, ctx, { filename: 'admin.js' });
         const api = win.module.exports;
-        const boot = () => api.boot(doc, main, { window: win, fetch: fetchFn });
+        const boot = () => api.boot(doc, main, { window: win, fetch: fetchFn, timeout: opts.timeout });
         return { doc, main, ls, ss, log, win, ctx, fetchFn, api, boot };
     }
     const evil = {
@@ -956,6 +957,26 @@ console.log('⑦ admin.js');
     ok(E.ss.getItem('dgx_admin_token') === 'good' && E.ls.length === 0 && !!E.main.querySelector('[role="tablist"]'), '登录成功:令牌只进 sessionStorage,出页签');
     Array.from(E.main.querySelectorAll('button')).find(b => b.textContent === '退出').click();
     ok(E.ss.getItem('dgx_admin_token') === null && !!E.main.querySelector('#adm-token'), '退出:清令牌回登录');
+    // 请求超时:不会永久卡在「加载中…」,中止在途请求并出「重试」,点重试可恢复
+    let aborted = false, tries = 0;
+    const F = adminEnv((k, o) => {
+        tries++;
+        if (tries === 1) return new Promise((_, rej) => { if (o.signal) o.signal.addEventListener('abort', () => { aborted = true; rej(new Error('AbortError')); }); });
+        return evil[k] || { status: 404, body: {} };
+    }, { token: 'T0K', timeout: 40 });
+    F.boot();
+    await new Promise(r => setTimeout(r, 90));
+    await flush(10);
+    const retryBtn = Array.from(F.main.querySelectorAll('button')).find(b => b.textContent === '重试');
+    ok(aborted && /请求超时/.test(F.main.textContent) && !/加载中/.test(F.main.textContent) && !!retryBtn, '请求超时(AbortController):退出加载中并显示超时与重试按钮', F.main.textContent);
+    if (retryBtn) retryBtn.click();
+    await flush(15);
+    ok(/1,234/.test(F.main.textContent) && tries === 2, '超时后点「重试」可重新加载出概览', F.main.textContent.slice(0, 120));
+    const G = adminEnv(() => new Promise(() => { }), { token: 'T0K', timeout: 40, noAbort: true });
+    G.boot();
+    await new Promise(r => setTimeout(r, 90));
+    await flush(10);
+    ok(/请求超时/.test(G.main.textContent) && !/加载中/.test(G.main.textContent), '无 AbortController 时也受超时兜底,不会卡死在加载中', G.main.textContent);
     // parseWords
     const pw2 = adminApi.parseWords('  甲乙 \n\nABC，abc\n' + 'x'.repeat(41) + '\n丙');
     ok(JSON.stringify(pw2.words) === JSON.stringify(['甲乙', 'ABC']) && pw2.errors.length === 2, 'parseWords:去空白、不分大小写去重、长度 2–40', pw2);

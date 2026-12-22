@@ -101,7 +101,7 @@
         const pct = all ? '100%' : total > 0 ? Math.min(99.9, Math.floor(pages * 1000 / total) / 10) + '%' : '—';
         const note = all ? '全部站点的历史作品都已收录;之后只按新上架增量更新'
             : (num(x.started) || 0) < sites ? '还有 ' + (sites - (num(x.started) || 0)) + ' 个站在等第一轮增量爬完才开始回填;预计时间按已开始的站估'
-            : '每个站按 ' + fmtNum(pages) + ' / ' + fmtNum(total) + ' 页的进度慢慢翻(同一域名几秒一页);预计时间按最慢那个站估';
+                : '每个站按 ' + fmtNum(pages) + ' / ' + fmtNum(total) + ' 页的进度慢慢翻(同一域名几秒一页);预计时间按最慢那个站估';
         return { pct, sites: done + ' / ' + sites, eta: all ? fmtTime(x.finishedAt) : (num(x.etaMs) ? fmtDur(x.etaMs) : '—'), done: all, note };
     }
     // ---- TG 频道页 ----
@@ -568,15 +568,17 @@
                     { l: '最近成功', f: (s) => fmtAgo(s.lastOk, now) },
                     { l: '失败', f: (s) => fmtNum(s.fails), num: true },
                     { l: '当前接口', f: (s) => str(s.current || s.api || '—', 200), mono: true },
-                    { l: '', f: (s) => {
-                        const kids = [btnOf(s)];
-                        if (s.active !== false) {
-                            const rb = h('button', { type: 'button', class: 'adm-btn small', title: '这个站的历史从第 1 页重新翻一遍,把以前拦掉、现在允许的片找回来' }, '重新抓取');
-                            rb.addEventListener('click', () => recrawl(s.key, rb, m, null));
-                            kids.push(rb);
+                    {
+                        l: '', f: (s) => {
+                            const kids = [btnOf(s)];
+                            if (s.active !== false) {
+                                const rb = h('button', { type: 'button', class: 'adm-btn small', title: '这个站的历史从第 1 页重新翻一遍,把以前拦掉、现在允许的片找回来' }, '重新抓取');
+                                rb.addEventListener('click', () => recrawl(s.key, rb, m, null));
+                                kids.push(rb);
+                            }
+                            return h('div', { class: 'adm-row' }, kids);
                         }
-                        return h('div', { class: 'adm-row' }, kids);
-                    } },
+                    },
                 ];
                 box.appendChild(h('div', { class: 'adm-card' }, [
                     h('div', { class: 'adm-row' }, [h('h2', { class: 'adm-grow' }, '资源站'), refreshBtn(() => load('sites'))]),
