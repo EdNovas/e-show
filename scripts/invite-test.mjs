@@ -136,7 +136,7 @@ const cut = (a, b) => { const i = HTML.indexOf(a), j = HTML.indexOf(b, i); if (i
     ok(E.vm.invite.code === 'SrvCode999' && JSON.parse(E.store.donggua_invite).code === 'SrvCode999', '服务器登记过的为准');
     E.vm._inviteApply(Object.assign({}, base, { code: 'SrvCode999', done: 1, bonus: 60, min: 120 }));
     ok(E.vm._dailyLim === 7200 && E.vm.daily.limit === 7200 && E.vm.daily.left === 3600 && !E.vm.daily.over, '到账:今天的上限当场变 2 小时', E.vm.daily);
-    ok(E.vm._dailySt.grace === '' && E.vm._dailySt.w5 === 0 && E.vm._dailySt.w1 === 0, '剩 5 分钟 / 1 分钟的提醒重新来');
+    ok(E.vm._dailySt.grace === 'x|1' && E.vm._dailySt.w5 === 0 && E.vm._dailySt.w1 === 0, '剩 5 分钟 / 1 分钟的提醒重新来;正在看完的那一段照旧不算时长');
     eq(E.log.tips, ['朋友看满 5 分钟了 · 接下来 7 天每天多看 1 小时'], '提示一次');
     E.vm._inviteApply(Object.assign({}, base, { code: 'SrvCode999', done: 1, bonus: 60, min: 120 }));
     ok(E.log.tips.length === 1, '再问到同样的:不重复提示');

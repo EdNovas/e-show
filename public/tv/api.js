@@ -98,7 +98,11 @@
     // 去广告 worker 坏了换备用(播放层分诊用):只接受配置里有的地址,本次打开页面内有效
     api.setProxy = function (u) { if (u && proxyList.indexOf(u) >= 0) proxyCur = u; return proxyCur; };
 
-    function configUrl() { var t = token(); return '/api/config' + (t ? '?token=' + enc(t) : ''); }
+    // 没登录的带上访客记录的设备号(同网页):邀请加的时长服务器算在 anon_daily_min 里
+    function configUrl() {
+        var t = token(), id = t ? '' : lsRaw('donggua_vid') || '';
+        return '/api/config' + (t ? '?token=' + enc(t) : /^[a-z0-9]{16}$/.test(id) ? '?vid=' + id : '');
+    }
     var inited = null;
     api.init = function () {
         if (inited) return inited;

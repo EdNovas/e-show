@@ -17,18 +17,21 @@
     // ⏳ 开放访问没登录:每天免费看 N 分钟(/api/config 的 anon_daily_min)。网页和电视版逐字同一段(ES5),scripts/anon-daily-test.mjs 直接测。
     //   · 只算画面真正往前走的时间:一拍最多算「流逝时间 × 倍速 + 0.2 秒」,暂停 / 缓冲 / 拖进度条跳过去的不算
     //   · 按本机、按浏览器时区的自然日;几个标签页同时开着各自只把「自己新看的秒数」加到本机记录上(不互相覆盖)
-    //   · 时间到的那一集(grace)可以看完,看完它多出来的时间不记(邀请加的时长到账后足足多看那么久);之后开播别的集 / 别的剧要登录
+    //   · 时间到时在看的那一集(用户 2026-12-21 定的):剩不到 30 分钟 → 可以看完,那一段不算时长(grace);还剩更多 → 当场停下来(stop)。
+    //     位置记在 at 里,登录后 / 邀请加了时长 / 刷新后从那里接着放。之后开播别的集 / 别的剧要登录
     var DgDaily = (function () {
-        var KEY = 'donggua_anon_daily';
+        var KEY = 'donggua_anon_daily', TAIL = 1800;
+        function str(s) { return typeof s === 'string' ? s.slice(0, 400) : ''; }
         function pad(n) { return (n < 10 ? '0' : '') + n; }
         function day(now) { var d = new Date(now); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
-        // 本机记录 → { d, used(秒), grace(看完这一集的那集键), w5, w1(提醒过没有) };不是今天的从 0 开始
+        // 本机记录 → { d, used(秒), grace(可以看完的那一集的键), w5, w1(提醒过没有), stop(停在半路的那一集的键), at(grace / stop 那一集放到哪,同网页 _posNow 的 { t, c, s }) };不是今天的从 0 开始
         function read(raw, now) {
             var o = null, d = day(now);
             try { o = JSON.parse(raw); } catch (e) { o = null; }
-            if (!o || typeof o !== 'object' || o.d !== d) return { d: d, used: 0, grace: '', w5: 0, w1: 0 };
-            var u = +o.used;
-            return { d: d, used: u > 0 && u < 864000 ? u : 0, grace: typeof o.grace === 'string' ? o.grace.slice(0, 400) : '', w5: o.w5 ? 1 : 0, w1: o.w1 ? 1 : 0 };
+            if (!o || typeof o !== 'object' || o.d !== d) return { d: d, used: 0, grace: '', w5: 0, w1: 0, stop: '', at: null };
+            var u = +o.used, p = o.at;
+            return { d: d, used: u > 0 && u < 864000 ? u : 0, grace: str(o.grace), w5: o.w5 ? 1 : 0, w1: o.w1 ? 1 : 0, stop: str(o.stop),
+                at: p && +p.t > 0 && +p.c >= 0 ? { t: +p.t, c: +p.c, s: str(p.s) } : null };
         }
         // 这一拍算几秒:adv = 画面往前走了几秒,dtMs = 离上一拍过了多久(后台标签页定时器可能很久才跑一次,最多按 70 秒算),rate = 倍速
         function step(adv, dtMs, rate) {
@@ -36,17 +39,31 @@
             var cap = Math.min(dtMs, 70000) / 1000 * Math.max(1, +rate || 1) + 0.2;
             return Math.min(adv, cap);
         }
-        // 把 sec 秒加到记录上(到上限为止,多看的不记),返回这次跨过的提醒:'w5'(剩 5 分钟)、'w1'(剩 1 分钟)、'over'(用完了,epKey 这一集可以看完)
-        function add(st, sec, limitSec, epKey) {
-            var ev = [];
-            if (!(limitSec > 0) || !(sec > 0) || st.used >= limitSec) return ev;
-            st.used = Math.min(limitSec, st.used + sec);
-            if (!st.w5 && limitSec > 600 && st.used >= limitSec - 300 && st.used < limitSec - 60) { st.w5 = 1; ev.push('w5'); }
-            if (!st.w1 && limitSec > 120 && st.used >= limitSec - 60 && st.used < limitSec) { st.w1 = 1; st.w5 = 1; ev.push('w1'); }
-            if (st.used >= limitSec) { st.w5 = 1; st.w1 = 1; st.grace = String(epKey || ''); ev.push('over'); }
+        // 把 sec 秒加到记录上(到上限为止)。remain = 在看的这一集还剩多少秒(不知道 = NaN,当成可以看完)。返回:
+        //   'w5'(剩 5 分钟)、'w1'(剩 1 分钟)、'over'(用完了,这一集剩不到 30 分钟 → 记成 grace)、'stop'(用完了,这一集还剩更多)、
+        //   'back'(可以看完的那一集又从前面放起来了,往回拖多给 5 分钟)。后两个每次都返回,页面连着 3 秒都是才动手
+        function add(st, sec, limitSec, epKey, remain) {
+            var ev = [], k = String(epKey || ''), mine = !!st.grace && st.grace === k, r = isFinite(remain) ? +remain : 0;
+            if (!(limitSec > 0) || !(sec > 0) || (mine && r <= TAIL + 300)) return ev;
+            if (st.used < limitSec) {
+                st.used = Math.min(limitSec, st.used + sec);
+                if (!st.w5 && limitSec > 600 && st.used >= limitSec - 300 && st.used < limitSec - 60) { st.w5 = 1; ev.push('w5'); }
+                if (!st.w1 && limitSec > 120 && st.used >= limitSec - 60 && st.used < limitSec) { st.w1 = 1; st.w5 = 1; ev.push('w1'); }
+                if (st.used < limitSec) return ev;
+                st.w5 = 1; st.w1 = 1;
+            }
+            if (mine) ev.push('back');
+            else if (r > TAIL) ev.push('stop');
+            else { st.grace = k; ev.push('over'); }
             return ev;
         }
-        // 新开播的这一集能不能放:没限 / 还有时间 / 正是时间到时在看的那一集(重开、换线路、刷新都算同一集)
+        // 照这样放下去,时间到的时候在看的这一集会不会被停下来(剩 5 分钟 / 1 分钟时先说一声)
+        function willStop(st, limitSec, epKey, remain) {
+            return !(st.grace && st.grace === String(epKey || '')) && isFinite(remain) && remain - left(st, limitSec) > TAIL;
+        }
+        // 这一集停在半路 / 看到哪了(没有 = null)
+        function spot(st, epKey) { var k = String(epKey || ''); return k && (st.stop === k || st.grace === k) ? st.at : null; }
+        // 新开播的这一集能不能放:没限 / 还有时间 / 正是时间到时可以看完的那一集(重开、换线路、刷新都算同一集)
         function canStart(st, limitSec, epKey) {
             if (!(limitSec > 0) || st.used < limitSec) return true;
             return !!st.grace && st.grace === String(epKey || '');
@@ -69,14 +86,14 @@
             while ((m = re.exec(rest))) suf += m[1];
             return t + '|' + core + '|' + suf.toLowerCase();
         }
-        // 存盘:重读本机记录(别的标签页可能也加过),只把自己这段时间新看的 pending 秒加上去;提醒标记 / grace 取并集
+        // 存盘:重读本机记录(别的标签页可能也加过),只把自己这段时间新看的 pending 秒加上去;提醒标记取并集,grace / stop / at 三样一起以自己的为准
         function commit(raw, now, pending, mine) {
             var st = read(raw, now);
             if (mine && mine.d === st.d) {
                 st.used += Math.max(0, +pending || 0);
                 if (mine.w5) st.w5 = 1;
                 if (mine.w1) st.w1 = 1;
-                if (mine.grace) st.grace = mine.grace;
+                if (mine.grace || mine.stop) { st.grace = mine.grace; st.stop = mine.stop; st.at = mine.at; }
             }
             return st;
         }
@@ -87,7 +104,7 @@
         function limitText(limitSec) { return fmtLeft(limitSec); }
         // 倒计时「42:13」(分钟可以过 60:「89:59」)
         function clock(sec) { var s = Math.ceil(Math.max(0, sec)); return Math.floor(s / 60) + ':' + pad(s % 60); }
-        return { KEY: KEY, day: day, read: read, step: step, add: add, canStart: canStart, left: left, epKey: epKey, commit: commit, fmtLeft: fmtLeft, limitText: limitText, clock: clock };
+        return { KEY: KEY, day: day, read: read, step: step, add: add, willStop: willStop, spot: spot, canStart: canStart, left: left, epKey: epKey, commit: commit, fmtLeft: fmtLeft, limitText: limitText, clock: clock };
     })();
     // </dg-daily-core>
 
@@ -168,9 +185,9 @@
         }
         // ---------- 开放访问没登录:每天免费看 N 分钟(DgDaily,和网页同一套、同一个本机记录;服务器 /api/config 的 anon_daily_min) ----------
         //   只算画面真正往前走的时间;信息栏(↑ / 暂停时出来的顶栏)里一直显示还剩多少,剩 5 分钟 / 1 分钟 / 用完各提示一次;
-        //   时间到时在看的那一集照常看完,之后换集 / 开别的剧 → 暂停、盖「今天的免费时间用完了」卡片,登录后从那一集接着放
+        //   时间到时在看的那一集剩不到 30 分钟 → 看完为止(不算时长);还剩更多 / 之后换集、开别的剧 → 暂停、盖「今天的免费时间用完了」卡片,登录后从那里接着放
         var dailyEl = TV.$('.ply-daily', el);
-        var dLim = 0, dSt = null, dPend = 0, dAt = 0, dCt = -1, dSrc = '', dSaved = 0, dTimer = 0, dDone = '';
+        var dLim = 0, dSt = null, dPend = 0, dAt = 0, dCt = -1, dSrc = '', dSaved = 0, dTimer = 0, dDone = '', dFar = 0;
         var dBlocked = false, dWant = null, dCardL = null, dGoing = false;
         function dLimit() {
             var c = TV.api && TV.api.cfg, m = c ? +c.anon_daily_min || 0 : 0;
@@ -187,6 +204,19 @@
                 dPend = 0; dSt = st;
             } catch (e) { }   // 存不了:只在这次打开里接着算
         }
+        // 改记录里的几项,马上存(清掉的也要写进去:dSave 只往上加)
+        function dPut(o) {
+            dSave();
+            for (var k in o) dSt[k] = o[k];
+            try { localStorage.setItem(DgDaily.KEY, JSON.stringify(dSt)); } catch (e) { }
+        }
+        // 现在放到哪(同网页 _posNow:t 原时间,c 去掉前面已知的插播,s 哪条线路)
+        function dPos() {
+            var t = (session && session.time && session.time()) || v.currentTime || 0;
+            return { t: t, c: Math.max(0, t - adsNow()), s: (line() || {}).key || '' };
+        }
+        // 这一集是停在半路 / 可以看完的 → 从哪接着放(正片秒数;不是 = 0)
+        function dSpot(i) { var p = dLim && dSt ? DgDaily.spot(dSt, dKey(i)) : null; return p ? Math.floor(p.c) : 0; }
         function dShow() {
             if (!dailyEl) return;
             if (!dLim || !dSt) { if (dailyEl.className !== 'ply-daily') dailyEl.className = 'ply-daily'; return; }
@@ -196,17 +226,18 @@
             var cls = 'ply-daily on' + (left <= 300 ? ' warn' : '');
             if (dailyEl.className !== cls) dailyEl.className = cls;
         }
-        function dTip(k) {
-            var t = k === 'w5' ? '今天的免费时间还剩 5 分钟 · 在「我的」里登录不限时' : k === 'w1' ? '今天的免费时间还剩 1 分钟 · 在「我的」里登录不限时'
-                : k === 'over' ? '今天的免费时间用完了 · 这一集可以看完' : '';
+        // soon = 照这样放下去,时间到的时候这一集会被停下来
+        function dTip(k, soon) {
+            var t = k === 'w5' || k === 'w1' ? '今天的免费时间还剩 ' + k.charAt(1) + ' 分钟' + (soon ? '，到时会暂停' : '') + ' · 在「我的」里登录不限时'
+                : k === 'over' ? '今天的免费时间用完了 · 剩下的可以看完' : k === 'back' ? '免费时间用完了，回到刚才的地方接着看' : '';
             if (!t) return;
             msg(t, 8000);
             showOsd(8000);
         }
         function dStop() { clearInterval(dTimer); dTimer = 0; dLim = 0; dBlocked = false; dShow(); }
-        // 拦下:记住要开的那一集(登录后从它开始),暂停,出卡片
-        function dBlock(i, at) {
-            dWant = { i: i, at: at };
+        // 拦下:记住要开的那一集(登录后从它开始),暂停,出卡片。mid = 看到一半停下来的(登录后就地接着放)
+        function dBlock(i, at, mid) {
+            dWant = mid ? null : { i: i, at: at };
             if (dBlocked) return;
             dBlocked = true;
             dSave();
@@ -214,28 +245,22 @@
             waitEl.style.display = 'none';
             setTimeout(dCard, 0);   // 播放页刚打开时等它显示出来再盖(不然焦点被页面抢走)
         }
-        // 开播这一集之前问:今天用完了、又不是时间到时在看的那一集 → 拦下(返回 true)
+        // 开播这一集之前问:今天用完了、又不是时间到时可以看完的那一集 → 拦下(返回 true)
         function dGate(i, at) {
             if (!dLim || !dSt) return false;
             if (!isGuest()) { dStop(); return false; }
             if (DgDaily.canStart(dSt, dLim, dKey(i))) return false;
-            dBlock(i, at);
+            dBlock(i, at || dSpot(i));
             return true;
         }
         // 一集放完:今天已经用完 → 这一集到头了(不能再从头放),下一集要登录。返回 true = 用完了(不出「即将播放下一集」)
         function dEnded() {
             if (!dLim || !dSt || !isGuest()) return false;
-            dSave();
-            if (DgDaily.left(dSt, dLim) > 0) return false;
             var k = dKey(epIdx);
+            if (dSt.grace === k) dPut({ grace: '', at: null });
+            else dSave();
+            if (DgDaily.left(dSt, dLim) > 0) return false;
             dDone = k;
-            if (dSt.grace === k) {
-                dSt.grace = '';
-                try {
-                    var st = DgDaily.read(localStorage.getItem(DgDaily.KEY), TV.now());
-                    if (st.grace === k) { st.grace = ''; localStorage.setItem(DgDaily.KEY, JSON.stringify(st)); }
-                } catch (e) { }
-            }
             dBlock(epIdx + 1 < eps().length ? epIdx + 1 : epIdx, 0);
             return true;
         }
@@ -247,7 +272,7 @@
             if (panel) panel.close();
             closeNext();
             var card = TV.el('<div class="mnu"><div class="mnu-box cfm"><div class="mnu-t">今天的免费时间用完了</div>' +
-                '<div class="cfm-x">没登录每天免费看 ' + TV.esc(DgDaily.limitText(dLim)) + ' · 登录后不限时，从这一集接着看</div>' +
+                '<div class="cfm-x">没登录每天免费看 ' + TV.esc(DgDaily.limitText(dLim)) + ' · 登录后不限时，从' + (dWant ? '这一集' : '这里') + '接着看</div>' +
                 '<div class="cfm-b"><div class="btn pri f" data-first data-v="1">去登录</div><div class="btn f" data-v="0">退出播放</div></div></div></div>');
             var L = dCardL = TV.layer(card, { onClose: function () {
                 if (dCardL === L) dCardL = null;
@@ -297,11 +322,21 @@
             if (dDone && dDone === k && !DgDaily.canStart(dSt, dLim, k)) { dBlock(epIdx, 0); return; }   // 看完了的那一集又放起来
             var sec = DgDaily.step(adv, dt, v.playbackRate);
             if (!(sec > 0)) return;
-            var u0 = dSt.used, ev = DgDaily.add(dSt, sec, dLim, k);
+            var remain = v.duration - ct, u0 = dSt.used, soon = DgDaily.willStop(dSt, dLim, k, remain), act = '';
+            var ev = DgDaily.add(dSt, sec, dLim, k, remain);
             dPend += dSt.used - u0;
+            for (var i = 0; i < ev.length; i++) { if (ev[i] === 'stop' || ev[i] === 'back') act = ev[i]; else dTip(ev[i], soon); }
+            if (!act && dSt.grace === k) { dSt.stop = ''; dSt.at = dPos(); }   // 可以看完的那一段:记着放到哪,重开从这里接着
             dShow();
-            for (var i = 0; i < ev.length; i++) dTip(ev[i]);
             if (ev.length || now - dSaved > 5000) dSave();
+            // stop / back 连着 3 秒都是才动手:换线路刚接上时会先从 0 秒放一下
+            dFar = act ? dFar + sec : 0;
+            if (dFar < 3) return;
+            dFar = 0;
+            var to = act === 'back' ? dSpot(epIdx) : 0;
+            if (!to) { dPut({ grace: '', stop: k, at: dPos() }); dBlock(epIdx, 0, true); return; }
+            if (session) session.seek(to); else v.currentTime = to;
+            dTip('back');
         }
         function dInit() {
             dLim = dLimit();
@@ -647,7 +682,7 @@
 
         dInit();
         if (dGate(epIdx, params.at || 0)) ttlEl.textContent = title();   // 今天的免费时间用完了:不开播,盖登录卡片
-        else start(params.at || 0, params.ads);
+        else start(params.at || dSpot(epIdx), params.ads);
         clock();
         clockT = setInterval(clock, 15000);
         saveT = setInterval(function () { if (!v.paused) save(false); }, 15000);

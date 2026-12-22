@@ -1275,7 +1275,7 @@ T('换线路接着放:插播总长和网页弹幕那套一致;播放器手动换
     eq(ts.map(t => +P.clipAds(st, t).toFixed(3)), ts.map(t => +(t - D.dmStripAds(t, runs)).toFixed(3)), '各处算出来的一样'); ok(runs.length === 2 && P.clipAds(st, 900) === 20, '…那段插播确实认出来了', runs);
     const PLAYER = fs.readFileSync(path.join(ROOT, 'public/tv/player.js'), 'utf8'), DET = fs.readFileSync(path.join(ROOT, 'public/tv/detail.js'), 'utf8');
     ok(/var at = Math\.max\(0, \(\(session && session\.time && session\.time\(\)\) \|\| v\.currentTime \|\| 0\) - adsNow\(\)\);/.test(PLAYER), '手动换线路:扣掉前面的插播');
-    ok(/it\.retry\) start\([^\n]*, adsNow\(\)\);/.test(PLAYER) && /else start\(params\.at \|\| 0, params\.ads\);/.test(PLAYER) && /at: at \|\| 0, ads: ads \|\| 0,/.test(PLAYER), '重试 / 续看:原位置,并告诉播放器前面有多少插播');
+    ok(/it\.retry\) start\([^\n]*, adsNow\(\)\);/.test(PLAYER) && /else start\(params\.at \|\| dSpot\(epIdx\), params\.ads\);/.test(PLAYER) && /at: at \|\| 0, ads: ads \|\| 0,/.test(PLAYER), '重试 / 续看:原位置,并告诉播放器前面有多少插播');
     ok(/TV\.api\.resumeOn\(work, eps\[epIdx\]\.name, eps\.length === 1, line\);/.test(DET) && /at: r\.at, ads: r\.ads,/.test(DET), '详情页开播:按这条线路算续看位置');
 });
 

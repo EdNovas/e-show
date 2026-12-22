@@ -497,7 +497,9 @@
         if (typing) {
             // 输入框里:上下 / 返回 / OK 离开输入框,其余键交给输入法
             if (name === 'back' && e.keyCode !== 8) { tgt.blur(); e.preventDefault(); return; }
-            if (name === 'up' || name === 'down' || (name === 'ok' && e.keyCode === 13)) { tgt.blur(); }
+            // OK(输入法的「确定」)到此为止,后面由输入框自己收(login / search 的 keydown):再往下走会去「点」它后面的按钮,输入框重新打开、刚填的被清空
+            if (name === 'ok' && e.keyCode === 13) { tgt.blur(); return; }
+            if (name === 'up' || name === 'down') tgt.blur();
             else return;
         }
         if (!name) { var s0 = TV.current(); if (s0 && s0.api.onChar && e.key && e.key.length === 1) { if (s0.api.onChar(e.key) !== false) e.preventDefault(); } return; }

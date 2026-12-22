@@ -392,8 +392,19 @@ await (async () => {
         ok(e2.api.proxy() === 'https://old.example' && e2.api.cfg._offline === true && e2.api.img('/a.jpg') === 'https://image.tmdb.org/t/p/w342/a.jpg', '连不上:用 1 天前的缓存配置;enable_local_image_cache:false → image.tmdb.org');
         const e3 = makeEnv({ ls: { donggua_config_cache: JSON.stringify({ ts: Date.now() - 8 * 86400e3, config: {} }) } });
         e3.route('GET', '/api/config', () => ({ status: 500, body: {} }));
+        const url = async (ls) => { const x = makeEnv({ ls }); x.route('GET', '/api/config', () => ({ body: {} })); await x.api.init(); return x.reqs(/\/api\/config/)[0].url.replace(/^https?:\/\/[^/]+/, ''); };
+        same([await url({}), await url({ donggua_vid: 'abcdefgh12345678' }), await url({ donggua_vid: '../x' }), await url({ donggua_vid: 'abcdefgh12345678', emax_auth_hash: 'tok1' })],
+            ['/api/config', '/api/config?vid=abcdefgh12345678', '/api/config', '/api/config?token=tok1'], '取配置:没登录的带设备号(邀请加的时长算在每天免费时间里),登录的带令牌');
         let rej = false; try { await e3.api.init(); } catch (x) { rej = true; }
         ok(rej, '缓存超过 7 天 → init() reject(让页面显示重试)');
+    }
+
+    // 输入框里按输入法的「确定」:只离开输入框,不去「点」后面那个按钮(以前会重新打开输入框,把刚填的邮箱 / 密码 / 搜索词清空)
+    {
+        const e = makeEnv(), log = [];
+        const key = (code, tag) => { log.length = 0; e.sb.document.dispatchEvent({ type: 'keydown', keyCode: code, key: code === 13 ? 'Enter' : 'ArrowDown', target: { tagName: tag, blur() { log.push('blur'); } }, preventDefault() { } }); return log.slice(); };
+        e.TV.focused = () => ({}); e.TV._emit = (el, n) => log.push(n); e.TV.move = (n) => log.push('move ' + n);
+        same([key(13, 'INPUT'), key(40, 'INPUT'), key(13, 'DIV')], [['blur'], ['blur', 'move down'], ['tvok']], '输入框里:确定只收起输入框,上下收起并移动焦点;不在输入框里确定照常选中');
     }
 
     // 登录检查
