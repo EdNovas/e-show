@@ -288,6 +288,14 @@ for (const [n, t, code, key, kind] of CASES) {
     for (const tag of ['上', '下', '第一集', '第2部', '2', '花絮', '预告', '番外', '续集', 'Part1', 'EP3', 'AV解说', '解说', '精选合集', '片段'])
         ok(K('【' + tag + '】办公室恋情实录完整版本') !== K('办公室恋情实录完整版本'), 'p12:集数 / 上下篇 / 花絮预告 / 带数字的不去(是不同的片):' + tag);
     ok(K('【短】好的') === 't:短好的' && T.parseTitle('【捆绑】五个字片名', 'SM').cleanTitle === '【捆绑】五个字片名', 'p12:去掉后不足 6 个字不去');
+    // 上游采集残留的 HTML <a ... title="..."> 属性尾巴(如维密 "片名_ title=_片名" / 截断 "… titl")
+    ok(K('测试很长的片名一二三四_ title=_测试很长的片名') === K('测试很长的片名一二三四')
+        && T.parseTitle('ABW-316 测试片名一二三四_ title=_ABW-', '特色题材').cleanTitle === '测试片名一二三四',
+        'junk: 上游采集残留 _ title=_ 属性尾巴剥离且不影响同片合并');
+    ok(T.parseTitle('SDJS-175-C 测试日本語の長いタイトル一二三… titl', '中文字幕').cleanTitle === '测试日本語の長いタイトル一二三',
+        'junk: 上游 50 字截断残留 … titl 剥离');
+    ok(T.parseTitle('Working Title', '欧美').cleanTitle === 'Working Title',
+        'junk: 正常英文片名末尾 Title 不误切');
 }
 
 console.log(`adult-title-test: ${pass} passed, ${fail} failed`);
