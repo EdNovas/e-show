@@ -12937,7 +12937,7 @@ try {
                                     <span v-if="!dgAnon" style="font-size:10px;"><span style="opacity:0.6;">{{ source.latency }}ms</span><template v-if="srcSpeedText(source)"><span style="opacity:0.6;"> · </span><span :class="srcSpeedClass(source)">{{ srcSpeedText(source) }}</span></template><span v-else-if="source._segNa" style="opacity:0.45;"> · 视频测不通</span></span>
                                     <span v-if="srcResLabel(source)" class="src-res" :class="{ hd: srcResRank(source) >= 2, uhd: srcResRank(source) >= 3 }">{{ srcResLabel(source) }}</span>
                                     <span v-if="srcHdLocked(source)" class="src-vip" :title="srcSiteLocked(source) ? '这条线路登录后才能看' : '2K / 4K 线路登录后才能看'">会员</span>
-                                    <!-- 🆕 更新到哪(epFresh):各线路不一样新时,落后的标「到12-18上」;有最新一集的是少数时再标「最新」(借「无广告」的绿底小标);只有花絮预告的标「没有正片」 -->
+                                    <!-- 🆕 更新到哪(epFresh):各线路不一样新时,落后的标「到12-18上」,有最新一集的都标「最新」(借「无广告」的绿底小标);只有花絮预告的标「没有正片」 -->
                                     <span v-if="srcFresh(source)" class="src-fresh" :class="srcFresh(source).c === 'new' ? 'src-tag t-clean' : 'src-geo'" :title="srcFresh(source).tip">{{ srcFresh(source).t }}</span>
                                     <!-- 线路上不再挂分级(无广告 / 有水印 / 未评测)和「海外受限」角标:三个分组标题已经说明了;各条的分级、海外受限说明在悬停提示里(srcTitle)。
                                          「可能有广告」不同:是按本集时长比出来的,照旧标 -->
@@ -23851,8 +23851,8 @@ try {
                 },
                 // 🆕 各线路更新到哪(DgEpFresh):只比列表里显示出来的线路;当前线路用选集列表(「刷新集数」后的那份)。
                 //   「继续观看」恢复的是当时的快照(_epOld),新出的集它没有:等补齐线路拿这次搜到的选集比过了才算,不然整排线路都像落后。
-                //   ui:线路 → 小标。各线路一样新时不标(只标「没有正片」的);不一样时落后的标「到12-18上」,
-                //   有最新一集的是少数(不比落后的多)时再标「最新」—— 27 条里只有一条落后(驯养守则的茅台)时,26 个「最新」只是添乱
+                //   ui:线路 → 小标。各线路一样新时不标(只标「没有正片」的);有线路落后时,落后的标「到12-18上」,有最新一集的都标「最新」
+                //   (原来有最新一集的占多数时不标「最新」,怕一整排都是;用户 12-21 说只看得到谁落后、看不出哪条最新 → 都标)。没标的 = 看不出来的
                 epFresh() {
                     const g = this.currentGroup;
                     if (!g || g._isLive || g._offlineCtx || this.previewLocked) return null;
@@ -23861,12 +23861,10 @@ try {
                     const cs = this.currentSource, eps = this.episodeList || [];
                     const r = DgEpFresh.analyze(list.map(s => ({ id: s, year: s.vod_year, names: (s === cs && eps.length) ? eps.map(e => e.name) : this._srcEpNames(s) })), Date.now());
                     const ui = new Map(), lt = r.latest;
-                    let nNew = 0, nOld = 0;
-                    r.by.forEach(x => { if (x.st === 'new') nNew++; else if (x.st === 'old') nOld++; });
                     r.by.forEach((x, s) => {
                         if (x.st === 'none') ui.set(s, { c: 'none', t: '没有正片', tip: '这条线路只有花絮、纯享、预告这些，没有正片' });
                         else if (x.st === 'old') ui.set(s, { c: 'old', t: '到' + x.label, tip: '这条线路只更新到「' + x.name + '」，别的线路已经有' + lt.label });
-                        else if (nOld && nNew <= nOld) ui.set(s, { c: 'new', t: '最新', tip: '这条线路有最新一集「' + x.name + '」' });
+                        else if (r.anyOld) ui.set(s, { c: 'new', t: '最新', tip: '这条线路有最新一集「' + x.name + '」' });
                     });
                     return { r, ui };
                 },
