@@ -136,6 +136,58 @@
     function shouldSeek(t, dur) { return t > 1 && (!isFinite(dur) || t < dur - 3); }
     function okTime(t) { return typeof t === 'number' && isFinite(t) && t >= 0; }
 
+    // <dg-seam-core>
+    // 🧵 假断点就地接上。很多资源站把一集切成几十上百段再拼回一条流(纯净系按镜头切,如意 / 西瓜每 5~7 片一段),段与段之间都打着 DISCONTINUITY,
+    //   时间戳其实原样接着(2026-12-22 抽如意 / 纯净:假断点前后误差是 0,最大 0.018 秒;真广告的边界差几百秒,分辨率也变)。hls.js 见到断点就把
+    //   下一段接在上一段音画里长的那条后面 → 画面多停 60~75 毫秒(用户说的「一两分钟卡一下」),时间轴也越拉越长。
+    //   做法:分片下完、交给解码之前(streamController._handleFragmentLoadProgress),看一眼断点两边两片开头的时间戳:画面、声音都接得上,编码和
+    //   分辨率一样 → 后面这一段改成和上一段同一个编号(cc),hls.js 就当普通的下一片接。广告两边接不上,照留(跳插播按 cc 分组,认广告全靠它)。
+    //   只看挨着下载的两片;拖动进度落到的那一片、这一段以前放过(initPTS 已经有了)、直播、加密、fMP4 都不动,和以前一样。
+    //   去广告代理也会去假断点,但如意这种要核上百片,头一个看的人等不到;没登录的直连又不经过它 → 都靠这里。
+    //   网页和电视版逐字同一段(ES5),回归 scripts/seam-test.mjs。hls.min.js 是仓库里固定的 1.1.5,换了版本没有这个方法就什么都不做。
+    function dgSeamWatch(hls, probe) {
+        var sc = hls && hls.streamController, orig = sc && sc._handleFragmentLoadProgress, last = null, st = { merged: 0, kept: 0 };
+        if (typeof orig !== 'function' || !sc.initPTS || typeof probe !== 'function') return null;
+        function gap(a, b) { var d = a - b, W = 95443.717689; return d < -W / 2 ? d + W : d > W / 2 ? d - W : d; }   // 时间戳 33 位,26.5 小时绕一圈
+        function goesOn(p, h) {
+            var T = 0.15;
+            if (!(Math.abs(gap(h.pts, p.h.pts) - p.dur) <= T)) return false;
+            if (h.apts != null && p.h.apts != null && !(Math.abs(gap(h.apts, p.h.apts) - p.dur) <= T)) return false;
+            if (h.codec !== p.h.codec) return false;
+            return !(h.width > 0 && p.h.width > 0) || (h.width === p.h.width && h.height === p.h.height);
+        }
+        function look(d) {
+            var f = d && d.frag, p = last, lv, det, fr, i, k, cc, next, seam, h;
+            last = null;
+            if (!f || f.type !== 'main' || d.part || typeof f.sn !== 'number' || !d.payload) return;
+            lv = hls.levels && hls.levels[f.level];
+            det = lv && lv.details;
+            fr = det && !det.live ? det.fragments : null;
+            if (!fr || !fr.length) return;
+            if (!det._dgDur) { det._dgDur = []; for (k = 0; k < fr.length; k++) det._dgDur[k] = fr[k].duration; }   // 清单里写的时长(放过以后 hls.js 会改 duration)
+            i = f.sn - fr[0].sn;
+            if (fr[i] !== f) return;
+            next = fr[i + 1];
+            seam = !!p && p.sn === f.sn - 1 && p.level === f.level && p.cc !== f.cc;
+            if (!seam && !(next && next.cc !== f.cc)) return;
+            h = probe(d.payload);
+            if (!h) return;
+            if (seam) {
+                if (sc.initPTS[f.cc] === undefined && goesOn(p, h)) {
+                    for (cc = f.cc, k = i; k < fr.length && fr[k].cc === cc; k++) fr[k].cc = p.cc;
+                    st.merged++;
+                } else st.kept++;
+            }
+            if (next && next.cc !== f.cc) last = { sn: f.sn, level: f.level, cc: f.cc, dur: det._dgDur[i], h: h };
+        }
+        sc._handleFragmentLoadProgress = function (d) {
+            try { look(d); } catch (e) { last = null; }
+            return orig.call(this, d);
+        };
+        return (hls._dgSeam = st);
+    }
+    // </dg-seam-core>
+
     // ---------- 清单时钟(index.html <dg-hls-clock-core> 的 ES5 版) ----------
     // hls.js 1.1.5 每过一个 DISCONTINUITY 把后面的片接在上一片实际结束处(断点后音频比画面早 47~78ms),连着播 currentTime 比清单时间越跑越快:
     // 纯净这类场景切块清单一集 ~477 个断点,每分钟快 ~0.22 秒,整部电影 ~31 秒。进度 / 续看 / 换线接着放 / 片头片尾标记都按清单时间(网页同一口径):
@@ -1296,6 +1348,7 @@
             var Hl = window.Hls, hls = new Hl(hlsConfig());
             S.hls = hls;
             try { clockWatch(hls, Hl.Events.LEVEL_LOADED); } catch (e) { }   // ⏱️ 记下各片在清单里的起点(必须在 loadSource 前)
+            try { dgSeamWatch(hls, window.AdClipCore && window.AdClipCore.probeTs); } catch (e) { }   // 🧵 假断点就地接上(<dg-seam-core>)
             if (!kzType || (kzType === 'hls' && !(o.kz && o.kz.fy))) { try { if (clipEnabled()) c.clip = clipAttach(hls, v, tok); } catch (e) { } }   // 要赶在 loadSource 之前(它要 MANIFEST_PARSED);福盈官方流不剪
             hls.on(Hl.Events.MANIFEST_PARSED, function () { if (S.cur && S.cur.tok === tok) S.cur.manifestOk = true; });
             if (guest()) { try { hdCap(hls, Hl); } catch (e) { } }   // 开放访问没登录:多码率封到 ≤1080P(要收 MANIFEST_PARSED,在 loadSource 前)
