@@ -175,29 +175,39 @@ console.log('① adult.js 纯函数');
     ok(wmHtml === A.wordmark.full && A.brand.html('mei.nu') === wmHtml && /^<svg class="dg-wm" viewBox="[\d. ]+" aria-hidden="true" focusable="false">/.test(wmHtml) && !/font|<text|https?:/i.test(wmHtml.replace(/xmlns="[^"]*"/, '')),
         '字标 = 自己画的 SVG(没有文字 / 字体 / 外链)');
     ok(A.brand.html('Max&"Co') === A.wordmark.mOnly + '<span class="dg-wm-t">ax&amp;&quot;Co</span>' && A.brand.html('视界') === '视界' && A.brand.html('a&b') === 'a&amp;b', '别的站名:M 开头配画的 M,文字一律转义');
-    // 首页分类行(homeRows):默认随机发现最前、固定行 = 服务器 HOME_BUCKETS、自己加的最多 MAX_ADD 行
+    // 首页分类行(homeRows):默认随机发现最前、固定行 = 服务器 HOME_ROWS(10 大类 + 4 热门版本/标签)、自己加的最多 MAX_ADD 行(额外版本 + 热门精选标签)
     const HR = A.homeRows, KC = require(path.join(ROOT, 'lib/site-catalog/common.js'));
-    ok(JSON.stringify(A.HOME_BUCKETS) === JSON.stringify(KC.HOME_BUCKETS), '前端首页分区行列表 = 服务器 HOME_BUCKETS', A.HOME_BUCKETS);
+    ok(JSON.stringify(A.HOME_ROWS.map(r => [r.id, r.l])) === JSON.stringify(KC.HOME_ROWS.map(r => [r.id, r.title])), '前端首页行列表与标题 = 服务器 HOME_ROWS', A.HOME_ROWS);
     const D0 = HR.def();
-    ok(D0[0].k === 'ad_random' && D0[1].k === 'ad_new' && D0.every(s => s.on) && HR.isDefault(D0) && D0.length === 5 + KC.HOME_BUCKETS.length, '默认:随机发现排第一、其余固定行全开', D0.slice(0, 3));
+    ok(D0[0].k === 'ad_random' && D0[1].k === 'ad_new' && D0.every(s => s.on) && HR.isDefault(D0) && D0.length === 5 + KC.HOME_ROWS.length, '默认:随机发现排第一、其余固定行全开', D0.slice(0, 3));
     ok(HR.initial(null).length === D0.length && HR.initial('坏的{').length === D0.length && HR.initial('{"a":1}').length === D0.length, '没存过 / 存坏了 → 默认');
-    const N1 = HR.normalize([{ k: 'ad_hot', on: false }, 'ad_new', { k: 'nope' }, { k: 'ad_hot', on: true }, { k: '__proto__' }, null, 5, { k: 'ad_c_v_unc', on: false }]);
-    ok(N1[0].k === 'ad_hot' && N1[0].on === false && N1[1].k === 'ad_new' && N1[2].k === 'ad_c_v_unc' && N1[2].on === false && N1.length === D0.length + 1 && new Set(N1.map(s => s.k)).size === N1.length,
-        'normalize:去重 / 丢不认识的 / 没给到的固定行补在后面开着', N1.slice(0, 4));
+    const N1 = HR.normalize([{ k: 'ad_hot', on: false }, 'ad_new', { k: 'ad_cn_amateur' }, { k: 'nope' }, { k: 'ad_hot', on: true }, { k: '__proto__' }, null, 5, { k: 'ad_c_v_4k', on: false }]);
+    ok(N1[0].k === 'ad_hot' && N1[0].on === false && N1[1].k === 'ad_new' && N1[2].k === 'ad_c_v_4k' && N1[2].on === false && N1.length === D0.length + 1 && new Set(N1.map(s => s.k)).size === N1.length,
+        'normalize:去重 / 丢旧细分频道和不认识的 / 没给到的固定行补在后面开着', N1.slice(0, 4));
     const many = HR.ADD.map(a => ({ k: a.k, on: true }));
     ok(HR.added(HR.normalize(many)) === HR.MAX_ADD && HR.MAX_ADD === 6, '存的值里自己加的超过上限 → 只留前 ' + HR.MAX_ADD + ' 行');
-    let L = HR.add(D0, 'v_unc');
-    ok(L[0].k === 'ad_c_v_unc' && L[0].on && HR.add(L, 'v_unc') === L && HR.add(L, 'nope') === L && HR.remove(L, 'ad_new') === L && HR.remove(L, 'ad_c_v_unc').length === D0.length, '加一行放最前;重复 / 不认识的不加;固定行删不掉、自己加的能删');
+    let L = HR.add(D0, 't_busty');
+    ok(L[0].k === 'ad_c_t_busty' && L[0].on && HR.add(L, 't_busty') === L && HR.add(L, 'nope') === L && HR.remove(L, 'ad_new') === L && HR.remove(L, 'ad_c_t_busty').length === D0.length, '加一行放最前;重复 / 不认识的不加;固定行删不掉、自己加的能删');
     for (const a of HR.ADD) L = HR.add(L, a.id);
     ok(HR.added(L) === HR.MAX_ADD, '加满 ' + HR.MAX_ADD + ' 行后再加不进去');
-    ok(JSON.stringify(HR.order(HR.toggle(D0, 'ad_new', false), ['ad_new', 'ad_hot', 'ad_cn_amateur', 'ad_random', 'ad_future'])) === JSON.stringify(['ad_random', 'ad_hot', 'ad_cn_amateur', 'ad_future']),
+    ok(JSON.stringify(HR.order(HR.toggle(D0, 'ad_new', false), ['ad_new', 'ad_hot', 'ad_cn', 'ad_random', 'ad_future'])) === JSON.stringify(['ad_random', 'ad_hot', 'ad_cn', 'ad_future']),
         '首页按布局排、关掉的不出、服务器新加的行排最后照出');
     ok(JSON.stringify(HR.move(D0, 'ad_new', -1).slice(0, 2).map(s => s.k)) === '["ad_new","ad_random"]' && HR.move(D0, 'ad_random', -1) === D0, '上移 / 到顶不动');
-    ok(HR.url('ad_c_t_jp') === '/api/catalog/browse?b=jp_censored,jp_uncensored,jp_subbed&sort=new&page=1&nr=1' && HR.url('ad_c_v_unc') === '/api/catalog/browse?v=unc&sort=new&page=1&nr=1'
-        && HR.url('ad_c_b_asia') === '/api/catalog/browse?b=asia&sort=new&page=1&nr=1' && HR.url('ad_new') === '', '自己加的行 = 浏览第 1 页 + nr=1(不要审查级)');
-    ok(HR.ADD.every(a => !KC.HOME_BUCKETS.includes(a.sel.b) && A.catalog.rowPreset(a.k, 'new', HR.config(a.k)) !== null), '能加的都不和首页默认分区行重复,「全部」都能进浏览页');
-    ok(JSON.stringify(A.catalog.rowPreset('x', 'new', { more: { type: 'jp' } })) === '{"type":"jp","sel":{"sort":"new"}}' && JSON.stringify(A.catalog.rowPreset('x', 'new', { more: { v: 'unc' } })) === '{"type":"all","sel":{"v":"unc","sort":"new"}}'
-        && A.catalog.rowPreset('x', 'new', { more: { v: 'evil' } }) === null && A.catalog.rowPreset('x', 'new', { more: { type: 'all' } }) === null, 'rowPreset 认 {type} / {v}');
+    ok(HR.url('ad_c_t_busty') === '/api/catalog/browse?t=busty&sort=new&page=1&nr=1' && HR.url('ad_c_v_4k') === '/api/catalog/browse?v=4k&sort=new&page=1&nr=1'
+        && HR.url('ad_c_v_leak') === '/api/catalog/browse?v=leak&sort=new&page=1&nr=1' && HR.url('ad_new') === '', '自己加的行 = 浏览第 1 页 + nr=1(不要审查级)');
+    const builtinV = new Set(KC.HOME_ROWS.map(r => r.variant).filter(Boolean));
+    const builtinT = new Set(KC.HOME_ROWS.map(r => r.tag).filter(Boolean));
+    ok(HR.ADD.every(a => !a.sel.b && !(a.sel.v && builtinV.has(a.sel.v)) && !(a.sel.t && a.sel.t.some(t => builtinT.has(t) || !A.featurable(t))) && A.catalog.rowPreset(a.k, 'new', HR.config(a.k)) !== null),
+        '能加的只有额外版本和精选标签(无旧频道、不和默认行重复),「全部」都能进浏览页');
+    ok(JSON.stringify(A.catalog.rowPreset('x', 'new', { more: { type: 'jp' } })) === '{"type":"jp","sel":{"sort":"new"}}'
+        && JSON.stringify(A.catalog.rowPreset('x', 'new', { more: { v: 'unc' } })) === '{"type":"all","sel":{"v":"unc","sort":"new"}}'
+        && JSON.stringify(A.catalog.rowPreset('x', 'new', { more: { t: 'influencer' } })) === '{"type":"all","sel":{"t":["influencer"],"sort":"new"}}'
+        && A.catalog.rowPreset('x', 'new', { more: { t: 'incest' } }) === null
+        && A.catalog.rowPreset('x', 'new', { more: { t: 'x_bad' } }) === null
+        && A.catalog.rowPreset('x', 'new', { more: { v: 'evil' } }) === null
+        && A.catalog.rowPreset('x', 'new', { more: { type: 'all' } }) === null, 'rowPreset 认 {type} / {v} / {t}(审查级和非法标签拒绝)');
+    const hIcons = A.homeToRows({ rows: [{ id: 'cn', title: '国产', more: { type: 'cn' }, items: [card] }, { id: 'v_zh', title: '中文字幕', more: { v: 'zh' }, items: [card] }, { id: 't_influencer', title: '网红·福利姬', more: { t: 'influencer' }, items: [card] }] }).configs;
+    ok(hIcons.ad_cn.icon === 'fa-video' && hIcons.ad_v_zh.icon === 'fa-closed-captioning' && hIcons.ad_t_influencer.icon === 'fa-star', '新首页行(统一大类/版本/标签)各有对应图标', [hIcons.ad_cn.icon, hIcons.ad_v_zh.icon, hIcons.ad_t_influencer.icon]);
 }
 
 console.log('② fetch 包装(401 补核验 / 年龄门 / 令牌头)');

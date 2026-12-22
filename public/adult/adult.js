@@ -30,12 +30,14 @@
         lesbian: '女同', trans: '伪娘·TS', lgbt: '男同·同性',
     };
     const NAV_BUCKETS = Object.keys(BUCKET_LABEL);
-    // 标签(与 lib/adult/taxonomy.json 的 tags 一致;服务器 /api/catalog/tags 给的 label 优先,这里只是兜底名)
+    // 标签(与 lib/adult/taxonomy.json 的 tags 一致,并补上首页/添加行用到的精选标签兜底名;服务器 /api/catalog/tags 给的 label 优先)
     const TAG_LABEL = {
         milf: '人妻熟女', busty: '巨乳美乳', uniform: '制服诱惑', legs: '丝袜美腿', cosplay: 'Cosplay', incest: '乱伦剧情', noncon: '强制凌辱',
         group: '群交多P', ntr: '绿帽NTR', oral: '口交颜射', solo: '自慰', squirt: '潮吹', bdsm: 'SM调教', extreme: '重口猎奇', outdoor: '野外露出',
         lesbian: '女同', gay: '男同', trans: '跨性别', vr: 'VR', amateur: '素人', pornstar: '女优明星', bbc: '黑人', massage: '按摩技师',
         story: '剧情', uncensored: '无码', subbed: '中字', hktw: '港台', korea: '韩国', beauty: '高颜值', studio: '厂牌',
+        influencer: '网红·福利姬', hookup: '约炮·探花', cam: '主播', wife: '人妻', mature: '熟女', creampie: '中出·内射',
+        black_stockings: '黑丝', stockings: '丝袜', blowjob: '口交', ass: '美臀', school: '学生', leak_unc: '无码流出',
     };
     // 审查类标签:服务器说 featured 也绝不做成导航/作品页的标签按钮(只在浏览页里作为已选条件出现)。fail-closed:服务器漏标时这里兜住
     //   phase 3 词表(lib/adult/tag-vocab.json)的 23 个 review 标签全在这里;blocked 的 x_* 一律不认(isBlockedTag)
@@ -319,15 +321,19 @@
         if (a && a.t) return { type: 'all', sel: { t: [a.t] } };
         return a ? { type: typeOfBucket(a.b), sel: { b: a.b } } : null;
     }
-    // 首页行的「全部」:行上带的 more({b} / {sort})→ 浏览页预设
+    // 首页行的「全部」:行上带的 more({type} / {v} / {t} / {sort} / 旧 {b})→ 浏览页预设
     function rowPreset(key, sortMode, cfg) {
         const m = cfg && cfg.more;
         if (!m || typeof m !== 'object') return null;
         if (m.b && BUCKET_LABEL[m.b]) return { type: typeOfBucket(m.b), sel: { b: m.b, sort: sortKey(m.sort) || 'new' } };
         if (m.sort) return { type: 'all', sel: { sort: sortKey(m.sort) } };   // 新片速递 → 发行日期;随机发现 → rand
-        // 首页自己加的行(homeRows):整个大类 / 版本
+        // 统一大类 / 版本 / 热门标签
         if (m.type && typeOf(m.type) && m.type !== 'all') return { type: m.type, sel: { sort: 'new' } };
         if (m.v && VARIANTS.some(o => o.k && o.k === m.v)) return { type: 'all', sel: { v: m.v, sort: 'new' } };
+        if (m.t) {
+            const t = idList(m.t, MAX_T).filter(featurable);
+            if (t.length) return { type: 'all', sel: { t, sort: 'new' } };
+        }
         return null;
     }
 
@@ -661,7 +667,12 @@
     };
 
     // ========== 首页 ==========
-    const ROW_ICON = { new: 'fa-clock', random: 'fa-dice', hot: 'fa-fire', fresh: 'fa-calendar-check' };
+    const ROW_ICON = {
+        new: 'fa-clock', random: 'fa-dice', hot: 'fa-fire', fresh: 'fa-calendar-check',
+        cn: 'fa-video', jp: 'fa-torii-gate', west: 'fa-globe', anime: 'fa-dragon', softcore: 'fa-film',
+        lesbian: 'fa-venus-double', trans: 'fa-transgender', short: 'fa-mobile', commentary: 'fa-microphone', ai_drama: 'fa-robot',
+        v_zh: 'fa-closed-captioning', v_unc: 'fa-fire-flame-curved', t_influencer: 'fa-star', t_bdsm: 'fa-link',
+    };
     const FRESH_MIN = 12;   // 新片速递(AVDB 发行 ≤60 天且能播):不足 12 部整行不出(服务器也这么判,两头都拦;前端拿掉封面加载不出来的之后再判一次)
     const rowMin = (key) => (key === 'ad_fresh' ? FRESH_MIN : 1);
     // 热门行的来源角标(本站观看统计 / 外站一周点击);行标题统一叫「热门」,来源写在角标上
@@ -681,8 +692,10 @@
             const key = 'ad_' + r.id;
             if (configs[key]) continue;
             const hs = r.id === 'hot' ? (HOT_SRC[r.source] || (r.title === HOT_SRC.local.l ? HOT_SRC.local : r.title === HOT_SRC.ext.l ? HOT_SRC.ext : null)) : null;
+            const hrDef = HOME_ROWS.find(x => x.id === r.id);
             configs[key] = {
-                title: hs ? '热门' : String(r.title || BUCKET_LABEL[r.id] || (r.id === 'fresh' ? '新片速递' : '')), icon: ROW_ICON[r.id] || ((TILE[r.id] || [])[2]) || 'fa-film',
+                title: hs ? '热门' : String(r.title || (hrDef && hrDef.l) || BUCKET_LABEL[r.id] || (r.id === 'fresh' ? '新片速递' : '')),
+                icon: ROW_ICON[r.id] || ((TILE[r.id] || [])[2]) || 'fa-film',
                 path: 'ADULT', params: '', page: 1, totalPages: 1, adult: true,
                 more: (r.more && typeof r.more === 'object') ? Object.assign({}, r.more) : null,
                 today: Math.max(0, Number(r.today) || 0),
@@ -693,27 +706,35 @@
         }
         return { configs, lists, order };
     }
-    // ========== 首页分类行:顺序 / 开关 / 自己加的分类(用户 2026-11-23 要的)==========
+    // ========== 首页分类行:顺序 / 开关 / 自己加的标签与版本(用户 2026-11-23 要的;2026-12-22 统一为 10 大类 + 热门版本/标签)==========
     //   布局 = 全部分类行按显示顺序的 [{ k, on }](k = rowConfigs 的键);存本机 dg_home_rows,登录了同步账号的也推到服务器(settings.adHomeRows)。
-    //   固定行(服务器 /api/catalog/home 给的 + 猜你喜欢)默认全开、随机发现排最前(用户定);自己加的 = 整个大类 / 首页默认没有的分区 / 版本,
+    //   固定行(服务器 /api/catalog/home 给的 + 猜你喜欢)默认全开、随机发现排最前(用户定);自己加的 = 额外版本 / 热门精选标签(不再有旧细分频道),
     //   最多 MAX_ADD 行(每加一行首页多一次浏览请求)。存的值可能来自旧版本 / 别的设备 / 手改,用之前一律过 normalize
-    const HOME_BUCKETS = ['cn_amateur', 'cn_studio', 'cn_hookup', 'live', 'creators', 'short', 'jp_censored', 'jp_uncensored', 'jp_subbed', 'western', 'anime', 'softcore', 'fetish'];   // = lib/site-catalog/common.js HOME_BUCKETS(测试比对)
+    const HOME_ROWS = [
+        { id: 'cn', l: '国产' }, { id: 'jp', l: '日本' }, { id: 'west', l: '欧美' }, { id: 'anime', l: '动漫' },
+        { id: 'softcore', l: '三级' }, { id: 'lesbian', l: '女同' }, { id: 'trans', l: '伪娘·TS' },
+        { id: 'short', l: '短视频' }, { id: 'commentary', l: 'AV解说' }, { id: 'ai_drama', l: 'AI短剧' },
+        { id: 'v_zh', l: '中文字幕' }, { id: 'v_unc', l: '无码' },
+        { id: 't_influencer', l: '网红·福利姬' }, { id: 't_bdsm', l: 'SM·调教' },
+    ];   // = lib/site-catalog/common.js HOME_ROWS(测试比对)
     const homeRows = (function () {
         const KEY = 'dg_home_rows', MAX_ADD = 6, CUSTOM_MIN = 6;
-        const icon = (b) => (TILE[b] || [])[2] || 'fa-film';
         const BUILTIN = [
             { k: 'ad_random', l: '随机发现', icon: 'fa-dice' },
             { k: 'ad_new', l: '新上架', icon: 'fa-clock' },
             { k: 'ad_foryou', l: '猜你喜欢', icon: 'fa-wand-magic-sparkles', hint: '看过几部之后才有' },
             { k: 'ad_hot', l: '热门', icon: 'fa-fire' },
             { k: 'ad_fresh', l: '新片速递', icon: 'fa-calendar-check' },
-        ].concat(HOME_BUCKETS.map(b => ({ k: 'ad_' + b, l: BUCKET_LABEL[b], icon: icon(b) })));
-        // 能加的:国产 / 日本整类、首页默认没有的分区、版本(跨分类)
+        ].concat(HOME_ROWS.map(r => ({ k: 'ad_' + r.id, l: r.l, icon: ROW_ICON[r.id] || 'fa-film' })));
+        // 能加的:额外版本 + 热门精选标签(不和首页默认行重复,不使用旧细分频道)
         const ADD = [];
-        ['cn', 'jp'].forEach(tk => { const T = typeOf(tk); ADD.push({ id: 't_' + tk, l: T.l + '·全部', icon: T.icon, type: tk, sel: { sort: 'new' }, more: { type: tk } }); });
-        NAV_BUCKETS.filter(b => HOME_BUCKETS.indexOf(b) < 0).forEach(b => ADD.push({ id: 'b_' + b, l: BUCKET_LABEL[b], icon: icon(b), type: typeOfBucket(b), sel: { b, sort: 'new' }, more: { b } }));
-        [['zh', '中字·全部', 'fa-closed-captioning'], ['unc', '无码·全部', 'fa-fire-flame-curved'], ['4k', '4K 高清', 'fa-tv'], ['vr', 'VR', 'fa-vr-cardboard']]
+        [['leak', '无码流出', 'fa-bolt'], ['4k', '4K 高清', 'fa-tv'], ['vr', 'VR', 'fa-vr-cardboard'], ['vertical', '竖屏', 'fa-mobile-screen']]
             .forEach(([v, l, ic]) => ADD.push({ id: 'v_' + v, l, icon: ic, type: 'all', sel: { v, sort: 'new' }, more: { v } }));
+        [['hookup', '约炮·探花', 'fa-hotel'], ['amateur', '素人', 'fa-user'], ['cam', '主播', 'fa-tower-broadcast'],
+            ['busty', '巨乳', 'fa-heart'], ['wife', '人妻', 'fa-venus'], ['creampie', '中出·内射', 'fa-droplet'],
+            ['uniform', '制服', 'fa-shirt'], ['black_stockings', '黑丝', 'fa-wand-sparkles'], ['mature', '熟女', 'fa-crown'],
+            ['beauty', '高颜值', 'fa-gem'], ['group', '群交·多P', 'fa-users']]
+            .forEach(([t, l, ic]) => ADD.push({ id: 't_' + t, l, icon: ic, type: 'all', sel: { t: [t], sort: 'new' }, more: { t } }));
         ADD.forEach(a => { a.k = 'ad_c_' + a.id; });
         const INFO = Object.create(null);
         BUILTIN.forEach(s => { INFO[s.k] = s; });
@@ -6061,7 +6082,7 @@
         MAX_PAGE, normPage, pagerItems,
         cloudOf, normTagInfo, normActress, normActressList, normStudios, relDate, featurable, isBlockedTag, guessCols,
         components: { DgAdGrid, DgAdPager, DgAdFilter, DgAdHead, DgAdRails, DgAdActresses, DgFold },
-        ageGate, brand, wordmark, homeRows, HOME_BUCKETS, shareLinks, SHARE_HASH_RE, auth, fetchWork, mixin, boot,
+        ageGate, brand, wordmark, homeRows, HOME_ROWS, shareLinks, SHARE_HASH_RE, auth, fetchWork, mixin, boot,
         // p4:扩展点 / 给 preview.js、feed.js、player-x.js、privacy.js 的桥
         hook, hooks: hooks.H, HOOK_NAMES, cardOf, wkTags, fetchWorkRaw, searchSources, wrapPlayUrl, playUrl, proxyUrl, mainBusy, previewBusy, isTV,
         openWork: openWorkExt, incognito, privLocked, netBlock, netNow, cellOk, pvOn, CELL_KEY, PV_KEY,

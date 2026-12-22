@@ -365,18 +365,20 @@ console.log('④ 读:首页 / 浏览 / 作品 / 审查过滤');
     const famOf = (c) => workRow(db, c.wk).first_site;
     ok(U.maxRunOf(h.rows[0].items, famOf) <= 4, '新上架同站连续 ≤4', h.rows[0].items.map(famOf).join(','));
     ok(new Set(h.rows[0].items.map((c) => c.wk)).size === 24, '新上架按作品去重');
-    ok(ids.includes('jp_censored') && ids.includes('cn_amateur'), '够 12 部且新鲜的大类行显示', ids);
-    ok(!ids.includes('short') && !ids.includes('western'), '不足 12 部的大类行隐藏', ids);
+    ok(ids.includes('jp') && ids.includes('cn'), '够 12 部且新鲜的大类行显示(统一大类 cn / jp)', ids);
+    ok(!ids.includes('short') && !ids.includes('west'), '不足 12 部的大类行隐藏', ids);
     const shortRows = h.rows.filter((r) => r.id !== 'new' && r.items.length < 12);
     ok(shortRows.length === 0, '显示出来的大类行至少 12 张(一个站独占也不截成 4 张)', shortRows.map((r) => [r.id, r.items.length]));
-    const jpRow = h.rows.find((r) => r.id === 'jp_censored');
+    const jpRow = h.rows.find((r) => r.id === 'jp');
     ok(jpRow && jpRow.items.length === 24 && U.maxRunOf(jpRow.items.slice(0, 12), (c) => workRow(db, c.wk).first_site) <= 4, '大类行也打散连排', jpRow && jpRow.items.map((c) => workRow(db, c.wk).first_site).join(','));
-    const order = ['new', 'cn_amateur', 'cn_studio', 'cn_hookup', 'live', 'creators', 'short', 'jp_censored', 'jp_uncensored', 'jp_subbed', 'western', 'anime', 'softcore', 'fetish', 'random'];
+    const order = ['new', 'cn', 'jp', 'west', 'anime', 'softcore', 'lesbian', 'trans', 'short', 'commentary', 'ai_drama', 'v_zh', 'v_unc', 't_influencer', 't_bdsm', 'random'];
     ok(ids.every((id, i) => i === 0 || order.indexOf(id) > order.indexOf(ids[i - 1])), '行顺序按规格', ids);
     const c0 = h.rows[0].items[0];
     ok(c0 && typeof c0.wk === 'string' && typeof c0.name === 'string' && typeof c0.sub === 'string' && ['', '中字', '无码', '竖屏'].includes(c0.badge) && c0.n_sites >= 1 && c0.first_seen > 0, '卡片字段', c0);
-    const jp = h.rows.find((r) => r.id === 'jp_censored');
-    ok(jp.more && jp.more.b === 'jp_censored' && jp.today > 0, '大类行带 more.b 和今日计数', { more: jp.more, today: jp.today });
+    const jp = h.rows.find((r) => r.id === 'jp');
+    ok(jp.more && jp.more.type === 'jp' && jp.today > 0, '大类行带 more.type 和今日计数', { more: jp.more, today: jp.today });
+    const vZh = h.rows.find((r) => r.id === 'v_zh');
+    if (vZh) ok(vZh.more && vZh.more.v === 'zh' && vZh.title === '中文字幕', '版本行带 more.v', vZh.more);
     const sub600 = cat.browse({ b: 'jp_subbed' }).results;
     ok(sub600.every((c) => c.badge === '中字'), '中字大类卡片角标 = 中字');
     const cSub = jp.items.find((c) => c.dur > 0);
@@ -2519,13 +2521,13 @@ console.log('⑭ 第四阶段复核(二):首页各行不出审查级 / 猜你喜
     const genR = () => Number((dbR.prepare("SELECT v FROM adult_meta WHERE k='rv:gen'").get() || {}).v) || 0;
     let nidR = 70000;
     const insR = (wk, o) => {
-        const id = ++nidR, site = o.site, fsw = o.fs;
+        const id = ++nidR, site = o.site, fsw = o.fs, bk = o.bucket || 'jp_censored';
         dbR.prepare(`INSERT INTO adult_works (wk, name, code, ckey, clean, bucket, tags, review, code_ok, pic, pic_item, dur_med, dur, n_sites, sites, live_sites, first_site, flags, is_clip,
                 first_seen, last_seen, line_at, vis, studio, actress, released, rv) VALUES (?,?,?,?,?,?,?,?,1,?,?,7200,7200,1,?,?,?,0,?,?,?,?,1,?,?,?,?)`)
-            .run(wk, o.name, o.ckey || null, o.ckey || null, o.name, 'jp_censored', o.tags || '', o.review || null, 'https://img.example/h/' + id + '.jpg', site + '|h' + id,
+            .run(wk, o.name, o.ckey || null, o.ckey || null, o.name, bk, o.tags || '', o.review || null, 'https://img.example/h/' + id + '.jpg', site + '|h' + id,
                 ',' + site + ',', ',' + site + ',', site, 0, fsw, fsw, fsw, '', '', '2026-11-10', genR());
         dbR.prepare(`INSERT INTO adult_items (site, vod_id, wk, bucket, name, ckey, first_seen, last_seen, play_from, play_url, play_at, dur, rv) VALUES (?,?,?,?,?,?,?,?,'m3u8',?,?,7200,?)`)
-            .run(site, 'h' + id, wk, 'jp_censored', o.name, o.ckey || null, fsw, fsw, '正片$https://media.example/h/' + id + '/index.m3u8', cR.t, genR());
+            .run(site, 'h' + id, wk, bk, o.name, o.ckey || null, fsw, fsw, '正片$https://media.example/h/' + id + '/index.m3u8', cR.t, genR());
     };
     const okW = [], revW = [], names = [];
     for (let k = 0; k < 18; k++) {   // 审查级:6 部审查级 code(番号可信)、6 部带审查级标签、6 部分类审查级 filter —— 都比普通的新、都更热
@@ -2543,11 +2545,31 @@ console.log('⑭ 第四阶段复核(二):首页各行不出审查级 / 猜你喜
     const h = catR.home();
     const rowIds = h.rows.map((r) => r.id);
     const bad = h.rows.map((r) => [r.id, r.items.filter((c) => revW.includes(c.wk)).map((c) => c.name)]).filter((x) => x[1].length);
-    ok(['new', 'hot', 'fresh', 'jp_censored', 'random'].every((id) => rowIds.includes(id)) && h.rows.find((r) => r.id === 'hot').source === 'local' && bad.length === 0
+    ok(['new', 'hot', 'fresh', 'jp', 'random'].every((id) => rowIds.includes(id)) && h.rows.find((r) => r.id === 'hot').source === 'local' && bad.length === 0
         && h.rows.every((r) => r.items.length > 0 && r.items.every((c) => okW.includes(c.wk))),
         '首页:新上架 / 本站热门 / 新片速递 / 大类行 / 随机发现 都不出审查级作品(审查级 code、审查级标签、分类 filter;它们更新、更热也不行)', { rowIds, bad });
-    ok(h.rows.find((r) => r.id === 'jp_censored').items.length === 16 && h.rows.find((r) => r.id === 'fresh').items.length === 16,
+    ok(h.rows.find((r) => r.id === 'jp').items.length === 16 && h.rows.find((r) => r.id === 'fresh').items.length === 16,
         '首页:大类行 / 新片速递 用普通作品排满(审查级不占位)', h.rows.map((r) => [r.id, r.items.length]));
+    // 统一首页行:标签行(t_influencer)不出审查级作品、AV解说(commentary)允许片段而其他行不出片段
+    for (let k = 0; k < 14; k++) {
+        insR('t:某合成网红普通' + k, { name: '某合成网红普通' + k, bucket: 'cn_amateur', tags: ',influencer,', site: k % 2 ? 'hm2' : 'hm1', fs: T0 - 3 * HOUR - k * MIN });
+        insR('t:某合成解说片段' + k, { name: '某合成解说片段' + k, bucket: 'commentary', tags: ',story,', site: k % 2 ? 'hm2' : 'hm1', fs: T0 - 4 * HOUR - k * MIN });
+        dbR.prepare("UPDATE adult_works SET is_clip=1 WHERE wk=?").run('t:某合成解说片段' + k);
+    }
+    insR('t:某合成网红审查', { name: '某合成网红审查', bucket: 'cn_amateur', tags: ',influencer,incest,', site: 'hm1', fs: T0 - MIN });
+    catR.rebuild();
+    const h2 = catR.home();
+    const infRow = h2.rows.find((r) => r.id === 't_influencer');
+    const comRow = h2.rows.find((r) => r.id === 'commentary');
+    const newRow2 = h2.rows.find((r) => r.id === 'new');
+    ok(infRow && infRow.more && infRow.more.t === 'influencer' && infRow.items.length === 14 && !infRow.items.some((c) => c.wk === 't:某合成网红审查'),
+        '首页热门标签行(网红·福利姬):带 more.t 且过滤审查级作品', infRow && [infRow.more, infRow.items.length]);
+    ok(comRow && comRow.more && comRow.more.type === 'commentary' && comRow.items.length === 14
+        && !newRow2.items.some((c) => c.bucket === 'commentary'),
+        '首页 AV解说行允许片段(allowClip),新上架等其他行仍不出片段', [comRow && comRow.items.length, newRow2 && newRow2.items.length]);
+    dbR.prepare("DELETE FROM adult_works WHERE wk LIKE 't:某合成网红%' OR wk LIKE 't:某合成解说片段%'").run();
+    dbR.prepare("DELETE FROM adult_items WHERE wk LIKE 't:某合成网红%' OR wk LIKE 't:某合成解说片段%'").run();
+    catR.rebuild();
     const bAll = catR.browse({ b: 'jp_censored', page: 1 }), bNr = catR.browse({ b: 'jp_censored', nr: 1 });
     const bAll2 = catR.browse({ b: 'jp_censored', page: 2 });
     ok(bAll.total_results === 34 && revW.every((wk) => bAll.results.concat(bAll2.results).some((c) => c.wk === wk)) && bNr.total_results === 16,
