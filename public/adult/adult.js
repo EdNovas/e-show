@@ -1037,7 +1037,12 @@
         }
         const items = (Array.isArray(d.items) ? d.items : []).map(cardToItem).filter(Boolean).slice(0, 8).map(Object.freeze);
         const exact = (typeof d.exact === 'string' && WK_RE.test(d.exact) && d.exact.length <= 300) ? d.exact : null;
-        return { kind, alias, exact, items };
+        let fix = null;
+        if (d.fix && typeof d.fix === 'object' && typeof d.fix.to === 'string') {
+            const to = cleanText(d.fix.to, 80);
+            if (to) fix = Object.freeze({ from: cleanText(d.fix.from, 80), to, title: cleanText(d.fix.title || to, 80), how: cleanText(d.fix.how || 'fuzzy', 20) });
+        }
+        return { kind, alias, exact, items, fix };
     }
     // 分类/标签词 → 浏览页预设(搜索建议的 alias)
     function aliasPreset(a) {
@@ -2900,6 +2905,9 @@
         '.dg-sug-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
         '.dg-sug-sub { font-size: 11px; color: #888; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
         '.dg-sug-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #ffd479; margin-right: 6px; }',
+        '.dg-sug-row.is-fix { background: rgba(229, 9, 20, 0.10); border: 1px solid rgba(229, 9, 20, 0.24); margin-bottom: 4px; }',
+        '.dg-sug-row.is-fix > i { color: #ff6b6b; }',
+        '.dg-sug-fix-to { color: #fff; font-weight: 600; }',
         // ---- phase 3:浏览页标签行 / 排序 / 筛选面板 / 窗口化网格 / 标签云 / 标签页页头 / 信息条 ----
         '.browse-frow + .dg-af { border-top: 1px solid rgba(255, 255, 255, 0.055); }',
         '.browse-fopt.dg-x { color: #9a9aa4; text-decoration: line-through; border-color: rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.04); }',
@@ -4337,7 +4345,7 @@
                     tags: { key: null, list: [] },        // 浏览页标签行(当前分类的 featured 标签)
                     famOpen: {},                          // 展开了「+N 备用」的线路家族
                     varPref: { wk: '', kind: '' },        // 这部作品选了「中字 / 原版」哪种
-                    sug: { q: '', open: false, hi: -1, kind: '', alias: null, exact: null, items: [] },   // 搜索建议
+                    sug: { q: '', open: false, hi: -1, kind: '', alias: null, exact: null, fix: null, items: [] },   // 搜索建议
                     bvis: { n: -1, h: 0 },                // 浏览网格现在出了几张 / 藏了几张(封面加载不出来的不算;-1 = 网格还没报)
                     // phase 3 浏览页:facets = 当前筛选的分面计数(冻结;第 1 页随结果下发);view = ''(浏览)/ 'tag'(标签页)/ 'actresses'(女优索引);
                     //   labv = 学到新名字(标签/厂牌/女优)时 +1,让标题重算;routeOn = 地址栏路由已接管(启动时先按地址栏开页,再开始写)
@@ -4445,6 +4453,7 @@
                 const S = this.adult && this.adult.sug;
                 if (!S || !S.open) return [];
                 const rows = [];
+                if (S.fix && S.fix.to) rows.push({ t: 'fix', k: 'fx', from: S.fix.from || S.q, to: S.fix.to, how: S.fix.how || 'fuzzy' });
                 if (S.alias) rows.push({ t: 'alias', k: 'a', label: S.alias.label, alias: S.alias });
                 (S.items || []).forEach(it => { if (covers.visible(it)) rows.push({ t: 'item', k: 'i:' + it.id, it }); });
                 rows.push({ t: 'all', k: 'all', q: S.q });
@@ -4710,8 +4719,8 @@
                 const S = this.adult.sug;
                 S.q = q; S.hi = -1;
                 // 被拦的查询 / 没有任何东西:不出下拉,也不说为什么
-                if (!r || r.kind === 'blocked' || (!r.items.length && !r.alias)) { S.open = false; S.items = []; S.alias = null; S.exact = null; S.kind = r ? r.kind : ''; return; }
-                S.kind = r.kind; S.alias = r.alias; S.exact = r.exact; S.items = r.items;
+                if (!r || r.kind === 'blocked' || (!r.items.length && !r.alias && !r.fix)) { S.open = false; S.items = []; S.alias = null; S.exact = null; S.fix = null; S.kind = r ? r.kind : ''; return; }
+                S.kind = r.kind; S.alias = r.alias; S.exact = r.exact; S.fix = r.fix || null; S.items = r.items;
                 S.open = this._adSugFocused();
             },
             _adSugFocused() {
@@ -4727,7 +4736,7 @@
             adSugFocus() {
                 const S = this.adult && this.adult.sug, c = this._adSugLast;
                 const q = String(this.keyword == null ? '' : this.keyword).trim();
-                if (S && q && c && c.q === q && c.r && c.r.kind !== 'blocked' && (c.r.items.length || c.r.alias) && !this.searched) { S.open = true; S.hi = -1; }
+                if (S && q && c && c.q === q && c.r && c.r.kind !== 'blocked' && (c.r.items.length || c.r.alias || c.r.fix) && !this.searched) { S.open = true; S.hi = -1; }
             },
             // 焦点离开搜索区(输入框 + 下拉)才收起;下拉的行 @mousedown.prevent,点它不会先失焦
             adSugBlur(e) {
@@ -4754,6 +4763,13 @@
                 try { const ae = root.document.activeElement; if (ae && ae.blur && /^input$/i.test(ae.tagName || '')) ae.blur(); } catch (e) { }
                 if (row.t === 'item' && row.it) { this.openWork(row.it); return; }
                 if (row.t === 'alias') { this._adOpenAlias(row.alias, q); return; }
+                if (row.t === 'fix' && row.to) {
+                    clearTimeout(this.searchTimer);
+                    this.keyword = row.to;
+                    this._browsePickId = null;
+                    this.doSearch();
+                    return;
+                }
                 // 搜索全部站点:与回车一样走全站搜索(不再查本地)
                 clearTimeout(this.searchTimer);
                 if (!this.keyword) this.keyword = q;

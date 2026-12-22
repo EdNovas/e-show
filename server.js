@@ -1065,6 +1065,7 @@ const catalogFetchUrl = (u, siteKey) => {
     return cur + (cur.indexOf('?') >= 0 ? '&' : '?') + u.slice(pre.length);
 };
 const CATALOG_UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36', 'Accept': 'application/json' };
+let adultFixer = null;
 if (cacheManager.type === 'sqlite' && cacheManager.db && !process.env.VERCEL) {
     try {
         const catalogHttpGet = async (url, o) => {
@@ -1108,6 +1109,15 @@ if (cacheManager.type === 'sqlite' && cacheManager.db && !process.env.VERCEL) {
             avdbFactory: (db) => require('./lib/adult-avdb').createAvdb({ db, httpGet: catalogHttpGet, log: (msg) => console.log(msg), env: process.env, adult }),
         });
         catalog.start();
+        // [adult] 本地错字 / 同音 / 拼音 / 女优名纠错词典(独立 worker 线程读 catalog.db,不卡主线程)
+        try {
+            const catalogDbPath = process.env.CATALOG_DB_PATH ? path.resolve(process.env.CATALOG_DB_PATH) : path.join(path.dirname(CACHE_DB_FILE), 'catalog.db');
+            adultFixer = require('./lib/adult-search').createAdultFixer({
+                dbPath: catalogDbPath, adult, tags: adult.tags, log: (msg) => console.log(msg),
+            });
+            adultFixer.start();
+            catalog.setFixer(adultFixer);
+        } catch (e) { console.warn('[adult-search] 纠错词典启动失败(搜索照常):', e.message); adultFixer = null; }
     } catch (e) { console.error('[Catalog] 首页目录不可用(/api/catalog/* 回 503,搜索/播放不受影响):', e.message); catalog = null; }
 } else if (!process.env.VERCEL) {
     console.error('[Catalog] ⚠ 首页目录没有启动(首页一片空白):需要 CACHE_TYPE=sqlite 且 SQLite 能打开(当前缓存类型:' + cacheManager.type + ')');
@@ -1121,6 +1131,7 @@ const adultGate = adultGateLib.createAdultGate({
     fetchJson: async (site, url, timeout) => (await fetchWithProxyFallback(url, { timeout: timeout || 8000 }, site.key)).data,
     cache: { get: (c, k) => cacheManager.get(c, k), set: (c, k, v, t) => cacheManager.set(c, k, v, t) },
     catalog: () => catalog,
+    fixer: () => adultFixer,
     ownToken: (t) => ownToken(t),          // 下面才定义的 const:一律调用时再取
     isBanned: (t) => isBanned(t),
     // 机场(v2board)登录只出现在访问密码那道墙后面(前端 requirePassword 才弹登录),所以"配了鉴权" = 配了 ACCESS_PASSWORD

@@ -85,7 +85,7 @@
     -->
     <!-- [adult] 成人站前端(window.DgAdult):年龄确认门 / 站名 / 内容接口 401 补核验 / 目录首页与分类 / Vue mixin。
          必须同步加载、先于下面的 Vue 主脚本;改了要升 ?v= 和 sw.js 版本 -->
-    <script data-cfasync="false" src="adult/adult.js?v=37"></script>
+    <script data-cfasync="false" src="adult/adult.js?v=38"></script>
 
     <!-- PWA Setup -->
     <link rel="manifest" href="manifest.json">
@@ -5565,6 +5565,33 @@
             gap: 10px;
         }
 
+        .dg-sfix {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px 12px;
+            margin: -26px 0 22px;
+            padding: 10px 14px;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.10);
+            color: #c8c8c8;
+            font-size: 13.5px;
+        }
+        .dg-sfix > i { color: #ff6b6b; }
+        .dg-sfix b { color: #fff; }
+        .dg-sfix-btn {
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            background: transparent;
+            color: #ddd;
+            border-radius: 999px;
+            padding: 3px 12px;
+            font-size: 12.5px;
+            cursor: pointer;
+            transition: border-color 0.15s, color 0.15s;
+        }
+        .dg-sfix-btn:hover, .dg-sfix-btn:focus-visible { border-color: #e50914; color: #fff; }
+
         /* ========== Firefox Android 闪烁修复 ========== */
         /* 在移动端禁用可能导致渲染问题的效果 */
         @media (max-width: 768px),
@@ -5973,13 +6000,14 @@
             </div>
             <!-- [adult] 搜索建议(本地目录,零上游):分类/标签词 → 按分类浏览;作品卡片 ≤8;最后一行搜全部站点。被拦的词什么都不出 -->
             <div v-if="adultMode && adult.sug.open && adSugRows.length" class="dg-sug" :class="{ compact: !offHome && pastCompactThreshold }" role="listbox" aria-label="搜索建议">
-                <button v-for="(r, i) in adSugRows" :key="r.k" type="button" class="dg-sug-row" :class="{ hi: adult.sug.hi === i }"
+                <button v-for="(r, i) in adSugRows" :key="r.k" type="button" class="dg-sug-row" :class="{ hi: adult.sug.hi === i, 'is-fix': r.t === 'fix' }"
                     role="option" :aria-selected="adult.sug.hi === i ? 'true' : 'false'" @mousedown.prevent @click="adSugPick(r)">
                     <template v-if="r.t === 'item'">
                         <!-- [adult] 封面加载不出来 / 没有能用封面的作品整行不出(adSugRows 筛掉;方向键选中的那行跟着它自己走) -->
                         <img v-dg-cv="r.it" :src="adCvSrc(r.it)" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="">
                         <span class="dg-sug-main"><span class="dg-sug-name">{{ r.it.title }}</span><span class="dg-sug-sub"><span v-if="r.it._code" class="dg-sug-code">{{ r.it._code }}</span>{{ [r.it._durText, r.it._n >= 2 ? r.it._n + '线' : '', r.it._badge].filter(Boolean).join(' · ') }}</span></span>
                     </template>
+                    <template v-else-if="r.t === 'fix'"><i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i><span class="dg-sug-main"><span class="dg-sug-name">智能联想：<span class="dg-sug-fix-to">{{ r.to }}</span></span><span class="dg-sug-sub">原输入「{{ r.from }}」· 点击直接搜索</span></span></template>
                     <template v-else-if="r.t === 'alias'"><i class="fas fa-folder-open" aria-hidden="true"></i><span class="dg-sug-main">按分类浏览「{{ r.label }}」</span></template>
                     <template v-else><i class="fas fa-search" aria-hidden="true"></i><span class="dg-sug-main">搜索全部站点「{{ r.q }}」</span></template>
                 </button>
@@ -6540,6 +6568,13 @@
                     @click="openRequestModal(keyword)" title="没有想看的那部？求片">
                     <i class="fas fa-paper-plane me-0 me-md-2"></i><span class="d-none d-md-inline">求片</span>
                 </button>
+            </div>
+
+            <!-- 🔤 错字/同音/拼音智能纠错提示(SSE event: fix):点「只搜原词」带 fix=0 重搜 -->
+            <div v-if="searchFix" class="dg-sfix" role="status">
+                <i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i>
+                <span>已为您同时搜索「<b>{{ searchFix.to }}</b>」（原词：{{ searchFix.from }}）</span>
+                <button type="button" class="dg-sfix-btn" @click="searchNoFix">只搜「{{ searchFix.from }}」</button>
             </div>
 
             <!-- 搜索结果网格 (即使在 loading 也可以显示) -->
@@ -13383,6 +13418,8 @@
                     vipLockedOnly: false,
                     tgLockModal: { show: false, name: '' },
                     searchLimitMsg: '',
+                    searchFix: null,
+                    searchedKw: '',
                     fbCats: [
                         { v: 'stall', label: '卡顿 / 一直转圈' }, { v: 'fail', label: '播不了 / 黑屏' }, { v: 'audio', label: '没声音 / 声音不对' },
                         { v: 'ad', label: '有广告' }, { v: 'danmaku', label: '弹幕对不上' }, { v: 'wrong', label: '内容 / 封面不对' }, { v: 'other', label: '其他' }
@@ -13975,7 +14012,26 @@
                             }, g._wk ? { _wk: g._wk } : null));   // [adult] 作品键跟着卡片走(刷新线路/历史按它认)
                         });
                     });
-                    return this._kzSnapGroups(out).sort((a, b) => b.sources.length - a.sources.length);
+                    // 相关性优先排序: 相关性档位(_rel: 3精确 > 2模糊/同音 > 1简介) → 片名匹配度(全等 > 前缀 > 子串) → 线路数多在前
+                    const normR = (s) => String(s || '').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
+                    const qs = [this.searchedKw, this.searchFix && this.searchFix.to].map(normR).filter(Boolean);
+                    const relOf = (g) => {
+                        let r = 0;
+                        for (const s of (g.sources || [])) { const v = Number(s && s._rel); if (v > r) r = v; }
+                        return r || 3;
+                    };
+                    const titleRank = (g) => {
+                        if (!qs.length) return 3;
+                        const nm = normR(g.name);
+                        let best = 3;
+                        for (const q of qs) {
+                            if (nm === q) return 0;
+                            if (nm.startsWith(q)) best = Math.min(best, 1);
+                            else if (nm.includes(q)) best = Math.min(best, 2);
+                        }
+                        return best;
+                    };
+                    return this._kzSnapGroups(out).sort((a, b) => (relOf(b) - relOf(a)) || (titleRank(a) - titleRank(b)) || (b.sources.length - a.sources.length));
                 },
                 // 已测出可用的线路(延迟 < 9000ms;'...' 测速中 / 9998 用户端播放失败 / 9999 不可用 都不显示)
                 playableSources() {
@@ -19813,7 +19869,13 @@
                     this._originalTitle = originalTitle;  // 保存原始标题用于搜索
                     this.doSearch();
                 },
-                clearSearch() { this.searched = false; this.keyword = ''; this.rawList = []; this._originalTitle = ''; },
+                clearSearch() { this.searched = false; this.keyword = ''; this.rawList = []; this._originalTitle = ''; this.searchFix = null; this.searchedKw = ''; },
+                searchNoFix() {
+                    if (!this.searchFix || !this.searchFix.from) return;
+                    this._noFixOnce = true;
+                    this.keyword = this.searchFix.from;
+                    this.doSearch();
+                },
                 doSearch() {
                     if (!this.keyword) return;
 
@@ -19854,13 +19916,27 @@
                     }
 
                     this.searchLimitMsg = '';
+                    this.searchFix = null;
+                    this.searchedKw = String(this.keyword || '').trim();
+                    const noFix = !!this._noFixOnce;
+                    this._noFixOnce = false;
                     // 构建搜索 URL，包含原始标题用于智能搜索
                     let url = `/api/search?wd=${encodeURIComponent(this.keyword)}&stream=true`;
+                    if (noFix) url += '&fix=0';
                     if (this._originalTitle && this._originalTitle !== this.keyword) {
                         url += `&original=${encodeURIComponent(this._originalTitle)}`;
                     }
                     this._evtSource = new EventSource(url);
                     if (this._deepLink && !this._deepLink.done) this._deepLink.es = this._evtSource;   // 深链(同名)用的是这条
+
+                    this._evtSource.addEventListener('fix', (e) => {
+                        try {
+                            const f = JSON.parse(e.data);
+                            if (f && typeof f.to === 'string' && f.to.trim()) {
+                                this.searchFix = { from: String(f.from || this.searchedKw || '').trim(), to: f.to.trim(), title: String(f.title || f.to).trim(), how: String(f.how || 'fuzzy') };
+                            }
+                        } catch (err) { }
+                    });
 
                     this._evtSource.onmessage = (e) => {
                         try {
