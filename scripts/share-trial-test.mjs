@@ -273,7 +273,7 @@ console.log('④ 服务器 / 模板接线');
 
     ok(/window\.startApp = \(\) => \{\s*\/\/[^\n]*\n\s*if \(this\._trialBoot\) return this\._trialFinish\(\);/.test(SRC) && /window\.startTrial = \(name, limit\) => this\.startTrial\(name, limit\);/.test(SRC),
         '登录成功的 startApp 先看是不是试看转正;startTrial 暴露给登录门');
-    ok(/if \(TMDB_API_KEY && !trial\) \{/.test(SRC) && /if \(!trial\) this\.loadWatchHistory\(\);/.test(SRC) && /this\.hlsCutEnabled = this\._cfgHlsCut && !this\.trial\.on;/.test(SRC),
+    ok(/if \(\(TMDB_API_KEY \|\| HOME_DB\) && !trial\) \{/.test(SRC) && /if \(!trial\) this\.loadWatchHistory\(\);/.test(SRC) && /this\.hlsCutEnabled = this\._cfgHlsCut && !this\.trial\.on;/.test(SRC),
         '试看模式的 initApp:不加载首页内容和观看历史,不交剪后清单(那个接口要令牌)');
     ok(/r\.status !== 429 && r\.status !== 401 && r\.status !== 403 && r\.status < 500 && !perEpisode\) this\._markNativeBad\(job\.site\)/.test(HTML), '剪后清单交付 401 / 403 不记"这个站剪不了"');
     const TPL = HTML.slice(HTML.indexOf('<div id="app" v-cloak>'));

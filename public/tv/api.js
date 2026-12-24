@@ -775,7 +775,9 @@
     function tmdbCard(it, media) {
         var m = (it.media_type === 'movie' || it.media_type === 'tv') ? it.media_type : media;
         var d = str(it.release_date || it.first_air_date);
-        var title = str(it.title || it.name).trim(), mem = dbsMem[dbsKey({ title: title, year: d.slice(0, 4), media: m || 'tv' })];
+        var title = str(it.title || it.name).trim(), k = dbsKey({ title: title, year: d.slice(0, 4), media: m || 'tv' });
+        if (it.db_score > 0) dbsMem[k] = { s: it.db_score };   // 首页用豆瓣时条目自己带着分,不用再问
+        var mem = dbsMem[k];
         return {
             title: title, poster: api.img(it.poster_path), year: d.slice(0, 4),
             badge: mem && mem.s > 0 ? dbsBadge(mem.s) : it.vote_average > 0 ? (Math.round(it.vote_average * 10) / 10).toFixed(1) : '', note: '',
@@ -836,9 +838,11 @@
         return '/api/tmdb-proxy?path=' + enc(r.path) + '&page=1' + (r.params ? '&' + r.params : '') + sortParam + (nsfw ? '&include_adult=false' : '');
     }
     P.rowUrl = rowUrl;
+    // 首页的榜单用豆瓣的(站长后台 / HOME_SOURCE 切换,与网页版同一个开关)
+    function homeDb() { return cfg.home_source === 'douban'; }
     function tmdbRow(r) {
         var nsfw = api.nsfwOn(), media = r.path.indexOf('/movie') >= 0 ? 'movie' : 'tv';
-        return TV.http(rowUrl(r, nsfw), { timeout: 12000 }).then(function (d) {
+        return TV.http(homeDb() ? '/api/home/douban?row=' + r.id : rowUrl(r, nsfw), { timeout: 12000 }).then(function (d) {
             var items = [];
             TV.each((d && d.results) || [], function (it) { if (items.length < 20 && Cat.visible(it, nsfw)) items.push(tmdbCard(it, media)); });
             return items;
@@ -950,7 +954,7 @@
             if (words.length >= 4) return words;
             throw new Error('few');
         }).then(null, function () {
-            return TV.http(tmdbUrl('/trending/all/week', { page: 1 }), { timeout: 10000 }).then(function (d) {
+            return TV.http(homeDb() ? '/api/home/douban?row=tvRow' : tmdbUrl('/trending/all/week', { page: 1 }), { timeout: 10000 }).then(function (d) {
                 var seen = {}, out = [];
                 TV.each((d && d.results) || [], function (it) {
                     if (!Cat.visible(it, api.nsfwOn())) return;

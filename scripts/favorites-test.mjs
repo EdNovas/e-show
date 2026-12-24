@@ -2081,7 +2081,7 @@ try {
         ok(ttl('/tv/290699/season/1/episode/18', { language: 'zh-CN' }) === 3600 && ttl('/tv/1/season/2/episode/3', {}) === 3600, '第四轮 T6:/tv/{id}/season/{n}/episode/{e}(下一集停在昨天时按集往后查,不再拉整季集表)→ 1 小时');
         ok(ttl('/tv/106449', { append_to_response: 'credits' }) === 36000 && ttl('/search/tv', { query: 'x' }) === 36000 && ttl('/tv/1/season/2/episode/3/images', {}) === 36000 && ttl('/tv/1/season/x', {}) === 36000 && ttl('/tv/1/season/2/episode/x', {}) === 36000 && ttl('/movie/5', {}) === 36000 && ttl('/trending/all/week', {}) === 36000, '其它路径 / 带 append_to_response → 照旧 10 小时');
     }
-    ok(/cacheManager\.set\('detail', cacheKey, response\.data, tmdbCacheTtl\(tmdbPath, params\)\)/.test(ssrc), '/api/tmdb-proxy 写缓存用 tmdbCacheTtl');
+    ok(/cacheManager\.set\('detail', cacheKey, data, tmdbCacheTtl\(tmdbPath, params\)\)/.test(ssrc), '/api/tmdb-proxy 写缓存用 tmdbCacheTtl');
 }
 
 console.log(fail ? `\nFAILED: ${pass} passed, ${fail} failed` : `\nALL PASSED: ${pass} passed, 0 failed`);
