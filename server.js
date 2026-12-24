@@ -188,6 +188,7 @@ const doubanGate = require('./lib/douban-gate').createDoubanGate({
 const homeDouban = require('./lib/home-douban').createHomeDouban({
     http: axios, gate: doubanGate, hasTmdb: () => !!process.env.TMDB_API_KEY, env: () => process.env.HOME_SOURCE,
     db: () => (cacheManager.type === 'sqlite' ? cacheManager.db : null),
+    dbWhy: () => (cacheManager.dbError ? 'CACHE_TYPE 是 sqlite，但数据库没打开：' + cacheManager.dbError : 'CACHE_TYPE 现在是 ' + CACHE_TYPE + '，要设成 sqlite 再重启'),
     cacheGet: (k) => cacheManager.get('detail', k), cacheSet: (k, v, ttl) => cacheManager.set('detail', k, v, ttl),
     log: (m) => console.log('[豆瓣首页]', m),
 });
@@ -631,12 +632,14 @@ async function fetchWithProxyFallbackBg(url, options, siteKey) {
 }
 
 // 缓存配置
-const CACHE_TYPE = process.env.CACHE_TYPE || 'json'; // json, sqlite, memory, none
+//   只认开头那个单词:值后面带了看不见的空格 / 引号、写成大写也算(以前会悄悄当成没开,日志里也没有报错)
+const CACHE_TYPE = (/[a-z]+/i.exec(process.env.CACHE_TYPE || '') || ['json'])[0].toLowerCase(); // json, sqlite, memory, none
 const SEARCH_CACHE_JSON = path.join(__dirname, 'cache_search.json');
 const DETAIL_CACHE_JSON = path.join(__dirname, 'cache_detail.json');
 const INTRO_CACHE_JSON = path.join(__dirname, 'cache_intro.json');
 const INTRO_ENV_CACHE_JSON = path.join(__dirname, 'cache_intro_env.json');
-const CACHE_DB_FILE = path.join(__dirname, 'cache.db');
+// Docker 挂 cache.db 时宿主机上还没有这个文件 → Docker 会建一个同名【目录】挂进来 → 把库放在目录里(一样存得住),不退回内存
+const CACHE_DB_FILE = ((f) => { try { return fs.statSync(f).isDirectory() ? path.join(f, 'cache.db') : f; } catch (e) { return f; } })(path.join(__dirname, 'cache.db'));
 
 console.log(`[System] Cache Type: ${CACHE_TYPE}`);
 
@@ -792,6 +795,7 @@ class CacheManager {
                 console.log(`[SQLite Cache] Database initialized: ${CACHE_DB_FILE}`);   // 过期数据由下面的 cleanup() 一小批一小批清,不在这里一口气删
             } catch (e) {
                 console.error('[SQLite Cache] Init failed, falling back to memory:', e.message);
+                this.dbError = String(e.message).split('\n')[0].slice(0, 120);   // 站长后台「概览」页会写出来
                 this.type = 'memory';
             }
         }
@@ -5645,6 +5649,10 @@ if (!process.env.VERCEL) {
         console.log(`Server running on http://localhost:${PORT}`);
         console.log(`Image Cache Directory: ${IMAGE_CACHE_DIR}`);
     });
+    // 退出前把数据库收好:最近的写入还在 cache.db-wal 里,容器只挂了 cache.db 一个文件时,不收就重建 = 刚存的设置 / 历史没了。
+    //   docker 里 node 是 1 号进程,没人接信号就一直等到被强杀 → 自己接。放在 exit 里、最后才登记:别的模块退出时还要写库
+    process.on('exit', () => { try { if (cacheManager.db) cacheManager.db.close(); } catch (e) { } });
+    for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => process.exit(0));
 }
 
 // 始终导出 app 模块 (Vercel Serverless 需要)
