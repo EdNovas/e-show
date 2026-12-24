@@ -107,7 +107,7 @@
 镜像 `ednovas/dongguatv:latest`（或 `ghcr.io/ednovas/dongguatv:latest`），支持 amd64 / arm64 / armv7。
 
 ```bash
-# 先建好文件，否则 Docker 会把它们当目录挂载（报 EISDIR）
+# 先建好文件，否则 Docker 会把它们建成目录：db.json 是目录会报 EISDIR；cache.db 是目录也能用，库放在里面
 touch cache.db && echo '{"sites":[]}' > db.json && mkdir -p cache/images
 
 docker run -d --name donggua-tv --restart unless-stopped -p 3000:3000 \
@@ -147,7 +147,7 @@ services:
 本地构建：`docker build -t donggua-tv .`。`.dockerignore` 不排除 `db.json`、`cache.db`，构建前请移走，免得打进镜像。
 </details>
 
-- **重建容器前先 `docker stop`**：SQLite 用 WAL 模式，最近的写入可能还在 `cache.db-wal` 里。
+- **重建容器前先 `docker stop`**：停的时候会把最近的写入收进 `cache.db`；`docker rm -f` 是强杀，来不及收。
 - **更新**：`docker pull ednovas/dongguatv:latest` → `docker stop donggua-tv && docker rm donggua-tv` → 重新创建。Compose：`docker compose pull && docker compose up -d`。
 
 #### 一键脚本
@@ -197,7 +197,7 @@ node server.js                       # 或 pm2 start server.js --name donggua-tv
 |---|---|---|
 | `TMDB_API_KEY` | — | TMDb v3 Key，建议填。不填时首页用豆瓣（Vercel 上没有豆瓣，必须填） |
 | `PORT` | `3000` | 监听端口 |
-| `CACHE_TYPE` | `json` | `sqlite`（推荐）/ `json` / `memory` / `none`。SQLite 起不来时退回 `memory` |
+| `CACHE_TYPE` | `json` | `sqlite`（推荐）/ `json` / `memory` / `none`。SQLite 起不来时退回 `memory`，原因写在后台「概览」页 |
 | `ACCESS_PASSWORD` | — | 访问密码，逗号分隔多个：第 1 个是共用主密码（不同步），其余每个是独立用户 |
 | `ADMIN_TOKEN` | — | 站长令牌。设了才有 `/admin` 后台和求片 |
 | `SITE_URL` | 按请求推断 | 分享卡片、SEO、sitemap 用的站点地址（多个域名时填官方那个，canonical 都指向它） |

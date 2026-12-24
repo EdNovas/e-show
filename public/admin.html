@@ -769,7 +769,7 @@
                         </div>
                         <load-state :st="ov" :has="!!ov.data" @retry="loadOverview"></load-state>
                         <template v-if="ov.data">
-                            <div v-if="!ov.data.stats_available" class="note-banner warn">观看 / 分享统计不可用：需要服务器使用 CACHE_TYPE=sqlite（且未设置 STATS_DISABLE=1）。下方观看与分享数字会是空的。</div>
+                            <div v-if="!ov.data.stats_available" class="note-banner warn">观看 / 分享统计不可用：{{ (homeSrc.data && homeSrc.data.dbWhy) || '数据库没启用' }}。下方观看与分享数字会是空的。</div>
                             <div v-else-if="ovStatsOff" class="note-banner warn">观看/分享统计已关闭(STATS_DISABLE=1)：服务器不再记录新的观看与分享，下方这两类数字不会再增长；去掉该环境变量并重启服务后恢复。</div>
                             <p class="since">
                                 <template v-if="ov.data.tracking_since">实测观看统计始于 {{ ov.data.tracking_since }}（按真实播放秒数累计：画面在走、页面在前台或画中画、4 小时内有操作才计时），此前的观看没有计入<template v-if="ovStatsOff">；统计关闭后的观看同样没有计入</template>。</template>
@@ -856,7 +856,7 @@
                         </div>
 
                         <load-state :st="us" :has="!!us.data" @retry="loadUsers"></load-state>
-                        <div v-if="us.data && us.data.stats_available === false" class="note-banner warn">实测观看统计不可用（需 CACHE_TYPE=sqlite），观看时长/集数会显示为 0。</div>
+                        <div v-if="us.data && us.data.stats_available === false" class="note-banner warn">实测观看统计不可用：数据库没启用，原因看「概览」页。观看时长/集数会显示为 0。</div>
                         <div v-else-if="us.data && us.data.tracking_enabled === false" class="note-banner warn">观看/分享统计已关闭(STATS_DISABLE=1)：观看时长/集数/分享数停留在关闭前，不再增长。</div>
 
                         <template v-if="us.data">
@@ -1966,7 +1966,7 @@
                         <load-state :st="ap" :has="!!ap.data" label="加载 App 设置" @retry="loadApp"></load-state>
                         <template v-if="ap.data">
                             <div v-if="ap.data.disabledByEnv" class="note-banner warn">服务器设置了 <code>APP_DOWNLOAD_DISABLE=1</code>,下载功能整个关着;去掉这个环境变量并重启后才能在这里开。</div>
-                            <div v-else-if="!ap.data.dbOk" class="note-banner warn">服务器没有 sqlite 缓存库(<code>CACHE_TYPE=sqlite</code>),这里改的设置只在内存里,重启就没了。</div>
+                            <div v-else-if="!ap.data.dbOk" class="note-banner warn">数据库没启用(原因看「概览」页),这里改的设置只在内存里,重启就没了。</div>
                             <div class="kpis">
                                 <div class="kpi" :class="{ warn: !ap.data.source }"><div class="k-l">状态</div><div class="k-v">{{ ap.data.source ? '在推荐' : '没推荐' }}</div><div class="k-s">{{ appSrcLabel }}</div></div>
                                 <div class="kpi"><div class="k-l">当前版本</div><div class="k-v sm">{{ (ap.data.info && ap.data.info.version) || '—' }}</div><div class="k-s">{{ ap.data.info && ap.data.info.size ? (ap.data.info.size / 1048576).toFixed(1) + ' MB' : '大小未知' }}{{ ap.data.info && ap.data.info.date ? ' · ' + ap.data.info.date : '' }}</div></div>
@@ -2044,7 +2044,7 @@
                         </div>
                         <load-state :st="uc" :has="!!uc.data" @retry="loadUcomm"></load-state>
                         <template v-if="uc.data">
-                            <div v-if="!uc.data.available" class="empty">服务器没启用评论(要 CACHE_TYPE=sqlite，且没设 COMMENTS_DISABLE=1)。</div>
+                            <div v-if="!uc.data.available" class="empty">服务器没启用评论：数据库没启用(原因看「概览」页)，或者设了 COMMENTS_DISABLE=1。</div>
                             <div v-else-if="!uc.data.items.length" class="empty">没有匹配的{{ uc.kind === 'd' ? '弹幕' : '评论' }}</div>
                             <div v-else class="panel p0" :class="{ dim: uc.loading }">
                                 <div v-for="x in uc.data.items" :key="x.kind + x.id" class="ucm-row">
@@ -3508,7 +3508,7 @@
                     },
                     homeSrcText() {
                         const d = this.homeSrc.data, got = '已拿到 ' + d.rows + '/' + d.total + ' 个榜单' + (d.at ? '，' + this.fmtRel(d.at) + '更新' : '');
-                        const no = d.dbOk ? '' : '缓存类型不是 sqlite，这里改不了，要在 .env 里写 HOME_SOURCE 再重启。';
+                        const no = d.dbOk ? '' : '这里现在改不了：' + (d.dbWhy || '数据库没启用') + '。也可以用环境变量 HOME_SOURCE 换，改完要重启。';
                         if (d.want !== 'douban') return '首页的轮播、榜单、海报和评分用 TMDB 的。换成豆瓣后，显示的是豆瓣近期热门。' + no;
                         const err = d.err ? '豆瓣这会儿' + (d.err === 'refused' || d.err === 'paused' ? '不给拿' : '连不上') + '，' + Math.max(1, Math.round((d.retryAt - Date.now()) / 60000)) + ' 分钟后再试。' : '';
                         if (d.current !== 'douban') return err + '正在拿豆瓣的榜单（' + d.rows + '/' + d.total + '），拿到之前首页先用 TMDB 的。' + no;
@@ -5833,7 +5833,7 @@
                 };
                 let ucWords = ['加微信', '加我微信', '加v', '薇信', '博彩', '裸聊'];
                 let HOME_SRC = null;   // 🏠 mock:首页榜单来源(null = 默认 TMDB)
-                const homeSrcOut = () => ({ saved: HOME_SRC, env: null, want: HOME_SRC || 'tmdb', current: HOME_SRC || 'tmdb', hasTmdb: true, dbOk: true, rows: 19, total: 19, hero: 5, at: Date.now() - 3 * 3600000, busy: false, err: '', retryAt: 0 });
+                const homeSrcOut = () => ({ saved: HOME_SRC, env: null, want: HOME_SRC || 'tmdb', current: HOME_SRC || 'tmdb', hasTmdb: true, dbOk: !NOSTATS, dbWhy: NOSTATS ? 'CACHE_TYPE 现在是 json，要设成 sqlite 再重启' : '', rows: 19, total: 19, hero: 5, at: Date.now() - 3 * 3600000, busy: false, err: '', retryAt: 0 });
                 let FB_SW = null;   // 📣 mock:反馈中心开关(null = 默认开)
                 function ucList(p) {
                     const kind = p.get('kind') === 'd' ? 'd' : 'c', filter = p.get('filter') || 'all', q = String(p.get('q') || '');
