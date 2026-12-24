@@ -221,7 +221,7 @@ console.log('② 模板 / 方法接线');
     ok(/^\s*<!--[^>]*-->\s*<button type="button" class="cat-tab cat-tab-all" @click="openCatDir\(\)"/.test(tabsH), '首页大类最前面是「全部分类」,点了进分类大全');
     ok(/<div class="catnav-body" role="group"/.test(HTML), '首页分类栏照旧有地区 / 题材标签');
     ok(!/catNavVariant|is-compact|\?catnav=/.test(HTML), '对比用的预览开关(?catnav=)已删干净');
-    ok(/v-if="key !== 'randomRow'"[^>]*class="expand-toggle row-all" @click="rowBrowse\(key\)"/.test(HTML), '榜单标题旁的「全部」(随机盲盒除外)');
+    ok(/v-if="key !== 'randomRow' && !noTmdb"[^>]*class="expand-toggle row-all" @click="rowBrowse\(key\)"/.test(HTML), '榜单标题旁的「全部」(随机盲盒、没配 TMDB 的站除外)');
     ok(/catNavJump\('random'\)/.test(HTML) && /catNavJump\('recommend'\)/.test(HTML) && /ref="recommendSection"/.test(HTML), '分类栏保留「随机盲盒」「猜你想看」两个快捷入口');
     ok(/v-if="!hideRandomRow"[^>]*catNavJump\('random'\)/.test(HTML) && /v-if="recommendList\.length > 0 && homeOn\.recommend"[^>]*catNavJump\('recommend'\)/.test(HTML), '…隐藏了随机盲盒 / 没有推荐(或首页关了为你推荐)时入口跟着藏');
     ok(/if \(this\.browse\.open && !this\.searched\) this\._browseScrollY = window\.scrollY/.test(HTML), 'doSearch:从浏览页进搜索前记下滚动位置');

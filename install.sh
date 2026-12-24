@@ -126,14 +126,8 @@ get_user_input() {
     echo ""
     
     # TMDB API Key
-    while true; do
-        read -p "请输入您的 TMDB API Key (必填): " TMDB_API_KEY
-        if [ -n "$TMDB_API_KEY" ]; then
-            break
-        else
-            print_error "TMDB API Key 不能为空！"
-        fi
-    done
+    print_info "没有 TMDB API Key 也能用：首页榜单改用豆瓣，但没有分类浏览"
+    read -p "请输入您的 TMDB API Key (建议填，回车跳过): " TMDB_API_KEY
     
     # TMDB Proxy URL
     echo ""
@@ -174,7 +168,7 @@ get_user_input() {
     echo "=========================================="
     echo "        配置确认"
     echo "=========================================="
-    echo "TMDB API Key: ${TMDB_API_KEY:0:8}..."
+    if [ -n "$TMDB_API_KEY" ]; then echo "TMDB API Key: ${TMDB_API_KEY:0:8}..."; else echo "TMDB API Key: 未配置（首页用豆瓣）"; fi
     echo "TMDB 反代地址: ${TMDB_PROXY_URL:-未配置}"
     echo "运行端口: $PORT"
     echo "缓存模式: $CACHE_TYPE"
@@ -230,7 +224,7 @@ configure_env() {
 # E视界 配置文件
 # 由一键安装脚本自动生成
 
-# TMDb API Key (必填)
+# TMDb API Key (留空 = 首页用豆瓣，没有分类浏览)
 TMDB_API_KEY=$TMDB_API_KEY
 
 # 运行端口

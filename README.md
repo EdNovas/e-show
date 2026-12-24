@@ -6,7 +6,7 @@ https://github.com/user-attachments/assets/1a830e18-a358-4ad3-8b49-da554b206c3b
 
 # E视界
 
-影视聚合播放器：TMDb 提供资料，多个 Maccms 采集站提供播放源。Node.js + Express + Vue 3。
+影视聚合播放器：TMDb 或豆瓣提供首页榜单和资料，多个 Maccms 采集站提供播放源。Node.js + Express + Vue 3。
 
 最早从 [Minerchu/dongguaTV](https://github.com/Minerchu/dongguaTV)（冬瓜TV）起步，现已整体重写，主要增加：两级去广告、按广告情况分组的线路、跳过片头片尾、弹幕与评论、刷短剧、直播、离线缓存、多用户同步、站长后台、TV 模式与 Android App。
 
@@ -45,7 +45,7 @@ https://github.com/user-attachments/assets/1a830e18-a358-4ad3-8b49-da554b206c3b
 - 内置 4 个番剧源；关了搜索的采集站走本地片名索引
 
 **首页**
-- 趋势轮播、20 个榜单、继续观看、我的收藏、为你推荐、大家都在看
+- 趋势轮播、20 个榜单（TMDB 或豆瓣，后台一键切换）、继续观看、我的收藏、为你推荐、大家都在看
 - 追剧日历（一周更新表）、自选分类行、片单
 
 **短剧**
@@ -76,7 +76,9 @@ https://github.com/user-attachments/assets/1a830e18-a358-4ad3-8b49-da554b206c3b
 
 ### 1. 准备
 
-**TMDb API Key（必需）**
+**TMDb API Key（建议）**
+
+不填也能用：首页的轮播、榜单、海报和评分自动改用豆瓣，但没有分类浏览，追剧日历的「待播」和 AI 找片的核实也会差一些。
 
 注册 [TMDb](https://www.themoviedb.org/signup) → [API 设置](https://www.themoviedb.org/settings/api) 申请（类型选 Developer）→ 复制 **API Key (v3 auth)**。
 
@@ -171,7 +173,7 @@ curl -fsSL https://raw.githubusercontent.com/ednovas/e-show/main/install.sh | ba
 ```bash
 git clone https://github.com/ednovas/e-show.git && cd e-show
 npm install                          # 无预编译包时需 build-essential python3
-cp .env.example .env && nano .env    # 至少填 TMDB_API_KEY
+cp .env.example .env && nano .env    # 建议填 TMDB_API_KEY
 node server.js                       # 或 pm2 start server.js --name donggua-tv
 ```
 
@@ -197,13 +199,13 @@ node server.js                       # 或 pm2 start server.js --name donggua-tv
 
 ### 3. 环境变量
 
-只有 `TMDB_API_KEY` 必填。布尔开关认 `1/true/yes/on`，填 `0/false` 等于没开。
+都可以不填，建议填 `TMDB_API_KEY`。布尔开关认 `1/true/yes/on`，填 `0/false` 等于没开。
 
 **基础**
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `TMDB_API_KEY` | — | **必填**，TMDb v3 Key |
+| `TMDB_API_KEY` | — | TMDb v3 Key，建议填。不填时首页用豆瓣（Vercel 上没有豆瓣，必须填） |
 | `PORT` | `3000` | 监听端口 |
 | `CACHE_TYPE` | `json` | `sqlite`（推荐）/ `json` / `memory` / `none`。SQLite 起不来时退回 `memory` |
 | `ACCESS_PASSWORD` | — | 访问密码，逗号分隔多个：第 1 个是共用主密码（不同步），其余每个是独立用户 |
@@ -229,6 +231,7 @@ node server.js                       # 或 pm2 start server.js --name donggua-tv
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
+| `HOME_SOURCE` | `tmdb` | 首页的轮播和榜单用谁的：`tmdb` / `douban`。后台「概览」页也能切，后台选的优先（见[首页](#搜索与首页)） |
 | `CALENDAR_DISABLE` | — | 关闭追剧日历 |
 | `CALENDAR_SITES` | 自动 | 追剧日历的数据源，填站点 key，逗号分隔 |
 | `SHORTS_DISABLE` | — | 关闭刷短剧和短剧分类 |
@@ -356,6 +359,7 @@ docker run -d --name danmu-api --restart unless-stopped -p 127.0.0.1:9321:9321 \
 - **AI 找片**：用一段描述、台词或截图找片。AI 给出候选，再到 TMDB 核实（编造的片名会被筛掉）。
 
 **首页**
+- **榜单用 TMDB 还是豆瓣**：后台「概览」页一键切换（要 SQLite），或在 `.env` 写 `HOME_SOURCE=douban`。换的是轮播、榜单、海报和评分；分类浏览、自选分类、为你推荐、追剧日历的「待播」仍靠 TMDB。豆瓣没有对外开放的接口，用的是它手机网页的数据，而且限速：由服务器每 6 小时慢慢拉一轮（一天 100 次左右）存起来给所有访客用，海报也由服务器转发；豆瓣不给拿时接着用上次的，超过 7 天都拿不到就先换回 TMDB（配了 key 的话）。第一次切过去要 4 分钟左右才全部拿齐，这期间先用总榜里挑出来的顶着。Vercel 不支持。
 - 板块可调顺序和开关；常用的分类筛选可以存成首页一行（自选分类）。
 - **追剧日历**：服务器每 30 分钟拉各大站的更新，按天、按分类整理成一周的更新表；今天以后的日子显示「待播」：每 6 小时从 TMDB 同步排期（需要 TMDB_API_KEY），TMDB 没有的按前两周的更新规律预计。需要 SQLite。
 - **杂志风**主题下，首页排成电子杂志（封面、专题、短评、播出表）。
@@ -578,7 +582,7 @@ DPlayer + hls.js（打过补丁，修正 Chrome 长时间播放后声音变低�
 
 | 页面 | 内容 |
 |---|---|
-| 概览 | 用户数、活跃、观看时长、每日柱状图、热门剧、分享来源、待处理求片 |
+| 概览 | 首页榜单来源（TMDB / 豆瓣）、用户数、活跃、观看时长、每日柱状图、热门剧、分享来源、待处理求片 |
 | 用户 | 筛选、排序、搜索；每人看过的剧和逐集明细；封禁 / 解封 |
 | 求片 | 按状态分栏、「N 人想看」排序、回复模板、批量处理 |
 | 分享 | 每条分享的渠道、打开次数、来源 App、带来的登录 |
@@ -661,7 +665,7 @@ App 有问题时，网页版和 PWA 兼容性最好；电视推荐当贝浏览�
 | `cache.db`（+ `-wal` / `-shm`） | **所有用户数据**：历史、设置、收藏、片单、评论、推送、求片、统计、片头标记；以及各类缓存 | **否** |
 | `shorts-sites.json` | 只给短剧用的站（可选） | 否 |
 | `title-index.db`（+ `-wal` / `-shm`） | 片名索引和又名库 | 可以，会自动重爬 |
-| `public/cache/images/` | TMDB 图片缓存（上限 1GB） | 可以 |
+| `public/cache/images/` | TMDB / 豆瓣图片缓存（上限 1GB） | 可以 |
 | `cache_*.json` | 仅 `CACHE_TYPE=json` 时的缓存与片头标记 | 可以，但会丢片头标记 |
 
 > ⚠️ `cache.db` 不只是缓存，删掉会丢掉所有用户数据。换服务器时整个带走。
@@ -709,7 +713,7 @@ cp /opt/dongguaTV/db.json /root/backup/
 
 - 弹幕：[danmu_api](https://github.com/huangxd-/danmu_api)
 - 番剧规则：[KazumiRules](https://github.com/Predidit/KazumiRules)（MIT，见 `lib/kazumi/rules/NOTICE`）
-- 数据：**TMDb** 与各 **Maccms** 接口
+- 数据：**TMDb**、**豆瓣**与各 **Maccms** 接口
 
 ## 免责声明
 

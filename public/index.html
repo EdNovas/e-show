@@ -9958,7 +9958,7 @@
             <div class="search-box-wrapper" :class="{ 'compact': !offHome && pastCompactThreshold }">
                 <i class="fas fa-search search-icon" @click="submitSearch(true)"></i>
                 <input type="text" v-model="keyword" @keyup.enter="submitSearch(true)" @input="debouncedSearch"
-                    class="search-input" placeholder="输入片名或分类（如 泰剧、韩综）">
+                    class="search-input" :placeholder="noTmdb ? '输入片名' : '输入片名或分类（如 泰剧、韩综）'">
                 <button v-if="aiFindOn" type="button" class="search-mic search-ai" @click="aiFindOpen()" aria-label="AI 找片" title="AI 找片:描述剧情或上传截图"><i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i></button>
                 <button v-if="voiceAvail" type="button" class="search-mic" @click="voiceStart" aria-label="语音搜索" title="语音搜索"><i class="fas fa-microphone" aria-hidden="true"></i></button>
             </div>
@@ -10092,7 +10092,7 @@
                     <header class="mag-feat-head">
                         <span class="mag-feat-no">专题 {{ b.no }}</span>
                         <h3 class="mag-feat-t">{{ b.config.title }}</h3>
-                        <button v-if="b.key !== 'randomRow'" type="button" class="mag-more" @click="rowBrowse(b.key)">翻阅全部 <i class="fas fa-arrow-right" aria-hidden="true"></i></button>
+                        <button v-if="b.key !== 'randomRow' && !noTmdb" type="button" class="mag-more" @click="rowBrowse(b.key)">翻阅全部 <i class="fas fa-arrow-right" aria-hidden="true"></i></button>
                     </header>
                     <div v-if="!b.lead" class="mag-loading">本专题正在排版…</div>
                     <template v-else>
@@ -10650,7 +10650,7 @@
                         <i class="fas fa-spinner fa-spin"></i> 加载中...
                     </span>
                     <!-- 🗂️ 进分类浏览页看这一类的全部(可再按地区/年份/评分筛) -->
-                    <button v-if="key !== 'randomRow'" type="button" class="expand-toggle row-all" @click="rowBrowse(key)"
+                    <button v-if="key !== 'randomRow' && !noTmdb" type="button" class="expand-toggle row-all" @click="rowBrowse(key)"
                         :aria-label="'查看全部：' + config.title">全部 <i class="fas fa-chevron-right" aria-hidden="true"></i></button>
                     <span class="expand-toggle" :class="{ expanded: expandedRows[key] }" @click="toggleRowExpand(key)"
                         v-show="rowLists[key] && rowLists[key].length > 0">
@@ -12549,9 +12549,9 @@
             }
             const med = a => a.sort((x, y) => x - y)[Math.floor(a.length / 2)];
             return {
-                get(it) { const a = info(it), e = a && st().value[a.join('|')]; return e ? e[0] : 0; },
+                get(it) { if (it && it.db_score > 0) return it.db_score; const a = info(it), e = a && st().value[a.join('|')]; return e ? e[0] : 0; },   // db_score:首页用豆瓣时条目自己带着
                 want(it) {
-                    const a = off ? null : info(it), k = a && a.join('|');
+                    const a = off || (it && it.db_score > 0) ? null : info(it), k = a && a.join('|');
                     if (!k || asked.get(k) > Date.now()) return;
                     asked.set(k, Infinity);
                     const e = st().value[k];
@@ -14113,6 +14113,7 @@
         const { createApp, reactive } = Vue;
         // TMDb API 配置 (从服务端获取)
         let TMDB_API_KEY = "";
+        let HOME_DB = false;   // 🏠 首页的轮播和榜单用豆瓣的(/api/config 的 home_source;站长后台 / HOME_SOURCE 切换)
 
         // TMDb URL 配置 (使用本地服务器缓存反代)
         let TMDB_BASE_URL = "https://api.themoviedb.org/3";
@@ -21018,6 +21019,7 @@
                     epRangePick: null,   // 📱 展开后点过的分段标签 { u: 点的时候在播的集地址, k: 第几段 };换了集 / 收起再展开就不算了,回到在播那段(见 epRng)
                     epsBelow: (function () { try { return localStorage.getItem('donggua_eps_dock') === 'below'; } catch (e) { return false; } })(),   // 💻 电脑上选集放视频下面(默认放右边一栏)   // 📱 默认风格手机上选集一行横滑,true = 展开成整张网格(「全部 N 集」)
                     imageMap: {}, fallbackMap: {}, heroList: [],   // 轮播当前第几张不放这里(放这里 6 秒一切就整页重渲),在 <dg-hero-dots> 里
+                    noTmdb: false,   // 站长没配 TMDB:分类浏览(只有 TMDB 有)的入口都收起来
                     heroState: 'wait',   // 轮播:'wait' 等数据(占住高度,见 .hero-ph)/ 'ok' 有了 / 'none' 拿不到(撤掉占位)
                     infoBgSize: (window.devicePixelRatio || 1) >= 2 ? 'w1280' : 'w780',   // 「更多信息」弹窗顶部背景图(框最宽 800px、半透明),不用原图
                     pastCompactThreshold: false,  // 滚动越过 400px(用于搜索框 compact)；仅阈值翻转时更新，避免每帧重渲染
@@ -21674,7 +21676,7 @@
                         popular: this.popularShown.length >= 4,
                         live: this.liveEnabled && this.liveHomeChannels.length > 0,
                         calendar: this.calHas,
-                        catnav: true,
+                        catnav: !this.noTmdb,
                     };
                     const row = key => ({ id: 'row:' + key, k: 'row', key, config: this.rowConfigs[key] });
                     const out = [], used = new Set(['randomRow']);
@@ -21693,7 +21695,7 @@
                 // 偏好设置里列出的板块 / 榜单 / 自选分类:站长没开的(直播 / 收藏 / 追剧周表)不列
                 homeLayoutView() {
                     return this.homeLayout
-                        .filter(s => !(s.k === 'live' && !this.liveEnabled) && !(s.k === 'fav' && !this.favoritesEnabled) && !(s.k === 'calendar' && this.cal.enabled === false) && !(s.k === 'hotlists' && !(this.hotPl && this.hotPl.on)))
+                        .filter(s => !(s.k === 'live' && !this.liveEnabled) && !(s.k === 'fav' && !this.favoritesEnabled) && !(s.k === 'catnav' && this.noTmdb) && !(s.k === 'calendar' && this.cal.enabled === false) && !(s.k === 'hotlists' && !(this.hotPl && this.hotPl.on)))
                         .map(s => {
                             if (DgHome.isRow(s.k)) { const c = this.rowConfigs[s.k.slice(4)]; return c ? { k: s.k, l: c.title, icon: c.icon || 'fa-film', on: s.on, row: true } : null; }
                             if (DgHome.isCustom(s.k)) return { k: s.k, l: s.l, icon: 'fa-thumbtack', on: s.on, row: true, custom: true };
@@ -22296,6 +22298,9 @@
                             console.warn('[Config] 服务器不可达,使用本地缓存配置(离线/弱网模式)');
                         }
                         TMDB_API_KEY = config.tmdb_api_key;
+                        this.noTmdb = !TMDB_API_KEY;
+                        HOME_DB = config.home_source === 'douban';
+                        if (HOME_DB) for (const k of HOME_ROW_KEYS) if (this.rowConfigs[k]) this.rowConfigs[k].sortMode = '';   // 豆瓣的榜单只有一种排法:不显示「最新 / 热门」切换
 
                         // 保存 CORS 代理 URL（用于资源站 API 中转）。支持多代理:cors_proxy_urls 数组做冗余,
                         //   corsProxyUrl 取第一个作【当前主代理】(所有既有 `${corsProxyUrl}/?url=` 照常);
@@ -22369,7 +22374,7 @@
                     }
 
                     // 2. 如果获取到了 Key，加载数据(试看时首页被播放页盖着,登录后再加载)
-                    if (TMDB_API_KEY && !trial) {
+                    if ((TMDB_API_KEY || HOME_DB) && !trial) {
                         updateStatus('正在加载首页内容...');
                         try {
                             // ⏱️ 最多等 6s:弱网时 Hero 慢到/拉不回来就先放行进应用(它完成后仍会自行填充),
@@ -22386,7 +22391,7 @@
                     } else {
                         // 这次不拉轮播(没配 TMDB / 试看中):撤掉占位,免得首页留一块空白;试看转正后 fetchHero 会再占上
                         this.heroState = 'none';
-                        if (!TMDB_API_KEY) {
+                        if (!TMDB_API_KEY && !HOME_DB) {
                             console.warn('TMDB_API_KEY 未配置');
                             updateStatus('⚠️ API 未配置');
                         }
@@ -23327,6 +23332,7 @@
                 // 📰 杂志风首页的小工具
                 magArt(item, size) {
                     if (!item) return this.getPosterUrl('');
+                    if (/^\/dbp/.test(item.backdrop_path || '')) return '/api/tmdb-image/' + size + item.backdrop_path;   // 🏠 豆瓣的剧照:只有本站服务器会拿,TMDB 反代上没有
                     if (item.backdrop_path) return String(TMDB_BACKDROP_URL || this.TMDB_BACKDROP_URL || '/api/tmdb-image/original').replace(/\/original$/, '/' + size) + item.backdrop_path;
                     return this.getPosterUrl(item.poster_path);
                 },
@@ -24129,7 +24135,7 @@
                     if (explicit) clearTimeout(this.searchTimer);   // 回车之后,停顿自动搜别再跑一遍
                     try { this._segSharedLoad(); } catch (e) { }   // 🌏 搜完多半要打开剧:先把同地区的视频测速拉来
                     const b = this.browse;
-                    const p = DgCatalog.fromSearch(this.keyword);
+                    const p = this.noTmdb ? null : DgCatalog.fromSearch(this.keyword);   // 没配 TMDB 就没有分类页:分类词也当片名搜
                     if (!p) {
                         // 停顿时按分类词自动打开的浏览页、用户其实在打片名(谍战 → 谍战深海之惊蛰):先收掉,返回时直接回首页
                         if (b.open && b.auto && !this.searched) this.closeBrowse(true);
@@ -25881,7 +25887,7 @@
                 },
                 _trialRunDeferred() {
                     this._trialBoot = null;
-                    if (TMDB_API_KEY) {
+                    if (TMDB_API_KEY || HOME_DB) {
                         try { const p = this.fetchHero(); if (p && p.catch) p.catch(() => { }); } catch (e) { }
                         try { this.fetchAllLists(); } catch (e) { }
                     }
@@ -26302,10 +26308,13 @@
                         }
                     }
 
-                    const url = `/api/tmdb-proxy?path=${encodeURIComponent(config.path)}&page=${config.page}&${config.params}${sortParam}`;
+                    const db = HOME_DB && !config.custom;   // 🏠 自选分类只有 TMDB 有
+                    const url = db ? `/api/home/douban?row=${key}&page=${config.page}`
+                        : `/api/tmdb-proxy?path=${encodeURIComponent(config.path)}&page=${config.page}&${config.params}${sortParam}`;
                     return tmdbFetch(url)
                         .then(res => res.json())
                         .then(data => {
+                            if (db && data.pending) return this._homeDbLater(key);
                             if (data.results) {
                                 // 保存总页数信息
                                 if (data.total_pages) {
@@ -26325,6 +26334,28 @@
                             }
                         })
                         .catch(err => console.error(`Fetch error for ${key}:`, err));
+                },
+
+                // 🏠 豆瓣的榜单服务器还没拉到(刚装好 / 刚切过来的头几分钟):隔 10 秒再问一次,最多问 5 分钟
+                _homeDbLater(key) {
+                    const n = this._homeDbTries || (this._homeDbTries = {});
+                    n[key] = (n[key] || 0) + 1;
+                    if (n[key] <= 30) setTimeout(() => { key === 'hero' ? this.fetchHero(true) : this.fetchRow(key); }, 10000);
+                },
+                // 🏠 首页用豆瓣时的随机盲盒:服务器把所有榜单混在一起,一小时换一次顺序;这里再洗一遍
+                async _homeDbRandom(loadMore) {
+                    const c = this.rowConfigs.randomRow;
+                    if (loadMore && c.page >= (c.totalPages || 1)) return;
+                    c.page = loadMore ? c.page + 1 : 1;
+                    try {
+                        const d = await (await tmdbFetch('/api/home/douban?row=randomRow&page=' + c.page)).json();
+                        if (d.pending) return this._homeDbLater('randomRow');
+                        c.totalPages = d.total_pages || 1;
+                        const old = (loadMore && this.rowLists.randomRow) || [], seen = new Set(old.map(x => x.id));
+                        const add = (d.results || []).filter(x => !seen.has(x.id));
+                        for (let i = add.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [add[i], add[j]] = [add[j], add[i]]; }
+                        this.rowLists.randomRow = old.concat(add);
+                    } catch (e) { console.error('[随机盲盒] 加载失败:', e); }
                 },
 
                 // 隐秘切换排序模式
@@ -26411,6 +26442,7 @@
                 async fetchRandomMixed(loadMore = false) {
                     const config = this.rowConfigs.randomRow;
                     if (!config) return Promise.resolve();
+                    if (HOME_DB) return this._homeDbRandom(loadMore);
 
                     // 使用日期 + 小时作为种子，同一小时内的请求会使用相同的参数，可以命中缓存
                     const now = new Date();
@@ -28906,20 +28938,22 @@
                     }
                 },
 
-                fetchHero() {
+                fetchHero(again) {
                     // 占位(.hero-ph):还没有轮播就先占住高度;tmdbFetch 没有超时,12s 还没回来就撤掉占位(晚到的数据照样会显示)
-                    if (!this.heroList.length) this.heroState = 'wait';
+                    //   again = 隔一会儿再问的(见 _homeDbLater):占位已经撤了,别每次又闪一下
+                    if (!this.heroList.length && !again) this.heroState = 'wait';
                     const guard = setTimeout(() => { if (!this.heroList.length) this.heroState = 'none'; }, 12000);
-                    return tmdbFetch(`/api/tmdb-proxy?path=${encodeURIComponent('/trending/all/week')}`)
+                    return tmdbFetch(HOME_DB ? '/api/home/douban?row=hero' : `/api/tmdb-proxy?path=${encodeURIComponent('/trending/all/week')}`)
                         .then(res => res.json())
                         .then(data => {
+                            if (HOME_DB && data.pending) this._homeDbLater('hero');
                             if (data.results) {
                                 this.heroList = data.results.filter(i => i.backdrop_path).slice(0, 5).map(item => ({
                                     title: item.title || item.name,
                                     originalTitle: item.original_title || item.original_name || '',  // 原始标题（通常是英文）
                                     overview: item.overview || '精彩内容不容错过',
                                     // 按屏幕挑的尺寸(TMDB_HERO_SIZE),不再一律原图
-                                    backdrop: String(TMDB_BACKDROP_URL).replace('/original', '/' + TMDB_HERO_SIZE) + item.backdrop_path,
+                                    backdrop: this.magArt(item, TMDB_HERO_SIZE),
                                     rawData: item
                                 }));
                                 // 指示条(<dg-hero-dots>)看到换了一批会自己回到第 1 张
@@ -28947,6 +28981,7 @@
                     const name = queryName || key;
                     if (this.imageMap[key] || this.fallbackMap[key]) return;
                     this.fallbackMap[key] = true;
+                    if (this.noTmdb) return;
                     let cleanName = name.replace(/第[0-9一二三四五六七八九十]+[季部]/g, '').replace(/Season\s*\d+/ig, '').replace(/S\d{1,2}/ig, '').replace(/(HD|BD|1080P|720P|4K|202\d|TC|TS).*/i, '').trim();
                     tmdbFetch(`/api/tmdb-proxy?path=${encodeURIComponent('/search/multi')}&query=${encodeURIComponent(cleanName)}`)
                         .then(res => res.json()).then(data => {

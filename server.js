@@ -2,6 +2,8 @@
 if (!process.env.VERCEL) {
     require('dotenv').config();
 }
+// 照着示例抄、没换掉的占位 key(your_api_key…)当没填:首页改用豆瓣,而不是拿它去问 TMDB 全是 401
+if (/^your_api_key/i.test(process.env.TMDB_API_KEY || '')) process.env.TMDB_API_KEY = '';
 
 const express = require('express');
 const axios = require('axios');
@@ -176,6 +178,18 @@ const SERVER_IN_CHINA = envFlag('SERVER_IN_CHINA');
 const tmdbHost = require('./lib/tmdb-host').createTmdbHost({
     http: axios, key: () => process.env.TMDB_API_KEY, proxyUrl: () => process.env['TMDB_PROXY_URL'],
     log: (m) => console.log('[TMDB]', m),
+});
+// 🚦 问豆瓣的唯一出口(见 lib/douban-gate):「相关推荐」和「首页用豆瓣」共用一个限速
+const doubanGate = require('./lib/douban-gate').createDoubanGate({
+    httpGet: (url, o) => axios.get(url, { headers: o.headers, timeout: o.timeout, maxRedirects: 0, maxContentLength: 4 * 1024 * 1024 }),
+    log: (m) => console.log('[豆瓣]', m),
+});
+// 🏠 首页的轮播和榜单用 TMDB 还是豆瓣(见 lib/home-douban):站长后台「概览」页能切,HOME_SOURCE=tmdb|douban 是默认;没配 TMDB_API_KEY = 豆瓣
+const homeDouban = require('./lib/home-douban').createHomeDouban({
+    http: axios, gate: doubanGate, hasTmdb: () => !!process.env.TMDB_API_KEY, env: () => process.env.HOME_SOURCE,
+    db: () => (cacheManager.type === 'sqlite' ? cacheManager.db : null),
+    cacheGet: (k) => cacheManager.get('detail', k), cacheSet: (k, v, ttl) => cacheManager.set('detail', k, v, ttl),
+    log: (m) => console.log('[豆瓣首页]', m),
 });
 const LIVE_TV_ENABLED = !envFlag('LIVE_TV_DISABLED');
 // LIVE_M3U_DISABLE=1：关掉所有内置上游(vbskycn/iptv-org/国际)，只用 LIVE_M3U_EXTRA 自定义源。
@@ -1017,7 +1031,7 @@ const apiLimiter = rateLimit({
         // 图片代理请求不限流（前端有大量图片）
         if (req.path.startsWith('/api/tmdb-image/')) return true;
         // TMDB 代理请求不限流
-        if (req.path === '/api/tmdb-proxy') return true;
+        if (req.path === '/api/tmdb-proxy' || req.path === '/api/home/douban') return true;
         return false;
     }
 });
@@ -2365,6 +2379,8 @@ app.get('/api/config', (req, res) => {
     res.json({
         tmdb_api_key: process.env.TMDB_API_KEY,
         tmdb_proxy_url: process.env['TMDB_PROXY_URL'],
+        // 🏠 首页的轮播和榜单用谁的:'tmdb' / 'douban'(douban = 前端改问 /api/home/douban)
+        home_source: homeDouban.source(),
         // CORS 代理 URL（用于中转无法直接访问的资源站 API）。cors_proxy_url=主代理(向后兼容);
         // cors_proxy_urls=全部代理(前端故障时轮换到备用 worker)
         cors_proxy_url: member ? (CORS_PROXY_URL || null) : null,
@@ -3096,6 +3112,10 @@ app.get('/api/requests/mine', (req, res) => {
     } catch (e) { res.status(500).json({ error: 'Database error' }); }
 });
 
+// 🏠 首页用豆瓣:GET /api/home/douban?row=&page=;站长切换 GET / POST /api/admin/home-source { source: 'tmdb' | 'douban' | null }(见 lib/home-douban)
+homeDouban.registerRoutes(app, { adminOk: (req) => adminTokenMatch(req.headers['x-admin-token'] || (req.body && req.body.admin)) });
+if (!process.env.VERCEL) homeDouban.start();
+
 // 📣 站长:反馈中心开关 —— GET 看现状;POST { enabled: true | false | null }(null = 回到默认)
 function feedbackState() {
     const v = feedbackSaved();
@@ -3285,7 +3305,7 @@ let related = null;
 if (!envFlag('RELATED_DISABLE')) {
     try {
         related = require('./lib/related').createRelated({
-            httpGet: (url, o) => axios.get(url, { headers: o.headers, timeout: o.timeout, maxRedirects: 0, maxContentLength: 2 * 1024 * 1024 }),
+            gate: doubanGate,
             tmdbGet: process.env.TMDB_API_KEY ? tmdbGetServer : null,
             cacheGet: (k) => cacheManager.get('detail', k),
             cacheSet: (k, v, ttl) => cacheManager.set('detail', k, v, ttl),
@@ -5199,6 +5219,9 @@ app.get('/api/tmdb-image/:size/:filename', async (req, res) => {
     const { size, filename } = req.params;
     const allowSizes = ['w185', 'w300', 'w342', 'w500', 'w780', 'w1280', 'original'];
 
+    // 🏠 首页用豆瓣时,海报的文件名是 dbp<数字>.jpg → 去豆瓣图床拿(见 lib/home-douban),其余照旧是 TMDB 的
+    const fetchImage = homeDouban.isImage(filename) ? homeDouban.image : tmdbHost.image;
+
     // 安全检查：size 走白名单；filename 只允许 TMDB 实际格式 <字母数字>.<jpg/png/webp>，
     // 收紧后不再放过 '..' 或多段点，杜绝任何路径穿越尝试
     if (!allowSizes.includes(size) || !/^[A-Za-z0-9]+\.(jpg|jpeg|png|webp)$/i.test(filename)) {
@@ -5208,7 +5231,7 @@ app.get('/api/tmdb-image/:size/:filename', async (req, res) => {
     // Vercel环境或Serverless环境：不可写文件系统，直接转发流
     if (process.env.VERCEL) {
         try {
-            const response = await tmdbHost.image(size, filename);
+            const response = await fetchImage(size, filename);
             // 缓存控制：公共缓存，有效期1天
             res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
             response.data.pipe(res);
@@ -5241,20 +5264,24 @@ app.get('/api/tmdb-image/:size/:filename', async (req, res) => {
             console.error('[Cache Mkdir Error]', e.message);
             // 如果创建目录失败，降级为直接流式转发
             try {
-                const response = await tmdbHost.image(size, filename);
+                const response = await fetchImage(size, filename);
                 return response.data.pipe(res);
             } catch (err) { return res.status(404).send('Image not found'); }
         }
     }
 
+    // 先写到临时文件,下完了再改名:同一张海报常在好几行里一起要,后来的那个以前会读到只下了一半的文件
+    const tmpPath = `${localPath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     try {
         console.log(`[Image Proxy] Fetching: ${size}/${filename}`);
-        const response = await tmdbHost.image(size, filename);
+        const response = await fetchImage(size, filename);
 
-        const writer = fs.createWriteStream(localPath);
+        const writer = fs.createWriteStream(tmpPath);
 
         // 使用 pipeline 处理流
         await pipeline(response.data, writer);
+        try { fs.renameSync(tmpPath, localPath); }
+        catch (e) { if (!fs.existsSync(localPath)) throw e; fs.unlinkSync(tmpPath); }   // 别的请求先下完了(Windows 上正被读的文件换不掉):用它那份
 
         // 下载完成后，检查缓存总大小并清理
         cleanCacheIfNeeded();
@@ -5263,9 +5290,7 @@ app.get('/api/tmdb-image/:size/:filename', async (req, res) => {
         res.sendFile(localPath);
     } catch (error) {
         console.error(`[Image Proxy Error] ${size}/${filename}:`, error.message);
-        if (fs.existsSync(localPath)) {
-            try { fs.unlinkSync(localPath); } catch (e) { }
-        }
+        try { fs.unlinkSync(tmpPath); } catch (e) { }   // 没下成就没有
         res.status(404).send('Image not found');
     }
 });

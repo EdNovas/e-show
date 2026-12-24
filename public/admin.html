@@ -694,6 +694,17 @@
                 <main class="wrap">
                     <!-- ======================= 📊 概览 ======================= -->
                     <section v-show="tab === 'overview'" class="sec" aria-label="概览">
+                        <!-- 🏠 首页的轮播和榜单用 TMDB 还是豆瓣(改了立刻生效;见 lib/home-douban) -->
+                        <div v-if="homeSrc.data" class="fb-sw" :class="homeSrc.data.current === homeSrc.data.want && !homeSrc.data.err ? 'on' : 'off'">
+                            <div class="fb-sw-t">
+                                <b>首页榜单来源：{{ homeSrc.data.current === 'douban' ? '豆瓣' : 'TMDB' }}</b><span class="muted">（{{ homeSrcWhy }}）</span>
+                                <div class="muted">{{ homeSrcText }}</div>
+                            </div>
+                            <div class="seg gr-seg" role="group" aria-label="首页榜单来源">
+                                <button type="button" :class="{ on: homeSrc.data.want === 'tmdb' }" :aria-pressed="homeSrc.data.want === 'tmdb'" :disabled="homeSrc.busy || !homeSrc.data.dbOk || !homeSrc.data.hasTmdb" @click="setHomeSrc('tmdb')">TMDB</button>
+                                <button type="button" :class="{ on: homeSrc.data.want === 'douban' }" :aria-pressed="homeSrc.data.want === 'douban'" :disabled="homeSrc.busy || !homeSrc.data.dbOk" @click="setHomeSrc('douban')">豆瓣</button>
+                            </div>
+                        </div>
                         <load-state :st="ov" :has="!!ov.data" @retry="loadOverview"></load-state>
                         <template v-if="ov.data">
                             <div v-if="!ov.data.stats_available" class="note-banner warn">观看 / 分享统计不可用：需要服务器使用 CACHE_TYPE=sqlite（且未设置 STATS_DISABLE=1）。下方观看与分享数字会是空的。</div>
@@ -2386,6 +2397,7 @@
                         ovHover: -1,
                         us: Object.assign(st0(), { qInput: '', q: '', type: 'all', status: 'all', sort: 'last_active', order: 'desc', page: 1 }),
                         fbSw: { data: null, busy: false },
+                        homeSrc: { data: null, busy: false },   // 🏠 首页榜单来源
                         rq: Object.assign(st0(), { status: 'pending', kind: 'all', qInput: '', q: '', sort: 'new', sel: {}, open: null, drafts: {}, busy: {}, badPoster: {}, bulkNote: '', bulkLink: '', bulkBusy: false, bulkExtra: false }),
                         hp: Object.assign(st0(), hp0()),   // 📚 片单;编辑 / 驳回草稿按 id 单独存,重新拉列表不会冲掉正在打的字
                         sh: Object.assign(st0(), { channel: '', source: '', page: 1 }),
@@ -2612,6 +2624,19 @@
                         if (kc) return kc;
                         const r = this.ov.data && this.ov.data.requests, bk = r && r.by_kind;
                         return bk ? Object.assign({ all: r.pending }, bk) : {};
+                    },
+                    // 🏠 首页榜单来源那一行的说明
+                    homeSrcWhy() {
+                        const d = this.homeSrc.data;
+                        return !d.hasTmdb ? '没配 TMDB_API_KEY，只能用豆瓣' : d.saved ? '后台设的' : d.env ? '环境变量 HOME_SOURCE 设的' : '默认';
+                    },
+                    homeSrcText() {
+                        const d = this.homeSrc.data, got = '已拿到 ' + d.rows + '/' + d.total + ' 个榜单' + (d.at ? '，' + this.fmtRel(d.at) + '更新' : '');
+                        const no = d.dbOk ? '' : '缓存类型不是 sqlite，这里改不了，要在 .env 里写 HOME_SOURCE 再重启。';
+                        if (d.want !== 'douban') return '首页的轮播、榜单、海报和评分用 TMDB 的。换成豆瓣后，显示的是豆瓣近期热门。' + no;
+                        const err = d.err ? '豆瓣这会儿' + (d.err === 'refused' || d.err === 'paused' ? '不给拿' : '连不上') + '，' + Math.max(1, Math.round((d.retryAt - Date.now()) / 60000)) + ' 分钟后再试。' : '';
+                        if (d.current !== 'douban') return err + '正在拿豆瓣的榜单（' + d.rows + '/' + d.total + '），拿到之前首页先用 TMDB 的。' + no;
+                        return err + '首页的轮播、榜单、海报和评分用豆瓣的，服务器每 6 小时更新一次。' + got + '。' + no;
                     },
                     reqTabs() { return K.REQ_TABS.map(id => ({ id, label: id === 'all' ? '全部' : this.statusLabelOf(id, this.rq.kind) })); },
                     // 单条处理后留在列表里的变暗卡(moved)不能被全选/批量带上：否则「全选 → 批量无法提供」会把刚标已提供的那条改掉
@@ -2871,6 +2896,8 @@
                     resetAll() {
                         abortAll();
                         this.ov = Object.assign(st0(), { stale: false });
+                        clearTimeout(this._homeSrcT);
+                        this.homeSrc.data = null;
                         Object.assign(this.us, st0(), { page: 1 });
                         Object.assign(this.rq, st0(), { sel: {}, open: null, drafts: {}, busy: {} });
                         clearInterval(hpImpTm); hpImpTm = null;
@@ -2906,6 +2933,7 @@
                     },
                     applyTab(id) { this.tab = id; this.ensureTab(id); },
                     ensureTab(id) {
+                        if (id === 'overview') this.loadHomeSrc();
                         if (id === 'overview' && (!this.ov.data || this.ov.stale) && !this.ov.loading) this.loadOverview();
                         else if (id === 'users' && !this.us.data && !this.us.loading) this.loadUsers();
                         else if (id === 'requests' && !this.rq.data && !this.rq.loading) this.loadRequests();
@@ -2917,7 +2945,7 @@
                         else if (id === 'ucomm' && !this.uc.data && !this.uc.loading) { this.loadUcomm(); this.loadUcWords(); }
                     },
                     refresh() {
-                        if (this.tab === 'overview') this.loadOverview();
+                        if (this.tab === 'overview') { this.loadOverview(); this.loadHomeSrc(); }
                         else { this.ov.stale = true; ({ users: this.loadUsers, requests: this.loadRequests, hotpl: this.loadHotpl, shares: this.loadShares, library: this.loadTitleIndex, ucomm: this.loadUcomm, ai: this.loadAi, app: this.loadApp })[this.tab].call(this); }
                     },
                     goKpi(go) {
@@ -2942,6 +2970,28 @@
                     },
 
                     // ---------- 加载 ----------
+                    loadHomeSrc() {
+                        clearTimeout(this._homeSrcT);
+                        if (this.homeSrc.busy) return;
+                        api('/api/admin/home-source').then(d => { if (d && d.want) this.homeSrc.data = d; this._homeSrcPoll(); }).catch(() => { });
+                    },
+                    // 还在一个个拿豆瓣的榜单(刚切过来的头几分钟):停在概览页就 10 秒看一次进度
+                    _homeSrcPoll() {
+                        const d = this.homeSrc.data;
+                        clearTimeout(this._homeSrcT);
+                        if (d && d.want === 'douban' && d.rows < d.total && !d.err) this._homeSrcT = setTimeout(() => { if (this.tab === 'overview') this.loadHomeSrc(); }, 10000);
+                    },
+                    async setHomeSrc(v) {
+                        const s = this.homeSrc;
+                        if (!s.data || s.busy || s.data.want === v) return;
+                        s.busy = true;
+                        try {
+                            const d = await api('/api/admin/home-source', { method: 'POST', body: { source: v } });
+                            if (d && d.want) s.data = d;
+                            this.toast(v === 'douban' ? '首页榜单换成豆瓣' + (d.current === 'douban' ? '了，刷新首页就能看到' : '：正在拿榜单，几秒后刷新首页') : '首页榜单换回 TMDB 了，刷新首页就能看到', 'ok');
+                        } catch (e) { if (e.code !== 'auth') this.toast('保存失败：' + e.message, 'err'); }
+                        finally { s.busy = false; this._homeSrcPoll(); }
+                    },
                     loadOverview() {
                         return runLoad('ov', this.ov, signal => api('/api/admin/overview', { signal })).then(d => { if (d) this.ov.stale = false; });
                     },
@@ -4657,6 +4707,8 @@
                     ]
                 };
                 let ucWords = ['加微信', '加我微信', '加v', '薇信', '博彩', '裸聊'];
+                let HOME_SRC = null;   // 🏠 mock:首页榜单来源(null = 默认 TMDB)
+                const homeSrcOut = () => ({ saved: HOME_SRC, env: null, want: HOME_SRC || 'tmdb', current: HOME_SRC || 'tmdb', hasTmdb: true, dbOk: true, rows: 19, total: 19, hero: 5, at: Date.now() - 3 * 3600000, busy: false, err: '', retryAt: 0 });
                 let FB_SW = null;   // 📣 mock:反馈中心开关(null = 默认关)
                 function ucList(p) {
                     const kind = p.get('kind') === 'd' ? 'd' : 'c', filter = p.get('filter') || 'all', q = String(p.get('q') || '');
@@ -4754,6 +4806,7 @@
                         if (route === '/api/admin/user') return userDetail(p.get('token'));
                         if (route === '/api/admin/shares') return ok(sharesList(p));
                         if (route === '/api/admin/requests') return ok(requestsList(p));
+                        if (route === '/api/admin/home-source') return ok(homeSrcOut());
                         if (route === '/api/admin/feedback') return ok({ enabled: FB_SW === null ? false : FB_SW, saved: FB_SW, default: false, dbOk: true });
                         if (route === '/api/admin/hot-playlists') return ok(hpOut());
                         if (route === '/api/admin/title-index') return ok(tiMock());
@@ -4766,6 +4819,7 @@
                         }
                     } else if (method === 'POST') {
                         body = body || {};
+                        if (route === '/api/admin/home-source') { HOME_SRC = body.source; return ok(homeSrcOut()); }
                         if (route === '/api/admin/feedback') { if (body.enabled !== true && body.enabled !== false && body.enabled !== null) return { status: 400, data: { error: 'enabled 只能是 true / false / null' } }; FB_SW = body.enabled; return ok({ enabled: FB_SW === null ? false : FB_SW, saved: FB_SW, default: false, dbOk: true }); }
                         if (route === '/api/admin/hot-playlists') return hpAction(body);
                         if (route === '/api/admin/hot-playlists/import') return hpImportMock(body, signal);
