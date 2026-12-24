@@ -1705,7 +1705,8 @@ console.log('⑥ 第四阶段:相关 / 短片流 / 热度 / 换域名接线 / �
                 'ADULT_SEO_INDEX=1:带参 /?play= 与 /api/*、/admin 仍保持严格 noindex',
                 [seoPlay.h.get('x-robots-tag'), seoApi.h.get('x-robots-tag'), seoAdm.h.get('x-robots-tag')]);
             ok(seoRob.status === 200 && !seoRob.h.get('x-robots-tag')
-                && seoRob.text.includes('Allow: /$') && seoRob.text.includes('Allow: /llms.txt') && seoRob.text.includes('Disallow: /api/') && seoRob.text.includes('Sitemap: https://mei.nu/sitemap.xml')
+                && /\bAllow: \/\r?\n/.test(seoRob.text) && !/\bDisallow: \/\r?\n/.test(seoRob.text)
+                && seoRob.text.includes('Disallow: /api/') && seoRob.text.includes('Disallow: /adult/admin') && seoRob.text.includes('Sitemap: https://mei.nu/sitemap.xml')
                 && seoMap.status === 200 && !seoMap.h.get('x-robots-tag')
                 && seoMap.text.includes('<loc>https://mei.nu/</loc>') && !/\/movie\/|\/tv\//.test(seoMap.text)
                 && seoLlms.status === 200 && !seoLlms.h.get('x-robots-tag') && /text\/markdown/.test(seoLlms.h.get('content-type') || '') && seoLlms.text.includes('十大成人分区')

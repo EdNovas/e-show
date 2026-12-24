@@ -1519,25 +1519,24 @@ app.get('/admin', (req, res) => {
 app.get('/robots.txt', (req, res) => {
     try {
         const siteUrl = getSiteUrl(req);
-        // 🔍 方案 A(ADULT_SEO_INDEX=1):仅允许搜索引擎抓取首页 /、站点地图与图标;API/后台/缓存/参数页一律禁止
+        // 🔍 方案 A(ADULT_SEO_INDEX=1):允许搜索引擎抓取首页与渲染所需的静态 CSS/JS 资源;API/后台/缓存/带参播放页一律禁止
+        //    不再写 `Disallow: /` 或 `Disallow: /adult/`:否则会挡住 /libs/*、/adult/*.js 与 /index.html，导致 GSC 报「被 robots.txt 屏蔽」
         if (adultGate.seoIndexOn()) {
             const txt = [
                 'User-agent: *',
-                'Allow: /$',
-                'Allow: /llms.txt',
-                'Allow: /sitemap.xml',
-                'Allow: /icon.png',
-                'Allow: /favicon.ico',
+                'Allow: /',
                 'Disallow: /api/',
                 'Disallow: /admin',
+                'Disallow: /adult/admin',
                 'Disallow: /cache/',
-                'Disallow: /adult/',
-                'Disallow: /',
+                'Disallow: /?play=',
+                'Disallow: /?live=',
+                'Disallow: /?s=',
                 '',
                 `Sitemap: ${siteUrl}/sitemap.xml`,
                 '',
             ].join('\n');
-            res.set('Cache-Control', 'public, max-age=3600');
+            res.set('Cache-Control', 'public, max-age=300');
             return res.type('text').send(txt);
         }
         if (!robotsTxtTemplate) {
