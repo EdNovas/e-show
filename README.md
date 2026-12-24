@@ -218,8 +218,8 @@ node server.js                       # 或 pm2 start server.js --name donggua-tv
 | `REMOTE_DB_URL` | — | 远程 db.json |
 | `SITES_JSON` | — | 仅 Vercel：站点配置（JSON 或 Base64），优先于 `REMOTE_DB_URL` |
 | `CORS_PROXY_URL` | — | Cloudflare Worker 代理，**去广告和直播都靠它**。逗号分隔多个，第一个为主 |
-| `TMDB_PROXY_URL` | — | TMDB 反代，大陆访客自动走 |
-| `SERVER_IN_CHINA` | — | `true` = 服务器自己的 TMDB 请求也走反代 |
+| `TMDB_PROXY_URL` | — | TMDB 反代，[一般不用配](#tmdb-反代)。配了大陆访客自动走 |
+| `SERVER_IN_CHINA` | — | `true` = 服务器自己的 TMDB 请求也先走反代（没配反代时没有作用） |
 | `TITLE_INDEX_DISABLE` | — | 关闭片名索引（见[搜索](#搜索与首页)） |
 | `TITLE_INDEX_DB` | `./title-index.db` | 片名索引和又名库的位置，纯缓存 |
 | `ALIAS_SITES` | 自动 | 从哪几个采集站收「又名」，填站点 key，逗号分隔。默认挑 3 个又名写得全的站 |
@@ -306,7 +306,9 @@ node server.js                       # 或 pm2 start server.js --name donggua-tv
 
 ### TMDB 反代
 
-大陆访问不了 TMDB：部署 `cloudflare-tmdb-proxy.js` 为 Worker，配 `TMDB_PROXY_URL`；服务器在大陆再加 `SERVER_IN_CHINA=true`。
+**一般不用配。** 访客看到的 TMDB 数据和海报都由你的服务器转发，访客自己不用连 TMDB；服务器在大陆也能直连：`api.themoviedb.org` 被污染时，服务器自动改用 TMDB 的另一个官方域名 `api.tmdb.org`。
+
+海报（`image.tmdb.org`）在移动宽带上时通时不通。服务器是移动宽带、海报老是出不来，再配反代：部署 `cloudflare-tmdb-proxy.js` 为 Worker，绑一个自己的域名（`workers.dev` 大陆打不开），填到 `TMDB_PROXY_URL`；服务器在大陆再加 `SERVER_IN_CHINA=true`。反代不通时会自动退回直连。
 
 ### 弹幕服务 danmu_api
 

@@ -137,8 +137,8 @@ get_user_input() {
     
     # TMDB Proxy URL
     echo ""
-    print_info "如果您部署在大陆服务器或主要面向大陆用户，请配置 TMDB 反代地址"
-    print_info "反代部署说明：https://github.com/ednovas/e-show#tmdb-反代"
+    print_info "TMDB 反代一般不用填：大陆服务器也会自动直连；海报老是出不来时再配"
+    print_info "说明：https://github.com/ednovas/e-show#tmdb-反代"
     read -p "请输入 TMDB 反代地址 (可选，回车跳过): " TMDB_PROXY_URL
     
     # 端口
@@ -236,7 +236,7 @@ TMDB_API_KEY=$TMDB_API_KEY
 # 运行端口
 PORT=$PORT
 
-# 大陆用户 TMDB 反代地址 (可选)
+# TMDB 反代地址 (可选，一般不用填)
 TMDB_PROXY_URL=$TMDB_PROXY_URL
 
 # 缓存类型
