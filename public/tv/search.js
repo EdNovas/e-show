@@ -102,7 +102,7 @@
         });
 
         // ---------- 搜线路 ----------
-        // 名字对不上(服务器 event: fix):资源站叫别的名字 / 打错字 / 相近的片名 / 读音一样的另一部,也一起搜了 → 标题下面一行提示 + 「只搜原词」
+        // 名字对不上(服务器 event: fix):资源站叫别的名字 / 打错字 / 相近的片名 / 首字母 / 读音一样的另一部,也一起搜了 → 标题下面一行提示 + 「只搜原词」
         var fixInfo = null;
         // 没登录(服务器 event: lite):能点的只有一部分资源站 → 同一个位置一行「标会员的线路登录后能看」+「去登录」(登好了重搜这个词)
         var liteInfo = null;
@@ -112,8 +112,8 @@
             var aka = fixInfo.how === 'similar' && fixInfo.aka || [];
             var names = (fixInfo.names || [fixInfo.to]).map(function (n, i) { return '「' + TV.esc(n) + '」' + (aka[i] ? '(又名「' + TV.esc(aka[i]) + '」)' : ''); }).join('、');
             return '<div class="sres-fix">' + (fixInfo.how === 'alias' ? '「' + TV.esc(fixInfo.from) + '」在资源站叫' + names + ',已一起搜索'
-                : fixInfo.how === 'twin' ? '也搜了读音相近的' + names
-                : '没找到「' + TV.esc(fixInfo.from) + '」,已按' + (fixInfo.how === 'similar' ? '相近的片名' : '') + names + '搜索') +
+                : fixInfo.found || fixInfo.how === 'twin' ? '也搜了' + (fixInfo.how === 'initials' ? '首字母对得上的' : fixInfo.how === 'similar' || fixInfo.how === 'noise' ? '相近的片名' : '读音相近的') + names
+                : '没找到「' + TV.esc(fixInfo.from) + '」,已按' + (fixInfo.how === 'initials' ? '首字母找到' + names : (fixInfo.how === 'similar' ? '相近的片名' : '') + names + '搜索')) +
                 '<span class="sl-i f sres-nofix" data-op="nofix" data-w="' + TV.esc(fixInfo.from) + '">只搜「' + TV.esc(fixInfo.from) + '」</span></div>';
         }
         function showFix() {

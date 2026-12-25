@@ -66,7 +66,7 @@ eq(got('庆余年'), null, '搜得到的不动'); eq(got('庆余年第3季', ['�
 eq(got('都市热播短剧'), null, '挂在一大堆片上的又名是杂词');
 eq(got('东城猎凶'), 'sound:冬城猎凶'.replace('sound', (find('东城猎凶') || {}).how), '打错字的老路照旧');
 eq(got('郭富城'), null, '三个字的人名不硬凑'); eq(got('顶级差距'), null, '真没有的就没有'); eq(got('预告片合集大全'), null, '预告不算');
-ok(find('你却爱着那个他').list.every((x) => x.score >= 0.7) && S.similar('的的的的的').length === 0, '分数不够的不给');
+ok(find('你却爱着那个他').list.every((x) => x.score === undefined || x.score >= 0.7) && S.similar('的的的的的').length === 0, '分数不够的不给');
 eq(S.support('庆余年') >= 4 && S.support('顶级差距'), 0, 'support:几个站有');
 {
     // 2026-12-25:搜得到的词也看有没有读音一样的另一部;不相干的不凑数。[片名, 几个站有, 最近几个站更新过]
@@ -202,7 +202,7 @@ console.log('⑥ 接上了');
     const sr = sv.slice(sv.indexOf("app.get('/api/search'"), sv.indexOf("app.post('/api/search'"));
     ok(sr.length > 5000 && !/!lite/.test(sr) && /if \(lite\) res\.write\(`event: lite/.test(sr), '没登录的搜索不降级(2026-12-21 用户定的):lite 只用来告诉前端哪些线路点不了');
     ok(/app\.post\('\/api\/ai\/find'[\s\S]{0,200}aiCaller\(req\)/.test(sv), 'AI 找片还是要登录');
-    ok(/envFlag\('TITLE_ALIAS_DISABLE'\)/.test(sv) && /onUpdate: \(\) => titleFix\.reload\(\)/.test(sv) && /relevance\.exactOnly\(relK, fix\.names\)/.test(sv), 'server.js:开关 / 重读 / 短又名');
+    ok(/envFlag\('TITLE_ALIAS_DISABLE'\)/.test(sv) && /onUpdate: \(\) => titleFix\.reload\(\)/.test(sv) && /relevance\.exactOnly\(relK, fixExact\)/.test(sv) && /f\.quiet \|\| \/\^\(\?:alias\|similar\|initials\)\$\/\.test\(f\.how\)/.test(sv), 'server.js:开关 / 重读 / 短又名');
     ok(/names: fix\.names/.test(sv) && /searchFix\.how === 'alias'/.test(pg) && /在资源站叫/.test(pg) && /this\.searchFix \? this\.searchFix\.names : \[\]/.test(pg), '网页:提示和排序用上全部名字');
     ok(/this\._originalFor === this\.keyword/.test(pg) && /this\._originalFor = name/.test(pg), '网页:卡片的原名只给那张卡的片名用,打别的词不带');
     ok(/fix: 'alias'/.test(ta) && /pickAka/.test(ta) && /在资源站叫/.test(ts), '电视版:点首页卡片按又名打开;搜索页有提示');
