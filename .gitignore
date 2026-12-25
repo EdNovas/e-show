@@ -8,6 +8,8 @@ cache_search.json
 cache_detail.json
 cache_intro.json
 cache_intro_env.json
+cache_xifan.json
+cache_xifan.json.tmp
 cache.db
 cache.db-wal
 cache.db-shm

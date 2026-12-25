@@ -47,6 +47,8 @@ const app = express();
 //    模块加载失败(如部署时缺 parse5 依赖)只禁用这批源,绝不拖垮主站;KAZUMI_DISABLE=1 可整体关闭。
 let kazumi = null;
 try { kazumi = require('./lib/kazumi'); } catch (e) { console.warn('[Kazumi] 模块加载失败,规则源已禁用:', e.message); }
+// 🍚 稀饭动漫(lib/kazumi/xifan):搜索只查自己存的片名表,点了线路才去问它。片名表存 cache_xifan.json(丢了会自己再取一遍)
+if (kazumi) { try { kazumi.initXifan({ file: path.join(__dirname, 'cache_xifan.json'), log: (m) => console.log('[稀饭]', m) }); } catch (e) { console.warn('[稀饭] 没接上:', e.message); } }
 // 🏷️ 资源站档案(clean/noburn/insert/unknown/ads 档位 + 分辨率 + 海外受限;前端显示 无广告/有插播/未评测/有水印):共享模块 lib/site-profiles(api/index.js 同一份)。
 //    只用于前端徽章与"同一可达档内"的选源偏好;加载失败/查询抛错只是不带徽章,绝不影响搜索与播放。
 let siteProfiles = null;
@@ -1090,7 +1092,8 @@ app.use('/api/search', rateLimit({
     handler: (req, res) => { res.set('Cache-Control', 'no-store'); res.status(429).json({ error: '搜索太频繁了，登录后不限次数' }); }
 }));
 // 🎌 Kazumi 规则源的播放端点:/api/kz/ep(解析成 {type,url})、/api/kz/m3u8(同源清单)、/api/kz/mp4(302 签名直链)
-if (kazumi) { try { kazumi.registerRoutes(app); } catch (e) { console.warn('[Kazumi] 路由注册失败:', e.message); } }
+//    allow / country 只有稀饭用:它按 IP 限流、全站共用一个出口,设了访问密码的站登录后才领地址;它的几条线按看的人在不在国内排先后
+if (kazumi) { try { kazumi.registerRoutes(app, { allow: (req) => memberOrOpen(reqToken(req)), country: segCountry }); } catch (e) { console.warn('[Kazumi] 路由注册失败:', e.message); } }
 // ✂️ 剪掉插播后的清单托管(Safari 原生 HLS / AirPlay / 投屏用,见 lib/hls-cut):服务器只存客户端交上来的清单,自己不拉任何 m3u8。
 //    POST 不强制登录(内容只是规范化后的公网分片清单,12h 空闲过期;Safari 只拉一次占位清单,续期/重建靠客户端回到前台、emptied 或报错时用同一 id 重新 POST),靠每 IP 限流 + 全站预算防滥用;被封禁的令牌拒绝。
 //    HLS_CUT_DISABLE=1 关闭(前端据 /api/config 的 hls_cut 退回"播放中静默跳过")。
@@ -4961,12 +4964,13 @@ app.get('/api/search', async (req, res) => {
     //    不看「搜不搜得到」:每个词都找读音 / 字形相近的另一部(后会有期 → 正在播的《后会友期》、毛血旺 → 毛雪汪),首字母也认(hhyq);
     //    quiet = 只是一起搜了排在后面,不提示;found = 原词自己也搜得出东西(页面写「也搜了…」)。
     //    ?fix=alias 只按又名找、不猜:电视版点首页卡片直接打开,打错字 / 相近的可能是另一部
-    let fix = null, fixExact = null;
+    let fix = null, fixExact = null, fixNames = [];
     if (titleFix && smartSearch && !lite && (req.query.fix === '1' || req.query.fix === 'alias')) {
         let f = null;
         try { f = await titleFix.find(keyword, searchKeywords.slice(1), { full: req.query.fix === '1' }); } catch (e) { f = null; }
         const names = f && f.list ? f.list.map((x) => x.name).slice(0, 3) : [];
         if (names.length) {
+            fixNames = names;
             const add = new Set();
             for (const n of names) {
                 add.add(n);
@@ -5005,8 +5009,21 @@ app.get('/api/search', async (req, res) => {
     const sentVodIds = new Map(); // key: site_key_vod_id, value: true
 
     // 并行搜索所有站点
-    const watch = patience.watch(sites, { ...searchPatience.STREAM, ready: () => sentAny });
-    const searchPromises = sites.map((site) => watch.ask(site, async (tell) => {
+    // 🍚 点了才连接的站(稀饭)查的是自己存的片名表,永远第一个回来 → 先搜好放着,等别的站差不多都回来了再给:
+    //    不然分享链接 / 手快点开的卡上只有它一条,就成了自动放它、白白去问它
+    const lazySites = sites.filter((s) => s.lazy);
+    let lazyHits = [];
+    const lazyDone = Promise.all(lazySites.map(async (site) => {
+        try {
+            // 打错字 / 搜别名时,纠正后的几个片名也都查一遍(不花请求)
+            const hit = new Map();
+            for (const w of [keyword, ...fixNames]) (((await kazumi.search(site.key, w, originalTitle)) || {}).list || []).forEach((it) => hit.set(it.vod_id, it));
+            if (hit.size) lazyHits.push([site.key, [...hit.values()].map((item) => ({ ...item, site_key: site.key, site_name: site.name, site_profile: profOf(site) }))]);
+        } catch (error) { console.error(`[SSE Search Error] ${site.name}:`, error.message); }
+    }));
+    const watch = patience.watch(sites.filter((s) => !s.lazy), { ...searchPatience.STREAM, ready: () => sentAny || lazyHits.length > 0 });
+    const lazyPush = watch.most.then(() => lazyDone).then(() => { lazyHits.forEach(([k, items]) => ag.push(k, items)); });
+    const searchPromises = sites.filter((s) => !s.lazy).map((site) => watch.ask(site, async (tell) => {
         const site_profile = profOf(site);   // 🏷️ 发出时才附加,不写进搜索缓存
         if (adultBook && !showAdult && adultBook.isAdult(site)) { adultSites++; return []; }   // 🔞 成人站:整站不搜
         const is18 = adultBook ? adultBook.ready(site) : false;                                // 没看过的站:搜它的同时去看是不是
@@ -5118,7 +5135,7 @@ app.get('/api/search', async (req, res) => {
 
     const sayHidden = (n) => { if (!showAdult && (n || adultSites)) res.write(`event: filtered\ndata: ${JSON.stringify({ n, sites: adultSites })}\n\n`); };   // 🔞 一条都没搜到时,前端说一声是被过滤了
     // 🐢 大部分站都回来了,只剩个别慢的:页面不用再转圈(连接还开着,晚到的线路照样发)
-    watch.most.then(() => {
+    lazyPush.then(() => {
         if (res.writableEnded) return;
         gate.most();
         sayHidden(ag.count());
@@ -5127,6 +5144,7 @@ app.get('/api/search', async (req, res) => {
 
     // 等待所有搜索完成
     await Promise.all(searchPromises);
+    await lazyPush;
     const hidden = ag.end();
     gate.end();
     sayHidden(hidden);
@@ -5196,6 +5214,7 @@ app.get('/api/detail', async (req, res) => {
             if (r && r.list && r.list.length) return res.json({ list: [r.list[0]] });
             return res.status(404).json({ error: 'Not found', list: [] });
         } catch (error) {
+            if (error.code === 'EXFBUSY') return res.status(503).json({ error: `${site.name}现在问的人多，请过一会儿再试`, busy: true, list: [] });   // 🍚 稀饭限流中
             console.error(`[Detail Error] ${site.name}:`, error.message);
             return res.status(500).json({ error: 'Detail fetch failed', list: [] });
         }

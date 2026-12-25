@@ -395,6 +395,14 @@
         epLabel: epLabel, liveTarget: liveTarget
     };
 
+    // 🍚 点了才连接的线路(稀饭)排到后面:别的都不行了才轮到
+    function isLazy(l) { var a = api(); return !!l && has(a, 'isLazyKey') && a.isLazyKey(l.key); }
+    function lazyLast(lines, order) {
+        var lo = [], hi = [];
+        TV.each(order, function (i) { (isLazy(lines[i]) ? hi : lo).push(i); });
+        return lo.concat(hi);
+    }
+    P._pure.lazyLast = lazyLast;
     // ---------- 环境 ----------
     var preferNative = (function () {
         // iOS / Safari 用浏览器自己的 HLS(和播放页 _dgPreferNativeHls 一样);电视盒子都是安卓,走 hls.js
@@ -1083,6 +1091,10 @@
                 if (t > 1) S.pos = toList(S.hls, t);   // 清单时间(换线 / 重来接着放)
                 // 播稳 30s 之后,"重来过一次"的额度还回去(隔很久的第二次网络抖动也能原地重来)
                 if (c.started && (c.fragRetried || c.retried) && t - c.startT > 30) { c.fragRetried = false; c.retried = false; }
+                if (c.kz && c.kz.lazy && c.started && !c.pic) {   // 🍚 只有声音没画面 = 解不了 H.265 → 换别的线路
+                    if (video.videoWidth) c.pic = 1;
+                    else if (t - c.startT > 3) { c.started = S.epStarted = false; lineFailed(S, toList(S.hls, t), 'nopic'); return; }
+                }
                 if (c.clip && clipCheck(S, c.clip, t)) return;
                 introCheck(S, c, t);
             },
@@ -1184,6 +1196,8 @@
         return -1;
     }
 
+    // 时区看人在不在国内(稀饭按它挑先用哪台机器;服务器能从 Cloudflare 看出国家时以服务器为准)
+    function tzCn() { try { return /^Asia\/(Shanghai|Chongqing|Harbin|Urumqi|Kashgar)$/.test(Intl.DateTimeFormat().resolvedOptions().timeZone); } catch (e) { return false; } }
     // 起播这一集:Kazumi 先问服务器解析成什么
     function startEp(S, o) {
         var line = S.lines[S.lineIdx], ep = line && line.eps && line.eps[S.epIdx];
@@ -1193,18 +1207,25 @@
         var tok = ++S.tok;   // 解析要几秒到几十秒:先作废上一个地址的看门狗 / 分诊
         status(S, '正在解析视频地址');
         var u = resolveUrl(ep.url, location.href);
+        var lz = isLazy(line);
         if (o.fresh) u += (u.indexOf('?') >= 0 ? '&' : '?') + 'fresh=1';
-        function fail() { if (tok !== S.tok || S.dead) return; lineFailed(S, o.seekTo || 0, 'kz'); }
+        if (lz) u += (u.indexOf('?') >= 0 ? '&' : '?') + 'alt=' + (o.alt || 0) + (tzCn() ? '&cn=1' : '') + (has(api(), 'tq') ? api().tq('&') : '');
+        function fail(e) {
+            if (tok !== S.tok || S.dead) return;
+            var d = (e && e.data) || {};
+            if (lz && d.error && d.error !== 'upstream resolve failed') status(S, d.error + '，先换别的线路');
+            lineFailed(S, o.seekTo || 0, 'kz');
+        }
         TV.http(u, { timeout: 45000 }).then(function (j) {
             if (tok !== S.tok || S.dead) return;
             if (!(j && typeof j.url === 'string' && (j.type === 'hls' || j.type === 'mp4'))) { fail(); return; }
-            playAttempt(S, { raw: resolveUrl(j.url, location.href), kz: { type: j.type, epUrl: ep.url, retried: !!o.kzRetried }, seekTo: o.seekTo });
+            playAttempt(S, { raw: resolveUrl(j.url, location.href), kz: { type: j.type, epUrl: ep.url, retried: !!o.kzRetried, hls17: !!j.hls17, lazy: lz, alt: j.alt || 0, alts: j.alts || 0 }, seekTo: o.seekTo });
         }, fail);
     }
 
     // 这个地址现在该走哪条路(起播、换线前问备用线都用它)
     function routeNow(line, raw, proxy, kz) {
-        return routeOf({ raw: raw, kz: kz ? kz.type : '', line: line, proxy: proxy, adOn: adOn(), adBad: adBad(line.key), kzOk: kzWorkerOk(location.hostname), https: pageHttps() });
+        return routeOf({ raw: raw, kz: kz ? kz.type : '', line: line, proxy: proxy, adOn: adOn(), adBad: adBad(line.key), kzOk: kzWorkerOk(location.hostname) && !(kz && kz.lazy), https: pageHttps() });
     }
     // 起播一个地址(一次 = 一个令牌 + 一个 hls 实例)。o = { raw, kz, route, proxy, retried, fragRetried, seekTo, switched }
     function playAttempt(S, o) {
@@ -1218,7 +1239,7 @@
             var r = routeNow(line, o.raw, proxy, o.kz);
             route = r.route; url = r.url;
         } else url = urlFor(route, o.raw, proxy, line);
-        var native = kzType === 'mp4' || !useHlsJs();
+        var native = kzType === 'mp4' || !!(o.kz && o.kz.hls17) || !useHlsJs();   // 稀饭的备用线可能是 H.265:hls.js 1.1.5 解不了,交给系统 HLS
         var c = S.cur = {
             tok: tok, line: line, lineIdx: S.lineIdx, ep: ep, epIdx: S.epIdx, route: route, raw: o.raw, url: url, proxy: proxy,
             kz: o.kz || null, native: native, retried: !!o.retried, fragRetried: !!o.fragRetried, seekTo: +o.seekTo || 0, resumeAt: +o.seekTo || 0,
@@ -1232,7 +1253,7 @@
             S.hls = hls;
             try { clockWatch(hls, Hl.Events.LEVEL_LOADED); } catch (e) { }   // ⏱️ 记下各片在清单里的起点(必须在 loadSource 前)
             try { dgSeamWatch(hls, window.AdClipCore && window.AdClipCore.probeTs); } catch (e) { }   // 🧵 假断点就地接上(<dg-seam-core>)
-            if (!kzType || kzType === 'hls') { try { if (clipEnabled()) c.clip = clipAttach(hls, v, tok); } catch (e) { } }   // 要赶在 loadSource 之前(它要 MANIFEST_PARSED)
+            if (!kzType || (kzType === 'hls' && !(o.kz && o.kz.lazy))) { try { if (clipEnabled()) c.clip = clipAttach(hls, v, tok); } catch (e) { } }   // 要赶在 loadSource 之前(它要 MANIFEST_PARSED)
             hls.on(Hl.Events.MANIFEST_PARSED, function () { if (S.cur && S.cur.tok === tok) S.cur.manifestOk = true; });
             // 实际拉分片的速度:记进视频测速(1 小时,下次选线就知道它快不快,不用另测);播起来后连续 3 片跟不上码率 → 不等卡就换
             if (Hl.Events.FRAG_LOADED) hls.on(Hl.Events.FRAG_LOADED, function (e, d) {
@@ -1292,7 +1313,11 @@
         var started = c.started || S.epStarted;
         log('出错(' + why + ') ' + (c.line.key || '') + ' 走 ' + c.route + (started ? ' · 已播过' : ''));
         // Kazumi:hls 清单签名过期 / 上游轮换,或 mp4 直链播到一半过期 → 服务器强制重解析一次(起播阶段的 mp4 错直接换线)
-        if (c.kz && !c.kz.retried && (c.kz.type === 'hls' || started)) { startEp(S, { seekTo: at, fresh: true, kzRetried: true }); return; }
+        if (c.kz && !c.kz.retried && ((c.kz.type === 'hls' && !c.kz.lazy) || started)) { startEp(S, { seekTo: at, fresh: true, kzRetried: true, alt: c.kz.alt }); return; }
+        // 🍚 稀饭:这一集在它别的线上还有(国内 / 海外 / 备用几台机器)→ 先换那条,都不行再换别的资源站
+        //   解不了这个编码(H.265)的话换机器没用
+        var ve = v.error, noDec = !!ve && (ve.code === 3 || /DECOD|DEMUX|SUPPORTED_STREAMS/i.test(ve.message || ''));
+        if (c.kz && c.kz.lazy && !noDec && c.kz.alt + 1 < c.kz.alts) { startEp(S, { seekTo: at, alt: c.kz.alt + 1, kzRetried: started }); return; }
         var again = { route: c.route, raw: c.raw, kz: c.kz, proxy: c.proxy, retried: c.retried, fragRetried: true, seekTo: at, switched: true, tri: c.tri };
         // 清单拿到了、分片拉不下来:走不走 worker 都一样(分片直连 CDN),不用分诊
         if (c.manifestOk && (why === 'timeout' || /frag|networkError\/(?!manifest|level)/i.test(why))) {
@@ -1419,7 +1444,8 @@
             var l = S.lines[i];
             return l && !(l.latency >= 9998) && !l.kzMismatch && !(l.raw && l.raw._kzMismatch) && (!stall || stallOk(l));
         });
-        return order.filter(function (i) { return !later(i); }).concat(order.filter(later));
+        order = order.filter(function (i) { return !later(i); }).concat(order.filter(later));
+        return lazyLast(S.lines, order);
     }
 
     // ---------- 卡住要换线:先问备用线此刻打不打得开(和网页版 _lineNow / _firstAlive 同一套规则) ----------
@@ -1589,7 +1615,7 @@
         var tok = ++S.tok, pre = {}, late = {};
         stopMedia(S);
         status(S, '正在换线路');
-        TV.each(order.slice(0, EPS_PREFETCH), function (i) { pre[i] = epsP(S.lines[i]); });
+        TV.each(order.slice(0, EPS_PREFETCH), function (i) { if (!isLazy(S.lines[i])) pre[i] = epsP(S.lines[i]); });   // 点了才连接的不先问,真轮到它再问
         (function tryNext(k) {
             if (tok !== S.tok || S.dead) return;
             if (k >= order.length) { halt(S, '所有线路都放不了'); return; }

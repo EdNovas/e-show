@@ -54,7 +54,7 @@
   "keys": {
     "kz_7sefun": { "t": "clean", "r": "1080p" },
     "kz_moonci": { "t": "clean", "r": "1080p", "n": "HEVC", "c": "hevc" },
-    "kz_xfdm": { "t": "clean", "r": "1080p", "n": "HEVC", "c": "hevc" },
+    "kz_xifan": { "t": "clean", "r": "1080p", "n": "点了才连接" },
     "kz_dm84": { "t": "noburn", "r": "1080p" }
   }
 }

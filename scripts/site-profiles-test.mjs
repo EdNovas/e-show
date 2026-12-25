@@ -50,8 +50,10 @@ const eq = (a, b, name) => ok(JSON.stringify(a) === JSON.stringify(b), name, { g
         ok(!(dead in DATA.hosts), 'json: 死源无档案 ' + dead);
     // 内置规则站的 key 必须真实存在(改名后档案会静默失效)
     let kzKeys = [];
-    try { kzKeys = require(path.join(ROOT, 'lib/kazumi')).getSites({ env: {} }).map((s) => s.key); } catch (e) { kzKeys = null; }
-    if (kzKeys) for (const k of Object.keys(DATA.keys)) ok(kzKeys.includes(k), 'json: keys 对应现存规则站 ' + k, kzKeys);
+    try { kzKeys = require(path.join(ROOT, 'lib/kazumi')).getSites({ env: {} }).map((s) => s.key).concat(require(path.join(ROOT, 'lib/kazumi/xifan')).KEY); } catch (e) { kzKeys = null; }   // 稀饭要 server.js 调 initXifan 才进站点表
+    let isFy = () => false;   // 福盈线路配了密钥才进站点表(只有 v2board 版有这个模块)
+    try { isFy = require(path.join(ROOT, 'lib/fy4k')).isFyKey; } catch (e) { }
+    if (kzKeys) for (const k of Object.keys(DATA.keys)) ok(kzKeys.includes(k) || isFy(k), 'json: keys 对应现存规则站 ' + k, kzKeys);
 }
 
 // ============ 2. hostOf ============
@@ -117,7 +119,7 @@ const eq = (a, b, name) => ok(JSON.stringify(a) === JSON.stringify(b), name, { g
     eq(P.profileFor({ key: 'r', api, profile: { note: '' } }).note, '', 'override: 空 note 可清掉内置备注');
     eq(P.profileFor({ key: 'r', api, profile: { c: 'H.265' } }).codec, 'hevc', 'override: 短字段 c 认 H.265 → hevc');
     eq(P.profileFor({ key: 'r', api, profile: { codec: 'avc' } }).codec, '', 'override: 非 HEVC 的 codec → 空');
-    eq(P.profileFor({ key: 'kz_xfdm', kazumi: true, api: '' }).codec, 'hevc', 'profile: 稀饭 HEVC');
+    eq(P.profileFor({ key: 'kz_moonci', kazumi: true, api: '' }).codec, 'hevc', 'profile: 月之祠 HEVC');
     eq(P.profileFor({ key: 'kz_7sefun', kazumi: true, api: '' }).codec, '', 'profile: 七色番 H.264');
     eq(P.profileFor({ key: 'r', api, profile: { tier: 'clean' }, ad_tier: 'ads' }).tier, 'ads', 'override: ad_tier 在 profile 之后生效');
     eq(P.profileFor({ key: 'r', api, profile: { res: '540p' } }).res, 'sd', 'override: 540p → 标清');
@@ -144,12 +146,12 @@ const eq = (a, b, name) => ok(JSON.stringify(a) === JSON.stringify(b), name, { g
         { key: '', api: 'https://api.zuidapi.com/' },
         null,
         { api: 'https://api.zuidapi.com/' },
-        { key: 'kz_xfdm', kazumi: true, api: '' },
+        { key: 'kz_xifan', kazumi: true, api: '' },
     ]);
     eq(m.a.tier, 'noburn', 'map: 同 key 取第一个');
-    eq(Object.keys(m).sort(), ['__proto__', 'a', 'kz_xfdm'].sort(), 'map: 跳过空 key / null');
+    eq(Object.keys(m).sort(), ['__proto__', 'a', 'kz_xifan'].sort(), 'map: 跳过空 key / null');
     eq(Object.getPrototypeOf(m), null, 'map: 无原型(__proto__ 键不污染)');
-    eq(JSON.parse(JSON.stringify(m)).kz_xfdm.tier, 'clean', 'map: 可正常 JSON 序列化');
+    eq(JSON.parse(JSON.stringify(m)).kz_xifan.tier, 'clean', 'map: 可正常 JSON 序列化');
     eq(P.profileMap(null), {}, 'map: 非数组 → 空表');
     eq(JSON.stringify(P.profileMap(null)), '{}', 'map: 空表序列化');
 }
