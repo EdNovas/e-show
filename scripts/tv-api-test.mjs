@@ -128,6 +128,7 @@ function makeEnv(opt) {
         close() { this.closed = true; }
         msg(arr) { if (this.onmessage) this.onmessage({ data: JSON.stringify(arr) }); }
         done() { (this.ls.done || []).forEach(f => f({ data: '{}' })); }
+        most() { (this.ls.most || []).forEach(f => f({ data: '{}' })); }
         err() { if (this.onerror) this.onerror({}); }
     }
     const document = target({ hidden: false, documentElement: { style: {} }, body: { contains: () => true }, getElementById: () => null });
@@ -712,6 +713,22 @@ await (async () => {
         e4.es[0].done();
         const fw = await p4;
         ok(fw && fw.title === '庆余年' && fw.lines.length === 2, 'findWork:片名完全一致的优先(不挑第二季)');
+        // 只剩个别慢站了(event: most):搜索页先当搜完、晚到的接着收;找片(没给 onMost)就此结束
+        const e6 = makeEnv();
+        let mostGot = null, over = false;
+        const p6 = e6.api.searchWorks('A', () => {}, { onMost: (ws) => { mostGot = ws.map(w => w.lines.length); } });
+        p6.then(() => { over = true; });
+        e6.es[0].msg([{ vod_id: 1, vod_name: 'A', site_key: 'a', vod_play_url: '1$u' }]);
+        e6.es[0].most();
+        await sleep(5);
+        ok(String(mostGot) === '1' && !over && !e6.es[0].closed, 'most:告诉搜索页,连接不关');
+        e6.es[0].msg([{ vod_id: 2, vod_name: 'A', site_key: 'slow', vod_play_url: '1$v' }]);
+        e6.es[0].done();
+        ok((await p6)[0].lines.length === 2, 'most 之后晚到的线路照样并进来');
+        const e7 = makeEnv(), p7 = e7.api.findWork('没有这部', { year: '2026', media: 'tv' });
+        e7.es[0].msg([{ vod_id: 1, vod_name: '别的片', site_key: 'a', vod_play_url: '1$u' }]);
+        e7.es[0].most();
+        ok((await p7) === null && e7.es[0].closed, 'findWork:大部分站都回来了还没有 → 不再干等慢站');
         // 局部结果里同一部保持同一个对象
         const e5 = makeEnv();
         let first = null;

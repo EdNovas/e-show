@@ -32,6 +32,9 @@ try { require('../lib/hls-cut').registerStub(app); } catch (e) { console.warn('[
 // 🏷️ 资源站档案(徽章/选源偏好):与 server.js 共用 lib/site-profiles(静态 require,Vercel 才会把 profiles.json 打包)。
 //    加载失败/查询抛错只是不带徽章,绝不影响搜索与播放。
 let siteProfiles = null;
+// 🐢 搜索别被慢站拖住(与 server.js 共用 lib/search-patience)
+const searchPatience = require('../lib/search-patience');
+const patience = searchPatience.createBook({ log: (...a) => console.log('[Search]', ...a) });
 let relevance = null;   // 🔎 搜索结果相关度(与 server.js 共用)
 try { relevance = require('../lib/search-relevance'); } catch (e) { console.warn('[Relevance] 模块加载失败,搜索结果不过滤:', e.message); }
 // 🔞 搜索结果里的成人内容过滤(与 server.js 共用 lib/adult-filter);ADULT_FILTER_DISABLE=1 不用
@@ -1820,14 +1823,16 @@ app.get('/api/search', async (req, res) => {
         const targetSites = siteKey ? sites.filter(s => s.key === siteKey) : sites;
 
         const allResults = [], adultOf = new Map();
-        const searchPromises = targetSites.map(async (site) => {
+        const watch = patience.watch(targetSites, siteKey ? {} : searchPatience.JSON_ALL);   // 🐢 与 server.js 同
+        targetSites.forEach((site) => watch.ask(site, async (tell) => {
             const site_profile = profOf(site);   // 🏷️ 发出时附加(与 server.js 同)
             const is18 = adultBook && !siteKey ? adultBook.ready(site) : false;   // 🔞 没看过的站:搜它的同时去看是不是成人站
             if (kazumi && kazumi.isKzSite(site)) {
                 try {
                     const r = await kazumi.search(site.key, keyword, originalTitle);
+                    tell(true);
                     ((r && r.list) || []).forEach(item => allResults.push({ ...item, site_key: site.key, site_name: site.name, site_profile }));
-                } catch (err) { console.error(`[Search JSON] ${site.name}:`, err.message); }
+                } catch (err) { tell(false); if (!patience.isBad(site.key)) console.error(`[Search JSON] ${site.name}:`, err.message); }
                 return;
             }
             try {
@@ -1836,6 +1841,7 @@ app.get('/api/search', async (req, res) => {
                     timeout: 8000
                 });
                 const data = response.data;
+                tell(true);
                 if (data.list) {
                     const sc = scoresLib ? scoresLib.itemScores(data.list, site.api) : null;
                     data.list.forEach((item, i) => {
@@ -1855,11 +1861,12 @@ app.get('/api/search', async (req, res) => {
                     });
                 }
             } catch (err) {
-                console.error(`[Search JSON] ${site.name}:`, err.message);
+                tell(false);
+                if (!patience.isBad(site.key)) console.error(`[Search JSON] ${site.name}:`, err.message);
             }
             adultOf.set(site.key, await is18);
-        });
-        await Promise.all(searchPromises);
+        }));
+        await watch.most;
         const shown = adultFilter && !siteKey ? adultFilter.filter(allResults, { show: showAdult, isAdult: (k) => adultOf.get(k) }) : allResults;
         if (!relevance) return res.json({ list: shown });
         return res.json({ list: siteKey ? shown.map(relevance.strip) : relevance.filter(shown, relK) });   // 与 server.js 同
@@ -1870,24 +1877,27 @@ app.get('/api/search', async (req, res) => {
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no');
-    const sseSend = (items) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(items)}\n\n`); };
-    const gate = relevance ? relevance.createGate({ K: relK, send: sseSend }) : { push: (k, items) => sseSend(items), end() { } };
+    let sentAny = false;
+    const sseSend = (items) => { sentAny = true; if (!res.writableEnded) res.write(`data: ${JSON.stringify(items)}\n\n`); };
+    const gate = relevance ? relevance.createGate({ K: relK, send: sseSend }) : { push: (k, items) => sseSend(items), most() { }, end() { } };
     const push = (k, items) => gate.push(k, items);
-    const ag = adultFilter ? adultFilter.createGate({ show: showAdult, send: push, match: relevance ? (it) => relevance.levels([it], relK)[0] === 3 : null }) : { push, end: () => 0 };   // 🔞 先过成人内容,再过相关度(与 server.js 同)
+    const ag = adultFilter ? adultFilter.createGate({ show: showAdult, send: push, match: relevance ? (it) => relevance.levels([it], relK)[0] === 3 : null }) : { push, count: () => 0, end: () => 0 };   // 🔞 先过成人内容,再过相关度(与 server.js 同)
     let adultSites = 0;
     if (keyword !== rawKeyword) res.write(`event: hans\ndata: ${JSON.stringify({ from: rawKeyword, to: keyword })}\n\n`);   // 🈶 与 server.js 同
 
-    const searchPromises = sites.map(async (site) => {
+    const watch = patience.watch(sites, { ...searchPatience.STREAM, ready: () => sentAny });
+    const searchPromises = sites.map((site) => watch.ask(site, async (tell) => {
         const site_profile = profOf(site);   // 🏷️ 发出时附加(与 server.js 同)
         if (adultBook && !showAdult && adultBook.isAdult(site)) { adultSites++; return []; }
         const is18 = adultBook ? adultBook.ready(site) : false;
         if (kazumi && kazumi.isKzSite(site)) {   // 🎌 规则站:核心关键词 + 0 结果才回退一次(模块内实现)
             try {
                 const r = await kazumi.search(site.key, keyword, originalTitle);
+                tell(true);
                 const list = ((r && r.list) || []).map(item => ({ ...item, site_key: site.key, site_name: site.name, site_profile }));
                 if (list.length > 0) ag.push(site.key, list);
                 return list;
-            } catch (err) { console.error(`[Search Error] ${site.name}:`, err.message); return []; }
+            } catch (err) { tell(false); if (!patience.isBad(site.key)) console.error(`[Search Error] ${site.name}:`, err.message); return []; }
         }
         try {
             const response = await axios.get(site.api, {
@@ -1896,6 +1906,7 @@ app.get('/api/search', async (req, res) => {
             });
 
             const data = response.data;
+            tell(true);
             const sc = scoresLib && data.list ? scoresLib.itemScores(data.list, site.api) : null;
             const list = data.list ? data.list.map((item, i) => ({
                 ...(sc ? sc[i] : null),
@@ -1917,15 +1928,25 @@ app.get('/api/search', async (req, res) => {
             if (list.length > 0) ag.push(site.key, list, await is18);
             return list;
         } catch (err) {
-            console.error(`[Search Error] ${site.name}:`, err.message);
+            tell(false);
+            if (!patience.isBad(site.key)) console.error(`[Search Error] ${site.name}:`, err.message);
             return [];
         }
+    }));
+
+    const sayHidden = (n) => { if (!showAdult && (n || adultSites)) res.write(`event: filtered\ndata: ${JSON.stringify({ n, sites: adultSites })}\n\n`); };
+    // 🐢 大部分站都回来了,只剩个别慢的:页面不用再转圈(与 server.js 同)
+    watch.most.then(() => {
+        if (res.writableEnded) return;
+        gate.most();
+        sayHidden(ag.count());
+        res.write('event: most\ndata: {}\n\n');
     });
 
     await Promise.all(searchPromises);
     const hidden = ag.end();
     gate.end();
-    if (!showAdult && (hidden || adultSites)) res.write(`event: filtered\ndata: ${JSON.stringify({ n: hidden, sites: adultSites })}\n\n`);
+    sayHidden(hidden);
     res.write('event: done\ndata: {}\n\n');
     res.end();
 });

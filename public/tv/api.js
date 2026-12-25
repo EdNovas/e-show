@@ -1754,6 +1754,8 @@
             try { es = new EventSource(url); } catch (e) { es = null; plain(); return; }
             es.onmessage = function (e) { try { add(JSON.parse(e.data)); } catch (x) { } };
             es.addEventListener('done', function () { finish(); });
+            // 大部分站都回来了,只剩个别慢的:搜索页(给了 onMost)先当搜完、晚到的接着补;别的(从首页卡片找片)就此结束
+            es.addEventListener('most', function () { if (done) return; if (opt.onMost) opt.onMost(works()); else finish(); });
             es.addEventListener('fix', function (e) {
                 if (done) return;
                 try {

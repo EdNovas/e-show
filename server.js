@@ -52,6 +52,9 @@ try { kazumi = require('./lib/kazumi'); } catch (e) { console.warn('[Kazumi] 模
 let siteProfiles = null;
 let relevance = null;   // 🔎 搜索结果相关度(见 lib/search-relevance):资源站顺带返回的不相干片子不发给前端
 try { relevance = require('./lib/search-relevance'); } catch (e) { console.warn('[Relevance] 模块加载失败,搜索结果不过滤:', e.message); }
+// 🐢 搜索别被慢站拖住(见 lib/search-patience)
+const searchPatience = require('./lib/search-patience');
+const patience = searchPatience.createBook({ log: (...a) => console.log('[Search]', ...a) });
 let toHans = (s) => s;   // 🈶 繁体搜索词 → 简体(见 lib/title-fix/hans.js):资源站片名基本都是简体
 try { toHans = require('./lib/title-fix/hans').toHans; } catch (e) { console.warn('[Hans] 模块加载失败,繁体词照原样搜:', e.message); }
 try { siteProfiles = require('./lib/site-profiles'); } catch (e) { console.warn('[SiteProfiles] 模块加载失败,线路徽章已禁用:', e.message); }
@@ -4863,14 +4866,17 @@ app.get('/api/search', async (req, res) => {
 
         const allResults = [], adultOf = new Map();
         const relK = relevance ? relevance.keywords(keyword, (smartSearch && !lite) ? generateSearchKeywords(keyword, originalTitle) : originalTitle) : [];
-        const searchPromises = targetSites.map(async (site) => {
+        // 🐢 该等的都回来了就给,最多 15 秒(前端「刷新线路」只等 20 秒);指定了一个站的不限
+        const watch = patience.watch(targetSites, siteKey ? {} : searchPatience.JSON_ALL);
+        targetSites.forEach((site) => watch.ask(site, async (tell) => {
             const is18 = adultBook && !siteKey ? adultBook.ready(site) : false;   // 🔞 没看过的站:搜它的同时去看是不是成人站
             const site_profile = profOf(site);   // 🏷️ 发出时才附加:不进 1 小时搜索缓存,改 db.json 覆盖/档案表立即生效
             if (kazumi && kazumi.isKzSite(site)) {   // 🎌 规则站:模块自带关键词策略与缓存
                 try {
                     const r = await kazumi.search(site.key, keyword, originalTitle);
+                    tell(true);
                     ((r && r.list) || []).forEach(item => allResults.push({ ...item, site_key: site.key, site_name: site.name, site_profile }));
-                } catch (err) { console.error(`[Search JSON] ${site.name}:`, err.message); }
+                } catch (err) { tell(false); if (!patience.isBad(site.key)) console.error(`[Search JSON] ${site.name}:`, err.message); }
                 return;
             }
             const cacheKey = `${site.key}_${keyword}`;
@@ -4884,6 +4890,7 @@ app.get('/api/search', async (req, res) => {
             }
             try {
                 const { data } = await siteSearchFetch(site, keyword);   // 关了搜索的站走本地片名索引
+                tell(true);
                 const sc = scoresLib && data.list ? scoresLib.itemScores(data.list, site.api) : null;   // 资源站自带的豆瓣分(见 lib/scores)
                 const list = data.list ? data.list.map((item, i) => ({
                     ...(sc ? sc[i] : null),
@@ -4900,11 +4907,12 @@ app.get('/api/search', async (req, res) => {
                 cacheManager.set('search', cacheKey, { list }, 3600);
                 allResults.push(...list.map(item => ({ ...item, site_profile })));   // 缓存里的 list 保持不带档案
             } catch (err) {
-                console.error(`[Search JSON] ${site.name}:`, err.message);
+                tell(false);
+                if (!patience.isBad(site.key)) console.error(`[Search JSON] ${site.name}:`, err.message);
             }
             adultOf.set(site.key, await is18);
-        });
-        await Promise.all(searchPromises);
+        }));
+        await watch.most;
         const shown = adultFilter && !siteKey ? adultFilter.filter(allResults, { show: showAdult, isAdult: (k) => adultOf.get(k) }) : allResults;
         if (!relevance) return res.json({ list: shown });
         // 指定了一个站 = 按 vod_id 找这一部(refreshEpisodes),原样给;搜全部站的才去掉不相干的
@@ -4971,11 +4979,12 @@ app.get('/api/search', async (req, res) => {
     const relK = relevance ? relevance.keywords(keyword, originalTitle, searchKeywords) : [];
     // 又名 / 相近找来的名字很短的(《亲密》《执爱》)、两个字的同音(狂标 → 狂飙):片名得就是它,不然「亲密」会带出一大堆「亲密XX」
     if (fix && (/^(?:alias|similar)$/.test(fix.how) || (fix.how === 'sound' && fix.to.length <= 2))) relevance && relevance.exactOnly(relK, fix.names);
-    const sseSend = (items) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(items)}\n\n`); };
-    const gate = relevance ? relevance.createGate({ K: relK, send: sseSend }) : { push: (k, items) => sseSend(items), end() { } };
+    let sentAny = false;
+    const sseSend = (items) => { sentAny = true; if (!res.writableEnded) res.write(`data: ${JSON.stringify(items)}\n\n`); };
+    const gate = relevance ? relevance.createGate({ K: relK, send: sseSend }) : { push: (k, items) => sseSend(items), most() { }, end() { } };
     // 🔞 先过成人内容,再过相关度
     const push = (k, items) => gate.push(k, items);
-    const ag = adultFilter ? adultFilter.createGate({ show: showAdult, send: push, match: relevance ? (it) => relevance.levels([it], relK)[0] === 3 : null }) : { push, end: () => 0 };
+    const ag = adultFilter ? adultFilter.createGate({ show: showAdult, send: push, match: relevance ? (it) => relevance.levels([it], relK)[0] === 3 : null }) : { push, count: () => 0, end: () => 0 };
     let adultSites = 0;
     // 🈶 繁体换成简体搜的:告诉前端实际搜的词(结果排序按它认「片名就是搜的词」那部),界面不提示
     if (keyword !== rawKeyword) res.write(`event: hans\ndata: ${JSON.stringify({ from: rawKeyword, to: keyword })}\n\n`);
@@ -4987,7 +4996,8 @@ app.get('/api/search', async (req, res) => {
     const sentVodIds = new Map(); // key: site_key_vod_id, value: true
 
     // 并行搜索所有站点
-    const searchPromises = sites.map(async (site) => {
+    const watch = patience.watch(sites, { ...searchPatience.STREAM, ready: () => sentAny });
+    const searchPromises = sites.map((site) => watch.ask(site, async (tell) => {
         const site_profile = profOf(site);   // 🏷️ 发出时才附加,不写进搜索缓存
         if (adultBook && !showAdult && adultBook.isAdult(site)) { adultSites++; return []; }   // 🔞 成人站:整站不搜
         const is18 = adultBook ? adultBook.ready(site) : false;                                // 没看过的站:搜它的同时去看是不是
@@ -4995,8 +5005,8 @@ app.get('/api/search', async (req, res) => {
         //    → 交给模块:一个"核心关键词",0 结果才回退一次;结果带 _gk 等归一化键供前端并组
         if (kazumi && kazumi.isKzSite(site)) {
             let list = [];
-            try { list = ((await kazumi.search(site.key, keyword, originalTitle)) || {}).list || []; }
-            catch (error) { console.error(`[SSE Search Error] ${site.name}:`, error.message); }
+            try { list = ((await kazumi.search(site.key, keyword, originalTitle)) || {}).list || []; tell(true); }
+            catch (error) { tell(false); if (!patience.isBad(site.key)) console.error(`[SSE Search Error] ${site.name}:`, error.message); }
             const items = list.map(item => ({ ...item, site_key: site.key, site_name: site.name, site_profile })).filter(item => {
                 const globalKey = `${item.site_key}_${item.vod_id}`;
                 if (sentVodIds.has(globalKey)) return false;
@@ -5026,6 +5036,7 @@ app.get('/api/search', async (req, res) => {
 
                     // 使用带代理回退的请求(关了搜索的站走本地片名索引)
                     const { data, usedProxy } = await siteSearchFetch(site, kw);
+                    tell(true);
 
                     if (usedProxy && kw === searchKeywords[0]) {
                         console.log(`[SSE Search] ${site.name} 通过代理获取结果`);
@@ -5052,7 +5063,8 @@ app.get('/api/search', async (req, res) => {
                     allResults.push(...list);
                 } catch (error) {
                     // 单个关键词失败不影响其他
-                    if (kw === searchKeywords[0]) {
+                    tell(false);
+                    if (kw === searchKeywords[0] && !patience.isBad(site.key)) {
                         console.error(`[SSE Search Error] ${site.name}:`, error.message);
                     }
                 }
@@ -5093,13 +5105,22 @@ app.get('/api/search', async (req, res) => {
         if (newItems.length > 0) ag.push(site.key, newItems, await is18);
 
         return newItems;
+    }));
+
+    const sayHidden = (n) => { if (!showAdult && (n || adultSites)) res.write(`event: filtered\ndata: ${JSON.stringify({ n, sites: adultSites })}\n\n`); };   // 🔞 一条都没搜到时,前端说一声是被过滤了
+    // 🐢 大部分站都回来了,只剩个别慢的:页面不用再转圈(连接还开着,晚到的线路照样发)
+    watch.most.then(() => {
+        if (res.writableEnded) return;
+        gate.most();
+        sayHidden(ag.count());
+        res.write('event: most\ndata: {}\n\n');
     });
 
     // 等待所有搜索完成
     await Promise.all(searchPromises);
     const hidden = ag.end();
     gate.end();
-    if (!showAdult && (hidden || adultSites)) res.write(`event: filtered\ndata: ${JSON.stringify({ n: hidden, sites: adultSites })}\n\n`);   // 🔞 一条都没搜到时,前端说一声是被过滤了
+    sayHidden(hidden);
 
     // 发送完成事件
     res.write('event: done\ndata: {}\n\n');
