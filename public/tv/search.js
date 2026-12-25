@@ -133,11 +133,13 @@
             liteInfo = null;
             right.innerHTML = '<div class="sres-t">「' + TV.esc(word) + '」的结果</div>' + TV.ui.loading('正在各个资源站里找');
             resultWall = null;
+            var most = false;   // 只剩个别慢站了:不再显示「还在找」,晚到的照样补
             TV.api.searchWorks(word, function (partial) {
                 // 流式:先到的站先画出来
                 if (my !== searchSeq) return;
-                paint(word, partial, false);
+                paint(word, partial, most);
             }, {
+                onMost: function (ws) { if (my !== searchSeq) return; most = true; paint(word, ws, true); },
                 fix: !noFix, onFix: function (f) { if (my !== searchSeq) return; fixInfo = f; showFix(); },
                 onLite: function () { if (my !== searchSeq) return; liteInfo = { word: word }; showFix(); }
             }).then(function (works) {

@@ -31781,6 +31781,12 @@ try {
                         } catch (err) { }
                     };
 
+                    // 🐢 大部分站都回来了,只剩个别慢的(服务器 event: most):不再转圈、深链不再等;连接还开着,晚到的线路照样并进来
+                    this._evtSource.addEventListener('most', () => {
+                        if (this._evtSource !== _fixEs) return;
+                        this.loading = false;
+                        this.$nextTick(() => this.tryOpenDeepLink(true));
+                    });
                     this._evtSource.addEventListener('done', () => {
                         this.loading = false;
                         if (this._evtSource) {
@@ -32643,6 +32649,7 @@ try {
                             merge();
                         } catch (err) { }
                     };
+                    es.addEventListener('most', () => { if (this._fillEs === es) this.srcFilling = false; });   // 🐢 只剩个别慢站:界面当补完了,晚到的照样并
                     es.addEventListener('done', close);
                     es.onerror = close;
                     setTimeout(close, 60000);
