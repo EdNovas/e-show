@@ -34,6 +34,17 @@ try { require('../lib/hls-cut').registerStub(app); } catch (e) { console.warn('[
 let siteProfiles = null;
 let relevance = null;   // 🔎 搜索结果相关度(与 server.js 共用)
 try { relevance = require('../lib/search-relevance'); } catch (e) { console.warn('[Relevance] 模块加载失败,搜索结果不过滤:', e.message); }
+// 🔞 搜索结果里的成人内容过滤(与 server.js 共用 lib/adult-filter);ADULT_FILTER_DISABLE=1 不用
+let adultFilter = null, adultBook = null;
+if (!/^(1|true|yes|on)$/i.test(String(process.env.ADULT_FILTER_DISABLE || ''))) {
+    try {
+        adultFilter = require('../lib/adult-filter');
+        adultBook = adultFilter.createSiteBook({
+            get: async (site) => (kazumi && kazumi.isKzSite(site)) ? null : (await axios.get(site.api, { params: { ac: 'list' }, timeout: 8000 })).data,
+            log: (...a) => console.log('[Adult]', ...a),
+        });
+    } catch (e) { console.warn('[Adult] 模块加载失败,搜索结果不过滤成人内容:', e.message); adultFilter = null; adultBook = null; }
+}
 let toHans = (s) => s;   // 🈶 繁体搜索词 → 简体(与 server.js 共用 lib/title-fix/hans.js)
 try { toHans = require('../lib/title-fix/hans').toHans; } catch (e) { console.warn('[Hans] 模块加载失败,繁体词照原样搜:', e.message); }
 try { siteProfiles = require('../lib/site-profiles'); } catch (e) { console.warn('[SiteProfiles] 模块加载失败,线路徽章已禁用:', e.message); }
@@ -1851,6 +1862,7 @@ app.get('/api/tmdb-image/:size/:filename', async (req, res) => {
 app.get('/api/search', async (req, res) => {
     const rawKeyword = req.query.wd;
     const stream = req.query.stream === 'true';
+    const showAdult = req.query.nsfw === '1';   // 🔞 用户关掉了「过滤成人内容」
     // 🈶 繁体词换成简体去搜(与 server.js 同;指定了一个站的不换)
     const keyword = (typeof rawKeyword === 'string' && !req.query.site_key) ? toHans(rawKeyword) : rawKeyword;
 
@@ -1904,9 +1916,10 @@ app.get('/api/search', async (req, res) => {
         const siteKey = req.query.site_key;  // 可选：只搜索指定站点
         const targetSites = siteKey ? sites.filter(s => s.key === siteKey) : sites;
 
-        const allResults = [];
+        const allResults = [], adultOf = new Map();
         const searchPromises = targetSites.map(async (site) => {
             const site_profile = profOf(site);   // 🏷️ 发出时附加(与 server.js 同)
+            const is18 = adultBook && !siteKey ? adultBook.ready(site) : false;   // 🔞 没看过的站:搜它的同时去看是不是成人站
             if (kazumi && kazumi.isKzSite(site)) {
                 try {
                     const r = await kazumi.search(site.key, keyword, originalTitle);
@@ -1941,10 +1954,12 @@ app.get('/api/search', async (req, res) => {
             } catch (err) {
                 console.error(`[Search JSON] ${site.name}:`, err.message);
             }
+            adultOf.set(site.key, await is18);
         });
         await Promise.all(searchPromises);
-        if (!relevance) return res.json({ list: allResults });
-        return res.json({ list: siteKey ? allResults.map(relevance.strip) : relevance.filter(allResults, relK) });   // 与 server.js 同
+        const shown = adultFilter && !siteKey ? adultFilter.filter(allResults, { show: showAdult, isAdult: (k) => adultOf.get(k) }) : allResults;
+        if (!relevance) return res.json({ list: shown });
+        return res.json({ list: siteKey ? shown.map(relevance.strip) : relevance.filter(shown, relK) });   // 与 server.js 同
     }
 
     // SSE 流式响应
@@ -1954,15 +1969,20 @@ app.get('/api/search', async (req, res) => {
     res.setHeader('X-Accel-Buffering', 'no');
     const sseSend = (items) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(items)}\n\n`); };
     const gate = relevance ? relevance.createGate({ K: relK, send: sseSend }) : { push: (k, items) => sseSend(items), end() { } };
+    const push = (k, items) => gate.push(k, items);
+    const ag = adultFilter ? adultFilter.createGate({ show: showAdult, send: push, match: relevance ? (it) => relevance.levels([it], relK)[0] === 3 : null }) : { push, end: () => 0 };   // 🔞 先过成人内容,再过相关度(与 server.js 同)
+    let adultSites = 0;
     if (keyword !== rawKeyword) res.write(`event: hans\ndata: ${JSON.stringify({ from: rawKeyword, to: keyword })}\n\n`);   // 🈶 与 server.js 同
 
     const searchPromises = sites.map(async (site) => {
         const site_profile = profOf(site);   // 🏷️ 发出时附加(与 server.js 同)
+        if (adultBook && !showAdult && adultBook.isAdult(site)) { adultSites++; return []; }
+        const is18 = adultBook ? adultBook.ready(site) : false;
         if (kazumi && kazumi.isKzSite(site)) {   // 🎌 规则站:核心关键词 + 0 结果才回退一次(模块内实现)
             try {
                 const r = await kazumi.search(site.key, keyword, originalTitle);
                 const list = ((r && r.list) || []).map(item => ({ ...item, site_key: site.key, site_name: site.name, site_profile }));
-                if (list.length > 0) gate.push(site.key, list);
+                if (list.length > 0) ag.push(site.key, list);
                 return list;
             } catch (err) { console.error(`[Search Error] ${site.name}:`, err.message); return []; }
         }
@@ -1991,7 +2011,7 @@ app.get('/api/search', async (req, res) => {
                 ...relX(item)
             })) : [];
 
-            if (list.length > 0) gate.push(site.key, list);
+            if (list.length > 0) ag.push(site.key, list, await is18);
             return list;
         } catch (err) {
             console.error(`[Search Error] ${site.name}:`, err.message);
@@ -2000,7 +2020,9 @@ app.get('/api/search', async (req, res) => {
     });
 
     await Promise.all(searchPromises);
+    const hidden = ag.end();
     gate.end();
+    if (!showAdult && (hidden || adultSites)) res.write(`event: filtered\ndata: ${JSON.stringify({ n: hidden, sites: adultSites })}\n\n`);
     res.write('event: done\ndata: {}\n\n');
     res.end();
 });

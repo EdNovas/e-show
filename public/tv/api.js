@@ -1881,15 +1881,16 @@
                 var wait = 600 - (now() - lastP);
                 if (wait <= 0) partial(); else pT = setTimeout(partial, wait);
             }
+            var nsfwQ = api.nsfwOn() ? '' : '&nsfw=1';   // 🔞 「过滤成人内容」关掉了
             function plain() {
                 if (done) return;
-                TV.http('/api/search?wd=' + enc(word) + tq(), { timeout: 20000 }).then(function (d) {
+                TV.http('/api/search?wd=' + enc(word) + nsfwQ + tq(), { timeout: 20000 }).then(function (d) {
                     add((d && d.list) || []);
                     finish();
                 }, function (e) { finish(e); });
             }
             hardT = setTimeout(function () { finish(); }, opt.timeout || 25000);
-            var url = '/api/search?wd=' + enc(word) + '&stream=true' + (opt.original && opt.original !== word ? '&original=' + enc(opt.original) : '') + (opt.fix ? '&fix=' + (opt.fix === 'alias' ? 'alias' : '1') : '') + tq();
+            var url = '/api/search?wd=' + enc(word) + '&stream=true' + (opt.original && opt.original !== word ? '&original=' + enc(opt.original) : '') + (opt.fix ? '&fix=' + (opt.fix === 'alias' ? 'alias' : '1') : '') + nsfwQ + tq();
             if (!window.EventSource) { plain(); return; }
             try { es = new EventSource(url); } catch (e) { es = null; plain(); return; }
             es.onmessage = function (e) { try { add(JSON.parse(e.data)); } catch (x) { } };

@@ -12149,6 +12149,8 @@ try {
                     <p style="margin-bottom: 8px;">📌 新上映的电影/剧集可能需要等待1-2周才有资源</p>
                     <p style="margin-bottom: 8px;">💡 尝试搜索电影的中文名</p>
                     <p>🔍 或尝试搜索其他热门影片</p>
+                    <p v-if="searchHidden" style="margin-top: 8px;">有成人内容没有显示,因为开着「过滤成人内容」
+                        <button type="button" class="btn btn-outline-light btn-sm" style="margin-left: 8px;" @click="showSettingsModal = true">去设置</button></p>
                 </div>
                 <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap; margin-top:24px;">
                     <button v-if="aiFindOn" type="button" class="btn btn-light aif-empty-btn" @click="aiFindOpen(keyword)"
@@ -12308,7 +12310,7 @@ try {
                     <div class="set-row">
                         <div>
                             <div class="set-title">过滤成人内容</div>
-                            <div class="set-desc">过滤随机盲盒和分类浏览中的不适宜内容</div>
+                            <div class="set-desc">搜索结果、随机盲盒和分类浏览里的不适宜内容不显示</div>
                         </div>
                         <label class="settings-switch">
                             <input type="checkbox" v-model="filterNsfw" @change="saveSettings('filterNsfw')">
@@ -22961,7 +22963,7 @@ try {
                     TMDB_BACKDROP_URL: TMDB_BACKDROP_URL,
 
                     // 恢复缺失的状态变量
-                    keyword: '', loading: false, searched: false, rawList: [], searchFix: null, searchLite: null,
+                    keyword: '', loading: false, searched: false, rawList: [], searchFix: null, searchLite: null, searchHidden: false,   // searchHidden:这次搜索有成人内容没显示(SSE event: filtered)
                     searchedKw: '',   // 这次真正搜的词(结果排序用:片名就是它的排最前;输入框改了不算,重新搜了才换)
                     searchHans: '',   // 🈶 搜的是繁体:服务器换成简体去搜的那个词(SSE event: hans),排序和 searchedKw 一起认
                     anonSites: null,   // 👀 没登录能点的资源站 key(/api/config anon_sites、搜索 event: lite 的 open);别的线路挂「会员」锁(srcSiteLocked)
@@ -25498,6 +25500,7 @@ try {
                             }
                             if (this.browse.open) this._browseFetch(true);   // 🗂️ 分类浏览页同样按新设置重拉
                             this._syncCustomRows(true);   // 📌 自选分类行也是
+                            if (this.searched && this.searchedKw && !this.showDetail) { this.keyword = this.searchedKw; this.doSearch(); }   // 🔎 正看着搜索结果:重搜一次
                         } else if (key === 'introSkipShow') {
                             localStorage.setItem('donggua_intro_show', this.introSkipShow ? 'true' : 'false');
                             if (!this.introSkipShow) this.introBtn.show = false, this._introRenderBtn();
@@ -31679,7 +31682,7 @@ try {
                     this._originalFor = name;   // 只给这个片名用:之后在搜索框里打别的词,不能再把上一张卡的原名带去一起搜
                     this.doSearch();
                 },
-                clearSearch() { this.searched = false; this.keyword = ''; this.rawList = []; this._originalTitle = ''; this.searchFix = null; this.searchLite = null; this.searchedKw = ''; this.searchHans = ''; },
+                clearSearch() { this.searched = false; this.keyword = ''; this.rawList = []; this._originalTitle = ''; this.searchFix = null; this.searchLite = null; this.searchedKw = ''; this.searchHans = ''; this.searchHidden = false; },
                 // 🔤 纠错提示上的「只搜「原词」」:这一次不让服务器纠错
                 searchNoFix() { this._noFixOnce = true; this.doSearch(); },
                 doSearch() {
@@ -31732,6 +31735,8 @@ try {
                     this._noFixOnce = false;
                     this.searchFix = null;
                     if (_fixOn) url += '&fix=1';
+                    if (!this.filterNsfw) url += '&nsfw=1';   // 🔞 关掉了「过滤成人内容」
+                    this.searchHidden = false;
                     url += (globalThis.dgTokQ ? globalThis.dgTokQ() : '');   // 👑 没登录(不带令牌)服务器发 event: lite:搜得一样全,只是有的线路点不了
                     this.searchLite = null;
                     this.searchHans = '';
@@ -31744,6 +31749,7 @@ try {
                     this._evtSource.addEventListener('fix', (e) => {
                         try { const f = JSON.parse(e.data); if (f && f.to && this._evtSource === _fixEs) this.searchFix = { from: String(f.from || this.keyword), to: String(f.to), how: String(f.how || ''), names: (Array.isArray(f.names) && f.names.length ? f.names : [f.to]).map(String), aka: (Array.isArray(f.aka) ? f.aka : []).map(v => String(v || '')) }; } catch (err) { }
                     });
+                    this._evtSource.addEventListener('filtered', () => { if (this._evtSource === _fixEs) this.searchHidden = true; });
                     this._evtSource.addEventListener('lite', (e) => {
                         try { const f = JSON.parse(e.data); if (f && this._evtSource === _fixEs) { this.searchLite = { sites: +f.sites || 0, total: +f.total || 0 }; if (Array.isArray(f.open)) this.anonSites = f.open.map(String); } } catch (err) { }
                     });
@@ -32543,7 +32549,7 @@ try {
                     const name = String(g.name).trim();
                     if (this._fillEs) { try { this._fillEs.close(); } catch (e) { } this._fillEs = null; }
                     let es;
-                    try { es = this._fillEs = new EventSource(`/api/search?wd=${encodeURIComponent(name)}&stream=true` + (globalThis.dgTokQ ? globalThis.dgTokQ() : '')); } catch (e) { return; }
+                    try { es = this._fillEs = new EventSource(`/api/search?wd=${encodeURIComponent(name)}&stream=true` + (this.filterNsfw ? '' : '&nsfw=1') + (globalThis.dgTokQ ? globalThis.dgTokQ() : '')); } catch (e) { return; }
                     const arr = g.sources, n0 = arr.length, acc = [], queue = [];
                     let running = 0, closed = false;
                     const alive = () => seq === _navSeq && this.currentGroup === g && g.sources === arr;   // 刷新线路换了整个列表:它自己是全的,这边作罢
@@ -32709,13 +32715,13 @@ try {
                         const currentEpName = this.currentEpisodeName || this.episodeList?.find(ep => ep.url === this.currentUrl)?.name;
 
                         // 完整重新搜索(⏱️ 20s 超时:弱网挂起会让 isTestingSources/refreshingSources 卡 true 数分钟)
-                        const res = await fetchT(`/api/search?wd=${encodeURIComponent(searchName)}&nocache=1` + (globalThis.dgTokQ ? globalThis.dgTokQ() : ''), null, 20000);
+                        const res = await fetchT(`/api/search?wd=${encodeURIComponent(searchName)}&nocache=1` + (this.filterNsfw ? '' : '&nsfw=1') + (globalThis.dgTokQ ? globalThis.dgTokQ() : ''), null, 20000);
                         const data = await res.json();
                         // 这张卡是几种写法合起来的(第1季 / 第一季、带空格):资源站按字面搜,每种写法各搜一次,最多再搜 2 种
                         const alts = [...new Set((reqGroup.sources || []).filter(s => s && !this._isKzSource(s)).map(s => s.vod_name))]
                             .filter(n => n && n !== searchName && DgTitle.same(n, searchName)).slice(0, 2);
                         if (alts.length) {
-                            const got = await Promise.all(alts.map(n => fetchT(`/api/search?wd=${encodeURIComponent(n)}&nocache=1` + (globalThis.dgTokQ ? globalThis.dgTokQ() : ''), null, 20000).then(r => r.json()).catch(() => null)));
+                            const got = await Promise.all(alts.map(n => fetchT(`/api/search?wd=${encodeURIComponent(n)}&nocache=1` + (this.filterNsfw ? '' : '&nsfw=1') + (globalThis.dgTokQ ? globalThis.dgTokQ() : ''), null, 20000).then(r => r.json()).catch(() => null)));
                             const seen = new Set((data.list || []).map(x => x.site_key + '|' + x.vod_id));
                             got.forEach(d => ((d && d.list) || []).forEach(x => {
                                 const k = x.site_key + '|' + x.vod_id;
