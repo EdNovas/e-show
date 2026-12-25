@@ -479,8 +479,9 @@ function generateSearchKeywords(keyword, originalTitle = '') {
         }
     }
 
-    // 6. 去除 "第X季"、"第X部"、"Season X" 等后缀
+    // 6. 去除 "第X季"、"第X部"、"Season X" 等后缀;"第X期" / "第X集" 资源站的片名里没有,也去掉(后会友期第2期)
     const seasonPatterns = [
+        /第[一二三四五六七八九十百\d]+[期集话]$/,
         /第[一二三四五六七八九十\d]+季$/,
         /第[一二三四五六七八九十\d]+部$/,
         /Season\s*\d+$/i,
@@ -1493,6 +1494,10 @@ async function tmdbGetServer(p, params) {
 const aiFind = AI_FIND_ENABLED ? require('./lib/ai-find').createAiFind({
     ai: cfAi,
     tmdbGet: process.env.TMDB_API_KEY ? tmdbGetServer : null,
+    hints: async (q) => {   // 打的像片名、只是打错了的:片库里读音 / 写法相近的先给(见 lib/title-fix)
+        const f = titleFix ? await titleFix.find(q, [], { full: true }) : null;
+        return !f || f.quiet || f.how === 'noise' ? [] : [...(f.how === 'twin' && !f.found ? [q] : []), ...f.list.map((x) => x.name)];
+    },
     log: (...a) => console.log('[AiFind]', ...a),
     opts: aiModels ? { textModels: () => aiModels.textModels(), imageModels: () => aiModels.imageModels() }
         : /^@cf\/[\w.-]+\/[\w.-]+$/.test(process.env.CF_AI_FIND_MODEL || '')
@@ -2281,6 +2286,7 @@ app.get('/api/live/channels', async (req, res) => {
 
 // 📺 电视版搜索联想:/api/tv/suggest?q=庆余年 或 qyn(拼音首字母也认)→ { list: [{ title, year, kind }] }(最多 12 条)
 //   先问爱奇艺的联想接口(认拼音首字母:qyn → 庆余年),它不通 / 没结果再退 360 搜索联想(只有词,去掉「电视剧全集免费观看」这类尾巴)。
+//   再加上自己片库里读音 / 首字母对得上的(lib/title-fix:吼汇由期 → 后会友期;爱奇艺没有的短剧):爱奇艺有结果时排后面,没有时排前面。
 //   只是片名联想,不要登录;每个词缓存 10 分钟(最多 500 个);每 IP 每分钟 60 次。scripts/tv-api-test.mjs 抽 <tv-suggest-core> 这段离线测
 // <tv-suggest-core>
 const TV_SUG_KINDS = /^(电视剧|电影|综艺|动漫|动画|纪录片|短剧|漫剧|少儿)$/;
@@ -2356,12 +2362,13 @@ async function tvSugFetch(url) {
     return d;
 }
 async function tvSuggest(q) {
-    let iq = null, so = null;
+    let iq = null, so = null, own = [];
+    try { const f = titleFix ? await titleFix.find(q, [], { full: true }) : null; own = (f && !f.quiet && f.list || []).map((x) => ({ title: x.name, year: '', kind: '' })); } catch (e) { }
     try { iq = tvSugFromIqiyi(await tvSugFetch('https://suggest.video.iqiyi.com/?if=mobile&key=' + encodeURIComponent(q))); } catch (e) { }
     if (!iq || !iq.length) {
         try { so = tvSugFrom360(await tvSugFetch('https://sug.so.360.cn/suggest?word=' + encodeURIComponent(q) + '&encodein=utf-8&encodeout=utf-8&format=json')); } catch (e) { }
     }
-    return { ok: !!(iq || so), list: tvSugMerge([iq, so], 12) };
+    return { ok: !!(iq || so), list: tvSugMerge(iq && iq.length ? [iq, own] : [own, so], 12) };
 }
 app.get('/api/tv/suggest', tvSuggestLimiter, async (req, res) => {
     const q = tvSugQuery(req.query.q);
@@ -4951,9 +4958,10 @@ app.get('/api/search', async (req, res) => {
     if (keyword !== rawKeyword && smartSearch && !lite && !searchKeywords.includes(rawKeyword)) searchKeywords.push(rawKeyword);
 
     // 🔤 名字对不上:原词在资源站里(几乎)搜不到 → 片库里又名是它的、打错字的、相近的那几部,插在原词后面一起搜(原词照搜:片库外的站可能有)。
-    //    搜得到的词也看有没有读音一样的另一部(后会有期 → 正在播的《后会友期》);quiet = 只是一起搜了排在后面,不提示。
+    //    不看「搜不搜得到」:每个词都找读音 / 字形相近的另一部(后会有期 → 正在播的《后会友期》、毛血旺 → 毛雪汪),首字母也认(hhyq);
+    //    quiet = 只是一起搜了排在后面,不提示;found = 原词自己也搜得出东西(页面写「也搜了…」)。
     //    ?fix=alias 只按又名找、不猜:电视版点首页卡片直接打开,打错字 / 相近的可能是另一部
-    let fix = null;
+    let fix = null, fixExact = null;
     if (titleFix && smartSearch && !lite && (req.query.fix === '1' || req.query.fix === 'alias')) {
         let f = null;
         try { f = await titleFix.find(keyword, searchKeywords.slice(1), { full: req.query.fix === '1' }); } catch (e) { f = null; }
@@ -4966,7 +4974,8 @@ app.get('/api/search', async (req, res) => {
                 (names.length === 1 ? generateSearchKeywords(n) : [n.replace(/\s*第[一二三四五六七八九十\d]+[季部]$/, '')]).forEach((v) => add.add(v));
             }
             searchKeywords.splice(1, 0, ...new Set([...add].map((v) => String(v || '').trim()).filter((v) => v && !searchKeywords.includes(v)).slice(0, 6)));
-            if (!f.quiet) fix = { to: names[0], title: f.title || names[0], how: f.how, names, aka: f.list.slice(0, 3).map((x) => x.via || '') };
+            if (!f.quiet) fix = { to: names[0], title: f.title || names[0], how: f.how, names, aka: f.list.slice(0, 3).map((x) => x.via || ''), found: f.found ? 1 : 0 };
+            if (f.quiet || /^(?:alias|similar|initials)$/.test(f.how) || (f.how === 'sound' && names[0].length <= 2)) fixExact = names;
             console.log(`[Search Fix] ${keyword} → ${names.join(' | ')} (${f.how}${f.quiet ? ',只一起搜' : ''})`);
         }
     }
@@ -4977,8 +4986,8 @@ app.get('/api/search', async (req, res) => {
 
     // 不相干的结果拦下来(见 lib/search-relevance):对得上的马上发,像的 / 只有简介提到的等没有更好的才发
     const relK = relevance ? relevance.keywords(keyword, originalTitle, searchKeywords) : [];
-    // 又名 / 相近找来的名字很短的(《亲密》《执爱》)、两个字的同音(狂标 → 狂飙):片名得就是它,不然「亲密」会带出一大堆「亲密XX」
-    if (fix && (/^(?:alias|similar)$/.test(fix.how) || (fix.how === 'sound' && fix.to.length <= 2))) relevance && relevance.exactOnly(relK, fix.names);
+    // 又名 / 相近 / 首字母找来的名字很短的(《亲密》《执爱》《冒险王》)、两个字的同音(狂标 → 狂飙)、只是一起搜的:片名得就是它,不然「亲密」会带出一大堆「亲密XX」
+    if (fixExact && relevance) relevance.exactOnly(relK, fixExact);
     let sentAny = false;
     const sseSend = (items) => { sentAny = true; if (!res.writableEnded) res.write(`data: ${JSON.stringify(items)}\n\n`); };
     const gate = relevance ? relevance.createGate({ K: relK, send: sseSend }) : { push: (k, items) => sseSend(items), most() { }, end() { } };
@@ -4988,7 +4997,7 @@ app.get('/api/search', async (req, res) => {
     let adultSites = 0;
     // 🈶 繁体换成简体搜的:告诉前端实际搜的词(结果排序按它认「片名就是搜的词」那部),界面不提示
     if (keyword !== rawKeyword) res.write(`event: hans\ndata: ${JSON.stringify({ from: rawKeyword, to: keyword })}\n\n`);
-    if (fix) res.write(`event: fix\ndata: ${JSON.stringify({ from: rawKeyword, to: fix.to, title: fix.title, how: fix.how, names: fix.names, aka: fix.aka })}\n\n`);
+    if (fix) res.write(`event: fix\ndata: ${JSON.stringify({ from: rawKeyword, to: fix.to, title: fix.title, how: fix.how, names: fix.names, aka: fix.aka, found: fix.found })}\n\n`);
     // 没登录降级了:告诉前端只搜了几个站
     if (lite) res.write(`event: lite\ndata: ${JSON.stringify({ sites: sites.length, total: siteTotal })}\n\n`);
 

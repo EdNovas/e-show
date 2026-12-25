@@ -315,6 +315,24 @@ console.log('⑦ ai-find / cf-ai 每次请求现取');
     ok(used[3].model === GLM, '取模型出错 → 内置默认');
     M.saveSettings({ reset: true });
 
+    // 打的像片名、只是打错了的:片库里相近的放在模型答案前面(2026-12-25 用户:毛血旺 → AI 只答《食神》)
+    {
+        const asked = [], mk = (o) => createAiFind(Object.assign({
+            ai: { run: async () => ({ choices: [{ message: { content: '{"candidates":[{"title":"食神","year":1996,"confidence":0.6},{"title":"毛雪汪","year":2021,"confidence":0.2}]}' } }] }) },
+            tmdbGet: async (p, q) => ({ results: [{ id: q.query.length + q.query.charCodeAt(0), media_type: 'tv', name: q.query, poster_path: '/a.jpg' }] }),
+            hints: async (q) => { asked.push(q); return ['毛雪汪']; },
+        }, o));
+        const names = (r) => r.items.map((x) => x.title).join('|');
+        ok(names(await mk().find({ q: '毛血旺' })) === '毛雪汪|食神', '片库里读音一样的排第一,和模型给的重复的只留一个');
+        await mk().find({ q: '男主坐公交车遇到爆炸然后不停循环的那部' }); await mk().find({ q: '', image: 'data:image/png;base64,AAAA' });
+        ok(asked.join() === '毛血旺', '一句描述 / 截图不去片库里找', asked);
+        const down = mk({ ai: { run: async () => { const e = new Error('超额'); e.code = 'quota'; throw e; } } });
+        ok(names(await down.find({ q: '毛血旺' })) === '毛雪汪' && !(await down.find({ q: '毛血旺' })).cached, 'AI 用不了:照样给片库里的,不记住');
+        let err = null; try { await mk({ ai: { run: async () => { throw new Error('x'); } }, hints: async () => [] }).find({ q: '毛血旺' }); } catch (e) { err = e; }
+        ok(err && names(await mk({ hints: async () => { throw new Error('片库没好'); } }).find({ q: '毛血旺' })) === '食神|毛雪汪', '片库里没有:照旧(AI 出错就报错);片库查不了不影响 AI');
+        ok(/hints: async \(q\) => \{[\s\S]{0,200}titleFix\.find\(q, \[\], \{ full: true \}\)/.test(SERVER), 'server.js:片库里相近的交给 ai-find');
+    }
+
     const calls = [];
     let cur = '';
     const cf = createCfAi({ accountId: ACC, token: TOKEN, opts: { asrModel: () => cur }, fetchImpl: async (url, init) => { calls.push({ url, body: JSON.parse(init.body) }); return { ok: true, status: 200, json: async () => ({ success: true, result: { text: '繁花' } }) }; } });
