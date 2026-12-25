@@ -1,5 +1,6 @@
 // 搜索纠错(lib/title-fix):打错字也搜得到。不联网:node scripts/title-fix-test.mjs
-//   ① 线上真实搜不到的词(2026-12 日志)→ 该纠成哪部;② 不该纠的(片名库里本来就有 / 只是像);③ 后台线程 + 片库读表;④ 网页 / 电视版接上了
+//   ① 线上真实搜不到的词(2026-12 日志)→ 该纠成哪部;② 不该纠的(片名库里本来就有 / 只是像);②b 按读音 + 正在播的优先 + 球赛不当候选(2026-12-25);
+//   ③ 后台线程 + 片库读表;④ 网页 / 电视版接上了
 import { createRequire } from 'module';
 import fs from 'fs';
 import os from 'os';
@@ -98,6 +99,32 @@ for (const [kw, why] of NEG) { const r = F.suggest(kw); ok(r === null, `${kw} �
     ok(typeof F.size === 'number' && F.size === TITLES.length - 1, 'size 不算解说视频', F.size);
 }
 
+console.log('②b 按读音找:正在播的优先,球赛 / 番号不当候选');
+{
+    // [片名, 几个站有, 最近几个站更新过, 分类]
+    const LIB = [
+        ['后会有期', 12, 0], ['后会无期', 13, 0], ['后会友期', 15, 15, '大陆综艺'], ['越狱', 13, 0], ['越狱第二季', 12, 0], ['乐园', 9, 0], ['月与你的故事', 12, 4], ['牧神记', 15, 15], ['暮色相拥', 13, 0], ['暮色正浓', 13, 0],
+        ['树下惊魂', 13, 0], ['苏小姐，劫个婚', 15, 8], ['苏小姐，你的马甲太多了', 15, 8], ['换乘恋爱', 10, 0], ['欢迎来龙餐馆', 15, 1], ['欢迎来到农家乐', 12, 0], ['欢迎来到地狱', 12, 0], ['狂飙', 15, 0], ['监视', 13, 0], ['琅琊榜', 13, 0], ['狼牙棒', 6, 0],
+        ['以她之名', 12, 0], ['以他人之名', 12, 5], ['猎物', 11, 0], ['诱惑岛 第四季', 6, 0], ['诱惑岛 第六季', 6, 0], ['亲爱的X', 13, 0], ['夏日女孩', 9, 0], ['古乐风华录', 15, 15], ['武动乾坤', 13, 0], ['舞：动', 13, 0],
+        ['中甲 丹东腾跃vs石家庄功夫', 6, 6, '足球'], ['丹东腾越', 6, 6, '足球赛事'], ['1月12日 NBA常规赛 湖人VS勇士', 9, 9, '篮球'], ['REBDB-822 温泉之旅', 3, 0, '写真'], ['死神来了预告片合集', 3, 0], ['死亡预告', 9, 0], ['色情帝国的崩塌', 3, 0], ['双轨', 12, 0], ['雄狗', 2, 0], ['一人之下天尊归来', 13, 9], ['一人之下', 12, 0], ['异人之下', 12, 0],
+    ];
+    const G = core.createFixer(LIB.map(([name, n, h, t]) => ({ name, n, h, t: t || '国产剧' })));
+    const all = (kw, v) => { const r = G.suggest(kw, v); return r ? [r.to, ...r.more].join('|') : null; };
+    for (const [kw, want, why] of [
+        ['后会又期', '后会友期|后会有期', '两部都同音:正在播的在前,另一部也给'], ['后悔有期', '后会友期|后会有期', '同上'], ['狼牙榜', '狼牙棒|琅琊榜', '差一个同音字的、整词同音的都给'], ['以他之名', '以她之名|以他人之名', '一样像的几部都给'],
+        ['yueyu', '越狱', '打完整的拼音:真有一部叫这个的优先'], ['shuxia', '树下', '一个音不差的先给(≠ 苏小姐)'], ['mushe', '牧神', '没打完的拼音:正在播的'], ['wudong', '武动', '拿去搜的字中间没有标点(≠ 舞：动)'], ['houhuiyouqi', '后会友期', '拼音:正在播的'],
+        ['狂标', '狂飙', '两个字的同音字(片库里没有「狂标」)'], ['死亡玉告', '死亡预告', '片名里就有「预告」的不算预告片'], ['后会友期网络大电影', '后会友期', '后面带的杂词'], ['综艺后会友期', '后会友期', '前面带的杂词'], ['猎物韩剧', '猎物', '真有一部叫这个的'], ['诱惑岛 第二', '诱惑岛', '季数没打完、也没有那一季的:不给成别的季'],
+        ['欢迎来到龙', '欢迎来龙', '多打一个「到」(≠ 欢迎来到农家乐)'], ["欢迎来到long'can'guan", '欢迎来龙餐馆', '后半截是拼音'], ['古月风花', '古乐风华', '正在播的只打了前几个字,整词同音'], ['古月feng', '古乐风', '不常用的读音也认(乐 = yue)'],
+    ]) { const r = all(kw); ok(r === want, `${kw} → ${want}(${why})`, r); }
+    for (const [kw, why] of [
+        ['shuang', '只有一个音的拼音不拆'], ['xiong', '同上'], ['dong teng', '球赛不当候选'], ['丹东腾月', '球赛不当候选'], ['湖人vs勇土', '球赛不当候选'], ['温泉之履', '写真番号不当候选'], ['死神来了预告片合辑', '预告片不当候选'], ['换身恋爱', '两边都要是常用读音(乘 = sheng 不算)'], ['夏日如', '三个字的近音要整个片名'],
+        ['色情短剧', '类别词去掉后只剩两个字、又没有一部叫这个的'], ['亲爱的x', '小写的罗马数字也是原词,搜得到'], ['僵视', '两个字的近音不认(≠ 监视)'],
+    ]) { const r = all(kw); ok(r === null, `${kw} 不纠(${why})`, r); }
+    const tw = (kw) => G.twins(kw).map((v) => v.name + (v.near ? '~' : '')).join('|');
+    ok(tw('后会有期') === '后会友期' && tw('后会友期') === '后会有期' && tw('后会有') === '后会友期' && tw('异人之下') === '一人之下' && tw('监视') === '' && tw('越狱') === '', 'twins:整个片名读音一样;正在播的可以只打前几个字;两个字的不找', [tw('后会有期'), tw('后会友期'), tw('后会有')]);
+    ok(core.readings().get('行')[0] === 'xing' && core.readings().get('乐').includes('yue') && core.soundStep('jin', 'jing') === 1 && core.soundStep('zen', 'cheng') === 9 && core.soundStep('zen', 'zheng') === 2, '常用读音放最前;容易混的地方一处算一步');
+}
+
 console.log('③ 后台线程:从片库(title-index.db)读表');
 {
     let Database = null;
@@ -107,10 +134,11 @@ console.log('③ 后台线程:从片库(title-index.db)读表');
         const dbFile = path.join(dir, 'title-index.db');
         const db = new Database(dbFile);
         db.exec(`CREATE TABLE ti_titles (site TEXT NOT NULL, vod_id TEXT NOT NULL, name TEXT NOT NULL, norm TEXT NOT NULL, tname TEXT NOT NULL DEFAULT '', t INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (site, vod_id)) WITHOUT ROWID;`);
-        const ins = db.prepare('INSERT INTO ti_titles (site, vod_id, name, norm, tname) VALUES (?, ?, ?, ?, ?)');
+        const ins = db.prepare('INSERT INTO ti_titles (site, vod_id, name, norm, tname, t) VALUES (?, ?, ?, ?, ?, ?)'), DAY = 864e5;
         const norm = (s) => s.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
         let id = 0;
-        for (const [name, n] of TITLES) for (let k = 0; k < Math.min(n, 3); k++) ins.run('s' + k, String(++id), name, norm(name), /解说/.test(name) ? '影视解说' : '剧集');
+        for (const [name, n] of TITLES) for (let k = 0; k < Math.min(n, 3); k++) ins.run('s' + k, String(++id), name, norm(name), /解说/.test(name) ? '影视解说' : '剧集', Date.now() - 400 * DAY);
+        for (let k = 0; k < 5; k++) { ins.run('s' + k, String(++id), '后会有期', norm('后会有期'), '剧情片', Date.now() - 400 * DAY); ins.run('s' + k, String(++id), '后会友期', norm('后会友期'), '大陆综艺', Date.now() - 2 * DAY); }
         db.close();
         const { createTitleFix } = require('../lib/title-fix');
         let on = true;
@@ -124,6 +152,9 @@ console.log('③ 后台线程:从片库(title-index.db)读表');
         ok(r && r.to === '冬城猎凶', '线程里纠错', r);
         ok((await tf.suggest('东城猎凶', [])) === r, '同一个词第二次走缓存');
         ok((await tf.suggest('海贼王', [])) === null, '片库里有的不纠');
+        const tw = await tf.find('后会有期', [], { full: true });
+        ok(tw && tw.how === 'twin' && tw.list[0].name === '后会友期' && !tw.quiet, '片库的更新时间读进来了:搜「后会有期」也给正在播的《后会友期》', tw);
+        ok((await tf.find('后会友期', [], { full: true })) === null && (await tf.find('后会有期', [], { full: false })) === null, '搜的就是正在播的那部 / 电视版只要又名的:不加');
         on = false;
         ok((await tf.suggest('东城猎凶', [])) === null, 'TITLE_FIX_DISABLE → null');
         tf.stop();
@@ -146,12 +177,14 @@ console.log('④ 网页 / 电视版 / 服务器接上了');
     ok(/envFlag\('TITLE_FIX_DISABLE'\)/.test(server), 'server.js:TITLE_FIX_DISABLE 走 envFlag');
     const page = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
     ok(page.includes("url += '&fix=1'") && page.includes("addEventListener('fix'") && page.includes('searchNoFix'), '网页:带 fix=1、接 fix 事件、有「只搜原词」');
+    ok(/if \(!f\.quiet\) fix = \{/.test(server) && /aka: fix\.aka/.test(server) && page.includes("searchFix.how === 'twin'") && page.includes('searchFix.aka[i]'), '服务器 + 网页:读音一样的另一部(twin)有自己的说法,quiet 的不提示,相近片名注明又名');
     const fill = page.slice(page.indexOf('this._fillEs = new EventSource'), page.indexOf('this._fillEs = new EventSource') + 200);
     ok(fill && !fill.includes('fix=1'), '网页:后台按片名补线路(_srcFill)不纠错');
     const tvApi = fs.readFileSync(path.join(ROOT, 'public/tv/api.js'), 'utf8');
     const tvSearch = fs.readFileSync(path.join(ROOT, 'public/tv/search.js'), 'utf8');
     ok(tvApi.includes("(opt.fix ? '&fix=' + (opt.fix === 'alias' ? 'alias' : '1') : '')") && tvApi.includes("addEventListener('fix'"), '电视版 api:opt.fix / onFix');
     ok(tvSearch.includes('fix: !noFix') && tvSearch.includes("data-op=\"nofix\""), '电视版搜索页:提示 + 只搜原词');
+    ok(tvApi.includes('aka: isArr(f.aka)') && tvSearch.includes("fixInfo.how === 'twin'"), '电视版:twin 的说法、又名');
 }
 
 console.log(`\n${fail ? '❌' : '✅'} ${pass} 通过, ${fail} 失败`);
