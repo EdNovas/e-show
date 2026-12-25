@@ -5917,6 +5917,7 @@ app.get('/api/search', async (req, res) => {
     searchKeywords = [...new Set(searchKeywords.map(searchKwUpstream).filter(Boolean))];
 
     // 🔤 名字对不上:原词在资源站里(几乎)搜不到 → 片库里又名是它的、打错字的、相近的那几部,插在原词后面一起搜(原词照搜:片库外的站可能有)。
+    //    搜得到的词也看有没有读音一样的另一部(后会有期 → 正在播的《后会友期》);quiet = 只是一起搜了排在后面,不提示。
     //    ?fix=alias 只按又名找、不猜:电视版点首页卡片直接打开,打错字 / 相近的可能是另一部
     let fix = null;
     if (titleFix && smartSearch && (req.query.fix === '1' || req.query.fix === 'alias')) {
@@ -5931,8 +5932,8 @@ app.get('/api/search', async (req, res) => {
                 (names.length === 1 ? generateSearchKeywords(n) : [n.replace(/\s*第[一二三四五六七八九十\d]+[季部]$/, '')]).forEach((v) => add.add(v));
             }
             searchKeywords.splice(1, 0, ...new Set([...add].map(searchKwUpstream).filter((v) => v && !searchKeywords.includes(v)).slice(0, 6)));
-            fix = { to: names[0], title: f.title || names[0], how: f.how, names };
-            console.log(`[Search Fix] ${keyword} → ${names.join(' | ')} (${f.how})`);
+            if (!f.quiet) fix = { to: names[0], title: f.title || names[0], how: f.how, names, aka: f.list.slice(0, 3).map((x) => x.via || '') };
+            console.log(`[Search Fix] ${keyword} → ${names.join(' | ')} (${f.how}${f.quiet ? ',只一起搜' : ''})`);
         }
     }
 
@@ -5942,13 +5943,13 @@ app.get('/api/search', async (req, res) => {
 
     // 不相干的结果拦下来(见 lib/search-relevance):对得上的马上发,像的 / 只有简介提到的等没有更好的才发
     const relK = relevance ? relevance.keywords(keyword, originalTitle, searchKeywords) : [];
-    // 又名 / 相近找来的名字很短的(《亲密》《执爱》):片名得就是它,不然「亲密」会带出一大堆「亲密XX」
-    if (fix && /^(?:alias|similar)$/.test(fix.how)) relevance && relevance.exactOnly(relK, fix.names);
+    // 又名 / 相近找来的名字很短的(《亲密》《执爱》)、两个字的同音(狂标 → 狂飙):片名得就是它,不然「亲密」会带出一大堆「亲密XX」
+    if (fix && (/^(?:alias|similar)$/.test(fix.how) || (fix.how === 'sound' && fix.to.length <= 2))) relevance && relevance.exactOnly(relK, fix.names);
     const sseSend = (items) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(items)}\n\n`); };
     const gate = relevance ? relevance.createGate({ K: relK, send: sseSend }) : { push: (k, items) => sseSend(items), end() { } };
     // 🈶 繁体换成简体搜的:告诉前端实际搜的词(结果排序按它认「片名就是搜的词」那部),界面不提示
     if (keyword !== rawKeyword) res.write(`event: hans\ndata: ${JSON.stringify({ from: rawKeyword, to: keyword })}\n\n`);
-    if (fix) res.write(`event: fix\ndata: ${JSON.stringify({ from: rawKeyword, to: fix.to, title: fix.title, how: fix.how, names: fix.names })}\n\n`);
+    if (fix) res.write(`event: fix\ndata: ${JSON.stringify({ from: rawKeyword, to: fix.to, title: fix.title, how: fix.how, names: fix.names, aka: fix.aka })}\n\n`);
     // 没登录降级了:告诉前端能点哪几个站(open,别的线路挂「会员」锁);sites = 这次搜了几个站(全搜 = total)
     if (lite) res.write(`event: lite\ndata: ${JSON.stringify({ sites: sites.length, total: siteTotal, open: openKeys })}\n\n`);
 

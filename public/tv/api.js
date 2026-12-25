@@ -1900,7 +1900,7 @@
                     var f = JSON.parse(e.data);
                     if (f && f.to) {
                         fixNames = (isArr(f.names) && f.names.length ? f.names : [f.to]).map(str);
-                        if (opt.onFix) opt.onFix({ from: str(f.from || word), to: str(f.to), how: str(f.how), names: fixNames });
+                        if (opt.onFix) opt.onFix({ from: str(f.from || word), to: str(f.to), how: str(f.how), names: fixNames, aka: isArr(f.aka) ? f.aka.map(str) : [] });
                     }
                 } catch (x) { }
             });
