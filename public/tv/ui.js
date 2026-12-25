@@ -191,7 +191,7 @@
             // 延迟和这一小时实测的视频速度合成一段(546ms · 8.5M/s);视频跟不上画质时速度标红
             var vs = api.speedText ? api.speedText(l) : '';
             var sp = l.latency >= 9000 ? '<span class="lp-bad">连不上</span>' :
-                l.test ? '<span class="lp-ms">' + (l.test === 'server' ? '可能放不了' : l.latency + 'ms' + (vs ? ' · <b class="' + (api.speedClass ? api.speedClass(l) : '') + '">' + TV.esc(vs) + '</b>' : (l.segNa ? ' · <b class="spd-na">视频测不通</b>' : ''))) + '</span>' :
+                l.test ? '<span class="lp-ms">' + (l.test === 'server' ? '可能放不了' : api.isLazyKey && api.isLazyKey(l.key) ? '选了再连' : l.latency + 'ms' + (vs ? ' · <b class="' + (api.speedClass ? api.speedClass(l) : '') + '">' + TV.esc(vs) + '</b>' : (l.segNa ? ' · <b class="spd-na">视频测不通</b>' : ''))) + '</span>' :
                     opt.testing ? '<span class="lp-ms dim">测速中</span>' : vs ? '<span class="lp-ms"><b class="' + (api.speedClass ? api.speedClass(l) : '') + '">' + TV.esc(vs) + '</b></span>' : '';
             return '<div class="lp-i f' + (i === opt.cur ? ' on' : '') + '" data-l="' + i + '"><div class="lp-n">' + TV.esc(l.name) +
                 (l.tag ? '<span class="tg ' + (l.tagCls || '') + '">' + TV.esc(l.tag) + '</span>' : '') + (l.res ? '<span class="tg">' + TV.esc(l.res) + '</span>' : '') +

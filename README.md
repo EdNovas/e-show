@@ -278,7 +278,7 @@ node server.js                       # 或 pm2 start server.js --name donggua-tv
 |---|---|---|
 | `KAZUMI_DISABLE` | — | 关闭内置番剧源 |
 | `ADULT_FILTER_DISABLE` | — | 搜索结果不过滤成人内容（对所有人；只想自己看就在偏好设置里关） |
-| `KAZUMI_SITES` | 全部 | 只启用指定番剧源：`7sefun,dm84,moonci,xfdm` |
+| `KAZUMI_SITES` | 全部 | 只启用指定番剧源：`7sefun,dm84,moonci,xifan` |
 | `HLS_CUT_DISABLE` | — | 关闭剪后清单托管（iOS 开播前剪插播要它） |
 | `STATS_DISABLE` | — | 关闭观看与分享统计（「大家都在看」随之消失） |
 | `FAV_CHECK_DISABLE` | — | 关闭收藏的更新检查 |
@@ -671,7 +671,8 @@ App 有问题时，网页版和 PWA 兼容性最好；电视推荐当贝浏览�
 | `shorts-sites.json` | 只给短剧用的站（可选） | 否 |
 | `title-index.db`（+ `-wal` / `-shm`） | 片名索引 | 可以，会自动重爬 |
 | `public/cache/images/` | TMDB / 豆瓣图片缓存（上限 1GB） | 可以 |
-| `cache_*.json` | 仅 `CACHE_TYPE=json` 时的缓存与片头标记 | 可以，但会丢片头标记 |
+| `cache_xifan.json` | 稀饭动漫的片名表 | 可以，会自动重取 |
+| 其它 `cache_*.json` | 仅 `CACHE_TYPE=json` 时的缓存与片头标记 | 可以，但会丢片头标记 |
 
 > ⚠️ `cache.db` 不只是缓存，删掉会丢掉所有用户数据。换服务器时整个带走。
 
@@ -696,7 +697,7 @@ cp /opt/dongguaTV/db.json /root/backup/
 | 方面 | 脚本 |
 |---|---|
 | 去广告 | `worker-test`、`adclip-test`、`hls-cut-test` |
-| 线路与搜索 | `source-list-test`、`site-profiles-test`、`src-len-test`、`title-index-test`、`kazumi-test` |
+| 线路与搜索 | `source-list-test`、`site-profiles-test`、`src-len-test`、`title-index-test`、`kazumi-test`、`xifan-test` |
 | 播放器 | `hole-skip-test`、`seek-preview-test`、`watch-meter-test`、`check-hls-lc-patch`（升级 hls.js 必跑） |
 | 片头片尾 | `intro-refine-test`、`intro-mark-migrate-test` |
 | 弹幕 | `danmaku-match-test`、`danmaku-cache-test`、`danmaku-sync-test`、`danmaku-offset-test`、`danmaku-auto-test`、`danmaku-load-test`、`danmaku-flash-test`、`danmaku-pick-test` |

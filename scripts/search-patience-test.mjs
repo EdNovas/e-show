@@ -122,7 +122,9 @@ const many = (n, ms = 1000) => Object.fromEntries(Array.from({ length: n }, (_, 
 for (const f of ['server.js', 'api/index.js']) {
     const s = readFileSync(path.join(ROOT, f), 'utf8').replace(/\r\n/g, '\n'), a = s.slice(s.indexOf("app.get('/api/search'")), one = a.slice(0, a.indexOf("res.write('event: done\\ndata: {}\\n\\n');\n    res.end();\n});"));
     ok(/patience\.watch\(targetSites, siteKey \? \{\} : searchPatience\.JSON_ALL\)/.test(one) && /await watch\.most;/.test(one), `${f}:一次给全的只等到该等的,指定一个站的不限`);
-    ok(/patience\.watch\(sites, \{ \.\.\.searchPatience\.STREAM, ready: \(\) => sentAny \}\)/.test(one), `${f}:流式的接上了`);
+    // 点了才连接的站(稀饭,只有 server.js 有)查的是本地表,永远第一个回来 → 不算在「大部分回来了」里
+    ok((f === 'server.js' ? /patience\.watch\(sites\.filter\(\(s\) => !s\.lazy\), \{ \.\.\.searchPatience\.STREAM, ready: \(\) => sentAny \|\| lazyHits\.length > 0 \}\)/
+        : /patience\.watch\(sites, \{ \.\.\.searchPatience\.STREAM, ready: \(\) => sentAny \}\)/).test(one), `${f}:流式的接上了`);
     ok(/if \(res\.writableEnded\) return;\n\s+gate\.most\(\);\n\s+sayHidden\(ag\.count\(\)\);\n\s+res\.write\('event: most\\ndata: \{\}\\n\\n'\);/.test(one), `${f}:event: most(连接已经结束就不写)`);
     ok((one.match(/tell\(true\)/g) || []).length >= 4 && (one.match(/tell\(false\)/g) || []).length >= 4, `${f}:成功失败都记了`);
     ok(!/sites\.map\(async \(site\)|targetSites\.map\(async/.test(one), `${f}:没有漏掉没接上的`);

@@ -44,7 +44,7 @@ if (cStart < 0 || cEnd < 0) throw new Error('SRC_* consts not found');
 const consts = html.slice(cStart, cEnd + 'const EARLY_SETTLE_MS = 1200;'.length);
 
 const methods = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_clipNativeSet', '_srcUnreach', '_kzWorkerOk', 'srcGroupOf', '_srcAdBad', 'srcTierRank', '_srcResRankOf', 'srcResRank', 'srcResLabel', 'srcTierLabel', 'srcTitle', 'srcSpeedText', '_resTagOf', '_srcResLieLow', '_srcResMemo', '_srcRealRes', '_srcResOf', '_srcSetRes', '_srcNoteRes',
-    '_srcReachClass', '_pickPreferred', '_segSp', '_segRaw', '_segFull', '_srcBetter', '_autoPick', '_autoPickIn', '_segPlan', '_earlyPick', '_srcLogTag', '_failoverNext', '_isKzSource', '_isFy4k', '_isFyLine', '_fyLineShown', '_srcLenId', '_srcLenPub', '_srcLenDem', 'srcLongSec', 'srcLenNote', 'autoFastOn', '_epFasterLine', '_prefSiteGet', '_prefSiteSet'];
+    '_srcReachClass', 'srcLazy', '_pickPreferred', '_segSp', '_segRaw', '_segFull', '_srcBetter', '_autoPick', '_autoPickIn', '_segPlan', '_earlyPick', '_srcLogTag', '_failoverNext', '_isKzSource', '_isFy4k', '_isFyLine', '_fyLineShown', '_srcLenId', '_srcLenPub', '_srcLenDem', 'srcLongSec', 'srcLenNote', 'autoFastOn', '_epFasterLine', '_prefSiteGet', '_prefSiteSet'];
 const computed = ['playableSources', 'sourceGroups', 'availableSources', 'fastSources', 'slowSources'];
 let objSrc = '{\n';
 methods.forEach(n => { const m = extractMember(n); objSrc += '  ' + n + '(' + m.params + ') ' + m.body + ',\n'; });
@@ -238,7 +238,7 @@ console.log('[4b] _srcFilterOn:noburn 只有 worker 真在链路里才算插播�
         eq(mk({ profiles: P, host }).vm.srcProfile(S('kz_dm84', 'kz', 900, null)).tier, 'insert', '动漫巴士 + ' + host + '(worker 拉不到本站)→ 有插播');
     eq(mk({ profiles: P, host: 'ednovas.video', adBad: { kz_dm84: 1 } }).vm.srcProfile(S('kz_dm84', 'kz', 900, null)).tier, 'insert', 'worker 实测拉不到(记账)→ 有插播');
     eq(mk({ profiles: P, host: 'ednovas.video', cors: false }).vm.srcProfile(S('kz_dm84', 'kz', 900, null)).tier, 'insert', '没配代理 → 有插播');
-    ok(html.indexOf("const kzHls = !!(this._activeKz && this._activeKz.type === 'hls' && !this._activeKz.fy4k && !this._activeKz.fy && this._kzWorkerOk());") > 0 &&
+    ok(html.indexOf("const kzHls = !!(this._activeKz && this._activeKz.type === 'hls' && !this._activeKz.fy4k && !this._activeKz.fy && !this._activeKz.lazy && this._kzWorkerOk());") > 0 &&
         html.indexOf("const isDirectM3U8 = ((url && url.includes('.m3u8')) || kzHls) &&") > 0, 'play():kz HLS 清单也路由到 worker');
 }
 
@@ -695,7 +695,7 @@ console.log('[11] 补齐线路 _srcFill(别的词顺带搜出来的卡 / 没搜�
     const it = (k, vid, o) => Object.assign({ site_key: k, site_name: k.toUpperCase(), vod_id: vid, vod_name: '大秦赋', vod_year: '2020', type_name: '国产剧', vod_play_url: eps(k, 78) }, o || {});
     const mkApp = (srcs) => {
         const g = { name: '大秦赋', sources: srcs.map(x => Object.assign({}, x, { latency: 300, _testType: 'proxy' })) };
-        const app = Object.assign(Object.create(env.o), { currentGroup: g, tested: [], live: 0, maxLive: 0, hold: false, _isKzSource: x => /^kz_/.test(x.site_key), _fillAutoPlay() { } });
+        const app = Object.assign(Object.create(env.o), { currentGroup: g, tested: [], live: 0, maxLive: 0, hold: false, _isKzSource: x => /^kz_/.test(x.site_key), srcLazy: x => x.site_key === 'kz_xifan', _fillAutoPlay() { } });
         app._srcTestOne = function (src) { this.tested.push(src.site_key); this.live++; this.maxLive = Math.max(this.maxLive, this.live); const done = () => { this.live--; src.latency = 200; }; if (this.hold) return new Promise(r => { (this.waits = this.waits || []).push(() => { done(); r(); }); }); done(); return Promise.resolve(); };
         return app;
     };
@@ -718,6 +718,7 @@ console.log('[11] 补齐线路 _srcFill(别的词顺带搜出来的卡 / 没搜�
         ok(app.currentGroup.sources.find(x => x.site_key === 'mdzy').vod_year === '2020', '同一个站两部都有:并进来的是同一部(2020)那条');
         const card = split(app.currentGroup.sources.concat([old('o4', 4)])).find(w => w.items.some(x => x.site_key === 'bfzy'));
         ok(card && card.items.some(x => x.site_key === 'o4'), '(只有一个站的不同版本,搜索页本来也放在同一张卡里 —— 补齐和搜索页一致)');
+        es.send([it('kz_xifan', 8)]); ok(app.currentGroup.sources.some(x => x.site_key === 'kz_xifan'), '点了才连接的稀饭也列出来(别的番剧规则源照旧不并)');
         es.done();
         ok(es.closed, '搜完就关');
     }

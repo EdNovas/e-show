@@ -303,7 +303,7 @@ console.log('① 移植的纯函数 ↔ index.html 原文');
     same(VIS.map(v => [P.catalog.visible(v, true), P.catalog.visible(v, false)]), VIS.map(v => [WebCat.visible(v, true), WebCat.visible(v, false)]), 'DgCatalog.visible 与网页版一致');
 
     // 选线 / 线路顺序:网页版的 _pickPreferred / _autoPick / availableSources 装进桩对象,和电视版跑同一批线路
-    const methods = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_srcUnreach', '_kzWorkerOk', '_srcAdBad', 'srcTierRank', '_srcResRankOf', '_resTagOf', '_srcResLieLow', '_srcResMemo', '_srcRealRes', '_srcResOf', '_srcReachClass', '_pickPreferred', '_segSp', '_segRaw', '_segFull', '_srcBetter', '_autoPick', '_autoPickIn', '_segPlan', '_isKzSource'];
+    const methods = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_srcUnreach', '_kzWorkerOk', '_srcAdBad', 'srcTierRank', '_srcResRankOf', '_resTagOf', '_srcResLieLow', '_srcResMemo', '_srcRealRes', '_srcResOf', '_srcReachClass', 'srcLazy', '_pickPreferred', '_segSp', '_segRaw', '_segFull', '_srcBetter', '_autoPick', '_autoPickIn', '_segPlan', '_isKzSource'];
     let objSrc = '{\n' + methods.map(n => { const m = extractMember(n); return '  ' + n + '(' + m.params + ') ' + m.body; }).join(',\n');
     objSrc += ',\n' + ['playableSources', 'sourceGroups', 'availableSources'].map(n => '  get ' + n + '() ' + extractMember(n).body).join(',\n') + '\n}';
     const factory = new Function('stubs', 'window', 'localStorage', 'location', CONSTS + '\nlet _navSeq = 1;\nreturn Object.assign(' + objSrc + ', stubs);');

@@ -169,7 +169,7 @@ console.log('②\'\' 线路上显示的视频速度');
         }
     }
     ok(/\{\{ source\.latency \}\}ms<\/span><template v-if="srcSpeedText\(source\)">/.test(HTML) && /<span :class="srcSpeedClass\(source\)">\{\{ srcSpeedText\(source\) \}\}<\/span>/.test(HTML), '网页:延迟和视频速度合成一段小字,速度按够不够画质上色');
-    ok(/class="latency-dot" :class="getLatencyClass\(source\.latency\)"/.test(HTML), '网页:点的颜色只看延迟(速度自己有颜色)');
+    ok(/class="latency-dot" :class="srcLazy\(source\) \? 'dot-idle' : getLatencyClass\(source\.latency\)"/.test(HTML), '网页:点的颜色只看延迟(速度自己有颜色)');
     ok(/\.spd-g \{ color: var\(--src-clean\); \}/.test(HTML) && /\.spd-r \{ color: var\(--src-unreach\)/.test(HTML), '网页:速度颜色用主题变量(亮色主题也看得清)');
     {
         const wc = /\n                srcSpeedClass\(s\) \{\n([\s\S]*?)\n                \},/.exec(HTML);

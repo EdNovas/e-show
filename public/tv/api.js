@@ -1002,6 +1002,9 @@
     function isKzSrc(s) { return !!(s && (s._kz || /^kz_/.test(s.site_key || ''))); }
     function isKzUrl(u) { return typeof u === 'string' && /(^|\/)api\/kz\/ep\//.test(u); }
     P.isKzUrl = isKzUrl;
+    // 🍚 点了才连接的线路(稀饭,lib/kazumi/xifan;和网页版 srcLazy 同一条):它按 IP 限流 → 测速不问它、不自动选、换线排后面;选中才取选集,放的时候才领地址
+    function isLazyKey(k) { return k === 'kz_xifan'; }
+    api.isLazyKey = isLazyKey;
     function kzWorkerOk() {
         try {
             var host = String(location.hostname || '').toLowerCase();
@@ -1185,6 +1188,7 @@
         if (!l || typeof l.latency !== 'number' || l.latency >= 9000) return -1;
         if (l.test === 'kz' || l.kz) {
             if (l.kzMismatch || isFyKey(l.key)) return -1;   // 福盈 4K:按次扣额度,只在用户手点时用
+            if (isLazyKey(l.key)) return 3;
             var p = profileOf(l, env);
             return (p.tier === 'clean' && (p.codec !== 'hevc' || (env && env.hevcOk ? env.hevcOk() : hevcOk()))) ? 0 : 3;
         }
@@ -2143,6 +2147,7 @@
                 if (l.key === 'kz_fy4k') applyMeta(l);   // 探完地区再分一次组(国内 → 无广告,海外 → 可能无法播放)
             });
         }
+        if (isLazyKey(l.key)) { l.latency = l.kzMismatch ? 8999 : 800; return Promise.resolve(); }   // 点了才连接:不测
         var t0 = now();
         return TV.http(videoUrl, { timeout: 20000 }).then(function (j) {
             l.latency = (j && j.url) ? Math.max(600, now() - t0) : 9999;
@@ -2167,6 +2172,7 @@
     function testOne(l, work) {
         l._clientTimeout = l._noServerCache = l._noDeadCache = l._timedOut = false;
         l.srvOnly = false; l.useProxy = false; l.proxyUrl = ''; l.test = '';
+        if (isLazyKey(l.key)) return kzProbe(l, work, '');
         var p = (l.playUrl && !l.kz) ? Promise.resolve({ vod_play_url: l.playUrl }) : detailOf(l);
         return p.then(function (detail) {
             if (!detail) { l.latency = 9999; l._noDeadCache = true; return; }

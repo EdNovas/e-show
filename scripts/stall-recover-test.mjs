@@ -343,7 +343,7 @@ console.log('⑥ 出错换线(handlePlaybackError)');
         const box = { _navSeq: 3, console: { log() { } }, performance: { now: () => 1e6 }, setTimeout: (f, ms) => { timers.push([ms, f]); return 1; }, clearTimeout() { }, dp: { video: { error: { code: 4 }, readyState: 0, buffered: { length: 0 } } }, Date };
         const app = Object.assign(Object.create(vm.runInNewContext('({' + ['_failoverNext', 'handlePlaybackError', '_viaSet'].map(meth).join(',\n') + '})', box)), {
             playbackErrorCount: 0, isAutoRetrying: false, availableSources: list, currentSource: list[0], currentGroup: { name: 'X' }, currentUrl: 'u', episodeList: [{ name: '第4集', url: 'u' }], dgAnon: false, _detailOpenAt: o.fresh ? 1e6 - 60000 : 0, switched: [],
-            _isCasting: () => false, _sourceHasEpisode: () => true, _isFyLine: () => false, srcHdLocked: () => false, _offMarkBadCache() { }, _srcLenKeep() { }, _midPos: () => 2040, _midRec: () => ({ t: 2040, c: 2020, s: 'a' }),
+            _isCasting: () => false, _sourceHasEpisode: () => true, _isFyLine: () => false, srcLazy: () => false, srcHdLocked: () => false, _offMarkBadCache() { }, _srcLenKeep() { }, _midPos: () => 2040, _midRec: () => ({ t: 2040, c: 2020, s: 'a' }),
             _firstAlive: async (q) => { asked.push(q.map(s => s.site_key)); return o.alive === undefined ? new Promise(() => { }) : { src: list.find(s => s.site_key === o.alive) || null, via: o.via || null, dead: [], unk: [] }; },
             switchSource(s) { this.switched.push(s.site_key); }
         });

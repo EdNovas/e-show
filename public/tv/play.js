@@ -448,6 +448,14 @@
         return lo.concat(hi);
     }
     P._pure.fyLast = fyLast;
+    // 🍚 点了才连接的线路(稀饭)排到后面:别的都不行了才轮到
+    function isLazy(l) { var a = api(); return !!l && has(a, 'isLazyKey') && a.isLazyKey(l.key); }
+    function lazyLast(lines, order) {
+        var lo = [], hi = [];
+        TV.each(order, function (i) { (isLazy(lines[i]) ? hi : lo).push(i); });
+        return lo.concat(hi);
+    }
+    P._pure.lazyLast = lazyLast;
     // 📺 B站4K(DASH)用 dash.js(legacy 版,老内核也认得);按需加载一次
     var dashP = null;
     function loadDash() {
@@ -1159,6 +1167,10 @@
                 if (t > 1) S.pos = toList(S.hls, t);   // 清单时间(换线 / 重来接着放)
                 // 播稳 30s 之后,"重来过一次"的额度还回去(隔很久的第二次网络抖动也能原地重来)
                 if (c.started && (c.fragRetried || c.retried) && t - c.startT > 30) { c.fragRetried = false; c.retried = false; }
+                if (c.kz && c.kz.lazy && c.started && !c.pic) {   // 🍚 只有声音没画面 = 解不了 H.265 → 换别的线路
+                    if (video.videoWidth) c.pic = 1;
+                    else if (t - c.startT > 3) { c.started = S.epStarted = false; lineFailed(S, toList(S.hls, t), 'nopic'); return; }
+                }
                 if (c.kz && c.kz.fy && c.started) { try { var a = api(); if (has(a, 'noteFyPlay')) a.noteFyPlay(c.line, video, c.tok); } catch (e) { } }   // 福盈线路播过一次就记下分辨率 / 响应时间
                 if (c.clip && clipCheck(S, c.clip, t)) return;
                 introCheck(S, c, t);
@@ -1261,6 +1273,8 @@
         return -1;
     }
 
+    // 时区看人在不在国内(稀饭按它挑先用哪台机器;服务器能从 Cloudflare 看出国家时以服务器为准)
+    function tzCn() { try { return /^Asia\/(Shanghai|Chongqing|Harbin|Urumqi|Kashgar)$/.test(Intl.DateTimeFormat().resolvedOptions().timeZone); } catch (e) { return false; } }
     // 起播这一集:Kazumi 先问服务器解析成什么
     function startEp(S, o) {
         var line = S.lines[S.lineIdx], ep = line && line.eps && line.eps[S.epIdx];
@@ -1282,7 +1296,7 @@
         status(S, '正在解析视频地址');
         var u = resolveUrl(ep.url, location.href);
         var fy = /\/api\/kz\/ep\/kz_fy/.test(ep.url);   // 📺 福盈 4K:只给会员解析(带令牌);fyv=2 = 认得 DASH
-        var qq = /\/api\/kz\/ep\/kz_fy4k\//.test(ep.url), via = false;
+        var qq = /\/api\/kz\/ep\/kz_fy4k\//.test(ep.url), via = false, lz = isLazy(line);
         function fail(e) {
             if (tok !== S.tok || S.dead) return;
             var d = (e && e.data) || {};
@@ -1291,6 +1305,7 @@
             if (fy && e && e.status === 403) status(S, '4K 线路要登录会员才能看，正在换线路');
             else if (fy && e && e.status === 429) status(S, (d.error || '4K 线路今天的次数用完了') + '，正在换线路');
             else if (via && d.error && (d.busy || d.noRelay || d.relayFail)) status(S, d.error);
+            else if (lz && d.error && d.error !== 'upstream resolve failed') status(S, d.error + '，先换别的线路');
             lineFailed(S, o.seekTo || 0, 'kz');
         }
         // 腾讯4K:海外 + 能放 HEVC → ?via=cn 经服务器的国内中转(先等探完地区,通常早探完了);中转重开不带 fresh(服务器自己会重解析过期地址)
@@ -1301,20 +1316,21 @@
             via = qq && has(a0, 'fyNeedRelay') && a0.fyNeedRelay();
             if (o.fresh && !via) u += (u.indexOf('?') >= 0 ? '&' : '?') + 'fresh=1';
             if (fy) u += (u.indexOf('?') >= 0 ? '&' : '?') + 'fyv=2' + (via ? '&via=cn' : '') + (has(a0, 'tq') ? a0.tq('&') : '');
+            if (lz) u += (u.indexOf('?') >= 0 ? '&' : '?') + 'alt=' + (o.alt || 0) + (tzCn() ? '&cn=1' : '') + (has(a0, 'tq') ? a0.tq('&') : '');
             req();
         });
         function req() { TV.http(u, { timeout: 45000 }).then(function (j) {
             if (tok !== S.tok || S.dead) return;
             if (!(j && typeof j.url === 'string' && (j.type === 'hls' || j.type === 'mp4' || (j.type === 'dash' && fy)))) { fail(); return; }
             var raw = resolveUrl(j.url, location.href);
-            var go = function () { if (tok === S.tok && !S.dead) playAttempt(S, { raw: raw, kz: { type: j.type, epUrl: ep.url, retried: !!o.kzRetried, fy: fy, hls17: !!(j.hls17 || j.fy4k) }, seekTo: o.seekTo }); };
+            var go = function () { if (tok === S.tok && !S.dead) playAttempt(S, { raw: raw, kz: { type: j.type, epUrl: ep.url, retried: !!o.kzRetried, fy: fy, hls17: !!(j.hls17 || j.fy4k), lazy: lz, alt: j.alt || 0, alts: j.alts || 0 }, seekTo: o.seekTo }); };
             if (j.type === 'dash') loadDash().then(go, fail); else go();
         }, fail); }
     }
 
     // 这个地址现在该走哪条路(起播、换线前问备用线都用它)
     function routeNow(line, raw, proxy, kz) {
-        return routeOf({ raw: raw, kz: kz ? kz.type : '', fy: !!(kz && kz.fy), line: line, proxy: proxy, adOn: adOn(), adBad: adBad(line.key), kzOk: kzWorkerOk(location.hostname), https: pageHttps(), noAd: guest() });
+        return routeOf({ raw: raw, kz: kz ? kz.type : '', fy: !!(kz && (kz.fy || kz.lazy)), line: line, proxy: proxy, adOn: adOn(), adBad: adBad(line.key), kzOk: kzWorkerOk(location.hostname), https: pageHttps(), noAd: guest() });
     }
     // 起播一个地址(一次 = 一个令牌 + 一个 hls 实例)。o = { raw, kz, route, proxy, retried, fragRetried, seekTo, switched }
     function playAttempt(S, o) {
@@ -1349,7 +1365,7 @@
             S.hls = hls;
             try { clockWatch(hls, Hl.Events.LEVEL_LOADED); } catch (e) { }   // ⏱️ 记下各片在清单里的起点(必须在 loadSource 前)
             try { dgSeamWatch(hls, window.AdClipCore && window.AdClipCore.probeTs); } catch (e) { }   // 🧵 假断点就地接上(<dg-seam-core>)
-            if (!kzType || (kzType === 'hls' && !(o.kz && o.kz.fy))) { try { if (clipEnabled()) c.clip = clipAttach(hls, v, tok); } catch (e) { } }   // 要赶在 loadSource 之前(它要 MANIFEST_PARSED);福盈官方流不剪
+            if (!kzType || (kzType === 'hls' && !(o.kz && (o.kz.fy || o.kz.lazy)))) { try { if (clipEnabled()) c.clip = clipAttach(hls, v, tok); } catch (e) { } }   // 要赶在 loadSource 之前(它要 MANIFEST_PARSED);福盈官方流不剪
             hls.on(Hl.Events.MANIFEST_PARSED, function () { if (S.cur && S.cur.tok === tok) S.cur.manifestOk = true; });
             if (guest()) { try { hdCap(hls, Hl); } catch (e) { } }   // 开放访问没登录:多码率封到 ≤1080P(要收 MANIFEST_PARSED,在 loadSource 前)
             // 实际拉分片的速度:记进视频测速(1 小时,下次选线就知道它快不快,不用另测);播起来后连续 3 片跟不上码率 → 不等卡就换
@@ -1410,7 +1426,11 @@
         var started = c.started || S.epStarted;
         log('出错(' + why + ') ' + (c.line.key || '') + ' 走 ' + c.route + (started ? ' · 已播过' : ''));
         // Kazumi:hls 清单签名过期 / 上游轮换,或 mp4 直链播到一半过期 → 服务器强制重解析一次(起播阶段的 mp4 错直接换线)
-        if (c.kz && !c.kz.retried && (c.kz.type === 'hls' || c.kz.type === 'dash' || started)) { startEp(S, { seekTo: at, fresh: true, kzRetried: true }); return; }
+        if (c.kz && !c.kz.retried && ((c.kz.type === 'hls' && !c.kz.lazy) || c.kz.type === 'dash' || started)) { startEp(S, { seekTo: at, fresh: true, kzRetried: true, alt: c.kz.alt }); return; }
+        // 🍚 稀饭:这一集在它别的线上还有(国内 / 海外 / 备用几台机器)→ 先换那条,都不行再换别的资源站
+        //   解不了这个编码(H.265)的话换机器没用
+        var ve = v.error, noDec = !!ve && (ve.code === 3 || /DECOD|DEMUX|SUPPORTED_STREAMS/i.test(ve.message || ''));
+        if (c.kz && c.kz.lazy && !noDec && c.kz.alt + 1 < c.kz.alts) { startEp(S, { seekTo: at, alt: c.kz.alt + 1, kzRetried: started }); return; }
         var again = { route: c.route, raw: c.raw, kz: c.kz, proxy: c.proxy, retried: c.retried, fragRetried: true, seekTo: at, switched: true, tri: c.tri };
         // 清单拿到了、分片拉不下来:走不走 worker 都一样(分片直连 CDN),不用分诊
         if (c.manifestOk && (why === 'timeout' || /frag|networkError\/(?!manifest|level)/i.test(why))) {
@@ -1539,6 +1559,7 @@
         });
         order = order.filter(function (i) { return !later(i); }).concat(order.filter(later));
         order = hdLast(S.lines, order);   // 开放访问没登录:2K / 4K 线路排到最后
+        order = lazyLast(S.lines, order);
         order = fyLast(S.lines, order);   // 福盈 4K 官方线路按次扣额度:别的都不行才轮到
         return order;
     }
@@ -1715,7 +1736,7 @@
         var tok = ++S.tok, pre = {}, late = {};
         stopMedia(S);
         status(S, '正在换线路');
-        TV.each(order.slice(0, EPS_PREFETCH), function (i) { pre[i] = epsP(S.lines[i]); });
+        TV.each(order.slice(0, EPS_PREFETCH), function (i) { if (!isLazy(S.lines[i])) pre[i] = epsP(S.lines[i]); });   // 点了才连接的不先问,真轮到它再问
         (function tryNext(k) {
             if (tok !== S.tok || S.dead) return;
             if (k >= order.length) { halt(S, '所有线路都放不了'); return; }
