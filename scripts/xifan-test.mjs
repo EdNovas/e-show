@@ -122,6 +122,21 @@ const FULL = { full: T0, chk: T0, next: 1, key: { k: PUB, base: 'https://api.xif
     eq(await xf.check(), { latency: 800 }, '测速:不问它');
     eq(site.asked.length, 0, '测速也没有请求');
 }
+{
+    // 「现有」写 0 大多是没填:电影 / 单集 / 老片子照样列;近两年、不止一集还写 0 的才是没开播
+    const rows = [
+        row(801, '编的老电影', { format: 'movie', release_year: 2004, total_episodes: 1, current_episodes: 0 }),
+        row(802, '编的新单集', { format: 'web', total_episodes: 1, current_episodes: 0, is_finished: false }),
+        row(803, '编的老番', { release_year: 2013, total_episodes: 13, current_episodes: 0 }),
+        row(804, '编的没播新番', { current_episodes: 0 }),
+        row(805, '编的长番', { release_year: 1999, total_episodes: 1999, current_episodes: 1113 }),
+        row(806, '编的多出来的', { current_episodes: 26 }),
+    ];
+    const { xf } = make(fakeSite(), { ...FULL, rows: rows.map(X._parse.packRow) }), rem = async (q) => (await xf.search(q)).list.map((x) => x.vod_remarks);
+    eq([await rem('编的老电影'), await rem('编的新单集'), await rem('编的老番')], [['正片'], ['全1集'], ['']], '搜索:现有没填的电影 / 单集 / 老番照样出,集数不乱写');
+    eq(await rem('编的没播新番'), [], '搜索:近两年的剧现有写 0 = 还没开播,不出');
+    eq([await rem('编的长番'), await rem('编的多出来的')], [['更新至1113集'], ['全26集']], '搜索:总数和现有对不上时按现有的写');
+}
 
 // ============ 3. 片名表:第一次取、断了接着取、看更新 ============
 {
