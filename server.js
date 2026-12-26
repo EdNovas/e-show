@@ -2485,9 +2485,8 @@ app.get(['/', '/index.html'], async (req, res) => {
         }
     }
 
-    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.set('Pragma', 'no-cache');
-    res.set('Expires', '0');
+    // 用 no-cache 而不是 no-store:每次仍向服务器核对 ETag(更新立刻生效、未变回 304 省流量),同时不再禁用浏览器 BFCache(从 /app 等页点后退可瞬间恢复首页)
+    res.set('Cache-Control', 'no-cache, must-revalidate');
 
     try {
         let siteUrl = getSiteUrl(req);

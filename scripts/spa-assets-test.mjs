@@ -166,7 +166,7 @@ else {
         ok(!!page, '首页换成外部文件的版本', log.slice(-600));
         if (page) {
             ok(/\[SPA\] 首页外部文件 5 个/.test(log), '启动日志写了抽了几个、多大', log.slice(-400));
-            ok(/no-store/.test(page.headers['cache-control'] || '') && page.text.includes('<div id="app" v-cloak>') && page.text.includes('<script type="text/x-template" id="tpl-dg-comments">'), '页面仍 no-store,模板都在');
+            ok(/no-cache/.test(page.headers['cache-control'] || '') && !/no-store/.test(page.headers['cache-control'] || '') && page.text.includes('<div id="app" v-cloak>') && page.text.includes('<script type="text/x-template" id="tpl-dg-comments">'), '页面改 no-cache(无 no-store 解锁 BFCache),模板都在');
             ok(OFF.assets.every(x => page.text.includes('/assets/' + x.file)), '页面引用的文件名和离线算的一样(内容指纹稳定)');
             let brPage = null;
             for (let i = 0; i < 50 && !brPage; i++) {

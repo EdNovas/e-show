@@ -230,7 +230,7 @@ console.log('④ server.js 接线 + 端到端');
     ok(homeRoute.indexOf("res.vary('User-Agent');") > 0 && homeRoute.indexOf("res.vary('User-Agent');") < homeRoute.indexOf('isSocialCrawler(req)') && homeRoute.indexOf("res.redirect(301, '/'") < homeRoute.indexOf("res.vary('User-Agent');"),
         '首页:/index.html 先 301;别的一进来先加 Vary: User-Agent(在按 UA 分岔之前)');
     ok(!/googlebot|bingbot|baiduspider|isSearchBot|isBot\(/i.test(homeRoute), '首页路由不按搜索引擎 UA 分岔(同一份 HTML)');
-    ok(/res\.set\('Cache-Control', 'no-cache, no-store, must-revalidate'\);\n    res\.set\('Pragma', 'no-cache'\);/.test(SERVER.slice(SERVER.indexOf("app.get(['/', '/index.html']"))), '首页仍然 no-store');
+    ok(/res\.set\('Cache-Control', 'no-cache, must-revalidate'\);/.test(SERVER.slice(SERVER.indexOf("app.get(['/', '/index.html']"))), '首页改 no-cache(解锁 BFCache 且仍强制校验 ETag)');
 }
 
 // 找装好依赖的 node_modules(仓库自己的,或者 worktree 往上几层的)
@@ -353,7 +353,7 @@ if (NM) {
             ok(r.status === 200 && r.text.includes('<div id="app" v-cloak>') && !r.text.includes('http-equiv="refresh"') && canonOf(r.text) === 'https://ednovas.video/tv/12345',
                 n + ':拿 SPA,canonical 指落地页', [r.status, canonOf(r.text)]);
             ok(robotsOf(r.text) === 'index, follow', n + ':有落地页的 ?play= 不加 noindex(canonical 指过去就够)', robotsOf(r.text));
-            ok(/user-agent/i.test(r.headers.vary || '') && /no-store/.test(r.headers['cache-control'] || ''), n + ':Vary 带 User-Agent、仍 no-store', [r.headers.vary, r.headers['cache-control']]);
+            ok(/user-agent/i.test(r.headers.vary || '') && /no-cache/.test(r.headers['cache-control'] || '') && !/no-store/.test(r.headers['cache-control'] || ''), n + ':Vary 带 User-Agent、no-cache(无 no-store 解锁 BFCache)', [r.headers.vary, r.headers['cache-control']]);
         }
         for (const n of ['twitter', 'wechat', 'qq', 'telegram']) {
             const r = await get('/?play=' + q('庆余年') + '&s=AbCdEf1234', Object.assign({ 'User-Agent': UA[n] }, CANON_HOST));
@@ -369,7 +369,7 @@ if (NM) {
 
         const p1 = await get('/?play=' + q('没有落地页的剧') + '&ep=2&_spa=1&s=AbCdEf1234', Object.assign({ 'User-Agent': UA.chrome }, CANON_HOST));
         ok(canonOf(p1.text) === 'https://ednovas.video/?play=' + q('没有落地页的剧'), '?play= 没落地页 → 规范域名上的 /?play=剧名(不带 ep / _spa / s)', canonOf(p1.text));
-        ok(robotsOf(p1.text) === 'noindex, follow' && p1.text.split('<meta name="robots"').length === 2 && /no-store/.test(p1.headers['cache-control'] || ''), '…再加 noindex, follow(只有一个 robots meta)', robotsOf(p1.text));
+        ok(robotsOf(p1.text) === 'noindex, follow' && p1.text.split('<meta name="robots"').length === 2 && /no-cache/.test(p1.headers['cache-control'] || ''), '…再加 noindex, follow(只有一个 robots meta)', robotsOf(p1.text));
         for (const n of ['googlebot', 'bingbot', 'chrome']) {
             const r = await get('/?play=' + q('没有落地页的剧'), Object.assign({ 'User-Agent': UA[n] }, CANON_HOST));
             ok(robotsOf(r.text) === 'noindex, follow' && canonOf(r.text) === canonOf(p1.text), n + ':没落地页的 ?play= 一样 noindex(搜索引擎和真人同一份)');
@@ -398,7 +398,7 @@ if (NM) {
         }
         const ihDoc = await get('/index.html', Object.assign({ 'User-Agent': UA.chrome, 'Sec-Fetch-Dest': 'document' }, CANON_HOST));
         const ihSw = await get('/index.html', Object.assign({ 'User-Agent': UA.chrome, 'Sec-Fetch-Dest': 'empty' }, CANON_HOST));
-        ok(ihDoc.status === 301 && ihSw.status === 200 && canonOf(ihSw.text) === 'https://ednovas.video/' && /sec-fetch-dest/i.test(ihSw.headers.vary || '') && /no-store/.test(ihSw.headers['cache-control'] || ''),
+        ok(ihDoc.status === 301 && ihSw.status === 200 && canonOf(ihSw.text) === 'https://ednovas.video/' && /sec-fetch-dest/i.test(ihSw.headers.vary || '') && /no-cache/.test(ihSw.headers['cache-control'] || ''),
             '浏览器打开(document)301;SW 预缓存 / 脚本取(empty)照旧 200 页面(断网时 PWA 的 start_url 还能开)', [ihDoc.status, ihSw.status, ihSw.headers.vary]);
 
         const home = (await get('/', Object.assign({ 'User-Agent': UA.chrome }, CANON_HOST))).text;
@@ -445,8 +445,8 @@ if (NM) {
         ok(!!br, '第二次请求以后后台压好 br,直接发(ETag 带 -br)');
         if (br) {
             ok(zlib.brotliDecompressSync(br.buf).toString('utf8') === plain.text, 'br 解出来和原文一样');
-            ok(/accept-encoding/i.test(br.headers.vary || '') && /user-agent/i.test(br.headers.vary || '') && /no-store/.test(br.headers['cache-control'] || '') && +br.headers['content-length'] === br.buf.length,
-                'br:Vary 两项都有、no-store、Content-Length 对', [br.headers.vary, br.headers['content-length'], br.buf.length]);
+            ok(/accept-encoding/i.test(br.headers.vary || '') && /user-agent/i.test(br.headers.vary || '') && /no-cache/.test(br.headers['cache-control'] || '') && !/no-store/.test(br.headers['cache-control'] || '') && +br.headers['content-length'] === br.buf.length,
+                'br:Vary 两项都有、no-cache、Content-Length 对', [br.headers.vary, br.headers['content-length'], br.buf.length]);
             const nm = await get('/', Object.assign({ 'Accept-Encoding': 'br', 'If-None-Match': br.headers.etag }, H));
             ok(nm.status === 304 && nm.buf.length === 0, 'If-None-Match 对上 → 304', nm.status);
             const gz = await get('/', Object.assign({ 'Accept-Encoding': 'gzip' }, H));

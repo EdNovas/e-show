@@ -6084,7 +6084,7 @@ try {
             flex-direction: column;
             justify-content: center;
             align-items: center;
-            transition: opacity 0.6s ease-out, visibility 0.6s;
+            transition: opacity 0.2s ease-out, visibility 0.2s;
         }
 
         .app-loader.hidden {
@@ -14323,6 +14323,25 @@ try {
 
         // ========== 页面加载认证检查 ==========
         async function checkAuthStatus() {
+            // ⚡ 已知开放访问的站(上次已确认 openAccess:true):不让两趟串行鉴权请求把全屏 #app-loader 卡住 ——
+            //    立刻启动页面(配合缓存秒进),同时并行在后台核对 /api/auth/check 与会员令牌(状态有变照旧处理/刷新)
+            let openKnown = false;
+            try { openKnown = localStorage.getItem('donggua_open_access') === '1'; } catch (_) { }
+            let earlyStarted = false;
+            let preMemberP = null;
+            if (openKnown && window.startApp) {
+                window.dgOpenAccess = true;
+                dgSyncAnon();
+                earlyStarted = true;
+                try {
+                    const _h = localStorage.getItem(AUTH_STORAGE_KEY), _e = localStorage.getItem(AUTH_EXPIRY_KEY);
+                    if (_h && _e && Date.now() <= parseInt(_e) && localStorage.getItem(AUTH_TYPE_KEY) === 'v2board') {
+                        const _lc = parseInt(localStorage.getItem(V2B_LAST_CHECK_KEY) || '0');
+                        if ((Date.now() - _lc) <= V2B_CHECK_INTERVAL) preMemberP = dgServerMember(_h);
+                    }
+                } catch (_) { }
+                try { window.startApp(); } catch (e) { console.error('[快速启动] startApp 出错:', e); }
+            }
             try {
                 // ⏱️ 8s 超时:这是 DOMContentLoaded 后第一道门,弱网挂起=整站卡在不透明 loader 后。
                 //    超时抛错→外层 catch fail-open 放行(与完全断网的快速失败同一条路)。
@@ -14334,9 +14353,10 @@ try {
                 QR_LOGIN = data.qrLogin === true;
                 PWD_LOGIN = data.passwordLogin !== false;   // 没配访问密码的开放站不给「访问密码」标签
                 dgSignupOffer(data.signupDays);
+                try { if (window.vueApp && typeof window.dgSignupDays === 'function') window.vueApp.signupDays = window.dgSignupDays(); } catch (_) { }
                 // 🌐 开放访问(OPEN_ACCESS):不出登录墙。有本机凭据照下面同样的规则核实,核实不过就当没登录的访客(见 dgOpenAccessBoot)
                 try { localStorage.setItem('donggua_open_access', data.openAccess === true ? '1' : '0'); } catch (e) { }
-                if (data.openAccess === true) { await dgOpenAccessBoot(); return; }
+                if (data.openAccess === true) { await dgOpenAccessBoot(preMemberP, earlyStarted); return; }
                 window.dgOpenAccess = false;
                 dgSyncAnon();
 
@@ -14435,7 +14455,7 @@ try {
                 if (openKnown) {
                     window.dgOpenAccess = true;
                     dgSyncAnon();
-                    window.startApp && window.startApp();
+                    if (!earlyStarted && window.startApp) window.startApp();
                     return;
                 }
                 // 容错：保持原有 fail-open(后端异常/弱网超时时放行有凭据的用户——他们要能离线看缓存)。
@@ -14456,22 +14476,24 @@ try {
         //   有本机凭据 → 照不开放时同样的规则核实(VPN 账户 5 天一验 + 到期定时器 / 登录过期自动续期 / 独立密码核验);
         //   核实不过 = 清掉登录态,当没登录的访客接着看,提示一句(套餐到期用站长定的话);连不上 / 超时 = 按本机登录状态进(同以前的 fail-open)。
         //   Vue 的 data() 早就按页面打开时的凭据读过 dgIsLoggedIn(),initApp 又只跑一次 → 核实后登录状态变了就刷新一次再进
-        async function dgOpenAccessBoot() {
+        async function dgOpenAccessBoot(preMemberP, alreadyStarted) {
             window.dgOpenAccess = true;
             let note = '';
-            try { note = await dgOpenRevalidate(); } catch (e) { console.error('[开放访问] 核实登录出错，按本机登录状态进入:', e); }
+            try { note = await dgOpenRevalidate(preMemberP); } catch (e) { console.error('[开放访问] 核实登录出错，按本机登录状态进入:', e); }
             try {
                 const n = sessionStorage.getItem('donggua_auth_note');   // 上一页核实不过、刷新前留下的提示
                 if (n) { sessionStorage.removeItem('donggua_auth_note'); if (!note) note = n; }
             } catch (e) { }
             dgSyncAnon();
             if (window.dgIsLoggedIn() !== dgLoginAtLoad && dgReloadOnce(note)) return;
-            try { if (window.startApp) window.startApp(); } catch (e) { console.error('[开放访问] 启动出错:', e); }
+            if (!alreadyStarted) {
+                try { if (window.startApp) window.startApp(); } catch (e) { console.error('[开放访问] 启动出错:', e); }
+            }
             if (note) dgAuthNote(note);
         }
 
         // 返回要提示的话:'' = 本来就没登录 / 核实通过 / 面板连不上按原状态进;非空 = 核实不过,登录态已清掉。断网 / 超时直接抛错(调用方按原状态进)
-        async function dgOpenRevalidate() {
+        async function dgOpenRevalidate(preMemberP) {
             const storedHash = localStorage.getItem(AUTH_STORAGE_KEY);
             const expiry = localStorage.getItem(AUTH_EXPIRY_KEY);
             if (!storedHash || !expiry) return '';
@@ -14482,9 +14504,13 @@ try {
                     const lastCheck = parseInt(localStorage.getItem(V2B_LAST_CHECK_KEY) || '0');
                     const needsCheck = (Date.now() - lastCheck) > V2B_CHECK_INTERVAL;
                     // 一天内验过,还要服务器认:服务器重启后令牌没登记 / 套餐到期被撤 / 本机登录状态是改出来的 → 当没验过,马上找面板核
-                    if (!needsCheck && (await dgServerMember(storedHash)) !== false) { startV2boardExpiryTimer(); return ''; }
+                    const memOk = preMemberP ? (await preMemberP) : (await dgServerMember(storedHash));
+                    if (!needsCheck && memOk !== false) { startV2boardExpiryTimer(); return ''; }
                     r = await revalidateV2boardSession();
-                    if (r === true) return '';
+                    if (r === true) {
+                        try { if (window.vueApp && window.vueApp._refreshConfig) window.vueApp._refreshConfig(); } catch (_) { }
+                        return '';
+                    }
                     // 机场面板连不上(unreachable)≠ 套餐失效:照常进,不更新"上次验证",下次打开再验(同 checkAuthStatus)
                     if (r && typeof r === 'object' && r.unreachable === true) { startV2boardExpiryTimer(); noteV2boardUnreachable(); return ''; }
                 } else {
@@ -24289,11 +24315,110 @@ try {
                         });
                     } catch (e) { }
                 },
+                // 🧩 将 /api/config 配置应用到实例(启动缓存命中与后台刷新共用,幂等不重复触发一次性副作用)
+                _applyConfig(config, isRefresh) {
+                    if (!config || typeof config !== 'object') return;
+                    const prevHomeDb = HOME_DB;
+                    TMDB_API_KEY = typeof config.tmdb_enabled === 'boolean' ? config.tmdb_enabled : !!config.tmdb_api_key;   // 🔑 服务器不再下发 TMDB key,只说配没配;旧服务器 / 离线用的旧缓存配置照旧看 tmdb_api_key 真假
+                    this.noTmdb = !TMDB_API_KEY;
+                    HOME_DB = config.home_source === 'douban';
+                    if (HOME_DB) for (const k of HOME_ROW_KEYS) if (this.rowConfigs[k]) this.rowConfigs[k].sortMode = '';   // 豆瓣的榜单只有一种排法:不显示「最新 / 热门」切换
+
+                    // 保存 CORS 代理 URL（用于资源站 API 中转）。支持多代理:cors_proxy_urls 数组做冗余,
+                    //   corsProxyUrl 取第一个作【当前主代理】(所有既有 `${corsProxyUrl}/?url=` 照常);
+                    //   过滤代理故障时 handleError 会把 corsProxyUrl 轮换到列表里健康的备用 worker。
+                    const _proxyList = (Array.isArray(config.cors_proxy_urls) && config.cors_proxy_urls.length)
+                        ? config.cors_proxy_urls.map(u => String(u || '').trim().replace(/\/+$/, '')).filter(u => /^https?:\/\//i.test(u))
+                        : (config.cors_proxy_url ? [String(config.cors_proxy_url).trim().replace(/\/+$/, '')] : []);
+                    this.corsProxyUrls = _proxyList;
+                    DgImgVia.setProxy(_proxyList[0] || '');   // 🖼️ 资源站封面拉不到时经它再拉(见 DgImgVia)
+                    if (_proxyList.length) {
+                        this.corsProxyUrl = _proxyList[0];
+                        if (!isRefresh) console.log('[Config] CORS 代理已配置:', _proxyList[0] + (_proxyList.length > 1 ? ' (+' + (_proxyList.length - 1) + ' 备用)' : ''));
+                    } else {
+                        this.corsProxyUrl = '';
+                    }
+
+                    // 🗨️ 弹幕开关（服务端配置了 DANMU_API_URL 才开启）
+                    // 💬 评论 + 用户弹幕(服务器有 sqlite 才开):没配平台弹幕(DANMU_API_URL)也给播放器挂弹幕 —— 用户自己发的照样有
+                    this.commentsEnabled = !!config.comments_enabled;
+                    this.danmakuEnabled = !!config.danmaku_enabled || this.commentsEnabled;
+                    if (!isRefresh && this.danmakuEnabled) console.log('[Config] 弹幕已开启');
+                    // ✂️ 服务器能托管剪后的清单(Safari 原生 HLS 播放前剪插播要它;Vercel 无状态 → false,原生通道退回播放中静默跳过)
+                    this._cfgHlsCut = config.hls_cut === true;
+                    //    试看(没登录)时不交:那个接口要令牌
+                    this.hlsCutEnabled = this._cfgHlsCut && !this.trial.on;
+                    if (this.dgAnon) this.hlsCutEnabled = false;   // 🔓 开放访问没登录:同样不交(去插播是登录后的功能)
+                    // 📮 求片开关（服务端配置了 ADMIN_TOKEN 才开启；否则整个功能隐藏）
+                    this.requestsEnabled = !!config.requests_enabled;
+                    this.feedbackOn = !!config.feedback_enabled;
+                    this.feedbackAnon = !!config.feedback_anon;   // 📣 没登录也能交反馈(整站登录墙开着时服务器给 false)
+                    this.feedbackMail = !!config.feedback_mail;   // ✉️ 有回复时能发邮件 → 表单里出选填的邮箱
+                    // ⏱️ 实测观看时长 + 分享统计(服务器 sqlite 且没设 STATS_DISABLE 才开;离线用缓存配置时照常累计,联网补发)
+                    this.watchStatsEnabled = !!config.watch_stats;
+                    if (this.watchStatsEnabled && !this._watchStatsBooted) {
+                        this._watchStatsBooted = true;
+                        try { if (window.watchMeter) window.watchMeter.enable(); } catch (e) { }
+                        this._shareOpenReport();
+                    }
+                    // ⭐ 收藏 / 🔔 推送(都要服务器 sqlite;没有就整个入口隐藏)
+                    this.favoritesEnabled = !!config.favorites_enabled;
+                    this.voiceAsr = !!config.voice_asr;   // 🎙️ 语音搜索走服务器转文字
+                    this.aiFindOn = !!config.ai_find;     // ✨ AI 找片
+                    this.pushEnabled = !!config.push_enabled;
+                    this.plEnabled = !!config.playlists_enabled;   // 📚 片单存服务器 / 能分享(没有 = 只存本机)
+                    // 🔥 热门片单:板块开着才拉(本站自己的接口,不排 TMDB 的队);没开 → 占位立刻收起
+                    this.hotPl.on = !!config.hot_playlists;
+                    this.hotPl.submit = !!config.hot_pl_submit;
+                    if (this.hotPl.on && !this._hotPlBooted) { this._hotPlBooted = true; setTimeout(() => this.loadHotPlaylists(), 600); }
+                    else if (!this.hotPl.on) this._homeDone('hotlists', null);
+                    this.appDl = config.app_download || null;      // 📱 右下角 APP 按钮(站点开了 /app 下载页才有)
+                    // 📺 直播开关（默认开；服务端 LIVE_TV_DISABLED=1 则关，前端隐藏直播区）
+                    // 👑 直播只给登录的人:没登录的整块不出(首页直播行 / 直播页),?live= 深链出登录提示(_resolveLiveDeepLink)
+                    this._cfgLive = !!config.live_enabled;
+                    this.liveEnabled = this._cfgLive && !this.dgAnon;
+                    // ⏳ 开放访问没登录:每天免费看几分钟(服务器 ANON_DAILY_MINUTES,默认 30;会员 / 站长关了 = 0)
+                    this._dailyInit(this.dgAnon ? +config.anon_daily_min || 0 : 0);
+                    this._inviteApply(config.invite);
+                    this.signupDays = typeof window.dgSignupDays === 'function' ? window.dgSignupDays() : 0;
+                    this.anonSites = Array.isArray(config.anon_sites) ? config.anon_sites.map(String) : null;
+                    // 🧱 站长没开直播 / 没开观看统计(大家都在看靠它):占位立刻收起
+                    if (!this.liveEnabled) this._homeDone('live', null);
+                    if (!this.watchStatsEnabled) this._homeDone('popular', null);
+                    // 🚫 封禁锁屏（站长在后台封了这个用户）
+                    this.userBanned = !!config.banned;
+
+                    // Vercel 兼容性检测
+                    if (config.enable_local_image_cache === false) {
+                        if (!isRefresh) console.log('[Config] Vercel 环境检测：禁用本地图片缓存，使用官方源');
+                        // 回退到官方 CDN(沿用按屏幕选定的尺寸)
+                        this.TMDB_IMG_URL = "https://image.tmdb.org/t/p/" + TMDB_POSTER_SIZE;
+                        this.TMDB_BACKDROP_URL = "https://image.tmdb.org/t/p/original";
+                    }
+
+                    // 后台刷新若发现首页片源(tmdb ↔ douban)切了,清掉轮播缓存并重新拉首页
+                    if (isRefresh && prevHomeDb !== HOME_DB && !this.trial.on) {
+                        try { sessionStorage.removeItem('donggua_hero_cache'); } catch (_) { }
+                        this.heroList = [];
+                        this.fetchHero();
+                        this.fetchAllLists();
+                    }
+                },
+                async _refreshConfig() {
+                    const _tq = globalThis.dgTokQ ? globalThis.dgTokQ('?') : '', _vid = _tq ? '' : this._inviteVid();
+                    const _logged = !!(globalThis.dgIsLoggedIn && globalThis.dgIsLoggedIn());
+                    const res = await fetchT('/api/config' + (_tq || (_vid && '?vid=' + _vid)), null, 8000);
+                    const config = await res.json();
+                    try { localStorage.setItem('donggua_config_cache', JSON.stringify({ ts: Date.now(), logged: _logged, config })); } catch (e) { }
+                    this._applyConfig(config, true);
+                    if (config.tmdb_proxy_url) this.setupTmdbProxy(config.tmdb_proxy_url).catch(() => { });
+                    return config;
+                },
                 // opts.trial:分享链接试看(没登录)只初始化播放要用的(配置 / 站点 / 深链);首页内容、观看历史(连带云同步、收藏、推送)
                 //   登录后由 _trialFinish → _trialRunDeferred 补上
                 async initApp(opts) {
                     const trial = !!(opts && opts.trial);
-                    // 🔓 开放访问:startApp 在 /api/auth/check 回来之后才调,这时 window.dgOpenAccess 已定(dgAnon 跟着它)
+                    // 🔓 开放访问:startApp 在 /api/auth/check 回来之后(或已知开放访问时立刻)调
                     this.dgOpenAccess = !!window.dgOpenAccess;
                     // 防止重复初始化
                     if (this._appInitialized) return;
@@ -24305,117 +24430,54 @@ try {
                         if (el) el.textContent = text;
                     };
 
-                    // 1. 获取后端配置
+                    // 1. 获取后端配置(⚡ 优先用 24h 内同登录态的本地缓存秒进,后台静默拉最新配置;首次访问或登录态刚变则同步等接口)
                     updateStatus('正在连接服务器...');
                     try {
-                        // ⏱️ 8s 超时 + 本地缓存兜底:弱网挂起/断网时用上次成功的配置(corsProxyUrl 等)照常进应用,
-                        //    不再卡死在"正在连接服务器"。SW 对 /api/config 也有缓存,这里是客户端最后一道兜底。
-                        let config;
-                        try {
-                            // 👑 带上登录令牌:去广告代理地址服务器只发给会员(没登录 / 服务器不认的拿不到,直连资源站)
-                            //    没登录的带上访客记录的设备号:有没有邀请加的时长(invite / anon_daily_min)
-                            const _tq = globalThis.dgTokQ ? globalThis.dgTokQ('?') : '', _vid = _tq ? '' : this._inviteVid();
-                            const res = await fetchT('/api/config' + (_tq || (_vid && '?vid=' + _vid)), null, 8000);
-                            config = await res.json();
-                            try { localStorage.setItem('donggua_config_cache', JSON.stringify({ ts: Date.now(), config })); } catch (e) { }
-                        } catch (e) {
-                            // 兜底配置带 7 天 TTL:太陈旧的 cors_proxy_url/开关不如没有(代理早换了会钉死整个会话)
-                            const cached = JSON.parse(localStorage.getItem('donggua_config_cache') || 'null');
-                            if (!cached || !cached.config || (Date.now() - (cached.ts || 0)) > 7 * 24 * 3600 * 1000) throw e;
-                            config = cached.config;
-                            console.warn('[Config] 服务器不可达,使用本地缓存配置(离线/弱网模式)');
+                        const _logged = !!(globalThis.dgIsLoggedIn && globalThis.dgIsLoggedIn());
+                        let _fastCfg = null;
+                        if (!trial) {
+                            try {
+                                const c = JSON.parse(localStorage.getItem('donggua_config_cache') || 'null');
+                                if (c && c.config && typeof c.logged === 'boolean' && c.logged === _logged && !c.config.banned && (Date.now() - (c.ts || 0)) < 24 * 3600 * 1000) {
+                                    _fastCfg = c.config;
+                                }
+                            } catch (_) { }
                         }
-                        TMDB_API_KEY = typeof config.tmdb_enabled === 'boolean' ? config.tmdb_enabled : !!config.tmdb_api_key;   // 🔑 服务器不再下发 TMDB key,只说配没配;旧服务器 / 离线用的旧缓存配置照旧看 tmdb_api_key 真假
-                        this.noTmdb = !TMDB_API_KEY;
-                        HOME_DB = config.home_source === 'douban';
-                        if (HOME_DB) for (const k of HOME_ROW_KEYS) if (this.rowConfigs[k]) this.rowConfigs[k].sortMode = '';   // 豆瓣的榜单只有一种排法:不显示「最新 / 热门」切换
-
-                        // 保存 CORS 代理 URL（用于资源站 API 中转）。支持多代理:cors_proxy_urls 数组做冗余,
-                        //   corsProxyUrl 取第一个作【当前主代理】(所有既有 `${corsProxyUrl}/?url=` 照常);
-                        //   过滤代理故障时 handleError 会把 corsProxyUrl 轮换到列表里健康的备用 worker。
-                        const _proxyList = (Array.isArray(config.cors_proxy_urls) && config.cors_proxy_urls.length)
-                            ? config.cors_proxy_urls.map(u => String(u || '').trim().replace(/\/+$/, '')).filter(u => /^https?:\/\//i.test(u))
-                            : (config.cors_proxy_url ? [String(config.cors_proxy_url).trim().replace(/\/+$/, '')] : []);
-                        this.corsProxyUrls = _proxyList;
-                        DgImgVia.setProxy(_proxyList[0] || '');   // 🖼️ 资源站封面拉不到时经它再拉(见 DgImgVia)
-                        if (_proxyList.length) {
-                            this.corsProxyUrl = _proxyList[0];
-                            console.log('[Config] CORS 代理已配置:', _proxyList[0] + (_proxyList.length > 1 ? ' (+' + (_proxyList.length - 1) + ' 备用)' : ''));
-                        }
-
-                        // 🗨️ 弹幕开关（服务端配置了 DANMU_API_URL 才开启）
-                        // 💬 评论 + 用户弹幕(服务器有 sqlite 才开):没配平台弹幕(DANMU_API_URL)也给播放器挂弹幕 —— 用户自己发的照样有
-                        this.commentsEnabled = !!config.comments_enabled;
-                        this.danmakuEnabled = !!config.danmaku_enabled || this.commentsEnabled;
-                        if (this.danmakuEnabled) console.log('[Config] 弹幕已开启');
-                        // ✂️ 服务器能托管剪后的清单(Safari 原生 HLS 播放前剪插播要它;Vercel 无状态 → false,原生通道退回播放中静默跳过)
-                        this._cfgHlsCut = config.hls_cut === true;
-                        //    试看(没登录)时不交:那个接口要令牌
-                        this.hlsCutEnabled = this._cfgHlsCut && !this.trial.on;
-                        if (this.dgAnon) this.hlsCutEnabled = false;   // 🔓 开放访问没登录:同样不交(去插播是登录后的功能)
-                        // 📮 求片开关（服务端配置了 ADMIN_TOKEN 才开启；否则整个功能隐藏）
-                        this.requestsEnabled = !!config.requests_enabled;
-                        this.feedbackOn = !!config.feedback_enabled;
-                        this.feedbackAnon = !!config.feedback_anon;   // 📣 没登录也能交反馈(整站登录墙开着时服务器给 false)
-                        this.feedbackMail = !!config.feedback_mail;   // ✉️ 有回复时能发邮件 → 表单里出选填的邮箱
-                        // ⏱️ 实测观看时长 + 分享统计(服务器 sqlite 且没设 STATS_DISABLE 才开;离线用缓存配置时照常累计,联网补发)
-                        this.watchStatsEnabled = !!config.watch_stats;
-                        if (this.watchStatsEnabled) {
-                            try { if (window.watchMeter) window.watchMeter.enable(); } catch (e) { }
-                            this._shareOpenReport();
-                        }
-                        // ⭐ 收藏 / 🔔 推送(都要服务器 sqlite;没有就整个入口隐藏)
-                        this.favoritesEnabled = !!config.favorites_enabled;
-                        this.voiceAsr = !!config.voice_asr;   // 🎙️ 语音搜索走服务器转文字
-                        this.aiFindOn = !!config.ai_find;     // ✨ AI 找片
-                        this.pushEnabled = !!config.push_enabled;
-                        this.plEnabled = !!config.playlists_enabled;   // 📚 片单存服务器 / 能分享(没有 = 只存本机)
-                        // 🔥 热门片单:板块开着才拉(本站自己的接口,不排 TMDB 的队);没开 → 占位立刻收起
-                        this.hotPl.on = !!config.hot_playlists;
-                        this.hotPl.submit = !!config.hot_pl_submit;
-                        if (this.hotPl.on) setTimeout(() => this.loadHotPlaylists(), 600);
-                        else this._homeDone('hotlists', null);
-                        this.appDl = config.app_download || null;      // 📱 右下角 APP 按钮(站点开了 /app 下载页才有)
-                        // 📺 直播开关（默认开；服务端 LIVE_TV_DISABLED=1 则关，前端隐藏直播区）
-                        // 👑 直播只给登录的人:没登录的整块不出(首页直播行 / 直播页),?live= 深链出登录提示(_resolveLiveDeepLink)
-                        this._cfgLive = !!config.live_enabled;
-                        this.liveEnabled = this._cfgLive && !this.dgAnon;
-                        // ⏳ 开放访问没登录:每天免费看几分钟(服务器 ANON_DAILY_MINUTES,默认 30;会员 / 站长关了 = 0)
-                        this._dailyInit(this.dgAnon ? +config.anon_daily_min || 0 : 0);
-                        this._inviteApply(config.invite);
-                        this.signupDays = typeof window.dgSignupDays === 'function' ? window.dgSignupDays() : 0;
-                        this.anonSites = Array.isArray(config.anon_sites) ? config.anon_sites.map(String) : null;
-                        // 🧱 站长没开直播 / 没开观看统计(大家都在看靠它):占位立刻收起(这时 loader 还盖着)
-                        if (!this.liveEnabled) this._homeDone('live', null);
-                        if (!this.watchStatsEnabled) this._homeDone('popular', null);
-                        // 🚫 封禁锁屏（站长在后台封了这个用户）
-                        this.userBanned = !!config.banned;
-
-                        // Vercel 兼容性检测
-                        if (config.enable_local_image_cache === false) {
-                            console.log('[Config] Vercel 环境检测：禁用本地图片缓存，使用官方源');
-                            // 回退到官方 CDN(沿用按屏幕选定的尺寸)
-                            this.TMDB_IMG_URL = "https://image.tmdb.org/t/p/" + TMDB_POSTER_SIZE;
-                            this.TMDB_BACKDROP_URL = "https://image.tmdb.org/t/p/original";
-                        }
-
-                        // 如果配置了反代地址，进行 IP 检测并切换(只决定大陆用户的轮播大图等走不走反代;最多等 0.4s,
-                        //   不再串行等 ip.sb → 搜狐 → Cloudflare(最坏 9s)才去拉轮播,见 setupTmdbProxy)
-                        if (config.tmdb_proxy_url) {
-                            await this.setupTmdbProxy(config.tmdb_proxy_url);
+                        let config = _fastCfg;
+                        if (config) {
+                            this._applyConfig(config, false);
+                            if (config.tmdb_proxy_url) this.setupTmdbProxy(config.tmdb_proxy_url).catch(() => { });
+                            this._refreshConfig().catch(e => console.warn('[Config] 后台刷新失败,沿用缓存配置:', e && e.message));
+                        } else {
+                            try {
+                                // 👑 带上登录令牌:去广告代理地址服务器只发给会员(没登录 / 服务器不认的拿不到,直连资源站)
+                                //    没登录的带上访客记录的设备号:有没有邀请加的时长(invite / anon_daily_min)
+                                const _tq = globalThis.dgTokQ ? globalThis.dgTokQ('?') : '', _vid = _tq ? '' : this._inviteVid();
+                                const res = await fetchT('/api/config' + (_tq || (_vid && '?vid=' + _vid)), null, 8000);
+                                config = await res.json();
+                                try { localStorage.setItem('donggua_config_cache', JSON.stringify({ ts: Date.now(), logged: _logged, config })); } catch (e) { }
+                            } catch (e) {
+                                // 兜底配置带 7 天 TTL:太陈旧的 cors_proxy_url/开关不如没有(代理早换了会钉死整个会话)
+                                const cached = JSON.parse(localStorage.getItem('donggua_config_cache') || 'null');
+                                if (!cached || !cached.config || (Date.now() - (cached.ts || 0)) > 7 * 24 * 3600 * 1000) throw e;
+                                config = cached.config;
+                                console.warn('[Config] 服务器不可达,使用本地缓存配置(离线/弱网模式)');
+                            }
+                            this._applyConfig(config, false);
+                            // 如果配置了反代地址，进行 IP 检测并切换(只决定大陆用户的轮播大图等走不走反代;最多等 0.4s)
+                            if (config.tmdb_proxy_url) {
+                                await this.setupTmdbProxy(config.tmdb_proxy_url);
+                            }
                         }
                     } catch (e) {
                         console.error('Config Load Error:', e);
                         updateStatus('⚠️ 服务器连接失败');
                     }
 
-                    // 2. 如果获取到了 Key，加载数据(试看时首页被播放页盖着,登录后再加载)
+                    // 2. 如果获取到了 Key，立即并行加载首页内容(⚡ 不再用 await fetchHero() 卡住全屏转圈:轮播已有骨架占位 + sessionStorage 秒显)
                     if ((TMDB_API_KEY || HOME_DB) && !trial) {
-                        updateStatus('正在加载首页内容...');
                         try {
-                            // ⏱️ 最多等 6s:弱网时 Hero 慢到/拉不回来就先放行进应用(它完成后仍会自行填充),
-                            //    loader 不再被首页轮播图挂死
-                            await Promise.race([this.fetchHero(), new Promise(r => setTimeout(r, 6000))]);
+                            this.fetchHero();
                         } catch (e) {
                             console.error('[InitApp] Hero 加载失败:', e);
                         }
@@ -24433,21 +24495,18 @@ try {
                         }
                     }
 
-                    // 3. 移除 Loading 遮罩 (平滑过渡)
+                    // 3. 立即移除 Loading 遮罩(不再额外硬等 300ms)
                     updateStatus('加载完成');
-                    setTimeout(() => {
-                        const loader = document.getElementById('app-loader');
-                        if (loader) loader.classList.add('hidden');
-                    }, 300);
+                    const loader = document.getElementById('app-loader');
+                    if (loader) loader.classList.add('hidden');
 
                     // 4. 加载观看历史(先于 /api/sites——历史/离线列表纯本地,不能被网络请求挂起拖住:
                     //    弱网时"继续观看"行与 offlineList 必须先就位,它们是断网/弱网播缓存的入口)
                     if (!trial) this.loadWatchHistory();
 
-                    // 5. 加载站点信息（用于客户端测速;⏱️ 8s 超时防弱网挂起阻断后续深链处理）
-                    try {
-                        const sitesRes = await fetchT('/api/sites', null, 8000);
-                        const sitesData = await sitesRes.json();
+                    // 5. 加载站点信息（⚡ 有 6h 内缓存先秒填 sitesMap,后台静默更新;无缓存则等待接口,保证深链不缺站点信息）
+                    const applySitesData = (sitesData) => {
+                        if (!sitesData) return;
                         if (sitesData.sites) {
                             sitesData.sites.forEach(site => {
                                 this.sitesMap[site.key] = site;
@@ -24457,9 +24516,22 @@ try {
                         const _prof = (sitesData && sitesData.profiles && typeof sitesData.profiles === 'object') ? sitesData.profiles : {};
                         this.siteProfiles = Object.freeze(_prof);
                         try { localStorage.setItem('donggua_site_profiles', JSON.stringify(_prof)); } catch (e) { }
-                    } catch (e) {
+                    };
+                    let _sitesCached = false;
+                    try {
+                        const sc = JSON.parse(localStorage.getItem('donggua_sites_cache') || 'null');
+                        if (sc && sc.data && Array.isArray(sc.data.sites) && sc.data.sites.length && (Date.now() - (sc.ts || 0)) < 6 * 3600 * 1000) {
+                            applySitesData(sc.data);
+                            _sitesCached = true;
+                        }
+                    } catch (_) { }
+                    const fetchSites = fetchT('/api/sites', null, 8000).then(r => r.json()).then(sitesData => {
+                        applySitesData(sitesData);
+                        try { localStorage.setItem('donggua_sites_cache', JSON.stringify({ ts: Date.now(), data: sitesData })); } catch (_) { }
+                    }).catch(e => {
                         console.error('Sites Load Error:', e);
-                    }
+                    });
+                    if (!_sitesCached) await fetchSites;
 
                     // 6. 🔗 处理分享深链 ?play=（自动搜索并打开对应剧）
                     this.handleDeepLink();
@@ -31632,6 +31704,17 @@ try {
                 },
 
                 fetchHero(again) {
+                    // ⚡ 同会话 10 分钟内有轮播缓存:回首页立刻秒显(不闪骨架),后台照常拉最新覆盖
+                    const _hDb = HOME_DB ? 1 : 0;
+                    if (!this.heroList.length && !again) {
+                        try {
+                            const hc = JSON.parse(sessionStorage.getItem('donggua_hero_cache') || 'null');
+                            if (hc && hc.db === _hDb && Array.isArray(hc.list) && hc.list.length && (Date.now() - (hc.ts || 0)) < 10 * 60 * 1000) {
+                                this.heroList = hc.list;
+                                this.heroState = 'ok';
+                            }
+                        } catch (_) { }
+                    }
                     // 占位(.hero-ph):还没有轮播就先占住高度;tmdbFetch 没有超时,12s 还没回来就撤掉占位(晚到的数据照样会显示)
                     //   again = 隔一会儿再问的(见 _homeDbLater):占位已经撤了,别每次又闪一下
                     if (!this.heroList.length && !again) this.heroState = 'wait';
@@ -31649,6 +31732,9 @@ try {
                                     backdrop: this.magArt(item, TMDB_HERO_SIZE),
                                     rawData: item
                                 }));
+                                if (this.heroList.length) {
+                                    try { sessionStorage.setItem('donggua_hero_cache', JSON.stringify({ ts: Date.now(), db: _hDb, list: this.heroList })); } catch (_) { }
+                                }
                                 // 指示条(<dg-hero-dots>)看到换了一批会自己回到第 1 张
                             }
                             this.heroState = this.heroList.length ? 'ok' : 'none';
