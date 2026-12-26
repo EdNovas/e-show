@@ -4327,6 +4327,37 @@ app.get('/api/related', relatedLimiter, async (req, res) => {
     res.json(out);
 });
 
+// 📖 播放页作品详情聚合(见 lib/work-meta):本地 seo_tmdb 索引 + 资源站多线路聚合 + TMDB API + 豆瓣条目(经 doubanGate 限速缓存)
+let workMeta = null;
+if (!envFlag('WORK_META_DISABLE')) {
+    try {
+        workMeta = require('./lib/work-meta').createWorkMeta({
+            db: () => (cacheManager.type === 'sqlite' ? cacheManager.db : null),
+            gate: doubanGate,
+            tmdbGet: process.env.TMDB_API_KEY ? tmdbGetServer : null,
+            cacheGet: (k) => cacheManager.get('detail', k),
+            cacheSet: (k, v, ttl) => cacheManager.set('detail', k, v, ttl),
+            detailOf: async (siteKey, id) => {
+                const site = (sitesSafe() || []).find((s) => s.key === siteKey);
+                if (!site || !detailIdOk(id) || (kazumi && kazumi.isKzSite(site))) return null;
+                return cacheManager.get('detail', `${site.key}_detail_${id}`) || siteDetailFetch(site, id);
+            },
+            log: (...a) => console.log('[WorkMeta]', ...a)
+        });
+    } catch (e) { console.warn('[WorkMeta] 模块加载失败:', e.message); }
+}
+const workMetaLimiter = rateLimit({ windowMs: 60 * 1000, max: 60, legacyHeaders: false, keyGenerator: ipKey, handler: rateLimitedNoStore({ ok: false }) });
+app.get('/api/meta', workMetaLimiter, async (req, res) => {
+    const name = typeof req.query.name === 'string' ? req.query.name : '';
+    const srcs = String(req.query.src || '').slice(0, 500).split(',').map((s) => s.split(':')).filter((a) => a.length === 2 && a[0] && a[1]).slice(0, 5);
+    let out = { ok: false };
+    if (workMeta && name.trim()) {
+        try { out = await workMeta.lookup({ name, year: String(req.query.year || ''), kind: String(req.query.kind || ''), srcs }); } catch (e) { console.warn('[WorkMeta]', e.message); }
+    }
+    res.set('Cache-Control', out.ok && !out.pending && out.overview ? 'public, max-age=3600' : 'no-store');
+    res.json(out);
+});
+
 // 注：M3U8 广告过滤已移至 Cloudflare Worker (cloudflare-cors-proxy.js)
 // 客户端通过 CORS_PROXY_URL 路由 M3U8 请求到 CF Worker 进行广告过滤
 
@@ -7177,10 +7208,13 @@ function getDB() {
 // 本地/Docker 环境：启动服务器监听
 // Vercel 环境下不需要调用 listen()，它会自动处理
 if (!process.env.VERCEL) {
-    app.listen(PORT, () => {
+    const srv = app.listen(PORT, () => {
         console.log(`Server running on http://localhost:${PORT}`);
         console.log(`Image Cache Directory: ${IMAGE_CACHE_DIR}`);
     });
+    // 反代 Nginx 长连接复用时,Node 侧 keepAliveTimeout 必须大于 Nginx upstream keepalive_timeout(避免 5s 默认超时引发 104 Connection reset)
+    srv.keepAliveTimeout = 65000;
+    srv.headersTimeout = 66000;
     // 退出前把数据库收好:最近的写入还在 cache.db-wal 里,容器只挂了 cache.db 一个文件时,不收就重建 = 刚存的设置 / 历史没了。
     //   docker 里 node 是 1 号进程,没人接信号就一直等到被强杀 → 自己接。放在 exit 里、最后才登记:别的模块退出时还要写库
     process.on('exit', () => { try { if (cacheManager.db) cacheManager.db.close(); } catch (e) { } });
