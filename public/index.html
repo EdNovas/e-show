@@ -9901,8 +9901,9 @@
              后台关了反馈中心(feedbackOn 假)、旧 TV 模式不显示。要排在 APP / 返回顶部 / ⚙️ 前面:后面的靠 .btn-feedback ~ 往上挪一格 -->
         <button v-if="requestsEnabled && feedbackOn && !isTVMode" type="button" class="btn-feedback" @click="openFeedback('')" title="问题反馈 / 求片" aria-label="问题反馈或求片">反馈</button>
         <!-- 📱 下载 App(右下角那一列,在⚙️ / 反馈上面;返回顶部按钮出现时再往上叠一格)。站点开了下载页(/api/config 的 app_download)
-             才有;已经在 App 里、旧 TV 模式里不显示。要排在 .btn-top 前面:.btn-app ~ .btn-top 靠它把返回顶部往上挪 -->
-        <a v-if="appDl && !isNativeApp && !isTVMode" class="btn-app" href="/app" target="_blank" rel="noopener" title="下载安卓 App(手机 / 电视盒子)" aria-label="下载安卓 App">APP</a>
+             才有;已经在 App 里、旧 TV 模式里不显示。要排在 .btn-top 前面:.btn-app ~ .btn-top 靠它把返回顶部往上挪。
+             改为站内内置页面打开(0ms 秒开/秒退、不重刷首页),独立网址 /app 仍保留给电视盒子与扫码 -->
+        <button v-if="appDl && !isNativeApp && !isTVMode" type="button" class="btn-app" @click="openAppPage()" title="下载安卓 App(手机 / 电视盒子)" aria-label="下载安卓 App">APP</button>
         <!-- Back to Top Button -->
         <button type="button" class="btn-top" @click="scrollToTop" title="返回顶部" aria-label="返回顶部">
             <i class="fas fa-arrow-up" aria-hidden="true"></i>
@@ -11602,6 +11603,10 @@
             </div>
         </teleport>
 
+        <!-- 📱 站内内置「App 下载」页(teleport 到 body:不挡播放页覆盖层规则、不离开 SPA、一点秒回首页) -->
+        <teleport to="body">
+            <dg-app-page v-if="appPageOpen" :info="appDl" @close="closeAppPage"></dg-app-page>
+        </teleport>
         <!-- 🚫 被封禁锁屏：服务端 /api/config 返回 banned 时挡住整站 -->
         <div v-if="userBanned" class="ban-lock">
             <div class="ban-lock-box">
@@ -11827,14 +11832,14 @@
 
                 <!-- 3. 底部：控制面板(直播模式隐藏，改用下方直播面板) -->
                 <div class="controls-area" v-if="!(currentGroup && currentGroup._isLive)">
-                    <!-- 剧集简介 -->
+                    <!-- 剧集详情与简介(首帧用多线路聚合立刻显示,后台 /api/meta 补齐导演/编剧/主演/类型/地区/语言/上映/片长/又名/完整中文简介) -->
                     <div class="mb-4" data-sec="intro" v-if="currentSource">
-                        <div class="panel-title">剧情简介</div>
-                        <p
-                            style="color: var(--text-7); font-size: 13px; line-height: 1.7; max-height: 80px; overflow-y: auto; margin: 0;">
-                            <span v-if="loadingDetail"><i class="fas fa-spinner fa-spin"></i> 加载中...</span>
-                            <span v-else>{{ stripHtml(currentSource.vod_content) || (previewLocked ? '登录后查看完整简介' : '暂无简介信息') }}</span>
-                        </p>
+                        <div class="panel-title">影片详情</div>
+                        <dg-work-meta
+                            :title="(currentGroup && currentGroup.name) || ''"
+                            :source-key="(currentSource && (currentSource.site_key + ':' + currentSource.vod_id + ':' + (currentSource.vod_content ? currentSource.vod_content.length : 0))) || ''"
+                            :loading="loadingDetail"
+                            :preview-locked="previewLocked"></dg-work-meta>
                     </div>
 
                     <!-- 线路选择 -->
@@ -12219,6 +12224,90 @@
         html[data-style="magazine"] .rel-sec { margin-top: 40px; }
         html[data-style="magazine"] .controls-area > .rel-sec > .panel-title::before { content: counter(magsec, decimal-leading-zero) " — 延伸阅读 · MORE LIKE THIS"; }
         html[data-style="magazine"] .rel-name { font-family: var(--mag-serif); font-weight: 700; }
+
+        /* 📖 播放页作品详情卡(<dg-work-meta>,仅用主题变量,适配 5 套风格与深浅色) */
+        .wmeta-card { background: var(--surface-1); border: 1px solid var(--line-2); border-radius: calc(12px * var(--radius-k)); padding: 16px 18px; }
+        .wmeta-top { display: flex; gap: 18px; align-items: flex-start; }
+        .wmeta-poster { flex: 0 0 128px; width: 128px; aspect-ratio: 2 / 3; border-radius: calc(8px * var(--radius-k)); overflow: hidden; background: var(--surface-2); border: 1px solid var(--line-2); }
+        .wmeta-poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .wmeta-info { flex: 1; min-width: 0; }
+        .wmeta-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-bottom: 8px; }
+        .wmeta-title { margin: 0; font-size: 18px; font-weight: 700; color: var(--text-1); line-height: 1.3; }
+        .wmeta-orig { font-size: 14px; color: var(--text-7); font-weight: 500; word-break: break-word; }
+        .wmeta-year { font-size: 14px; color: var(--text-8); }
+        .wmeta-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+        .wmeta-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: calc(5px * var(--radius-k)); font-size: 12px; font-weight: 600; background: var(--surface-2); color: var(--text-3); border: 1px solid var(--line-2); }
+        .wmeta-badge.wmeta-db { color: var(--gold, #ffd36b); border-color: rgba(245, 197, 24, 0.35); background: rgba(245, 197, 24, 0.08); }
+        .wmeta-badge.wmeta-tm { color: var(--accent-text); border-color: rgba(var(--accent-rgb), 0.3); background: rgba(var(--accent-rgb), 0.08); }
+        .wmeta-dl { margin: 0; display: flex; flex-direction: column; gap: 5px; font-size: 13px; line-height: 1.55; }
+        .wmeta-row { display: flex; gap: 8px; align-items: baseline; }
+        .wmeta-row dt { flex: 0 0 auto; color: var(--text-8); font-weight: 500; min-width: 34px; }
+        .wmeta-row dt::after { content: "："; }
+        .wmeta-row dd { margin: 0; color: var(--text-3); flex: 1; min-width: 0; word-break: break-word; }
+        .wmeta-sep { color: var(--text-8); opacity: 0.6; }
+        .wmeta-lk { display: inline; padding: 0; margin: 0; border: 0; background: none; color: var(--accent-text); font: inherit; cursor: pointer; text-align: left; }
+        .wmeta-lk:hover { text-decoration: underline; }
+        .wmeta-more-inline { display: inline; padding: 0 0 0 6px; border: 0; background: none; color: var(--text-8); font-size: 12px; cursor: pointer; }
+        .wmeta-more-inline:hover { color: var(--text-1); }
+        .wmeta-syn { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-2); }
+        .wmeta-syn-hd { font-size: 13px; font-weight: 600; color: var(--text-3); margin-bottom: 6px; }
+        .wmeta-syn-txt { margin: 0; color: var(--text-7); font-size: 13.5px; line-height: 1.75; white-space: pre-line; word-break: break-word; }
+        .wmeta-syn-txt.clamped { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+        .wmeta-toggle { margin-top: 8px; padding: 3px 10px; border: 1px solid var(--line-3); border-radius: calc(999px * var(--radius-k)); background: transparent; color: var(--text-7); font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; transition: color 0.15s, border-color 0.15s; }
+        .wmeta-toggle:hover { color: var(--text-1); border-color: var(--line-6); }
+        @media (max-width: 640px) {
+            .wmeta-card { padding: 13px 14px; }
+            .wmeta-top { gap: 12px; }
+            .wmeta-poster { flex: 0 0 88px; width: 88px; }
+            .wmeta-title { font-size: 15.5px; }
+            .wmeta-orig, .wmeta-year { font-size: 12.5px; }
+            .wmeta-dl { font-size: 12.5px; gap: 4px; }
+            .wmeta-syn-txt { font-size: 13px; }
+        }
+        html[data-style="mono"] .wmeta-card { border-color: var(--text-1); }
+        html[data-style="mono"] .wmeta-poster { border-color: var(--text-1); }
+        html[data-style="neon"] .wmeta-card { border-color: rgba(var(--neon-cyan-rgb), 0.25); }
+        html[data-style="film"] .wmeta-poster { border: 3px solid var(--print); border-bottom-width: 9px; }
+        html[data-style="magazine"] .wmeta-title { font-family: var(--mag-serif); }
+
+        /* 📱 站内内置「App 下载」页(<dg-app-page>) */
+        .app-pg { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10050; background: var(--bg); color: var(--text-1); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; }
+        .app-pg-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 12px 18px; background: var(--bg); border-bottom: 1px solid var(--line-2); }
+        .app-pg-back { display: inline-flex; align-items: center; gap: 6px; padding: 7px 15px 7px 12px; border: 1px solid var(--line-3); border-radius: calc(999px * var(--radius-k)); background: var(--surface-1); color: var(--text-1); font-size: 14px; font-weight: 500; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+        .app-pg-back:hover { border-color: var(--accent); background: var(--surface-2); }
+        .app-pg-ext { margin-left: auto; font-size: 12.5px; color: var(--text-8); text-decoration: none; }
+        .app-pg-ext:hover { color: var(--text-1); text-decoration: underline; }
+        .app-pg-w { max-width: 820px; margin: 0 auto; padding: 20px 18px 56px; line-height: 1.7; }
+        .app-pg-hd { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
+        .app-pg-hd img { width: 56px; height: 56px; border-radius: calc(14px * var(--radius-k)); flex-shrink: 0; }
+        .app-pg-title { margin: 0; font-size: 23px; font-weight: 700; color: var(--text-1); line-height: 1.3; }
+        .app-pg-sub { color: var(--text-7); font-size: 14px; margin-top: 2px; }
+        .app-pg-list { display: flex; flex-direction: column; gap: 14px; }
+        .app-pg-box { background: var(--surface-1); border: 1px solid var(--line-2); border-radius: calc(14px * var(--radius-k)); padding: 18px 20px; }
+        .app-pg-box h2 { font-size: 18px; margin: 0 0 6px; color: var(--text-1); font-weight: 700; }
+        .app-pg-tag { font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: calc(6px * var(--radius-k)); margin-left: 8px; vertical-align: middle; background: rgba(34, 197, 94, 0.16); color: #4ade80; }
+        .app-pg-tag.no { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
+        .app-pg-box p { margin: 4px 0; color: var(--text-3); font-size: 14.5px; }
+        .app-pg-box ol, .app-pg-box ul { margin: 6px 0 0; padding-left: 20px; color: var(--text-3); font-size: 14.5px; }
+        .app-pg-dl { display: inline-flex; align-items: center; gap: 8px; margin: 10px 0 4px; padding: 11px 22px; border: 0; border-radius: calc(12px * var(--radius-k)); background: var(--accent); color: var(--on-accent); font-size: 16.5px; font-weight: 700; text-decoration: none; cursor: pointer; }
+        .app-pg-dl:hover { opacity: 0.92; color: var(--on-accent); }
+        .app-pg-dl small { font-weight: 400; font-size: 12.5px; opacity: 0.88; }
+        .app-pg-row { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }
+        .app-pg-txt { flex: 1 1 300px; min-width: 0; }
+        .app-pg-qr { width: 144px; height: 144px; background: #fff; border-radius: 10px; padding: 7px; box-sizing: border-box; flex-shrink: 0; }
+        .app-pg-qr img { width: 100%; height: 100%; display: block; }
+        .app-pg-box code { background: var(--surface-2); padding: 1px 6px; border-radius: 4px; color: var(--gold, #ffd36b); font-size: 13.5px; }
+        .app-pg-note { color: var(--text-8); font-size: 13px; margin-top: 4px; }
+        .app-pg-why { background: var(--surface-2); border-radius: calc(10px * var(--radius-k)); padding: 10px 14px; margin: 10px 0; }
+        .app-pg-why b { font-size: 14.5px; color: var(--text-1); }
+        .app-pg-how { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; }
+        .app-pg-col { flex: 1 1 310px; min-width: 0; }
+        .app-pg-col h3 { font-size: 15.5px; margin: 6px 0; color: var(--text-1); }
+        .app-pg-ills { display: flex; gap: 10px; margin: 6px 0; }
+        .app-pg-ill { width: 46%; max-width: 146px; height: auto; }
+        .app-pg-ft { color: var(--text-8); font-size: 13px; margin-top: 20px; }
+        .app-pg-ft a { color: var(--text-7); }
+        .app-pg.is-apple .app-pg-apple { order: -1; }
     </style>
     <script type="text/x-template" id="tpl-dg-comments">
         <section class="ucm" aria-label="评论">
@@ -12318,6 +12407,168 @@
                     <span class="rel-name">{{ it.name }}</span>
                     <span class="rel-sub">{{ sub(it) }}</span>
                 </button>
+            </div>
+        </div>
+    </script>
+    <script type="text/x-template" id="tpl-dg-work-meta">
+        <div class="wmeta-card">
+            <div class="wmeta-top" v-if="hasCardHeader">
+                <div class="wmeta-poster" v-if="posterUrl && !posterErr">
+                    <img :src="posterUrl" :alt="displayTitle" loading="lazy" decoding="async" @error="onPosterErr">
+                </div>
+                <div class="wmeta-info">
+                    <div class="wmeta-head" v-if="displayTitle">
+                        <h3 class="wmeta-title">{{ displayTitle }}</h3>
+                        <span v-if="origTitle" class="wmeta-orig">{{ origTitle }}</span>
+                        <span v-if="displayYear" class="wmeta-year">({{ displayYear }})</span>
+                    </div>
+                    <div class="wmeta-badges" v-if="hasBadges">
+                        <span v-if="doubanScore" class="wmeta-badge wmeta-db" title="豆瓣评分"><i class="fas fa-star" aria-hidden="true"></i> 豆瓣 {{ doubanScore.toFixed(1) }}</span>
+                        <span v-if="tmdbScore" class="wmeta-badge wmeta-tm" title="TMDB 评分">TMDB {{ tmdbScore.toFixed(1) }}</span>
+                        <span v-if="remarks" class="wmeta-badge">{{ remarks }}</span>
+                        <span v-if="duration" class="wmeta-badge"><i class="fas fa-clock" aria-hidden="true"></i> {{ duration }}</span>
+                    </div>
+                    <dl class="wmeta-dl" v-if="hasMetaRows">
+                        <div class="wmeta-row" v-if="directors.length">
+                            <dt>导演</dt>
+                            <dd><template v-for="(p, i) in directors" :key="'d' + i"><span v-if="i" class="wmeta-sep"> / </span><button type="button" class="wmeta-lk" @click="searchPerson(p)">{{ p }}</button></template></dd>
+                        </div>
+                        <div class="wmeta-row" v-if="writers.length">
+                            <dt>编剧</dt>
+                            <dd><template v-for="(p, i) in writers" :key="'w' + i"><span v-if="i" class="wmeta-sep"> / </span><button type="button" class="wmeta-lk" @click="searchPerson(p)">{{ p }}</button></template></dd>
+                        </div>
+                        <div class="wmeta-row" v-if="cast.length">
+                            <dt>主演</dt>
+                            <dd><template v-for="(p, i) in shownCast" :key="'c' + i"><span v-if="i" class="wmeta-sep"> / </span><button type="button" class="wmeta-lk" @click="searchPerson(p)">{{ p }}</button></template><button v-if="cast.length > 8 && !castAll" type="button" class="wmeta-more-inline" @click="castAll = true">等{{ cast.length }}人</button></dd>
+                        </div>
+                        <div class="wmeta-row" v-if="genres.length">
+                            <dt>类型</dt>
+                            <dd>{{ genres.join(' / ') }}</dd>
+                        </div>
+                        <div class="wmeta-row" v-if="countries.length">
+                            <dt>地区</dt>
+                            <dd>{{ countries.join(' / ') }}</dd>
+                        </div>
+                        <div class="wmeta-row" v-if="languages.length">
+                            <dt>语言</dt>
+                            <dd>{{ languages.join(' / ') }}</dd>
+                        </div>
+                        <div class="wmeta-row" v-if="pubdate">
+                            <dt>上映</dt>
+                            <dd>{{ pubdate }}</dd>
+                        </div>
+                        <div class="wmeta-row" v-if="aka.length">
+                            <dt>又名</dt>
+                            <dd>{{ aka.join(' / ') }}</dd>
+                        </div>
+                    </dl>
+                </div>
+            </div>
+            <div class="wmeta-syn" :style="hasCardHeader ? '' : 'margin-top:0;padding-top:0;border-top:0'">
+                <div class="wmeta-syn-hd">{{ synLabel }}</div>
+                <p class="wmeta-syn-txt" :class="{ clamped: !expanded && isLong }">
+                    <span v-if="loading && !overview"><i class="fas fa-spinner fa-spin"></i> 加载中...</span>
+                    <span v-else>{{ overview || (previewLocked ? '登录后查看完整简介' : '暂无简介信息') }}</span>
+                </p>
+                <button v-if="isLong" type="button" class="wmeta-toggle" @click="expanded = !expanded">
+                    {{ expanded ? '收起简介' : '展开全部' }} <i :class="['fas', expanded ? 'fa-chevron-up' : 'fa-chevron-down']" aria-hidden="true"></i>
+                </button>
+            </div>
+        </div>
+    </script>
+    <script type="text/x-template" id="tpl-dg-app-page">
+        <div class="app-pg" :class="{ 'is-apple': isApple }" role="dialog" aria-modal="true" aria-label="下载 E视界 App">
+            <div class="app-pg-bar">
+                <button type="button" class="app-pg-back" @click="$emit('close')"><i class="fas fa-arrow-left" aria-hidden="true"></i> 返回首页</button>
+                <a class="app-pg-ext" href="/app" target="_blank" rel="noopener">独立下载页 ↗</a>
+            </div>
+            <div class="app-pg-w">
+                <div class="app-pg-hd">
+                    <img src="libs/img/logo-128.jpg" alt="">
+                    <div>
+                        <div class="app-pg-title">下载 E视界</div>
+                        <div class="app-pg-sub">安卓手机、平板、安卓电视 / 盒子装 App；苹果设备和其它电视用浏览器看</div>
+                    </div>
+                </div>
+                <div class="app-pg-list">
+                    <div class="app-pg-box">
+                        <div class="app-pg-row">
+                            <div class="app-pg-txt">
+                                <h2>📱 安卓手机 / 平板 <span class="app-pg-tag">有 App</span></h2>
+                                <p>需要 Android {{ minAndroid }} 及以上。下载后点开安装，第一次装要在系统设置里允许「安装未知来源应用」。</p>
+                                <a class="app-pg-dl" :href="dlHref"><i class="fas fa-download" aria-hidden="true"></i> 下载安卓 App<small v-if="metaLine">{{ metaLine }}</small></a>
+                                <div class="app-pg-note">装过 1.1.194 及更早版本的：先卸载旧版再装；从 1.1.195 起签名固定，以后直接覆盖安装</div>
+                                <div class="app-pg-note">也可以用别的手机扫右边的码，直接打开下载页</div>
+                            </div>
+                            <div class="app-pg-qr" v-if="qrUrl"><img :src="qrUrl" alt="下载页二维码"></div>
+                        </div>
+                    </div>
+                    <div class="app-pg-box">
+                        <h2>📺 安卓电视 / 电视盒子 <span class="app-pg-tag">有 App</span></h2>
+                        <p>同一个安装包（Android {{ minAndroid }} 及以上，小米盒子、当贝、斐讯 T1 这类老盒子都能用），打开后自动进入电视版，遥控器操作：方向键选、OK 确定、返回键退一层。</p>
+                        <ol>
+                            <li>盒子自带浏览器打开 <code>{{ host }}/app</code>，点「下载安卓 App」</li>
+                            <li>装了「下载器」类 App 的，直接输入 <code>{{ host }}/app.apk</code></li>
+                            <li>或者在手机上下载，再用 U 盘 / 当贝助手之类的工具传到盒子上安装</li>
+                        </ol>
+                        <a class="app-pg-dl" :href="dlHref"><i class="fas fa-download" aria-hidden="true"></i> 下载安卓 App<small v-if="metaLine">{{ metaLine }}</small></a>
+                    </div>
+                    <div class="app-pg-box app-pg-apple">
+                        <h2>🍎 iPhone / iPad <span class="app-pg-tag no">暂时没有 App</span></h2>
+                        <p>请用浏览器观看：Safari 打开 <code>{{ host }}</code> 就能看。想像 App 一样从桌面一点就开，看下面的「添加到桌面」。</p>
+                    </div>
+                    <div class="app-pg-box app-pg-apple">
+                        <h2>📺 Apple TV <span class="app-pg-tag no">暂时没有 App</span></h2>
+                        <p>Apple TV 上没有浏览器，也还没有 App。可以在 iPhone / iPad / Mac 的 Safari 里打开网站播放，再点播放器的投屏（AirPlay）投到 Apple TV。</p>
+                    </div>
+                    <div class="app-pg-box app-pg-apple">
+                        <h2>📌 添加到桌面 <span class="app-pg-tag">不用装 App，苹果也能用</span></h2>
+                        <p>在网站首页直接按下面步骤放到桌面，以后点图标打开就是首页。</p>
+                        <div class="app-pg-why"><b>比每次在浏览器里打开好在哪：</b><ul>
+                            <li>桌面上有图标，一点就开，不用再输网址、翻书签</li>
+                            <li>全屏显示，没有地址栏和标签页，看剧画面更大，用起来和 App 一样</li>
+                            <li>打开更快：网站外壳存在手机里，网不好的时候也能先打开</li>
+                            <li>iPhone / iPad 想收「追剧更新提醒」，必须先添加到主屏幕</li>
+                            <li>不占存储、不用更新，打开就是最新版</li>
+                        </ul></div>
+                        <button v-if="canPwa" type="button" class="app-pg-dl" @click="installPwa"><i class="fas fa-mobile-screen-button" aria-hidden="true"></i> 一键添加到桌面</button>
+                        <div class="app-pg-how">
+                            <div class="app-pg-col">
+                                <h3>Safari（iPhone / iPad）</h3>
+                                <div class="app-pg-ills">
+                                    <svg class="app-pg-ill" viewBox="0 0 160 280" xmlns="http://www.w3.org/2000/svg" role="img"><rect x="4" y="4" width="152" height="272" rx="22" fill="#2a2a33"/><rect x="12" y="14" width="136" height="252" rx="14" fill="#101014"/><rect x="22" y="44" width="116" height="40" rx="6" fill="#26262e"/><rect x="22" y="92" width="54" height="72" rx="6" fill="#26262e"/><rect x="84" y="92" width="54" height="72" rx="6" fill="#26262e"/><rect x="12" y="222" width="136" height="44" rx="0" fill="#1d1d24"/><rect x="30" y="200" width="100" height="16" rx="8" fill="#2f2f38"/><text x="80" y="212" font-size="9" fill="#9a9aa3" text-anchor="middle">{{ shortHost }}</text><path d="M30 244 l-6 -6 l6 -6" stroke="#9a9aa3" stroke-width="2" fill="none"/><rect x="72" y="238" width="16" height="16" rx="3" fill="none" stroke="#4da3ff" stroke-width="2"/><path d="M80 246 v-14 M75 237 l5 -5 l5 5" stroke="#4da3ff" stroke-width="2" fill="none"/><circle cx="118" cy="246" r="2" fill="#9a9aa3"/><circle cx="125" cy="246" r="2" fill="#9a9aa3"/><circle cx="132" cy="246" r="2" fill="#9a9aa3"/><circle cx="80" cy="244" r="15" fill="none" stroke="#ff3b3f" stroke-width="3"/><circle cx="125" cy="246" r="11" fill="none" stroke="#ff3b3f" stroke-width="3"/></svg>
+                                    <svg class="app-pg-ill" viewBox="0 0 160 280" xmlns="http://www.w3.org/2000/svg" role="img"><rect x="4" y="4" width="152" height="272" rx="22" fill="#2a2a33"/><rect x="12" y="14" width="136" height="252" rx="14" fill="#101014"/><rect x="12" y="104" width="136" height="162" rx="14" fill="#1f1f26"/><rect x="22" y="118" width="116" height="24" rx="6" fill="#2a2a33"/><text x="32" y="134" font-size="10" fill="#c9c9d0">拷贝</text><rect x="22" y="148" width="116" height="24" rx="6" fill="#2a2a33"/><text x="32" y="164" font-size="10" fill="#c9c9d0">添加到书签</text><rect x="22" y="178" width="116" height="24" rx="6" fill="#3a1517" stroke="#ff3b3f" stroke-width="2"/><text x="32" y="194" font-size="10" fill="#fff" font-weight="700">添加到主屏幕</text><rect x="118" y="184" width="12" height="12" rx="3" fill="none" stroke="#fff" stroke-width="1.5"/><path d="M124 187 v6 M121 190 h6" stroke="#fff" stroke-width="1.5"/><rect x="22" y="208" width="116" height="24" rx="6" fill="#2a2a33"/><text x="32" y="224" font-size="10" fill="#c9c9d0">打印</text></svg>
+                                </div>
+                                <ol>
+                                    <li>点底部的「分享」按钮（方框加向上箭头；新版 iOS 在地址栏旁的「⋯」里）</li>
+                                    <li>往下滑，选「添加到主屏幕」，打开「作为网页 App 打开」，再点右上角「添加」</li>
+                                    <li>回到桌面，点 E视界 图标打开</li>
+                                </ol>
+                            </div>
+                            <div class="app-pg-col">
+                                <h3>Chrome（安卓手机 / 平板）</h3>
+                                <div class="app-pg-ills">
+                                    <svg class="app-pg-ill" viewBox="0 0 160 280" xmlns="http://www.w3.org/2000/svg" role="img"><rect x="4" y="4" width="152" height="272" rx="22" fill="#2a2a33"/><rect x="12" y="14" width="136" height="252" rx="14" fill="#101014"/><rect x="12" y="14" width="136" height="30" fill="#1d1d24"/><rect x="20" y="21" width="100" height="16" rx="8" fill="#2f2f38"/><text x="70" y="33" font-size="9" fill="#9a9aa3" text-anchor="middle">{{ shortHost }}</text><circle cx="137" cy="23" r="2" fill="#fff"/><circle cx="137" cy="29" r="2" fill="#fff"/><circle cx="137" cy="35" r="2" fill="#fff"/><circle cx="137" cy="29" r="11" fill="none" stroke="#ff3b3f" stroke-width="3"/><rect x="22" y="54" width="116" height="40" rx="6" fill="#26262e"/><rect x="22" y="102" width="54" height="72" rx="6" fill="#26262e"/><rect x="84" y="102" width="54" height="72" rx="6" fill="#26262e"/></svg>
+                                    <svg class="app-pg-ill" viewBox="0 0 160 280" xmlns="http://www.w3.org/2000/svg" role="img"><rect x="4" y="4" width="152" height="272" rx="22" fill="#2a2a33"/><rect x="12" y="14" width="136" height="252" rx="14" fill="#101014"/><rect x="12" y="14" width="136" height="30" fill="#1d1d24"/><rect x="50" y="30" width="94" height="150" rx="8" fill="#2a2a33"/><text x="60" y="52" font-size="10" fill="#c9c9d0">新标签页</text><text x="60" y="76" font-size="10" fill="#c9c9d0">历史记录</text><text x="60" y="100" font-size="10" fill="#c9c9d0">书签</text><rect x="54" y="110" width="86" height="24" rx="5" fill="#3a1517" stroke="#ff3b3f" stroke-width="2"/><text x="60" y="126" font-size="10" fill="#fff" font-weight="700">添加到主屏幕</text><text x="60" y="152" font-size="10" fill="#c9c9d0">设置</text><text x="60" y="172" font-size="9" fill="#9a9aa3">(有的版本叫「安装应用」)</text></svg>
+                                </div>
+                                <ol>
+                                    <li>点右上角的「⋮」</li>
+                                    <li>选「添加到主屏幕」（有的版本叫「安装应用」），再点「安装」/「添加」</li>
+                                    <li>回到桌面，点 E视界 图标打开</li>
+                                </ol>
+                            </div>
+                        </div>
+                        <p class="app-pg-note">电脑上的 Chrome / Edge：点地址栏右边的「安装」小图标，或菜单 →「投放、保存和分享」→「将页面安装为应用」。</p>
+                    </div>
+                    <div class="app-pg-box">
+                        <h2>🖥️ 其它智能电视 / 电脑 <span class="app-pg-tag no">用浏览器</span></h2>
+                        <p>三星、LG 等非安卓电视，以及 Windows / Mac 电脑：用浏览器打开 <code>{{ host }}</code>。电视浏览器会自动进入电视版；也可以直接打开 <code>{{ host }}/tv/</code>。</p>
+                    </div>
+                </div>
+                <div class="app-pg-ft">
+                    <div v-if="latest && latest.sha256" style="margin-bottom:4px">安装包 SHA-256：<code style="word-break:break-all">{{ latest.sha256 }}</code></div>
+                    历史版本：<a href="https://github.com/EdNovas/e-show/releases" target="_blank" rel="noopener">GitHub Releases</a>
+                </div>
             </div>
         </div>
     </script>
@@ -12521,6 +12772,240 @@
                 pic(it) { return this.$root.rowPosterUrl(it.poster); },
                 sub(it) { return [it.year || '', it.sub || ''].filter(Boolean).join(' · '); },
                 open(it) { this.$root.openRelated(it); }
+            }
+        };
+        // 📖 播放页作品详情卡(独立子组件:不碰首页大模板;首帧先聚当前所有线路里的最长简介与元数据,后台 /api/meta 补齐完整资料)
+        window.DgWorkMeta = {
+            template: '#tpl-dg-work-meta',
+            props: { title: String, sourceKey: String, loading: Boolean, previewLocked: Boolean },
+            data() { return { remote: null, expanded: false, castAll: false, posterErr: false, posterAlt: '' }; },
+            beforeCreate() { this.seq = 0; },
+            watch: {
+                title: { immediate: true, handler() { this.start(); } },
+                sourceKey() { this.posterErr = false; this.posterAlt = ''; }
+            },
+            beforeUnmount() { this.seq++; clearTimeout(this._t); },
+            computed: {
+                local() {
+                    void this.sourceKey;
+                    const r = this.$root, g = r.currentGroup, cur = r.currentSource;
+                    const list = [cur].concat((g && g.sources) || []).filter(Boolean);
+                    const splitVals = (raw, max) => {
+                        const out = [], seen = {};
+                        String(raw || '').split(/[,，/、;；|]+/).forEach(s => {
+                            const t = s.trim();
+                            if (!t || t.length > 48 || /^(?:未知|内详|暂无|其他|其它|不详|无|n\/a|-+)$/i.test(t) || seen[t]) return;
+                            seen[t] = 1;
+                            if (out.length < max) out.push(t);
+                        });
+                        return out;
+                    };
+                    const cleanText = (raw) => {
+                        if (!raw) return '';
+                        let s = String(raw).replace(/<br\s*\/?>/gi, '\n').replace(/<\/p\s*>/gi, '\n').replace(/<[^>]*>/g, '')
+                            .replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&quot;/gi, '"').replace(/&#0?39;|&apos;/gi, "'").replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
+                            .replace(/\r\n?/g, '\n').replace(/\u3000+/g, ' ').replace(/[ \t]+/g, ' ');
+                        s = s.split('\n').map(l => l.trim()).filter(Boolean).join('\n')
+                            .replace(/^(?:剧情简介|电影简介|剧集简介|影片简介|内容简介|故事简介|简介)\s*[:：]\s*/i, '').trim();
+                        if (s.length < 8 || /^(?:暂无|无简介|没有简介|暂无简介)/.test(s)) return '';
+                        return s;
+                    };
+                    let bestSyn = '', year = 0, remarks = '', doubanScore = 0, pubdate = '', duration = '', pic = (g && g.pic) || '';
+                    const dirs = [], cast = [], countries = [], langs = [], genres = [], aka = [];
+                    list.forEach(s => {
+                        const syn = cleanText(s.vod_content || s.vod_blurb);
+                        if (syn.length > bestSyn.length) bestSyn = syn;
+                        if (!year && s.vod_year) { const m = /(?:19|20)\d{2}/.exec(String(s.vod_year)); if (m) year = +m[0]; }
+                        if (!remarks && s.vod_remarks) remarks = String(s.vod_remarks).trim().slice(0, 32);
+                        if (!doubanScore) { const sc = Number(s.vod_douban_score || s.vod_score); if (sc >= 1 && sc <= 10) doubanScore = Math.round(sc * 10) / 10; }
+                        if (!pubdate && s.vod_pubdate && /\d{4}/.test(String(s.vod_pubdate))) pubdate = String(s.vod_pubdate).trim().slice(0, 32);
+                        if (!duration && s.vod_duration) duration = /^\d+$/.test(String(s.vod_duration).trim()) ? (String(s.vod_duration).trim() + ' 分钟') : String(s.vod_duration).trim().slice(0, 32);
+                        if (!pic && s.vod_pic) pic = s.vod_pic;
+                        if (s.vod_director) dirs.push(s.vod_director);
+                        if (s.vod_actor) cast.push(s.vod_actor);
+                        if (s.vod_area) countries.push(s.vod_area);
+                        if (s.vod_lang) langs.push(s.vod_lang);
+                        if (s.vod_class) genres.push(s.vod_class);
+                        if (s.vod_sub) aka.push(s.vod_sub);
+                    });
+                    return {
+                        overview: bestSyn,
+                        year,
+                        remarks,
+                        doubanScore,
+                        pubdate,
+                        duration,
+                        pic,
+                        directors: splitVals(dirs.join(','), 5),
+                        cast: splitVals(cast.join(','), 12),
+                        countries: splitVals(countries.join(','), 4),
+                        languages: splitVals(langs.join(','), 4),
+                        genres: splitVals(genres.join(','), 6).filter(x => !/^(?:电影|电视剧|连续剧|国产剧|韩剧|日剧|美剧|动漫|综艺|短剧|高清|蓝光)$/i.test(x)),
+                        aka: splitVals(aka.join(','), 5).filter(x => x !== this.title)
+                    };
+                },
+                displayTitle() { return (this.remote && this.remote.title) || this.title || ''; },
+                origTitle() { return (this.remote && this.remote.orig) || ''; },
+                displayYear() { return (this.remote && this.remote.year) || this.local.year || 0; },
+                doubanScore() { return (this.remote && this.remote.rating && this.remote.rating.douban) || this.local.doubanScore || 0; },
+                tmdbScore() { return (this.remote && this.remote.rating && this.remote.rating.tmdb) || 0; },
+                remarks() { return this.local.remarks || (this.remote && this.remote.remarks) || ''; },
+                duration() { return (this.remote && this.remote.duration) || this.local.duration || ''; },
+                directors() { return (this.remote && this.remote.directors && this.remote.directors.length) ? this.remote.directors : this.local.directors; },
+                writers() { return (this.remote && this.remote.writers && this.remote.writers.length) ? this.remote.writers : []; },
+                cast() { return (this.remote && this.remote.cast && this.remote.cast.length) ? this.remote.cast : this.local.cast; },
+                shownCast() { return this.castAll ? this.cast : this.cast.slice(0, 8); },
+                genres() { return (this.remote && this.remote.genres && this.remote.genres.length) ? this.remote.genres : this.local.genres; },
+                countries() { return (this.remote && this.remote.countries && this.remote.countries.length) ? this.remote.countries : this.local.countries; },
+                languages() { return (this.remote && this.remote.languages && this.remote.languages.length) ? this.remote.languages : this.local.languages; },
+                pubdate() { return (this.remote && this.remote.pubdate) || this.local.pubdate || ''; },
+                aka() { return (this.remote && this.remote.aka && this.remote.aka.length) ? this.remote.aka : this.local.aka; },
+                overview() {
+                    const a = (this.remote && this.remote.overview) || '', b = this.local.overview || '';
+                    if (!a) return b;
+                    if (!b) return a;
+                    const ha = (a.match(/[\u4e00-\u9fff]/g) || []).length, hb = (b.match(/[\u4e00-\u9fff]/g) || []).length;
+                    if (ha >= 12 && hb < 12) return a;
+                    if (hb >= 12 && ha < 12) return b;
+                    return (ha + 20) >= hb ? a : b;
+                },
+                isLong() { return this.overview.length > 130 || (this.overview.match(/\n/g) || []).length >= 3; },
+                synLabel() {
+                    const h = this.$root._danmakuHints ? this.$root._danmakuHints() : '';
+                    const k = (/\|k:([a-z]+)/.exec(h) || [])[1] || '';
+                    return k === 'movie' || k === 'amovie' ? '电影简介' : '剧情简介';
+                },
+                posterUrl() {
+                    if (this.posterAlt) return this.posterAlt;
+                    if (this.remote && this.remote.poster) return this.$root.rowPosterUrl(this.remote.poster);
+                    const p = this.local.pic;
+                    if (!p) return '';
+                    try { return window.DgImgVia ? window.DgImgVia.first(p) : p; } catch (e) { return p; }
+                },
+                hasBadges() { return !!(this.doubanScore || this.tmdbScore || this.remarks || this.duration); },
+                hasMetaRows() { return !!(this.directors.length || this.writers.length || this.cast.length || this.genres.length || this.countries.length || this.languages.length || this.pubdate || this.aka.length); },
+                hasCardHeader() { return !!(this.hasMetaRows || this.hasBadges || (this.posterUrl && !this.posterErr) || this.origTitle); }
+            },
+            methods: {
+                start() {
+                    clearTimeout(this._t);
+                    this.remote = null;
+                    this.expanded = false;
+                    this.castAll = false;
+                    this.posterErr = false;
+                    this.posterAlt = '';
+                    const my = ++this.seq;
+                    if (!this.title) return;
+                    // 延迟 250ms 发起,让视频起播 m3u8 占先
+                    this._t = setTimeout(() => this.load(my, false), 250);
+                },
+                srcs() {
+                    const r = this.$root, out = [], seen = {};
+                    [r.currentSource].concat((r.currentGroup && r.currentGroup.sources) || []).forEach(s => {
+                        const k = s && s.site_key, id = s && s.vod_id;
+                        if (out.length >= 5 || !k || !id || !/^[\w-]+$/.test(k) || !/^[\w-]+$/.test(String(id)) || seen[k] || r._isKzSource(s)) return;
+                        seen[k] = 1;
+                        out.push(k + ':' + id);
+                    });
+                    return out.join(',');
+                },
+                async load(my, again) {
+                    try {
+                        const h = this.$root._danmakuHints ? this.$root._danmakuHints() : '';
+                        const kind = (/\|k:([a-z]+)/.exec(h) || [])[1] || '';
+                        const year = (/\|y:(\d{4})/.exec(h) || [])[1] || (this.local.year ? String(this.local.year) : '');
+                        const url = '/api/meta?name=' + encodeURIComponent(this.title)
+                            + '&year=' + encodeURIComponent(year)
+                            + '&kind=' + encodeURIComponent(kind === 'amovie' ? 'movie' : kind)
+                            + '&src=' + encodeURIComponent(this.srcs());
+                        const res = await fetch(url);
+                        const d = res.ok ? await res.json() : null;
+                        if (my !== this.seq || !d || !d.ok) return;
+                        this.remote = Object.freeze(d);
+                        if (d.poster) { this.posterErr = false; this.posterAlt = ''; }
+                        if (d.pending && !again) this._t = setTimeout(() => this.load(my, true), 16000);
+                    } catch (e) { }
+                },
+                onPosterErr() {
+                    if (this.remote && this.remote.poster && !this.posterAlt && this.local.pic) {
+                        this.posterAlt = window.DgImgVia ? window.DgImgVia.first(this.local.pic) : this.local.pic;
+                        return;
+                    }
+                    this.posterErr = true;
+                },
+                searchPerson(name) {
+                    if (this.$root && this.$root.searchPerson) this.$root.searchPerson(name);
+                }
+            }
+        };
+        // 📱 全局捕获 PWA 安装事件,用户稍后点开站内「App 下载」页时照样能「一键添加到桌面」
+        window._dgPwaPrompt = null;
+        window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); window._dgPwaPrompt = e; });
+        window.DgAppPage = {
+            template: '#tpl-dg-app-page',
+            props: { info: Object },
+            emits: ['close'],
+            data() {
+                const ua = navigator.userAgent || '';
+                const isApple = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+                const host = location.host || '';
+                return {
+                    isApple,
+                    host,
+                    shortHost: host.slice(0, 24),
+                    latest: (window._dgAppLatest && (Date.now() - window._dgAppLatest.ts) < 600000) ? window._dgAppLatest.data : null,
+                    qrUrl: '',
+                    canPwa: !!window._dgPwaPrompt
+                };
+            },
+            computed: {
+                minAndroid() { return (this.latest && this.latest.minAndroid) || (this.info && this.info.minAndroid) || '7.0'; },
+                dlHref() { return (this.latest && (this.latest.versionUrl || this.latest.url)) || '/app.apk'; },
+                metaLine() {
+                    const d = this.latest || this.info || {};
+                    const sz = Number(d.size) > 0 ? (Number(d.size) / 1048576).toFixed(1) + ' MB' : '';
+                    return [d.version || '', sz, d.date ? d.date + ' 更新' : ''].filter(Boolean).join(' · ');
+                }
+            },
+            mounted() {
+                this._onPwa = (e) => { e.preventDefault(); window._dgPwaPrompt = e; this.canPwa = true; };
+                window.addEventListener('beforeinstallprompt', this._onPwa);
+                this.fetchLatest();
+                this.makeQr();
+            },
+            beforeUnmount() {
+                if (this._onPwa) window.removeEventListener('beforeinstallprompt', this._onPwa);
+            },
+            methods: {
+                async fetchLatest() {
+                    if (this.latest) return;
+                    try {
+                        const r = await fetch('/api/app/latest');
+                        if (!r.ok) return;
+                        const d = await r.json();
+                        if (d && d.enabled) {
+                            this.latest = Object.freeze(d);
+                            window._dgAppLatest = { ts: Date.now(), data: this.latest };
+                        }
+                    } catch (e) { }
+                },
+                async makeQr() {
+                    try {
+                        const qr = this.$root && this.$root._loadQrLib ? await this.$root._loadQrLib() : window.qrcode;
+                        if (typeof qr !== 'function') return;
+                        const q = qr(0, 'M');
+                        q.addData(location.origin + '/app');
+                        q.make();
+                        this.qrUrl = q.createDataURL(6, 0);
+                    } catch (e) { }
+                },
+                async installPwa() {
+                    const ev = window._dgPwaPrompt;
+                    if (!ev) return;
+                    try { await ev.prompt(); } catch (e) { }
+                    window._dgPwaPrompt = null;
+                    this.canPwa = false;
+                }
             }
         };
         // ⭐ 海报上的评分:有豆瓣分用豆瓣分(服务器从资源站攒的,POST /api/scores),没有用 TMDB 的
@@ -21085,6 +21570,7 @@
                     //    形状见 <dg-pl-core>。plSheet = 「加到片单」弹窗;plPage = 片单页(自己的 / 分享链接 ?list= 进来的别人的)
                     plEnabled: false,
                     appDl: null,          // 📱 /api/config 的 app_download({ page, version, size, minAndroid }),有才显示右下角 APP 按钮
+                    appPageOpen: false,   // 📱 站内内置「App 下载」页开关(0ms 秒开/秒退,不跳转离开首页)
                     plLists: [],
                     plLimits: { lists: 50, items: 500, total: 3000 },
                     plBusy: false,
@@ -21463,6 +21949,13 @@
                             return false;
                         }
 
+                        // 📱 在站内「App 下载」页：返回首页
+                        if (self.appPageOpen) {
+                            e.preventDefault();
+                            self.closeAppPage();
+                            return false;
+                        }
+
                         // 如果在播放页面，关闭播放页面
                         if (self.showDetail) {
                             e.preventDefault();
@@ -21629,7 +22122,7 @@
                 // 🗂️ 安卓 App 的返回键(MainActivity.onBackPressed 注入的 JS,装好的 App 改不了)只认 showDetail / searched 两种状态:
                 //    分类浏览页 / 分类大全 / 短剧竖屏刷开着时对它说 searched = true → 它调 goHome() 退一层;否则在这几页按返回直接退出 App
                 window.vueApp = new Proxy(this, {
-                    get: (t, k) => (k === 'searched' ? !!(t.searched || (t.browse && t.browse.open) || t.catDirOpen || (t.plPage && t.plPage.open) || t.shortsOpen || t.shortsLibOpen || (t.hotSq && t.hotSq.open)) : Reflect.get(t, k)),
+                    get: (t, k) => (k === 'searched' ? !!(t.searched || (t.browse && t.browse.open) || t.catDirOpen || (t.plPage && t.plPage.open) || t.shortsOpen || t.shortsLibOpen || (t.hotSq && t.hotSq.open) || t.appPageOpen) : Reflect.get(t, k)),
                 });
 
                 // 定义 startApp 函数供密码验证成功后调用
@@ -25528,6 +26021,11 @@
                             delete s.dgFrameShare;
                             history.replaceState(Object.keys(s).length ? s : null, '');
                         }
+                        if (history.state && history.state.dgAppPage) {
+                            const sa = Object.assign({}, history.state);
+                            delete sa.dgAppPage;
+                            history.replaceState(Object.keys(sa).length ? sa : null, '');
+                        }
                         // 🔔 小卡片开着时刷新:它那条历史的滚动恢复还是 manual(见 _pushAskShow)→ 改回 auto
                         if (history.state && history.state.dgPushAsk && history.scrollRestoration === 'manual') history.scrollRestoration = 'auto';
                     } catch (e) { }
@@ -25557,6 +26055,7 @@
                         this.closeShorts(true);
                         return;
                     }
+                    if (this._appPageOnPop && this._appPageOnPop()) return; // 📱 站内 App 下载页自己那条历史
                     if (this._plOnPop()) return;   // 📚 片单页自己那条历史(见 _plOnPop)
                     if (this._slOnPop()) return;   // 🎞️「短剧」分类页自己那条历史(见 _slOnPop)
                     if (this._hsOnPop()) return;   // 🔥 片单广场自己那条历史(见 _hsOnPop)
@@ -26292,6 +26791,8 @@
                 },
 
                 goHome() {
+                    // 📱 站内「App 下载」页开着:直接关掉回到首页原位置
+                    if (this.appPageOpen && !this.showDetail) { this.closeAppPage(); return; }
                     // 📱 短剧竖屏刷开着(安卓 App 返回键经 vueApp.searched 走到这里):先退一层
                     if (this.shortsOpen && !this.showDetail) { this._shortsBackKey(); return; }
                     // 🎞️「短剧」分类页开着:关它回首页
@@ -27943,6 +28444,48 @@
                     if (this.showDetail) { this.closeDetail(); this._hsPushHist(); return true; }
                     this.closeHotSquare(true);
                     return true;
+                },
+                // ---- 📱 站内内置「App 下载」页(不跳转离开 SPA,返回 1 点秒回) ----
+                openAppPage() {
+                    if (this.appPageOpen) return;
+                    this._appPageOpener = document.activeElement;
+                    this._appPageHomeY = window.scrollY || 0;
+                    this.appPageOpen = true;
+                    try { document.documentElement.style.overflow = 'hidden'; } catch (e) { }
+                    try { history.pushState(Object.assign({}, history.state || {}, { dgAppPage: 1 }), ''); this._appPageHist = true; } catch (e) { this._appPageHist = false; }
+                },
+                closeAppPage(fromPop) {
+                    if (!this.appPageOpen) return;
+                    this.appPageOpen = false;
+                    try { document.documentElement.style.overflow = ''; } catch (e) { }
+                    if (this._appPageHist && !fromPop) { this._appPageBackAt = Date.now(); try { history.back(); } catch (e) { } }
+                    this._appPageHist = false;
+                    const op = this._appPageOpener;
+                    this._appPageOpener = null;
+                    this.$nextTick(() => {
+                        if (op && op.isConnected && op.focus) { try { op.focus({ preventScroll: true }); } catch (e) { } }
+                    });
+                },
+                _appPageOnPop() {
+                    if (this._appPageBackAt) {
+                        const mine = Date.now() - this._appPageBackAt < 1500;
+                        this._appPageBackAt = 0;
+                        if (mine) return true;
+                    }
+                    if (!this.appPageOpen || !this._appPageHist) return false;
+                    if (history.state && history.state.dgAppPage) return false;
+                    this._appPageHist = false;
+                    this.closeAppPage(true);
+                    return true;
+                },
+                // 🔍 播放页详情卡点导演 / 编剧 / 主演名字:收起播放页并在站内搜索该影人
+                searchPerson(name) {
+                    const q = String(name || '').trim();
+                    if (!q) return;
+                    this._relJump = true;
+                    try { this.closeDetail(); } finally { this._relJump = false; }
+                    if (this.showDetail) return;
+                    this.autoSearch(q);
                 },
                 // ---- 投稿到热门片单(自己的片单页;同步账号才行,站长开了投稿才出)----
                 async loadHotSubs(force) {
@@ -37120,7 +37663,7 @@
                     }
                 }
             }
-        }).component('dg-comments', window.DgComments).component('dg-related', window.DgRelated).component('dg-rate', window.DgRate).component('dg-shorts', window.DgShorts).component('dg-shorts-lib', window.DgShortsLib).component('dg-hero-dots', DgHeroDots).mount('#app');   // 💬 评论区组件(定义在 #app 后面那段 <script>);🎠 轮播指示条组件在 createApp 前面
+        }).component('dg-comments', window.DgComments).component('dg-related', window.DgRelated).component('dg-work-meta', window.DgWorkMeta).component('dg-app-page', window.DgAppPage).component('dg-rate', window.DgRate).component('dg-shorts', window.DgShorts).component('dg-shorts-lib', window.DgShortsLib).component('dg-hero-dots', DgHeroDots).mount('#app');   // 💬 评论区组件(定义在 #app 后面那段 <script>);🎠 轮播指示条组件在 createApp 前面
     </script>
 
     <!-- Register Service Worker with Auto-Update -->

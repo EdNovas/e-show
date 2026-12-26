@@ -3393,6 +3393,41 @@ app.get('/api/related', relatedLimiter, async (req, res) => {
     res.json(out);
 });
 
+// 📖 播放页作品详情聚合(见 lib/work-meta):本地 seo_tmdb 索引 + 资源站多线路聚合 + TMDB API + 豆瓣条目(经 doubanGate 限速缓存)
+let workMeta = null;
+if (!envFlag('WORK_META_DISABLE')) {
+    try {
+        workMeta = require('./lib/work-meta').createWorkMeta({
+            db: () => (cacheManager.type === 'sqlite' ? cacheManager.db : null),
+            gate: doubanGate,
+            tmdbGet: process.env.TMDB_API_KEY ? tmdbGetServer : null,
+            cacheGet: (k) => cacheManager.get('detail', k),
+            cacheSet: (k, v, ttl) => cacheManager.set('detail', k, v, ttl),
+            detailOf: async (siteKey, id) => {
+                const site = allSites().find((s) => s.key === siteKey);
+                if (!site || !/^[\w-]{1,40}$/.test(id) || (kazumi && kazumi.isKzSite(site))) return null;
+                const ck = `${site.key}_detail_${id}`, hit = cacheManager.get('detail', ck);
+                if (hit) return hit;
+                const { data } = await fetchWithProxyFallback(`${site.api}?ac=detail&ids=${encodeURIComponent(id)}`, { timeout: 8000 }, site.key);
+                const d = (data && data.list && data.list[0]) || null;
+                if (d) cacheManager.set('detail', ck, d, 3600);
+                return d;
+            },
+            log: (...a) => console.log('[WorkMeta]', ...a)
+        });
+    } catch (e) { console.warn('[WorkMeta] 模块加载失败:', e.message); }
+}
+const workMetaLimiter = rateLimit({ windowMs: 60 * 1000, max: 60, legacyHeaders: false, keyGenerator: ipKey, handler: (req, res) => res.status(429).set('Cache-Control', 'no-store').json({ ok: false }) });
+app.get('/api/meta', workMetaLimiter, async (req, res) => {
+    const name = typeof req.query.name === 'string' ? req.query.name : '';
+    const srcs = String(req.query.src || '').slice(0, 500).split(',').map((s) => s.split(':')).filter((a) => a.length === 2 && a[0] && a[1]).slice(0, 5);
+    let out = { ok: false };
+    if (workMeta && name.trim()) {
+        try { out = await workMeta.lookup({ name, year: String(req.query.year || ''), kind: String(req.query.kind || ''), srcs }); } catch (e) { console.warn('[WorkMeta]', e.message); }
+    }
+    res.set('Cache-Control', out.ok && !out.pending && out.overview ? 'public, max-age=3600' : 'no-store');
+    res.json(out);
+});
 // 远程站点配置(REMOTE_DB_URL):缓存 5 分钟内直接用,否则拉一次;拉到 → 写缓存并返回,拉不到 → null(调用方自己决定回退)。
 //   /api/sites 与收藏后台检查(lib/favorites 的 loadSites)共用:以前只有 /api/sites 会拉,重启后没人打开首页时
 //   getDB() 一直读本地模板,收藏检查把所有到期行当"站点已删除"推迟一天
@@ -5721,10 +5756,13 @@ function getDB() {
 // 本地/Docker 环境：启动服务器监听
 // Vercel 环境下不需要调用 listen()，它会自动处理
 if (!process.env.VERCEL) {
-    app.listen(PORT, () => {
+    const srv = app.listen(PORT, () => {
         console.log(`Server running on http://localhost:${PORT}`);
         console.log(`Image Cache Directory: ${IMAGE_CACHE_DIR}`);
     });
+    // 反代 Nginx 长连接复用时,Node 侧 keepAliveTimeout 必须大于 Nginx upstream keepalive_timeout(避免 5s 默认超时引发 104 Connection reset)
+    srv.keepAliveTimeout = 65000;
+    srv.headersTimeout = 66000;
     // 退出前把数据库收好:最近的写入还在 cache.db-wal 里,容器只挂了 cache.db 一个文件时,不收就重建 = 刚存的设置 / 历史没了。
     //   docker 里 node 是 1 号进程,没人接信号就一直等到被强杀 → 自己接。放在 exit 里、最后才登记:别的模块退出时还要写库
     process.on('exit', () => { try { if (cacheManager.db) cacheManager.db.close(); } catch (e) { } });
