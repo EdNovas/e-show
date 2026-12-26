@@ -33628,7 +33628,7 @@ try {
                     const epName = (cur && cur.name) || '';
                     // 🔁 用户在「弹幕不对?换一个」里给这部剧挑过候选:末尾加 |c:编号(服务器只用那一部;地址变了,浏览器 / CF 缓存也各是各的)
                     const pick = this._dmPickNow();
-                    const id = encodeURIComponent(this.currentGroup.name + '|' + epName + '|v6' + this._danmakuHints() + (pick ? '|c:' + pick.c : ''));
+                    const id = encodeURIComponent(this.currentGroup.name + '|' + epName + '|v7' + this._danmakuHints() + (pick ? '|c:' + pick.c : ''));
                     return {
                         // 💬 用户弹幕:DPlayer 的第二个弹幕端点,和平台弹幕合进同一个列表(见 _dmBackend.readUser / lib/comments)。
                         //    id 与平台弹幕相同(_dmBackend 靠它丢晚到的旧弹幕);token 参数可以是空的 —— 带着它 Service Worker 就不缓存这个请求
@@ -33638,7 +33638,8 @@ try {
                         // 不影响匹配与服务器缓存键。将来若再需强制刷新弹幕缓存，把版本号往上 bump 即可。
                         // (v2→v3: 修"带年份期号撞任意年份同月日"串台;v3→v4: 综艺匹配16项对抗审查大修后再冲一次缓存;
                         //  v4→v5: 带上我方的分类/年份/集数提示,服务器据此排除同名电影↔综艺、不同年份的翻拍、别的季;
-                        //  v5→v6: 福盈弹幕有时只给开头几分钟的,那几天存进浏览器 7 天的半截弹幕作废)
+                        //  v5→v6: 福盈弹幕有时只给开头几分钟的,那几天存进浏览器 7 天的半截弹幕作废;
+                        //  v6→v7: 综艺刚开播/腾讯半截弹幕(如喜人奇妙夜3 第3期上只到 8 分钟)降为短期缓存,冲掉浏览器已缓存的半截响应)
                         id,
                         api: '/api/danmaku/',
                         user: '观众',
@@ -33668,7 +33669,7 @@ try {
                     const cur = (this.episodeList || []).find(e => e.url === this.currentUrl);
                     // 日期式综艺(按腾讯发布日期认集):带上发弹幕请求时的视频时长,服务器才估得出自动用的是哪一部
                     const s = _dmBackend.sent;
-                    const raw = g.name + '|' + ((cur && cur.name) || '') + '|v6' + this._danmakuHints() + ((s && s.key === _dmBackend.key && s.d) ? '|d:' + s.d : '');
+                    const raw = g.name + '|' + ((cur && cur.name) || '') + '|v7' + this._danmakuHints() + ((s && s.key === _dmBackend.key && s.d) ? '|d:' + s.d : '');
                     const c = this._dmPickCache;
                     let r = (c && c.raw === raw && Date.now() - c.at < 300e3) ? c.r : null;
                     if (!r) {

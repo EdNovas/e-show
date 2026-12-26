@@ -42,7 +42,7 @@ ok(fullRegion('server.js') === fullRegion('api/index.js'), 'server.js 与 api/in
     const ep = s => (norm(fs.readFileSync(path.join(ROOT, s), 'utf8')).match(/const \{ title, ep, hints, cacheKey \} = danmakuParseId\(req\.query\.id\);/g) || []).length;
     ok(ep('server.js') === 1 && ep('api/index.js') === 1, '两个后端的弹幕端点都用共用的 danmakuParseId');
 }
-const M = new Function(srvCode + '\nreturn { danmakuRankCandidates, pickDanmakuEpisode, danmakuKindOfOurs, danmakuKindOfCand, danmakuParseId, danmakuMarkers, danmakuQqPart, danmakuRaceVerdict, danmakuAirDated, danmakuQqParseList, danmakuQqVid, danmakuDurOk, danmakuTitleVariants, danmakuAirDateTarget, danmakuAirDateCompatible, danmakuAirDatePick, danmakuPoolQqCid };')();
+const M = new Function(srvCode + '\nreturn { danmakuRankCandidates, pickDanmakuEpisode, danmakuKindOfOurs, danmakuKindOfCand, danmakuParseId, danmakuMarkers, danmakuQqPart, danmakuRaceVerdict, danmakuAirDated, danmakuQqParseList, danmakuQqVid, danmakuDurOk, danmakuTitleVariants, danmakuAirDateTarget, danmakuAirDateCompatible, danmakuAirDatePick, danmakuPoolQqCid, danmakuIsTruncated };')();
 {
     const P = M.danmakuParseId;
     let r = P('兰香如故|第01集|v5|k:tv|y:2025|n:36');
@@ -369,6 +369,13 @@ console.log('⑦ 前端(日期式集名判定 / 弹幕重载键)');
     ok(!same('第20261010期', '第20261010期捣蛋') && !same('第20261010期', '第20261010期纯享') && !same('第20261017期纯享上', '第20261017期纯享下')
         && !same('20261010第1期上', '20261010第1期下') && !same('第20261010期', '第20261011期') && !same('20261012(加更第1期)', '20261012(第1期加更)'), '同一天不同条目 → 不同键');
     ok(same('第06集', '6') && same('第6集 幕后黑手', '第6集') && !same('第1期上', '第1期下') && !same('第0624期', '第624期'), '普通集名的键与以前一致');
+    // ⑧ 半截弹幕判定:长视频只覆盖开头一小段(<45% 且 <2000 条)判半截;覆盖完整 / 短花絮 / 无时长不误杀
+    const T = M.danmakuIsTruncated;
+    ok(T(Array.from({ length: 46 }, (_, i) => [i * 10, 0, 16777215, '', 'x']), 8946) === true, '喜人奇妙夜3 第3期上(46条/8.2分/149分) → 半截');
+    ok(T(Array.from({ length: 313 }, (_, i) => [i * 2.5, 0, 16777215, '', 'x']), 6771) === true, '喜人奇妙夜3 第2期下(313条/13分/113分) → 半截');
+    ok(T(Array.from({ length: 110 }, (_, i) => [i * 35, 0, 16777215, '', 'x']), 3947) === false, '纯享版(110条但覆盖64/65分) → 不误杀');
+    ok(T(Array.from({ length: 41 }, (_, i) => [i * 14, 0, 16777215, '', 'x']), 600) === false, '10分钟花絮特辑 → 不误杀');
+    ok(T([[10, 0, 16777215, '', 'a']], 0) === false, '无时长信息时不误杀');
 }
 
 console.log(fail ? `\nFAILED: ${pass} passed, ${fail} failed` : `\nALL PASSED: ${pass} passed, 0 failed`);
