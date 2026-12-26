@@ -286,6 +286,7 @@ function mkTmp(seoStub) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dg-growth-'));
     fs.copyFileSync(path.join(ROOT, 'server.js'), path.join(tmp, 'server.js'));
     fs.cpSync(path.join(ROOT, 'lib'), path.join(tmp, 'lib'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'lib/takedown/list.json'), '[]');   // 下面按「下架列表一开始是空的」数;自带的名单由 takedown-test 测
     if (seoStub) {
         fs.rmSync(path.join(tmp, 'lib', 'seo'), { recursive: true, force: true });
         fs.mkdirSync(path.join(tmp, 'lib', 'seo'), { recursive: true });

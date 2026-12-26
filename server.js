@@ -1990,6 +1990,8 @@ if (!envFlag('ADULT_FILTER_DISABLE')) {
         if (!process.env.VERCEL) setTimeout(() => { for (const s of sitesSafe() || []) adultBook.ready(s); }, 20e3).unref();
     } catch (e) { console.warn('[Adult] 模块加载失败,搜索结果不过滤成人内容:', e.message); adultFilter = null; adultBook = null; }
 }
+// 🚫 按版权方要求下架的片子(名单和说明见 lib/takedown):搜索、详情、/?play= 都不给。不包 try:名单写坏了要当场报错,不能悄悄放行
+const takedown = require('./lib/takedown');
 let scoresLib = null;
 if (!envFlag('SCORES_DISABLE')) { try { scoresLib = require('./lib/scores'); } catch (e) { console.warn('[Scores] 模块加载失败,没有豆瓣评分:', e.message); } }
 // 🔎 搜索关键词归一化。回源词 searchKwUpstream 只做肯定无害的:去首尾空白、内部连续空白并成一个、最多 40 个字
@@ -2449,6 +2451,8 @@ function _spaWithCanonical(html, url) {
 // ⚠️ 关键：动态注入站点 URL 到 index.html
 // 自动将 meta 标签中的 ednovas.video 替换为当前访问的网站地址
 app.get(['/', '/index.html'], async (req, res) => {
+    // 🚫 下架的片子:播放页(/?play=片名)回 410,来的是人、搜索引擎还是抓分享卡片的都一样
+    if (takedown.play(req.query.play)) return takedown.sendGone(res);
     // 🔁 /index.html → 301 到 /(参数原样带上;同一份页面只留一个网址)。脚本 / Service Worker 预缓存取的(Sec-Fetch-Dest: empty)照旧回页面:
     //    SW 预缓存了 ./index.html、PWA 的 start_url 也是它 —— 存成跳转过的响应,断网时拿它回导航请求浏览器会报错(redirected response)
     if (req.path === '/index.html') {
@@ -2560,6 +2564,7 @@ try {
 //   不用等 1 小时的静态缓存过期,也不用重启(每次只 stat 十几个文件,指纹没变就用记住的页面)。
 let _tvPage = { key: '', html: '' };
 app.get(['/tv', '/tv/', '/tv/index.html'], (req, res) => {
+    if (takedown.play(req.query.play)) return takedown.sendGone(res);   // 🚫 同首页
     if (req.path === '/tv') return res.redirect(302, '/tv/' + req.url.slice(3));
     res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
     try {
@@ -5912,7 +5917,7 @@ app.get('/api/search', async (req, res) => {
             adultOf.set(site.key, await is18);
         }));
         await watch.most;
-        const shown = adultFilter && !siteKey ? adultFilter.filter(allResults, { show: showAdult, isAdult: (k) => adultOf.get(k) }) : allResults;
+        const shown = takedown.items(adultFilter && !siteKey ? adultFilter.filter(allResults, { show: showAdult, isAdult: (k) => adultOf.get(k) }) : allResults);
         if (!relevance) return res.json({ list: shown });
         // 指定了一个站 = 按 vod_id 找这一部(refreshEpisodes),原样给;搜全部站的才去掉不相干的
         return res.json({ list: siteKey ? shown.map(relevance.strip) : relevance.filter(shown, relK) });
@@ -5960,6 +5965,7 @@ app.get('/api/search', async (req, res) => {
     if (titleFix && smartSearch && (req.query.fix === '1' || req.query.fix === 'alias')) {
         let f = null;
         try { f = await titleFix.find(keyword, searchKeywords.slice(1), { full: req.query.fix === '1' }); } catch (e) { f = null; }
+        if (f && f.list && f.list.some((x) => takedown.hit(x.name))) f = { ...f, title: '', list: f.list.filter((x) => !takedown.hit(x.name)) };
         const names = f && f.list ? f.list.map((x) => x.name).slice(0, 3) : [];
         if (names.length) {
             fixNames = names;
@@ -5987,8 +5993,8 @@ app.get('/api/search', async (req, res) => {
     let sentAny = false;
     const sseSend = (items) => { sentAny = true; if (!res.writableEnded) res.write(`data: ${JSON.stringify(items)}\n\n`); };
     const gate = relevance ? relevance.createGate({ K: relK, send: sseSend }) : { push: (k, items) => sseSend(items), most() { }, end() { } };
-    // 🔞 先过成人内容,再过相关度
-    const push = (k, items) => gate.push(k, items);
+    // 🔞 先过成人内容,🚫 再去掉下架的,最后过相关度
+    const push = (k, items) => { const l = takedown.items(items); if (l.length) gate.push(k, l); };
     const ag = adultFilter ? adultFilter.createGate({ show: showAdult, send: push, match: relevance ? (it) => relevance.levels([it], relK)[0] === 3 : null }) : { push, count: () => 0, end: () => 0 };
     let adultSites = 0;
     // 🈶 繁体换成简体搜的:告诉前端实际搜的词(结果排序按它认「片名就是搜的词」那部),界面不提示
@@ -6123,7 +6129,7 @@ app.post('/api/search', async (req, res) => {
 
     if (!site) return res.status(404).json({ error: 'Site not found' });
     if (kazumi && kazumi.isKzSite(site)) {
-        try { return res.json(await kazumi.search(site.key, keyword, '')); }
+        try { const r = await kazumi.search(site.key, keyword, ''); return res.json(r && r.list ? { ...r, list: takedown.items(r.list) } : r); }
         catch (error) { console.error(`[Search Error] ${site.name}:`, error.message); return res.status(500).json({ error: 'Search failed' }); }
     }
 
@@ -6135,7 +6141,7 @@ app.post('/api/search', async (req, res) => {
 
         // 简单的数据清洗
         res.json({
-            list: r.list.map(item => ({
+            list: takedown.items(r.list).map(item => ({
                 vod_id: item.vod_id,
                 vod_name: item.vod_name,
                 vod_pic: item.vod_pic,
@@ -6171,6 +6177,9 @@ function siteDetailFetch(site, id) {
     return p;
 }
 
+// 🚫 下架的片子:手里有旧编号的(观看历史、收藏)也打不开
+const sendDetail = (res, d, body) => (takedown.hit(d.vod_name, d.vod_year) ? res.status(410).json(takedown.GONE) : res.json(body));
+
 // 3. 详情 API (带缓存) - GET 版本
 app.get('/api/detail', async (req, res) => {
     const id = req.query.id;
@@ -6186,7 +6195,7 @@ app.get('/api/detail', async (req, res) => {
     if (kazumi && kazumi.isKzSite(site)) {   // 🎌 规则站:模块抓详情页、拼 maccms 形状的 vod_play_url(选集=/api/kz/ep/…)
         try {
             const r = await kazumi.detail(site.key, id, { fresh: nocache });
-            if (r && r.list && r.list.length) return res.json({ list: [r.list[0]] });
+            if (r && r.list && r.list.length) return sendDetail(res, r.list[0], { list: [r.list[0]] });
             return res.status(404).json({ error: 'Not found', list: [] });
         } catch (error) {
             if (error.code === 'EXFBUSY') return res.status(503).json({ error: `${site.name}现在问的人多，请过一会儿再试`, busy: true, list: [] });   // 🍚 稀饭限流中
@@ -6201,7 +6210,7 @@ app.get('/api/detail', async (req, res) => {
         if (cached) {
             console.log(`[Cache] Hit detail: ${cacheKey}`);
             // 返回格式：{ list: [detail] }，与前端期望一致
-            return res.json({ list: [cached] });
+            return sendDetail(res, cached, { list: [cached] });
         }
     } else {
         console.log(`[Detail] nocache=1, 跳过缓存: ${cacheKey}`);
@@ -6215,7 +6224,7 @@ app.get('/api/detail', async (req, res) => {
 
         if (detail) {
             // 返回格式：{ list: [detail] }，与前端期望一致
-            res.json({ list: [detail] });
+            sendDetail(res, detail, { list: [detail] });
         } else {
             res.status(404).json({ error: 'Not found', list: [] });
         }
@@ -6237,7 +6246,7 @@ app.post('/api/detail', async (req, res) => {
     if (kazumi && kazumi.isKzSite(site)) {
         try {
             const r = await kazumi.detail(site.key, id);
-            if (r && r.list && r.list.length) return res.json(r.list[0]);
+            if (r && r.list && r.list.length) return sendDetail(res, r.list[0], r.list[0]);
             return res.status(404).json({ error: 'Not found' });
         } catch (error) { console.error(`[Detail Error] ${site.name}:`, error.message); return res.status(500).json({ error: 'Detail fetch failed' }); }
     }
@@ -6246,7 +6255,7 @@ app.post('/api/detail', async (req, res) => {
     const cached = cacheManager.get('detail', cacheKey);
     if (cached) {
         console.log(`[Cache] Hit detail: ${cacheKey}`);
-        return res.json(cached);
+        return sendDetail(res, cached, cached);
     }
 
     try {
@@ -6256,7 +6265,7 @@ app.post('/api/detail', async (req, res) => {
         const detail = await siteDetailFetch(site, id);
 
         if (detail) {
-            res.json(detail);
+            sendDetail(res, detail, detail);
         } else {
             res.status(404).json({ error: 'Not found' });
         }
@@ -7122,6 +7131,7 @@ try {
     seo.install(app);
     if (!process.env.VERCEL) seo.start();
 } catch (e) { console.warn('[SEO] 模块加载失败,落地页 / sitemap 已停用:', e.message); seo = null; }
+takedown.syncSeo(seo);   // 🚫 按版权方要求下架的:落地页 /movie/123 也回 410、站点地图里拿掉
 
 // ==================== 🔔 IndexNow(见 lib/seo-indexnow):落地页新出 / 变了几分钟内告诉必应、Yandex 等(Google 不参加,靠站点地图) ====================
 //   lib/seo 的 onUrls 推来的地址排队(存 cache.db,重启不丢),最多每 5 分钟 POST 一次到 api.indexnow.org;列表页每天交一次。

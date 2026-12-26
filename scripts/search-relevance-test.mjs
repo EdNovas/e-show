@@ -67,8 +67,8 @@ console.log('⑥ 接线');
 for (const f of ['server.js', 'api/index.js']) {
     const s = fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r/g, '');
     const a = s.slice(s.indexOf("app.get('/api/search'")), b = a.slice(0, a.indexOf("event: done\\ndata: {}\\n\\n');\n    res.end();"));
-    // 先过成人内容过滤(ag,见 lib/adult-filter),它放行的再进相关度
-    ok(/gate\.end\(\);/.test(b) && (b.match(/[^a-z]ag\.push\(site\.key/g) || []).length === 2 && b.includes('const push = (k, items) => gate.push(k, items);') && /relevance\.filter\(shown, relK\)/.test(b), f + ':流式 / 一次性都走相关度');
+    // 先过成人内容过滤(ag,见 lib/adult-filter)、去掉下架的(lib/takedown),放行的再进相关度
+    ok(/gate\.end\(\);/.test(b) && (b.match(/[^a-z]ag\.push\(site\.key/g) || []).length === 2 && b.includes('const push = (k, items) => { const l = takedown.items(items); if (l.length) gate.push(k, l); };') && /relevance\.filter\(shown, relK\)/.test(b), f + ':流式 / 一次性都走相关度');
     ok(!/res\.write\(`data: \$\{JSON\.stringify\((items|list|newItems)\)\}/.test(b.replace(/const sseSend = .*\n/, '')), f + ':没有绕过相关度直接发的');
 }
 console.log(fail ? `\nFAILED: ${fail} / ${pass + fail}` : `\nALL PASSED: ${pass} passed, 0 failed`);

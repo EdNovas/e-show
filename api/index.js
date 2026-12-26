@@ -48,6 +48,8 @@ if (!/^(1|true|yes|on)$/i.test(String(process.env.ADULT_FILTER_DISABLE || ''))) 
         });
     } catch (e) { console.warn('[Adult] 模块加载失败,搜索结果不过滤成人内容:', e.message); adultFilter = null; adultBook = null; }
 }
+// 🚫 按版权方要求下架的片子(与 server.js 共用 lib/takedown)
+const takedown = require('../lib/takedown');
 let toHans = (s) => s;   // 🈶 繁体搜索词 → 简体(与 server.js 共用 lib/title-fix/hans.js)
 try { toHans = require('../lib/title-fix/hans').toHans; } catch (e) { console.warn('[Hans] 模块加载失败,繁体词照原样搜:', e.message); }
 try { siteProfiles = require('../lib/site-profiles'); } catch (e) { console.warn('[SiteProfiles] 模块加载失败,线路徽章已禁用:', e.message); }
@@ -1964,7 +1966,7 @@ app.get('/api/search', async (req, res) => {
             adultOf.set(site.key, await is18);
         }));
         await watch.most;
-        const shown = adultFilter && !siteKey ? adultFilter.filter(allResults, { show: showAdult, isAdult: (k) => adultOf.get(k) }) : allResults;
+        const shown = takedown.items(adultFilter && !siteKey ? adultFilter.filter(allResults, { show: showAdult, isAdult: (k) => adultOf.get(k) }) : allResults);
         if (!relevance) return res.json({ list: shown });
         return res.json({ list: siteKey ? shown.map(relevance.strip) : relevance.filter(shown, relK) });   // 与 server.js 同
     }
@@ -1977,7 +1979,7 @@ app.get('/api/search', async (req, res) => {
     let sentAny = false;
     const sseSend = (items) => { sentAny = true; if (!res.writableEnded) res.write(`data: ${JSON.stringify(items)}\n\n`); };
     const gate = relevance ? relevance.createGate({ K: relK, send: sseSend }) : { push: (k, items) => sseSend(items), most() { }, end() { } };
-    const push = (k, items) => gate.push(k, items);
+    const push = (k, items) => { const l = takedown.items(items); if (l.length) gate.push(k, l); };   // 🚫 去掉下架的
     const ag = adultFilter ? adultFilter.createGate({ show: showAdult, send: push, match: relevance ? (it) => relevance.levels([it], relK)[0] === 3 : null }) : { push, count: () => 0, end: () => 0 };   // 🔞 先过成人内容,再过相关度(与 server.js 同)
     let adultSites = 0;
     if (keyword !== rawKeyword) res.write(`event: hans\ndata: ${JSON.stringify({ from: rawKeyword, to: keyword })}\n\n`);   // 🈶 与 server.js 同
@@ -2049,6 +2051,7 @@ app.get('/api/search', async (req, res) => {
 });
 
 // ========== API: /api/detail ==========
+const sendDetail = (res, d) => (takedown.hit(d.vod_name, d.vod_year) ? res.status(410).json(takedown.GONE) : res.json({ list: [d] }));   // 🚫 下架的打不开(与 server.js 同)
 app.get('/api/detail', async (req, res) => {
     const id = req.query.id;
     const siteKey = req.query.site_key;
@@ -2089,7 +2092,7 @@ app.get('/api/detail', async (req, res) => {
     if (kazumi && kazumi.isKzSite(site)) {
         try {
             const r = await kazumi.detail(site.key, id, { fresh: req.query.nocache === '1' && nocacheAllowed(req, 'detail') });
-            if (r && r.list && r.list.length) return res.json({ list: [r.list[0]] });
+            if (r && r.list && r.list.length) return sendDetail(res, r.list[0]);
             return res.status(404).json({ error: 'Not found', list: [] });
         } catch (err) { console.error('[Detail Error]', err.message); return res.status(500).json({ error: 'Detail fetch failed', list: [] }); }
     }
@@ -2102,7 +2105,7 @@ app.get('/api/detail', async (req, res) => {
 
         const data = response.data;
         if (data.list && data.list.length > 0) {
-            res.json({ list: [data.list[0]] });
+            sendDetail(res, data.list[0]);
         } else {
             res.status(404).json({ error: 'Not found', list: [] });
         }
