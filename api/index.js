@@ -1195,6 +1195,16 @@ function danmakuCandList(animes, title, ep, hints) {
     }
     return { list, auto: autoA ? danmakuCandId(autoA) : '' };
 }
+// ⏱️ 半截弹幕判定(纯函数):刚开播不到一小时、或福盈/danmu_api 半途超时只拿到开头几分钟的弹幕(实测 喜人奇妙夜3 第3期上 46 条停在 8.2/149 分、
+//   第2期下 313 条停在 13.1/113 分),绝不能当成完整高置信结果锁进 7 天长缓存 —— 降为低置信(短缓存 10 分钟),过会儿重抓自然补全。
+function danmakuIsTruncated(list, dur) {
+    if (!Array.isArray(list) || !list.length) return false;
+    const d = Number(dur) || 0;
+    if (d < 1200) return false;
+    let maxT = 0;
+    for (const e of list) { const t = Array.isArray(e) ? Number(e[0]) : 0; if (t > maxT) maxT = t; }
+    return maxT < d * 0.45 && list.length < 2000;
+}
 // ⛔ 以下联网(非纯函数),scripts/danmaku-match-test.mjs 抽取的纯函数区到此为止
 // 腾讯选集接口一页。同一页全站共享:并发只打一次、固定 5s 超时(不随调用方剩余时间缩短,慢页照样落进缓存给后来的人用)。
 //   成功缓存 30 分钟;过期或要求更新(maxAge)时重拉,重拉失败继续用旧的(6 小时内;1 分钟内不再重试);没成功过的失败只记 30 秒。
@@ -1413,8 +1423,10 @@ async function fetchDanmakuFromInstance(base, token, title, ep, hints) {
             const d = dandanToDplayer(cr.data.comments);
             console.log(`[弹幕诊断] comment(url) ${url} (腾讯发布日期) → ${d.length} 条 (${Date.now() - _q0}ms)`);
             if (!d.length) return danmakuVetoed();
-            d._tier = Math.min(bestTier, 1);
-            d._oracle = true;
+            const trunc = danmakuIsTruncated(d, ourDur || it.dur);
+            if (trunc) console.log(`[弹幕诊断] 半截弹幕(${d.length} 条,止于 ${danmakuLastMin(d)}/${Math.round((ourDur || it.dur) / 60)} 分),降为短期缓存待补全`);
+            d._tier = trunc ? Math.max(bestTier, 2) : Math.min(bestTier, 1);
+            if (!trunc) d._oracle = true;
             d._src = danmakuSourceOf({ url });
             return d;
         } catch (e) {
@@ -1484,7 +1496,7 @@ async function fetchDanmakuFromInstance(base, token, title, ep, hints) {
         console.log(`[弹幕诊断] comment(${via}) ${via === 'url' ? url : episode.episodeId} (${platOf(pool[tries].animeTitle) || '?'}) 《${pool[tries].animeTitle}》 ${why} → ${d.length} 条 (${Date.now() - _c0}ms)`);
         // _tier 供端点分级缓存:包含档、以及按 id 取到的(可能串到别的剧)都不给长缓存、不进持久层
         // _src:实际取到这份弹幕的候选的平台(前面的候选失败、后面顶上时也跟着变);按 id 取的可能串到别的剧,不算数
-        if (d.length) { d._tier = (via === 'url' && !transient) ? bestTier : Math.max(bestTier, 2); if (via === 'id') d._viaId = true; else d._src = danmakuSourceOf(episode); return d; }
+        if (d.length) { const trunc = danmakuIsTruncated(d, ourDur); d._tier = (via === 'url' && !transient && !trunc) ? bestTier : Math.max(bestTier, 2); if (via === 'id') d._viaId = true; else d._src = danmakuSourceOf(episode); return d; }
     }
     return transient ? danmakuFailed() : [];
 }
