@@ -1888,6 +1888,42 @@ try {
         .req-row .req-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .fb-note { white-space: pre-wrap; word-break: break-word; }
         .fb-reply { color: var(--text-4); }
+        /* 🐢 卡顿反馈自查提示 + 提交前二次确认框 */
+        .fb-stall-tip {
+            display: flex; align-items: flex-start; gap: 8px;
+            padding: 9px 12px; border-radius: calc(10px * var(--radius-k));
+            background: rgba(var(--warn-rgb), 0.1); border: 1px solid rgba(var(--warn-rgb), 0.28);
+            color: var(--text-3); font-size: 12.5px; line-height: 1.55;
+        }
+        .fb-stall-tip i { color: var(--warn); margin-top: 2px; flex: none; }
+        .info-modal-overlay.fb-confirm-mask { z-index: 10020; padding: 16px; }
+        .fb-confirm-box { max-width: 440px; width: 100%; padding: 22px 22px 18px; max-height: 86vh; overflow-y: auto; }
+        .fb-confirm-h { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 17px; font-weight: 700; color: var(--text-1); }
+        .fb-confirm-h i { color: var(--warn); flex: none; }
+        .fb-confirm-p { margin: 0 0 10px; font-size: 13.5px; line-height: 1.6; color: var(--text-4); }
+        .fb-confirm-list {
+            margin: 0 0 12px; padding: 10px 14px 10px 28px;
+            border-radius: calc(10px * var(--radius-k));
+            background: rgba(var(--fg-rgb), 0.04); border: 1px solid rgba(var(--fg-rgb), 0.08);
+            font-size: 13px; line-height: 1.7; color: var(--text-2);
+        }
+        .fb-confirm-warn { color: var(--text-2); }
+        .fb-confirm-acts { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+        .fb-confirm-btn {
+            width: 100%; padding: 10px 14px; border-radius: calc(10px * var(--radius-k));
+            font-size: 13.5px; font-weight: 600; cursor: pointer;
+            border: 1px solid transparent; transition: background .15s, border-color .15s, opacity .15s; text-align: center;
+        }
+        .fb-confirm-go { background: var(--accent); color: var(--on-accent); }
+        .fb-confirm-go:hover { opacity: 0.92; }
+        .fb-confirm-back { background: rgba(var(--fg-rgb), 0.08); border-color: rgba(var(--fg-rgb), 0.14); color: var(--text-1); }
+        .fb-confirm-back:hover { background: rgba(var(--fg-rgb), 0.14); }
+        .fb-confirm-submit {
+            background: transparent; border-color: rgba(var(--danger-rgb), 0.35);
+            color: var(--danger-soft); font-weight: 500; font-size: 13px;
+        }
+        .fb-confirm-submit:hover:not(:disabled) { background: rgba(var(--danger-rgb), 0.12); border-color: var(--danger-soft); }
+        .fb-confirm-submit:disabled { opacity: 0.5; cursor: default; }
         /* 📣 首页右下角「反馈」:和 APP / ⚙️ 同一列、同一个样子的圆按钮,在⚙️正上面一格(位置见 .btn-app 那一段) */
         .btn-feedback {
             position: fixed; bottom: 104px; right: 40px; width: 50px; height: 50px; z-index: 1000;
@@ -12449,9 +12485,9 @@ try {
         <!-- 📣 反馈中心(求片 / 播放问题 / 其他建议,原来的求片弹窗;showRequestModal 这些名字照旧,别处的返回键 / Esc 处理都认它)。
              先选类型;播放问题自动带上打开时那一刻的播放信息(fbCtx,见 _fbSnapshot),用户只要点一下是什么问题、补一句话。
              没登录也能交(feedbackAnon:整站登录墙没开):按本机随机键记,回复只在这台设备「我的反馈」里看得到 -->
-        <div class="info-modal-overlay fb-overlay" v-if="showRequestModal" @click.self="showRequestModal = false">
+        <div class="info-modal-overlay fb-overlay" v-if="showRequestModal" @click.self="showRequestModal = false; fbStallConfirm = false">
             <div class="info-modal req-modal" role="dialog" aria-modal="true" aria-labelledby="fb-title">
-                <button class="info-modal-close" @click="showRequestModal = false" aria-label="关闭"><i class="fas fa-times"></i></button>
+                <button class="info-modal-close" @click="showRequestModal = false; fbStallConfirm = false" aria-label="关闭"><i class="fas fa-times"></i></button>
                 <div class="req-body">
                     <template v-if="feedbackOn">
                         <h3 class="req-h" id="fb-title"><i class="fas fa-comment-dots" aria-hidden="true"></i> 反馈 / 求片</h3>
@@ -12513,7 +12549,11 @@ try {
                             <input v-else class="req-input" v-model="reqForm.name" placeholder="哪部片？（片名，必填）" maxlength="200">
                             <div class="fb-cats" role="radiogroup" aria-label="遇到了什么问题">
                                 <button v-for="c in fbCats" :key="c.v" type="button" role="radio" :aria-checked="fbCat === c.v ? 'true' : 'false'"
-                                    :class="{ on: fbCat === c.v }" @click="fbCat = c.v">{{ c.label }}</button>
+                                    :class="{ on: fbCat === c.v }" @click="fbCat = c.v; fbStallConfirm = false">{{ c.label }}</button>
+                            </div>
+                            <div v-if="fbCat === 'stall'" class="fb-stall-tip" role="note">
+                                <i class="fas fa-lightbulb" aria-hidden="true"></i>
+                                <span>卡顿多半是单个资源站临时拥堵，一般自己就能处理：先在「切换线路」换其他资源站，或开启右上角「自动选最快」。如果所有资源站都卡再提交反馈。</span>
                             </div>
                             <textarea class="req-input" v-model="reqForm.note" rows="2" maxlength="500"
                                 placeholder="简单说两句（可选）：比如从第几分钟开始、换了线路有没有用"></textarea>
@@ -12534,7 +12574,7 @@ try {
                                 <p v-if="!fbOldMail" class="req-hint">不填也能提交，那就只在站内回复，要自己回来「{{ feedbackOn ? '我的反馈' : '我的求片' }}」里看。</p>
                             </template>
                             <p v-else-if="feedbackMail" class="req-hint">有回复时会发邮件到你的登录邮箱 {{ fbAccMail }}</p>
-                            <button class="btn btn-danger" :disabled="reqSubmitting || !fbReady()" @click="submitRequest">
+                            <button class="btn btn-danger" :disabled="reqSubmitting || !fbReady()" @click="submitRequest()">
                                 {{ reqSubmitting ? '提交中…' : reqKind === 'request' ? '提交求片' : reqKind === 'other' ? '提交建议' : fbCat ? '提交反馈' : '先选一下遇到了什么问题' }}
                             </button>
                         </div>
@@ -12578,6 +12618,31 @@ try {
                         </div>
 
                     </template>
+                </div>
+            </div>
+            <!-- 🐢 卡顿反馈提交前确认框：提醒先切换资源站 / 打开「自动选最快」，确认所有资源站都有问题再提交 -->
+            <div v-if="fbStallConfirm" class="info-modal-overlay fb-confirm-mask" @click.self="fbStallConfirm = false">
+                <div class="info-modal fb-confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="fb-stall-confirm-title">
+                    <h4 class="fb-confirm-h" id="fb-stall-confirm-title">
+                        <i class="fas fa-exclamation-triangle" aria-hidden="true"></i> 提交卡顿反馈前请先确认
+                    </h4>
+                    <p class="fb-confirm-p">大多数卡顿是单个资源站临时拥堵导致的，通常自己就能解决：</p>
+                    <ul class="fb-confirm-list">
+                        <li>在播放页「<b>切换线路</b>」里尝试切换其他资源站</li>
+                        <li>打开线路区右上角的「<b>自动选最快</b>」，开播时会自动测速选最快线路</li>
+                    </ul>
+                    <p class="fb-confirm-p fb-confirm-warn">请确认已尝试切换资源站和打开「自动选最快」，且<b>所有资源站都有问题、都卡顿无法观看</b>，再提交反馈给我们。</p>
+                    <div class="fb-confirm-acts">
+                        <button v-if="showDetail && !previewLocked && !autoFastOn()" type="button" class="fb-confirm-btn fb-confirm-go" @click="fbTryAutoFastest">
+                            <i class="fas fa-rocket" aria-hidden="true"></i> 开启「自动选最快」
+                        </button>
+                        <button type="button" class="fb-confirm-btn fb-confirm-back" @click="fbGoSwitchLine">
+                            {{ showDetail && !previewLocked ? '先去切换线路试试' : '返回再试试' }}
+                        </button>
+                        <button type="button" class="fb-confirm-btn fb-confirm-submit" :disabled="reqSubmitting" @click="fbConfirmStallSubmit">
+                            确认所有资源站都不行，继续提交
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -23633,6 +23698,7 @@ try {
                     //   打开反馈那一刻抓的播放信息快照(_fbSnapshot;不能以 _ 开头,模板要读)、没登录能不能交(/api/config feedback_anon)
                     reqKind: '',
                     fbCat: '',
+                    fbStallConfirm: false,
                     fbCtx: null,
                     feedbackAnon: false,
                     feedbackOn: false,   // 📣 站长后台开了反馈中心(/api/config feedback_enabled);关 = 只有原来的求片,不显示各处「反馈」入口
@@ -23905,6 +23971,14 @@ try {
                         e.preventDefault();
                         e.stopImmediatePropagation();
                         self.closePlSheet();
+                        return;
+                    }
+                    // 🐢 卡顿反馈提交前确认框开着:Esc / 返回键只关确认框,不关外层反馈弹窗
+                    if (self.showRequestModal && self.fbStallConfirm && (e.key === 'Escape' || e.key === 'Esc' || e.key === 'GoBack' || e.key === 'BrowserBack'
+                        || (self.isTVMode && e.key === 'Backspace'))) {
+                        e.preventDefault();
+                        e.stopImmediatePropagation();
+                        self.fbStallConfirm = false;
                         return;
                     }
                     if (!self.isTVMode && (e.key === 'Escape' || e.key === 'Esc') && self.shortsLibOpen && !self.shortsOpen && !self.showDetail && !self.showSettingsModal) {
@@ -32001,12 +32075,13 @@ try {
                     this.fbOldMail = '';
                     this.fbAccMail = this.feedbackMail ? this._fbAccountMail() : '';
                     this.fbCat = '';
+                    this.fbStallConfirm = false;
                     this.fbCtx = (ctx && typeof ctx === 'object') ? ctx : this._fbSnapshot();
                     this.reqKind = !this.feedbackOn ? 'request' : ['request', 'playback', 'other'].includes(kind) ? kind : '';   // 反馈中心关着 = 只有求片
                     this.showRequestModal = true;
                     this.loadMyRequests();
                 },
-                fbSetKind(k) { this.reqKind = k; },
+                fbSetKind(k) { this.reqKind = k; this.fbStallConfirm = false; },
                 // 必填的都填了没有(提交按钮能不能点)
                 fbReady() {
                     const k = this.reqKind || 'request', name = this.reqForm.name.trim();
@@ -32143,6 +32218,7 @@ try {
                         this.fbCtx = (c && typeof c === 'object') ? c : this._fbSnapshot();
                     }
                     this.reqRefillFromId = r.id || null;
+                    this.fbStallConfirm = false;
                     this.fbOldMail = this.feedbackMail && !this.fbAccMail ? (r.mail_to || '') : '';
                     this.$nextTick(() => {
                         const panel = document.querySelector('.req-modal .req-form');
@@ -32155,14 +32231,20 @@ try {
                     const anon = this._fbAnonKey(create);
                     return anon ? { anon } : null;
                 },
-                async submitRequest() {
+                async submitRequest(confirmed) {
                     const kind = this.reqKind || 'request';
                     const f = this.reqForm;
                     if (this.reqSubmitting || !this.fbReady()) return;
                     const mail = this.feedbackMail && !this.fbAccMail ? String(this.fbEmail || '').trim() : '';
                     if (mail && !/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(mail)) { alert('邮箱格式不对，检查一下；不想留邮箱就清空'); return; }
                     const auth = (this.syncToken || this.feedbackAnon) ? this._fbAuth(true) : null;
-                    if (!auth) { this.showRequestModal = false; if (this.promptLogin) this.promptLogin(); return; }
+                    if (!auth) { this.showRequestModal = false; this.fbStallConfirm = false; if (this.promptLogin) this.promptLogin(); return; }
+                    // 🐢 卡顿反馈提交前二次确认：提醒先切资源站 / 开「自动选最快」，确认所有资源站都不行再提交（补充信息重提不再重复弹）
+                    if (kind === 'playback' && this.fbCat === 'stall' && !this.reqRefillFromId && confirmed !== true) {
+                        this.fbStallConfirm = true;
+                        return;
+                    }
+                    this.fbStallConfirm = false;
                     this.reqSubmitting = true;
                     try {
                         const label = localStorage.getItem('emax_auth_type') === 'v2board' ? (localStorage.getItem('emax_v2board_email') || '') : '';
@@ -32203,6 +32285,37 @@ try {
                         } else { alert('提交失败: ' + (r.error || '')); }
                     } catch (e) { alert('提交失败，请重试'); }
                     this.reqSubmitting = false;
+                },
+                // 🐢 卡顿反馈确认框里的三个动作：确认仍提交 / 关弹窗去切换线路 / 一键开启「自动选最快」
+                fbConfirmStallSubmit() {
+                    this.fbStallConfirm = false;
+                    return this.submitRequest(true);
+                },
+                fbGoSwitchLine() {
+                    this.fbStallConfirm = false;
+                    if (this.showDetail && !this.previewLocked) {
+                        this.showRequestModal = false;
+                        this.$nextTick(() => {
+                            try {
+                                const el = document.querySelector('[data-sec="lines"]');
+                                if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            } catch (e) { }
+                        });
+                    }
+                },
+                fbTryAutoFastest() {
+                    this.fbStallConfirm = false;
+                    this.showRequestModal = false;
+                    if (!this.autoFastOn() && this.toggleAutoFastest) this.toggleAutoFastest();
+                    if (this.autoFastOn()) {
+                        try { if (this.showMiniToast) this.showMiniToast('🚀 已开启「自动选最快」，现在也可以先换条其他线路试试'); } catch (e) { }
+                        this.$nextTick(() => {
+                            try {
+                                const el = document.querySelector('[data-sec="lines"]');
+                                if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            } catch (e) { }
+                        });
+                    }
                 },
                 async cancelRequest(r) {
                     const auth = this._fbAuthBoth();
