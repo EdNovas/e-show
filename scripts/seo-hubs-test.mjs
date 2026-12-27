@@ -469,6 +469,47 @@ try {
         h3.stop();
         ok(!logs.some((l) => /失败|出错/.test(l) && !/拉演员资料失败/.test(l)), '没有意外的错误日志', logs.filter((l) => /失败|出错/.test(l)));
     }
+
+    console.log('⑨ 磁盘退避与无变更跳过写入');
+    {
+        const db4 = makeDb(true);
+        seed(db4, true);
+        let t4 = NOW;
+        const h4 = createHubs({
+            db: () => db4, tmdbGet: null, getSiteUrl: () => SITE, escapeHtml,
+            now: () => t4, opts: { chunk: 7, writeChunk: 3, gapMs: 1, writeGapMs: 2, sliceMs: 10, maxPaceMs: 20, firstDelayMs: 1e9, everyMs: 1e9, personEveryMs: 1e9 }
+        });
+        ok(await h4.rebuild(true) === true && h4.status().lastBuild.up > 0, '首次全量整理成功（启用退避 pacing）');
+        const atBefore = db4.prepare("SELECT at FROM seo_meta WHERE type = 'tv' AND id = 1000").get().at;
+        // 1) 每周 full=true 重算但数据全未变 → 0 写入，at 不被重写
+        t4 = NOW + 8 * 86400e3;
+        ok(await h4.rebuild(true) === true && h4.status().lastBuild.up === 0, 'full=true 且字段未变时跳过重写 seo_meta (up=0)', h4.status().lastBuild);
+        ok(db4.prepare("SELECT at FROM seo_meta WHERE type = 'tv' AND id = 1000").get().at === atBefore, '未变更行的 at 保持不变');
+        // 2) full=true 发现 seo_meta.pop 漂移 → 仍会修正
+        db4.prepare("UPDATE seo_meta SET pop = 999 WHERE type = 'tv' AND id = 1000").run();
+        ok(await h4.rebuild(true) === true && h4.status().lastBuild.up === 1, 'full=true 检测到 pop 漂移时只重写那 1 行', h4.status().lastBuild);
+        ok(db4.prepare("SELECT pop FROM seo_meta WHERE type = 'tv' AND id = 1000").get().pop !== 999, '漂移的 pop 已修正回真实值');
+        // 3) 仅更新 t（演员不变）→ seo_pcast 原地更新 t，不丢失演员关系
+        const newT = t4 + 1000;
+        db4.prepare("UPDATE seo_title SET t = ? WHERE type = 'tv' AND id = 1000").run(newT);
+        ok(await h4.rebuild(false) === true && h4.status().lastBuild.up === 1, '仅更新 t 重算 1 行');
+        ok(db4.prepare("SELECT t FROM seo_pcast WHERE pid = 9001 AND type = 'tv' AND id = 1000").get().t === newT, '演员不变仅 t 变化时 seo_pcast.t 原地同步');
+        // 4) 演员列表变更（删旧加新）→ 精准删掉移除的 pid、写入新的 pid
+        const det1000 = JSON.parse(db4.prepare("SELECT v FROM seo_tmdb WHERE k = 'tv:1000'").get().v);
+        det1000.cast = [{ id: 9009, name: '新演员', character: '主角' }];
+        db4.prepare("UPDATE seo_tmdb SET v = ?, at = ? WHERE k = 'tv:1000'").run(JSON.stringify(det1000), t4 + 2000);
+        ok(await h4.rebuild(false) === true && h4.status().lastBuild.up === 1, '演员变更触发重算');
+        ok(!db4.prepare("SELECT 1 FROM seo_pcast WHERE pid = 9001 AND type = 'tv' AND id = 1000").get(), '已移除演员从 seo_pcast 删除');
+        ok(db4.prepare("SELECT name FROM seo_pcast WHERE pid = 9009 AND type = 'tv' AND id = 1000").get().name === '新演员', '新增演员写入 seo_pcast');
+        // 5) full=true 分批清理过期 n=0 的 seo_person
+        for (let pid = 80001; pid <= 80007; pid++) {
+            db4.prepare("INSERT INTO seo_person (pid, name, n, mt, v, at) VALUES (?, '旧人', 0, 0, '', 0)").run(pid);
+        }
+        ok(await h4.rebuild(true) === true, 'full=true 分批清理过期演员');
+        ok(db4.prepare('SELECT count(*) AS n FROM seo_person WHERE pid BETWEEN 80001 AND 80007').get().n === 0, '7 个过期 n=0 演员跨 3 批(writeChunk=3)全部清理完毕');
+        h4.stop();
+        db4.close();
+    }
 } finally {
     hubs.stop();
     server.close();
