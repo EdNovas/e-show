@@ -9,7 +9,7 @@ on:
       server_url:
         description: 'Server URL (e.g. https://your-site.com)'
         required: true
-        default: 'https://ednovas.video'
+        default: 'https://ednovas.tv'
       app_name:
         description: 'App Name'
         required: true
@@ -338,7 +338,7 @@ jobs:
             - ⚠️ 安装时如果提示「签名不一致 / 与已安装的应用冲突」,先卸载旧版再装
             
             ### 🌐 内置服务器
-            - 默认连接: `${{ github.event.inputs.server_url || 'https://ednovas.video' }}`
+            - 默认连接: `${{ github.event.inputs.server_url || 'https://ednovas.tv' }}`
             
             ---
             
