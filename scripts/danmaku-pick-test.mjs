@@ -77,10 +77,27 @@ const ANIMES = [FH90, FHM, FH23, ROAD, FH23T, NOEP];
 // ---------------- ② 端到端 ----------------
 console.log('② 端到端(假 danmu_api)');
 const calls = [];
+const XD_IQIYI = C('一年一度喜剧大赛 第二季', 2022, '综艺', 'iqiyi', [
+    { episodeId: 701, episodeTitle: '【qiyi】 第1期上(一) 黄渤于和伟疯狂爆灯', url: IQ + 'iq1.html' },
+    { episodeId: 702, episodeTitle: '【qiyi】 第1期下 黄渤给于和伟挖坑', url: IQ + 'iq2.html' },
+]);
+const XD_360 = C('一年一度喜剧大赛第2季', 2022, '综艺', '360', [
+    { episodeId: 801, episodeTitle: '【qiyi】 第1期纯享版 线上办公变说唱巅峰 2022-09-24期', url: IQ + '360ch.html' },
+    { episodeId: 802, episodeTitle: '【qiyi】 第1期上 黄渤于和伟爆灯(二) 2022-09-23期', url: IQ + '360up.html' },
+    { episodeId: 803, episodeTitle: '【qiyi】 第1期下 居家办公要素过多 2022-09-23期', url: IQ + '360dn.html' },
+]);
+const XD_S1 = C('一年一度喜剧大赛', 2021, '综艺', '360', [
+    { episodeId: 901, episodeTitle: '【qiyi】 第1期上 2021-10-15期', url: IQ + 's1.html' },
+]);
 const upstream = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
     res.setHeader('Content-Type', 'application/json');
-    if (u.pathname === '/tk/api/v2/search/episodes') return res.end(JSON.stringify({ animes: ANIMES }));
+    if (u.pathname === '/tk/api/v2/search/episodes') {
+        const kw = u.searchParams.get('anime') || '';
+        if (kw === '一年一度喜剧大赛第二季') return res.end(JSON.stringify({ animes: [XD_IQIYI] }));
+        if (kw === '一年一度喜剧大赛') return res.end(JSON.stringify({ animes: [XD_S1, XD_360] }));
+        return res.end(JSON.stringify({ animes: ANIMES }));
+    }
     if (u.pathname === '/tk/api/v2/comment') {
         const url = u.searchParams.get('url') || '';
         calls.push(url);
@@ -133,6 +150,15 @@ const both = async (name, args, probe) => {
     ok(a.j.data[0][4] === IQ + '3.html' && calls.length === n, name + ':挑的那份也命中自己的缓存');
     a = await dm('繁花|第3集|v6|k:tv|y:2023|n:30|c:zzzzzzz');
     ok(a.j.data.length === 0 && /no-store/.test(a.cc), name + ':挑的那部搜不到了 → 空、no-store(不回落到自动匹配)', a.j);
+    // 综艺主搜索只给无日期 iqiyi,日期式集名(第20220923期上/下/纯享)自动用基础片名补搜 360 同季源并长缓存;非日期式(第1期上)直接用 iqiyi
+    a = await dm('一年一度喜剧大赛第二季|第20220923期上|v7|k:variety|y:2022|n:50');
+    ok(a.j.data.length === 3 && a.j.data[0][4] === IQ + '360up.html' && /max-age=604800/.test(a.cc), name + ':日期式集名补搜基础片名命中 360 第1期上并长缓存', { d: a.j.data[0], cc: a.cc });
+    a = await dm('一年一度喜剧大赛第二季|第20220924期纯享|v7|k:variety|y:2022|n:50');
+    ok(a.j.data.length === 3 && a.j.data[0][4] === IQ + '360ch.html' && /max-age=604800/.test(a.cc), name + ':日期式纯享命中 360 第1期纯享版', { d: a.j.data[0] });
+    a = await dm('一年一度喜剧大赛第二季|第1期上|v7|k:variety|y:2022|n:50');
+    ok(a.j.data.length === 3 && a.j.data[0][4] === IQ + 'iq1.html' && /max-age=604800/.test(a.cc), name + ':期号式集名照旧直接命中 iqiyi', { d: a.j.data[0] });
+    a = await dm('一年一度喜剧大赛第二季|第20211015期上|v7|k:variety|y:2022|n:50');
+    ok(a.j.data.length === 0 && /no-store/.test(a.cc), name + ':绝不混入第1季的同日条目', a.j);
     await stop();
 };
 try {
