@@ -1423,7 +1423,7 @@ function danmakuIsTruncated(list, dur) {
     if (d < 1200) return false;
     let maxT = 0;
     for (const e of list) { const t = Array.isArray(e) ? Number(e[0]) : 0; if (t > maxT) maxT = t; }
-    return maxT < d * 0.45 && list.length < 2000;
+    return maxT < d * 0.45;
 }
 // ⛔ 以下联网(非纯函数),scripts/danmaku-match-test.mjs 抽取的纯函数区到此为止
 // 🎯 福盈弹幕(lib/fy4k/dm,配了 FY4K_DM_KEY 才用):认出这一集的官方视频地址后先问福盈,比 danmu_api 现抓快得多
@@ -1569,7 +1569,7 @@ async function danmakuIqiyiSid(vid) {
     if (c && c.p) return c.p;
     if (c && c.expiry > now) return c.sid ? { sid: c.sid, yr: c.yr } : null;
     const p = axios.get(`https://m.iqiyi.com/${vid}.html`, {
-        timeout: 5000, responseType: 'text',
+        timeout: process.env.VERCEL ? 4000 : 10000, responseType: 'text',
         headers: { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' },
     }).then(r => {
         const h = String(r.data || '');
@@ -1581,7 +1581,7 @@ async function danmakuIqiyiSid(vid) {
         danmakuIqiyiSidCache.set(vid, { sid, yr, expiry: Date.now() + (sid ? 24 * 3600e3 : 6 * 3600e3) });
         return sid ? { sid, yr } : null;
     }).catch(e => {
-        danmakuIqiyiSidCache.set(vid, { sid: '', yr: '', expiry: Date.now() + 60 * 1000 });
+        danmakuIqiyiSidCache.set(vid, { sid: '', yr: '', expiry: Date.now() + 10 * 1000 });
         console.warn(`[弹幕诊断] 爱奇艺选集 sourceId(${vid}) 失败: ${e.code || ''} ${e.response ? 'HTTP' + e.response.status : e.message}`);
         return null;
     });
@@ -1604,16 +1604,16 @@ async function danmakuIqiyiList(vid, year) {
     const isPast = [...yrSet].every(y => Number(y) < curYr);
     const p = axios.get('https://pcw-api.iqiyi.com/album/source/svlistinfo', {
         params: { sourceid: info.sid, timelist: years },
-        timeout: 6000,
+        timeout: process.env.VERCEL ? 4000 : 10000,
         headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', Referer: 'https://www.iqiyi.com/' },
     }).then(r => {
         const items = danmakuIqiyiParseList(r.data);
         const ok = !!(r.data && r.data.code === 'A00000' && items.length);
         if (danmakuIqiyiListCache.size >= 200) { const k = danmakuIqiyiListCache.keys().next().value; if (k !== undefined) danmakuIqiyiListCache.delete(k); }
-        danmakuIqiyiListCache.set(key, { items, ok, expiry: Date.now() + (ok ? (isPast ? 24 * 3600e3 : 30 * 60e3) : 60 * 1000) });
+        danmakuIqiyiListCache.set(key, { items, ok, expiry: Date.now() + (ok ? (isPast ? 24 * 3600e3 : 30 * 60e3) : 15 * 1000) });
         return { status: ok ? 'complete' : 'failed', items };
     }).catch(e => {
-        danmakuIqiyiListCache.set(key, { items: [], ok: false, expiry: Date.now() + 60 * 1000 });
+        danmakuIqiyiListCache.set(key, { items: [], ok: false, expiry: Date.now() + 15 * 1000 });
         console.warn(`[弹幕诊断] 爱奇艺选集 svlistinfo(${info.sid},${years}) 失败: ${e.code || ''} ${e.response ? 'HTTP' + e.response.status : e.message}`);
         return { status: 'failed', items: [] };
     });
