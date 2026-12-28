@@ -3962,6 +3962,140 @@ function danmakuPoolQqCid(pool) {
     cnt.forEach((c, k) => { if (c > n) { best = k; n = c; } });
     return best;
 }
+// 🎬 爱奇艺综艺分集认集 + 多段拼接(纯函数,与腾讯 danmakuQq* 同口径):
+//   爱奇艺把长综艺拆成 第10期上(一)/(二)/(三)、第11期(一)/(二),资源站则拼成一整条(如 第20221209期上 = 112 分钟);
+//   360 源常漏集或只收其中一段(如只收(二)段 → 开头直接错配成中间段落)。用爱奇艺官方 svlistinfo 拿到全年精准播出日期 + 秒级时长,
+//   将同日连续(一)(二)(三)...扩充成合集交给 danmakuAirDatePick 按片长匹配,命中后按每段官方时长顺延拼接弹幕。
+function danmakuIqiyiVid(url) {
+    const m = String(url || '').match(/^https?:\/\/(?:www\.|m\.)?iqiyi\.com\/(v_[a-z0-9]{4,40})\.html(?:\?|$)/i);
+    return m ? m[1] : '';
+}
+function danmakuPoolIqiyiVid(pool) {
+    let fallback = '';
+    for (const a of (pool || []).slice(0, 3)) {
+        const isIq = /from\s+(?:iqiyi|qiyi)\b/i.test(String(a && a.animeTitle || ''));
+        for (const e of (a && a.episodes) || []) {
+            const v = danmakuIqiyiVid(e && e.url);
+            if (!v) continue;
+            if (isIq) return v;
+            if (!fallback) fallback = v;
+        }
+    }
+    return fallback;
+}
+// "01:36:57" / "40:51" / 2451 → 秒数
+function danmakuParseDur(v) {
+    if (typeof v === 'number') return Number.isFinite(v) && v > 0 ? Math.round(v) : 0;
+    const s = String(v || '').trim();
+    if (/^\d+$/.test(s)) return parseInt(s, 10);
+    const m = s.match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})$/);
+    return m ? (+(m[1] || 0) * 3600 + +m[2] * 60 + +m[3]) : 0;
+}
+function danmakuIqiyiParseList(j) {
+    const out = [], seen = new Set();
+    const data = j && j.data;
+    if (!data || typeof data !== 'object') return out;
+    for (const arr of Object.values(data)) {
+        if (!Array.isArray(arr)) continue;
+        for (const e of arr) {
+            const url = String((e && e.playUrl) || '').trim().replace(/^http:\/\//i, 'https://');
+            const vid = danmakuIqiyiVid(url);
+            if (!vid || seen.has(vid)) continue;
+            seen.add(vid);
+            const dm = String((e && e.period) || '').match(/^(\d{4})-?(\d{2})-?(\d{2})/);
+            const date = dm ? dm[1] + dm[2] + dm[3] : '';
+            const dur = danmakuParseDur((e && (e.duration || e.timeLength)) || 0);
+            const trailer = e && e.contentType != null && Number(e.contentType) !== 1;
+            const title = String((e && (e.shortTitle || e.subtitle || e.name)) || '').trim();
+            out.push({ url, vid, date, dur, trailer, title });
+        }
+    }
+    return out;
+}
+function danmakuIqiyiSubKey(title) {
+    const m = String(title || '').match(/^(?:【[^】]*】\s*)?(第\s*(?:\d+|[一二两三四五六七八九十百零]+)\s*期(?:\s*[上中下])?)\s*[（(]\s*([一二三四五六七八九十]+|\d{1,2})\s*[）)]/);
+    if (!m) return null;
+    const part = danmakuCn2Num(m[2]);
+    return (part && part >= 1 && part <= 6) ? { key: m[1].replace(/\s+/g, ''), part } : null;
+}
+function danmakuIqiyiGroup(items) {
+    const out = [], groups = new Map();
+    for (const it of (items || [])) {
+        if (!it || it.trailer || !it.url) continue;
+        out.push({ url: it.url, date: it.date, dur: it.dur, trailer: false, title: it.title, parts: [{ url: it.url, dur: it.dur, title: it.title }] });
+        const sk = danmakuIqiyiSubKey(it.title);
+        if (!sk) continue;
+        const gk = (it.date || '') + '|' + sk.key;
+        if (!groups.has(gk)) groups.set(gk, { key: sk.key, date: it.date || '', map: new Map() });
+        const g = groups.get(gk);
+        if (!g.map.has(sk.part)) g.map.set(sk.part, it);
+    }
+    for (const g of groups.values()) {
+        if (g.map.size < 2) continue;
+        const parts = [];
+        for (let i = 1; i <= g.map.size; i++) {
+            const p = g.map.get(i);
+            if (!p) { parts.length = 0; break; }
+            parts.push({ url: p.url, dur: p.dur, title: p.title });
+        }
+        if (parts.length < 2) continue;
+        const dur = parts.reduce((s, p) => s + (p.dur || 0), 0);
+        if (dur > 0) out.push({ url: parts[0].url, date: g.date, dur, trailer: false, title: g.key, parts });
+    }
+    return out;
+}
+function danmakuIqiyiPick(items, ep, preferYear, dur) {
+    const target = danmakuAirDateTarget(ep, preferYear);
+    if (!target || !(dur > 0)) return null;
+    const day = (items || []).filter(it => it && !it.trailer && it.date === target);
+    if (!day.length) return null;
+    return danmakuAirDatePick(danmakuIqiyiGroup(day), ep, preferYear, dur);
+}
+// 非日期式集名(如 西瓜资源 "第10期上" / "第11期.")对应爱奇艺列表里连续的 "第10期上(一)/(二)/(三)" / "第11期(一)/(二)"
+function danmakuIqiyiSubParts(episodes, epName) {
+    const want = danmakuMarkers(epName);
+    if (want.date || want.range || want.num == null || want.variant || want.extra) return null;
+    if (/[（(]\s*(?:[一二三四五六七八九十]+|\d{1,2})\s*[）)]/.test(String(epName || ''))) return null;
+    const map = new Map();
+    for (const e of (episodes || [])) {
+        const t = String((e && e.episodeTitle) || '');
+        const sk = danmakuIqiyiSubKey(t);
+        if (!sk) {
+            const m = danmakuMarkers(t);
+            if (!m.extra && !m.variant && m.num === want.num && m.split === want.split) return null;
+            continue;
+        }
+        const km = danmakuMarkers(sk.key);
+        if (km.num !== want.num || km.split !== want.split) continue;
+        if (!map.has(sk.part) && e.url) map.set(sk.part, e);
+    }
+    if (map.size < 2) return null;
+    const out = [];
+    for (let i = 1; i <= map.size; i++) {
+        const e = map.get(i);
+        if (!e) return null;
+        out.push(e);
+    }
+    return out;
+}
+// 多段弹幕按每段时长顺延时间轴拼成一整条(新建元组,绝不原地修改缓存里的数组)
+function danmakuStitchParts(parts) {
+    const out = [];
+    let offset = 0;
+    for (const p of (parts || [])) {
+        const list = (p && Array.isArray(p.data)) ? p.data : [];
+        let maxT = 0;
+        for (const x of list) {
+            if (!Array.isArray(x) || x.length < 5) continue;
+            const t = Number(x[0]);
+            if (!Number.isFinite(t) || t < 0) continue;
+            if (t > maxT) maxT = t;
+            out.push([offset + t, x[1], x[2], x[3], x[4]]);
+        }
+        offset += (p && p.dur > 0) ? p.dur : Math.ceil(maxT);
+    }
+    return out;
+}
 // danmu_api 的搜索按字面匹配:"现在就出发第四季"搜不到、"现在就出发第4季"才有(实测 2026-10-21,平台改了片名写法)。
 //   搜不到时换写法再搜:季号 中文数字↔阿拉伯数字、"种地吧4"→"种地吧第4季"。最多 2 个;排序照旧拿我方原名比。
 function danmakuTitleVariants(title) {
@@ -4430,6 +4564,10 @@ function danmakuCandList(animes, title, ep, hints) {
     if (Number(hints.dur) > 0 && danmakuAirDateTarget(ep, preferYear)) {
         const cid = danmakuPoolQqCid(pool);
         if (cid) autoA = pool.find(a => a.episodes.some(e => { const v = danmakuQqVid(e && e.url); return !!v && v.cid === cid; })) || null;
+        if (!autoA) {
+            const iqVid = danmakuPoolIqiyiVid(pool);
+            if (iqVid) autoA = pool.find(a => a.episodes.some(e => danmakuIqiyiVid(e && e.url) === iqVid)) || null;
+        }
     }
     if (!autoA) autoA = pool.slice(0, 3).find(a => pickDanmakuEpisode(a.episodes, ep, preferYear)) || null;
     const strip = s => String(s || '').replace(/\s*from\s+[a-z0-9_]+\s*$/i, '');
@@ -4593,6 +4731,68 @@ async function danmakuQqDay(cid, target, deadline) {
     if (status !== 'failed' && ![...day.values()].some(it => !it.trailer) && newestReal && target > newestReal && days(newestReal, target) <= 14) status = await crawl(180000);
     return { status, items: [...day.values()], pages };
 }
+// 爱奇艺综艺官方选集(m.iqiyi.com 拿 sourceId → pcw-api.iqiyi.com/album/source/svlistinfo 一次拉回全年精准播出日期 + 秒级时长 + 分段):
+//   非综艺(电视剧/电影)的 sourceId=0,缓存后立刻跳过;全站共享缓存 + 并发合并(同一剧多集只打一次)。
+const danmakuIqiyiSidCache = new Map();
+const danmakuIqiyiListCache = new Map();
+const danmakuIqiyiSidMemo = new Map();
+async function danmakuIqiyiSid(vid) {
+    if (!vid) return null;
+    const now = Date.now(), c = danmakuIqiyiSidCache.get(vid);
+    if (c && c.p) return c.p;
+    if (c && c.expiry > now) return c.sid ? { sid: c.sid, yr: c.yr } : null;
+    const p = axios.get(`https://m.iqiyi.com/${vid}.html`, {
+        timeout: 5000, responseType: 'text',
+        headers: { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' },
+    }).then(r => {
+        const h = String(r.data || '');
+        const sm = h.match(/"sourceId"\s*:\s*(\d+)/);
+        const sid = (sm && sm[1] !== '0' && sm[1].length >= 6) ? sm[1] : '';
+        const pm = h.match(/"period"\s*:\s*"(\d{4})/);
+        const yr = pm ? pm[1] : '';
+        if (danmakuIqiyiSidCache.size >= 300) { const k = danmakuIqiyiSidCache.keys().next().value; if (k !== undefined) danmakuIqiyiSidCache.delete(k); }
+        danmakuIqiyiSidCache.set(vid, { sid, yr, expiry: Date.now() + (sid ? 24 * 3600e3 : 6 * 3600e3) });
+        return sid ? { sid, yr } : null;
+    }).catch(e => {
+        danmakuIqiyiSidCache.set(vid, { sid: '', yr: '', expiry: Date.now() + 60 * 1000 });
+        console.warn(`[弹幕诊断] 爱奇艺选集 sourceId(${vid}) 失败: ${e.code || ''} ${e.response ? 'HTTP' + e.response.status : e.message}`);
+        return null;
+    });
+    danmakuIqiyiSidCache.set(vid, { p });
+    return p;
+}
+async function danmakuIqiyiList(vid, year) {
+    const info = await danmakuIqiyiSid(vid);
+    if (!info || !info.sid) return { status: 'none', items: [] };
+    const yrSet = new Set();
+    if (year && /^(?:19|20)\d{2}$/.test(String(year))) yrSet.add(String(year));
+    if (info.yr && /^(?:19|20)\d{2}$/.test(info.yr)) yrSet.add(info.yr);
+    if (!yrSet.size) yrSet.add(String(new Date().getFullYear()));
+    const years = [...yrSet].sort().join(',');
+    const key = info.sid + '|' + years;
+    const now = Date.now(), c = danmakuIqiyiListCache.get(key);
+    if (c && c.p) return c.p;
+    if (c && c.expiry > now) return { status: c.ok ? 'complete' : 'failed', items: c.items || [] };
+    const curYr = new Date().getFullYear();
+    const isPast = [...yrSet].every(y => Number(y) < curYr);
+    const p = axios.get('https://pcw-api.iqiyi.com/album/source/svlistinfo', {
+        params: { sourceid: info.sid, timelist: years },
+        timeout: 6000,
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', Referer: 'https://www.iqiyi.com/' },
+    }).then(r => {
+        const items = danmakuIqiyiParseList(r.data);
+        const ok = !!(r.data && r.data.code === 'A00000' && items.length);
+        if (danmakuIqiyiListCache.size >= 200) { const k = danmakuIqiyiListCache.keys().next().value; if (k !== undefined) danmakuIqiyiListCache.delete(k); }
+        danmakuIqiyiListCache.set(key, { items, ok, expiry: Date.now() + (ok ? (isPast ? 24 * 3600e3 : 30 * 60e3) : 60 * 1000) });
+        return { status: ok ? 'complete' : 'failed', items };
+    }).catch(e => {
+        danmakuIqiyiListCache.set(key, { items: [], ok: false, expiry: Date.now() + 60 * 1000 });
+        console.warn(`[弹幕诊断] 爱奇艺选集 svlistinfo(${info.sid},${years}) 失败: ${e.code || ''} ${e.response ? 'HTTP' + e.response.status : e.message}`);
+        return { status: 'failed', items: [] };
+    });
+    danmakuIqiyiListCache.set(key, { p });
+    return p;
+}
 // 在【一个 danmu_api 实例】上按剧名搜候选(取弹幕和「弹幕不对?换一个」的候选列表共用):首个搜索出错照旧抛出,搜不到换季号写法再搜
 async function danmakuSearch(base, token, title) {
     base = String(base).replace(/\/$/, '');
@@ -4724,6 +4924,89 @@ async function fetchDanmakuFromInstance(base, token, title, ep, hints) {
     };
     const cid0 = resolveQqCid(pool);
     if (cid0) return await fetchQqByCid(cid0, bestTier);
+    // 🎬 爱奇艺综艺官方选集(svlistinfo):日期式集名按官方发布日期 + 秒级时长匹配(含 第10期上(一)+(二)+(三) 整集拼接);
+    //   非日期式集名(如 西瓜资源 第10期上 / 第11期.)若爱奇艺列表是连续分段(一)(二)(三),同样按官方时长顺延拼接
+    const resolveIqVid = (p) => {
+        if (!airTarget || urlUnsupported()) return '';
+        let v = danmakuPoolIqiyiVid(p);
+        const mk = nt + '|' + (preferYear || '');
+        if (forced) { /* 只用候选自己的 vid */ }
+        else if (v) {
+            if (danmakuIqiyiSidMemo.size >= 500) { const k = danmakuIqiyiSidMemo.keys().next().value; if (k !== undefined) danmakuIqiyiSidMemo.delete(k); }
+            danmakuIqiyiSidMemo.set(mk, { vid: v, expiry: Date.now() + 24 * 3600e3 });
+        } else { const m = danmakuIqiyiSidMemo.get(mk); if (m && m.expiry > Date.now()) v = m.vid; }
+        return v;
+    };
+    const fetchIqiyiParts = async (parts, tier, label, expectedDur) => {
+        const _i0 = Date.now();
+        let anyTransient = false;
+        const perTimeout = process.env.VERCEL ? 7000 : 25000;
+        const res = await Promise.all(parts.map(async (pt) => {
+            const url = pt.url;
+            try {
+                let d = await danmakuViaFy(url, 15000), how = 'fy';
+                if (!d || !d.length || danmakuFyThin(d)) {
+                    try {
+                        const cr = await axios.get(`${base}${prefix}/api/v2/comment`, { params: { url, chConvert: '0', format: 'json' }, timeout: perTimeout });
+                        if (!cr.data || !Array.isArray(cr.data.comments)) throw new Error('bad body');
+                        const dd = dandanToDplayer(cr.data.comments);
+                        if (!d || dd.length > d.length) { d = dd; how = 'url'; }
+                    } catch (e) {
+                        const st = e.response && e.response.status;
+                        if (st === 429) danmakuWarnRateLimited(base);
+                        anyTransient = true;
+                        if (!d || !d.length) return { dur: pt.dur, data: [], how: 'fail' };
+                    }
+                }
+                return { dur: pt.dur, data: d || [], how };
+            } catch (e) { anyTransient = true; return { dur: pt.dur, data: [], how: 'fail' }; }
+        }));
+        const d = parts.length > 1 ? danmakuStitchParts(res) : (res[0] && res[0].data ? res[0].data.slice() : []);
+        const hows = res.map(x => `${x.how}:${x.data.length}`).join('+');
+        console.log(`[弹幕诊断] comment(${hows}) ${parts[0].url} (${label}, ${parts.length}段) → ${d.length} 条 (${Date.now() - _i0}ms)`);
+        if (!d.length) return null;
+        if (parts.length > 1 && res.some(x => !x.data.length)) anyTransient = true;
+        const trunc = danmakuIsTruncated(d, expectedDur || 0);
+        if (trunc) console.log(`[弹幕诊断] 半截弹幕(${d.length} 条,止于 ${danmakuLastMin(d)}/${Math.round((expectedDur || 0) / 60)} 分),降为短期缓存待补全`);
+        d._tier = (anyTransient || trunc) ? Math.max(tier, 2) : Math.min(tier, 1);
+        if (!anyTransient && !trunc) d._oracle = true;
+        d._src = 'qiyi';
+        return d;
+    };
+    const fetchIqiyiByAirDate = async (vid, tier) => {
+        const list = await danmakuIqiyiList(vid, airTarget.slice(0, 4));
+        if (list.status !== 'complete') return null;
+        const dayCount = list.items.filter(it => !it.trailer && it.date === airTarget).length;
+        const it = danmakuIqiyiPick(list.items, ep, preferYear, ourDur);
+        console.log(`[弹幕诊断] 爱奇艺 ${vid} ${airTarget} 时长${ourDur}s: 当天 ${dayCount} 条 → ${it ? it.title.slice(0, 24) + '(' + it.dur + 's,' + it.parts.length + '段)' : '认不出'}`);
+        if (!it) return dayCount ? danmakuVetoed() : null;
+        const d = await fetchIqiyiParts(it.parts, tier, '爱奇艺发布日期', ourDur || it.dur);
+        return d || danmakuVetoed();
+    };
+    const iq0 = resolveIqVid(pool);
+    if (iq0) {
+        const iqd = await fetchIqiyiByAirDate(iq0, bestTier);
+        if (iqd) return iqd;
+    }
+    if (!airTarget && !urlUnsupported()) {
+        for (let i = 0; i < pool.length && i < 2; i++) {
+            const subs = danmakuIqiyiSubParts(pool[i].episodes, ep);
+            if (!subs) continue;
+            const iqV = danmakuIqiyiVid(subs[0].url);
+            const durMap = new Map();
+            if (iqV) {
+                const list = await danmakuIqiyiList(iqV, preferYear);
+                for (const x of (list.items || [])) if (x.vid && x.dur > 0) durMap.set(x.vid, x.dur);
+            }
+            const parts = subs.map(e => {
+                const v = danmakuIqiyiVid(e.url);
+                return { url: e.url, dur: (v && durMap.get(v)) || 0, title: e.episodeTitle || '' };
+            });
+            const sd = await fetchIqiyiParts(parts, bestTier, '爱奇艺分段拼接', parts.reduce((s, p) => s + p.dur, 0));
+            if (sd) return sd;
+            break;
+        }
+    }
     // 前面的候选取弹幕【瞬时失败】(超时/限流/5xx)后由后面的候选顶上:多半是弹幕少得多的别的平台(实测腾讯 4 万条超时 → aiyifan 309 条),
     //   照常长缓存 7 天就一直是那几百条 → 这种结果降为低置信(只短缓存),过会儿重抓能拿到正主的
     let transient = false;
@@ -4805,6 +5088,8 @@ async function fetchDanmakuFromInstance(base, token, title, ep, hints) {
                 fb1.pool.forEach(a => tried.add(a));
                 const cid1 = resolveQqCid(fb1.pool);
                 if (cid1) return await fetchQqByCid(cid1, fb1.bestTier);
+                const iq1 = resolveIqVid(fb1.pool);
+                if (iq1) { const iqd1 = await fetchIqiyiByAirDate(iq1, fb1.bestTier); if (iqd1) return iqd1; }
                 const r2 = await tryPool(fb1.pool, fb1.bestTier, fb1.why);
                 if (r2.data) return r2.data;
                 if (r2.matched || transient) return transient ? danmakuFailed() : [];
@@ -4814,6 +5099,8 @@ async function fetchDanmakuFromInstance(base, token, title, ep, hints) {
         if (fb2) {
             const cid2 = resolveQqCid(fb2.pool);
             if (cid2) return await fetchQqByCid(cid2, fb2.bestTier);
+            const iq2 = resolveIqVid(fb2.pool);
+            if (iq2) { const iqd2 = await fetchIqiyiByAirDate(iq2, fb2.bestTier); if (iqd2) return iqd2; }
             const r3 = await tryPool(fb2.pool, fb2.bestTier, fb2.why);
             if (r3.data) return r3.data;
         }
