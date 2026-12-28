@@ -15717,21 +15717,31 @@
             return true;
         };
         // </dg-dm-resync-core>
-        // 📱 iPhone 全屏保留弹幕 + 竖屏自动 CSS 90° 旋转横屏：
-        //    iPhone 所有浏览器（Safari/Chrome/Edge/PWA）都被系统禁用了容器 div.requestFullscreen，DPlayer 原生会退回
-        //    video.webkitEnterFullscreen() 拉起 iOS 自带 AVPlayer，导致弹幕/选集/锁屏/倍速全部消失，且竖屏锁定下不横屏。
-        //    这里按能力探测（iOS 且无容器全屏能力；iPadOS 有容器全屏不受影响）：
-        //      ① 把 browser 全屏路由到网页全屏（齿轮保留「系统原生全屏」requestNative() 兜底）；
-        //      ② 竖屏下给 #dplayer 挂 .dg-ios-rot（CSS 顺时针 90° 填满整屏），物理转横屏时自动撤掉；
-        //      ③ 适配旋转态的三个坐标消费者：弹幕碰撞检测（getBoundingClientRect().right → bottom）、进度条点按/拖动（clientY）、
-        //         亮度滑动与左右双击快进快退（dgTouchLocal）。
+        // 📱 iPhone 全屏策略（按 PWA 独立模式 vs 普通浏览器分流；iPadOS 有容器全屏不受影响）：
+        //    iPhone 所有浏览器（Safari/Chrome/Edge）都禁用了容器 div.requestFullscreen：
+        //      ① 添加到主屏幕的 PWA（standalone 无地址栏）：右下角全屏钮默认走网页全屏 + 竖屏 90° 旋转横屏（真无顶栏 + 完整弹幕），
+        //         齿轮保留「系统原生全屏」兜底；
+        //      ② 普通 Safari / Chrome 标签页（网页藏不住顶部地址栏）：右下角全屏钮保持走苹果系统原生全屏（彻底隐藏顶栏），
+        //         齿轮提供「弹幕横屏全屏」（进网页全屏 + 90° 旋转保弹幕；处于该模式时再点右下角全屏钮直接退出，不跳原生）；
+        //      ③ 旋转态坐标适配（弹幕碰撞 rect、进度条 clientY 拖动、亮度/双击手势、seek-preview）两种入口共用。
         // <dg-ios-fs-core>
-        const dgIosNeedsWebFs = (ua, docEl) => {
+        const dgIosNoElFs = (ua, docEl) => {
             const s = String(ua || '');
             const canElFs = !!(docEl && (docEl.requestFullscreen || docEl.webkitRequestFullscreen || docEl.mozRequestFullScreen || docEl.msRequestFullscreen));
             if (canElFs) return false;
             return /iPhone|iPod|iPad/i.test(s);
         };
+        const dgIosIsStandalone = (win) => {
+            try {
+                if (win && win.navigator && win.navigator.standalone === true) return true;
+                if (win && typeof win.matchMedia === 'function') {
+                    if (win.matchMedia('(display-mode: standalone)').matches) return true;
+                    if (win.matchMedia('(display-mode: fullscreen)').matches) return true;
+                }
+            } catch (e) { }
+            return false;
+        };
+        const dgIosNeedsWebFs = (ua, docEl, win) => dgIosNoElFs(ua, docEl) && dgIosIsStandalone(win);
         const dgIosIsPortrait = (win) => {
             try {
                 if (win && typeof win.matchMedia === 'function') {
@@ -15882,6 +15892,8 @@
             return true;
         };
         const dgIosFs = {
+            noElFs: dgIosNoElFs,
+            isStandalone: dgIosIsStandalone,
             needs: dgIosNeedsWebFs,
             isPortrait: dgIosIsPortrait,
             touchLocal: dgTouchLocal,
@@ -15893,7 +15905,8 @@
                 dgPatchDanmakuRot(player, container);
                 if (doc) dgBindRotBar(player, container, doc);
                 const nav = win && win.navigator;
-                if (!dgIosNeedsWebFs(nav && nav.userAgent, doc && doc.documentElement)) return false;
+                if (!dgIosNoElFs(nav && nav.userAgent, doc && doc.documentElement)) return false;
+                const preferWeb = dgIosIsStandalone(win);
                 const fs = player.fullScreen;
                 if (!fs || fs._dgIosPatched) return false;
                 const origReq = fs.request.bind(fs);
@@ -15912,44 +15925,76 @@
                     if (rotTimer) clearTimeout(rotTimer);
                     rotTimer = setTimeout(() => { rotTimer = 0; syncRot(true); }, 140);
                 };
-                fs.isFullScreen = (type) => {
-                    const t = type === undefined ? 'browser' : type;
-                    if (inOrig) return origIsFs(t);
-                    return t === 'browser' ? (origIsFs('web') || origIsFs('browser')) : origIsFs(t);
-                };
-                fs.request = () => {
+                const enterWeb = () => {
                     if (!origIsFs('web')) {
                         inOrig = true;
                         try { origReq('web'); } finally { inOrig = false; }
                     }
                     schedSync();
                 };
-                fs.cancel = () => {
+                const exitWeb = () => {
                     if (origIsFs('web')) {
                         inOrig = true;
                         try { origCancel('web'); } finally { inOrig = false; }
                     }
+                    if (container.classList) container.classList.remove('dg-ios-rot');
+                    try { if (player.resize) player.resize(); } catch (e) { }
+                };
+                const exitNative = () => {
                     try {
                         if (player.video && player.video.webkitDisplayingFullscreen && player.video.webkitExitFullscreen) {
                             player.video.webkitExitFullscreen();
                         }
                     } catch (e) { }
-                    if (container.classList) container.classList.remove('dg-ios-rot');
-                    try { if (player.resize) player.resize(); } catch (e) { }
-                };
-                fs.toggle = () => {
-                    if (origIsFs('web')) fs.cancel('web');
-                    else fs.request('web');
                 };
                 fs.requestNative = () => {
-                    if (origIsFs('web')) fs.cancel('web');
+                    exitWeb();
                     try {
                         const v = player.video;
                         if (v && v.webkitEnterFullscreen) v.webkitEnterFullscreen();
                         else if (v && v.webkitEnterFullScreen) v.webkitEnterFullScreen();
                     } catch (e) { }
                 };
+                if (preferWeb) {
+                    // PWA（无顶栏）：默认全屏走网页全屏 + 自动 90° 旋转（保弹幕）
+                    fs.isFullScreen = (type) => {
+                        const t = type === undefined ? 'browser' : type;
+                        if (inOrig) return origIsFs(t);
+                        return t === 'browser' ? (origIsFs('web') || origIsFs('browser')) : origIsFs(t);
+                    };
+                    fs.request = () => enterWeb();
+                    fs.cancel = () => { exitWeb(); exitNative(); };
+                    fs.toggle = () => { if (origIsFs('web')) fs.cancel('web'); else fs.request('web'); };
+                } else {
+                    // 普通 Safari / Chrome 标签页：默认全屏走苹果系统原生全屏（藏顶栏）；
+                    // 齿轮里点「弹幕横屏全屏」进 web 全屏 + 自动 90° 旋转，此时再点右下角全屏钮直接退出 web 全屏
+                    fs.request = (type) => {
+                        const t = type === undefined ? 'browser' : type;
+                        if (t === 'web') { enterWeb(); return; }
+                        exitWeb();
+                        inOrig = true;
+                        try { origReq('browser'); } finally { inOrig = false; }
+                    };
+                    fs.cancel = (type) => {
+                        const t = type === undefined ? 'browser' : type;
+                        if (t === 'web') { exitWeb(); return; }
+                        exitNative();
+                        inOrig = true;
+                        try { origCancel('browser'); } finally { inOrig = false; }
+                    };
+                    fs.toggle = (type) => {
+                        const t = type === undefined ? 'browser' : type;
+                        if (t === 'web') {
+                            if (origIsFs('web')) exitWeb(); else enterWeb();
+                            return;
+                        }
+                        if (origIsFs('web')) { exitWeb(); return; }
+                        if (origIsFs('browser') || (player.video && player.video.webkitDisplayingFullscreen)) fs.cancel('browser');
+                        else fs.request('browser');
+                    };
+                }
                 fs._dgIosPatched = true;
+                fs._dgIosMode = preferWeb ? 'pwa-web' : 'browser-native';
                 try {
                     player.on('webfullscreen', schedSync);
                     player.on('webfullscreen_cancel', () => {
@@ -35758,9 +35803,11 @@
                                             html += row('dmstyle', '弹幕样式', '<span class="dg-mob-arrow">›</span>');
                                             html += row('dmoffset', '弹幕时间', '<span class="dg-mob-arrow"><span class="dg-dmoff-val"></span> ›</span>');   // 🗨️ 手机入口:按钮在弹幕设置面板里,这一行显示当前值并直接打开到那里
                                         }
+                                        const _iosNoFs = dgIosFs.noElFs(navigator.userAgent, document.documentElement);
+                                        const _iosPwa = _iosNoFs && dgIosFs.isStandalone(window);
                                         if (pipBtn) html += row('pip', '画中画', '<span class="dg-mob-arrow">›</span>');
-                                        if (dgIosFs.needs(navigator.userAgent, document.documentElement)) html += row('nativefull', '系统原生全屏', '<span class="dg-mob-arrow">›</span>');
-                                        else html += row('webfull', '网页全屏', '<span class="dg-mob-arrow dg-webfull-label">›</span>');
+                                        if (_iosPwa) html += row('nativefull', '系统原生全屏', '<span class="dg-mob-arrow">›</span>');
+                                        else html += row('webfull', _iosNoFs ? '弹幕横屏全屏' : '网页全屏', '<span class="dg-mob-arrow dg-webfull-label">›</span>');
                                         html += row('frame', '分享当前画面', '<span class="dg-mob-arrow">›</span>');   // 📸 直播/未登录预览由 .player-box.dg-no-frame 藏掉
                                         settingPanel.insertAdjacentHTML('beforeend', html);
                                         dmTime.render();   // 🗨️ 弹幕时间:面板和菜单行都已就位,写当前值(直播时隐藏)
@@ -35769,7 +35816,7 @@
                                         const setWebFullLabel = () => {
                                             const lbl = settingPanel.querySelector('.dg-mob-row[data-dg="webfull"] .dplayer-label');
                                             const on = !!(dp && dp.fullScreen && dp.fullScreen.isFullScreen('web'));
-                                            if (lbl) lbl.textContent = on ? '退出网页全屏' : '网页全屏';
+                                            if (lbl) lbl.textContent = _iosNoFs ? (on ? '退出弹幕全屏' : '弹幕横屏全屏') : (on ? '退出网页全屏' : '网页全屏');
                                         };
                                         // 状态同步:弹幕开关可能在弹幕样式面板/DPlayer 原生入口被改;网页全屏可能被 ESC/原按钮退出
                                         try { dp.on('danmaku_show', () => setDmKnob(true)); dp.on('danmaku_hide', () => setDmKnob(false)); } catch (e) { }

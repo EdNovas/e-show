@@ -19,7 +19,7 @@ const ok = (cond, msg, detail) => {
 const coreM = /\/\/ <dg-ios-fs-core>([\s\S]*?)\/\/ <\/dg-ios-fs-core>/.exec(HTML);
 ok(!!coreM, '找得到 <dg-ios-fs-core> 代码块');
 const core = vm.runInNewContext(
-    coreM[1] + '\n;({ dgIosNeedsWebFs, dgIosIsPortrait, dgTouchLocal, dgBarRatio, dgPatchDanmakuRot, dgBindRotBar, dgIosFs });',
+    coreM[1] + '\n;({ dgIosNoElFs, dgIosIsStandalone, dgIosNeedsWebFs, dgIosIsPortrait, dgTouchLocal, dgBarRatio, dgPatchDanmakuRot, dgBindRotBar, dgIosFs });',
     { Math, Set, Object, Array, Number, String, parseFloat, setTimeout, clearTimeout }
 );
 
@@ -67,19 +67,25 @@ function makeTarget() {
 }
 
 // ① 设备能力探测
-console.log('① 能力探测 dgIosNeedsWebFs / dgIosIsPortrait');
+console.log('① 能力探测 dgIosNoElFs / dgIosIsStandalone / dgIosNeedsWebFs / dgIosIsPortrait');
 {
-    const { dgIosNeedsWebFs, dgIosIsPortrait } = core;
+    const { dgIosNoElFs, dgIosIsStandalone, dgIosNeedsWebFs, dgIosIsPortrait } = core;
     const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1';
     const IPAD_UA = 'Mozilla/5.0 (iPad; CPU OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1';
     const ANDROID_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36';
     const MAC_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.2 Safari/605.1.15';
+    const pwaWin = { navigator: { standalone: true } };
+    const pwaMqWin = { navigator: {}, matchMedia: (q) => ({ matches: q === '(display-mode: standalone)' }) };
+    const tabWin = { navigator: { standalone: false }, matchMedia: () => ({ matches: false }) };
 
-    ok(dgIosNeedsWebFs(IPHONE_UA, {}) === true, 'iPhone 无 requestFullscreen → 启用网页全屏路由');
-    ok(dgIosNeedsWebFs(IPHONE_UA, { requestFullscreen() { } }) === false, '若未来 iOS 放开容器 requestFullscreen → 不拦截');
-    ok(dgIosNeedsWebFs(IPAD_UA, { webkitRequestFullscreen() { } }) === false, 'iPadOS 有 webkitRequestFullscreen → 保持原样不拦截');
-    ok(dgIosNeedsWebFs(ANDROID_UA, {}) === false, 'Android 不走 iPhone 路由');
-    ok(dgIosNeedsWebFs(MAC_UA, {}) === false, 'Mac/桌面不走 iPhone 路由');
+    ok(dgIosNoElFs(IPHONE_UA, {}) === true, 'iPhone 无 requestFullscreen → dgIosNoElFs=true');
+    ok(dgIosNoElFs(IPHONE_UA, { requestFullscreen() { } }) === false, '若未来 iOS 放开容器 requestFullscreen → 不拦截');
+    ok(dgIosNoElFs(IPAD_UA, { webkitRequestFullscreen() { } }) === false, 'iPadOS 有 webkitRequestFullscreen → 保持原样不拦截');
+    ok(dgIosNoElFs(ANDROID_UA, {}) === false, 'Android 不走 iPhone 路由');
+    ok(dgIosNoElFs(MAC_UA, {}) === false, 'Mac/桌面不走 iPhone 路由');
+
+    ok(dgIosIsStandalone(pwaWin) === true && dgIosIsStandalone(pwaMqWin) === true && dgIosIsStandalone(tabWin) === false, '准确识别 iOS PWA standalone vs 普通浏览器标签页');
+    ok(dgIosNeedsWebFs(IPHONE_UA, {}, pwaWin) === true && dgIosNeedsWebFs(IPHONE_UA, {}, tabWin) === false, '仅 iPhone PWA 默认优先网页全屏，普通标签页默认原生全屏');
 
     ok(dgIosIsPortrait({ innerWidth: 390, innerHeight: 844 }) === true, '竖屏尺寸识别为 portrait');
     ok(dgIosIsPortrait({ innerWidth: 844, innerHeight: 390 }) === false, '横屏尺寸识别为 landscape');
@@ -200,87 +206,130 @@ console.log('④ 旋转态进度条拖动 dgBindRotBar');
     ok(pd === prevPd, '非旋转时放行给 DPlayer 原生进度条');
 }
 
-// ⑤ 全屏路由与横竖屏切换
-console.log('⑤ iPhone 全屏路由与物理横屏自动取消旋转');
+// ⑤ 全屏路由与横竖屏切换（PWA vs 普通浏览器标签页）
+console.log('⑤ iPhone PWA 与普通浏览器分流及横竖屏自动切换');
 {
     const { dgIosFs } = core;
     const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1';
     const IPAD_UA = 'Mozilla/5.0 (iPad; CPU OS 18_2 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1';
 
-    let portrait = true;
-    const winT = makeTarget();
-    const win = Object.assign(winT, {
-        navigator: { userAgent: IPHONE_UA },
-        matchMedia: () => ({ matches: portrait }),
-        innerWidth: 390, innerHeight: 844
-    });
-    const doc = Object.assign(makeTarget(), { documentElement: {} });
-    const container = { classList: makeClassList([]) };
-    const evs = new Map();
-    let nativeEntered = 0, nativeExited = 0, resizes = 0;
-    const player = {
-        video: {
-            duration: 100,
-            webkitDisplayingFullscreen: false,
-            webkitEnterFullscreen() { nativeEntered++; this.webkitDisplayingFullscreen = true; },
-            webkitExitFullscreen() { nativeExited++; this.webkitDisplayingFullscreen = false; }
-        },
-        resize() { resizes++; },
-        on(ev, fn) { if (!evs.has(ev)) evs.set(ev, []); evs.get(ev).push(fn); },
-        emit(ev) { for (const f of (evs.get(ev) || [])) f(); },
-        fullScreen: {
-            isFullScreen(t = 'browser') { return t === 'web' ? container.classList.contains('dplayer-fulled') : false; },
-            request(t = 'browser') {
-                const other = t === 'browser' ? 'web' : 'browser';
-                const hadOther = this.isFullScreen(other);
-                if (t === 'web') { container.classList.add('dplayer-fulled'); player.emit('webfullscreen'); }
-                else player.video.webkitEnterFullscreen();
-                if (hadOther) this.cancel(other);
+    const makeMockPlayer = (container) => {
+        const evs = new Map();
+        const st = { nativeEntered: 0, nativeExited: 0, resizes: 0 };
+        const player = {
+            _st: st,
+            video: {
+                duration: 100,
+                webkitDisplayingFullscreen: false,
+                webkitEnterFullscreen() { st.nativeEntered++; this.webkitDisplayingFullscreen = true; },
+                webkitExitFullscreen() { st.nativeExited++; this.webkitDisplayingFullscreen = false; }
             },
-            cancel(t = 'browser') {
-                if (t === 'web') { container.classList.remove('dplayer-fulled'); player.emit('webfullscreen_cancel'); }
-            },
-            toggle(t = 'browser') { this.isFullScreen(t) ? this.cancel(t) : this.request(t); }
-        }
+            resize() { st.resizes++; },
+            on(ev, fn) { if (!evs.has(ev)) evs.set(ev, []); evs.get(ev).push(fn); },
+            emit(ev) { for (const f of (evs.get(ev) || [])) f(); },
+            fullScreen: {
+                isFullScreen(t = 'browser') { return t === 'web' ? container.classList.contains('dplayer-fulled') : false; },
+                request(t = 'browser') {
+                    const other = t === 'browser' ? 'web' : 'browser';
+                    const hadOther = this.isFullScreen(other);
+                    if (t === 'web') { container.classList.add('dplayer-fulled'); player.emit('webfullscreen'); }
+                    else player.video.webkitEnterFullscreen();
+                    if (hadOther) this.cancel(other);
+                },
+                cancel(t = 'browser') {
+                    if (t === 'web') { container.classList.remove('dplayer-fulled'); player.emit('webfullscreen_cancel'); }
+                },
+                toggle(t = 'browser') { this.isFullScreen(t) ? this.cancel(t) : this.request(t); }
+            }
+        };
+        return player;
     };
 
-    ok(dgIosFs.install(player, container, win, doc) === true, 'iPhone 装上全屏路由');
-    player.fullScreen.toggle('browser');
-    ok(container.classList.contains('dplayer-fulled') && container.classList.contains('dg-ios-rot') && nativeEntered === 0,
-        'iPhone 竖屏点全屏 → 进网页全屏 + 挂 dg-ios-rot，不拉起系统原生播放器');
-    ok(player.fullScreen.isFullScreen('browser') === true && player.fullScreen.isFullScreen('web') === true, '全屏状态读写一致');
+    // 5a) iPhone PWA (standalone): 默认全屏走网页全屏 + 自动 90° 旋转，物理横屏自动撤旋转，齿轮保留原生兜底
+    {
+        let portrait = true;
+        const win = Object.assign(makeTarget(), {
+            navigator: { userAgent: IPHONE_UA, standalone: true },
+            matchMedia: (q) => ({ matches: q === '(orientation: portrait)' ? portrait : q === '(display-mode: standalone)' }),
+            innerWidth: 390, innerHeight: 844
+        });
+        const doc = Object.assign(makeTarget(), { documentElement: {} });
+        const container = { classList: makeClassList([]) };
+        const player = makeMockPlayer(container);
 
-    // 重复 request 幂等，不会意外关掉网页全屏
-    player.fullScreen.request('web');
-    ok(container.classList.contains('dplayer-fulled') && container.classList.contains('dg-ios-rot'), '重复 request 幂等不反转');
+        ok(dgIosFs.install(player, container, win, doc) === true && player.fullScreen._dgIosMode === 'pwa-web', 'iPhone PWA 装上 pwa-web 全屏路由');
+        player.fullScreen.toggle('browser');
+        ok(container.classList.contains('dplayer-fulled') && container.classList.contains('dg-ios-rot') && player._st.nativeEntered === 0,
+            'PWA 竖屏点全屏 → 进网页全屏 + 挂 dg-ios-rot，不拉起原生播放器');
+        ok(player.fullScreen.isFullScreen('browser') === true && player.fullScreen.isFullScreen('web') === true, 'PWA 全屏状态读写一致');
 
-    // 物理转横屏 → 自动撤掉 dg-ios-rot，保留 dplayer-fulled
-    portrait = false;
-    win.dispatch('orientationchange', {});
-    ok(container.classList.contains('dplayer-fulled') && !container.classList.contains('dg-ios-rot'), '手机物理横屏后自动撤掉 CSS 90° 旋转');
+        player.fullScreen.request('web');
+        ok(container.classList.contains('dplayer-fulled') && container.classList.contains('dg-ios-rot'), 'PWA 重复 request 幂等不反转');
 
-    // 转回竖屏 → 恢复 dg-ios-rot
-    portrait = true;
-    win.dispatch('resize', {});
-    ok(container.classList.contains('dplayer-fulled') && container.classList.contains('dg-ios-rot'), '转回竖屏自动恢复 CSS 90° 旋转');
+        portrait = false;
+        win.dispatch('orientationchange', {});
+        ok(container.classList.contains('dplayer-fulled') && !container.classList.contains('dg-ios-rot'), '手机物理横屏后自动撤掉 CSS 90° 旋转');
 
-    // 再点全屏按钮 → 退出网页全屏并清理 dg-ios-rot
-    player.fullScreen.toggle('browser');
-    ok(!container.classList.contains('dplayer-fulled') && !container.classList.contains('dg-ios-rot'), '再次点击退出网页全屏并移除 dg-ios-rot');
+        portrait = true;
+        win.dispatch('resize', {});
+        ok(container.classList.contains('dplayer-fulled') && container.classList.contains('dg-ios-rot'), '转回竖屏自动恢复 CSS 90° 旋转');
 
-    // 齿轮里点「系统原生全屏」→ 退出网页全屏并调起 webkitEnterFullscreen
-    player.fullScreen.request('browser');
-    player.fullScreen.requestNative();
-    ok(!container.classList.contains('dplayer-fulled') && !container.classList.contains('dg-ios-rot') && nativeEntered === 1,
-        'requestNative 先退网页全屏再拉起 iOS 原生全屏');
-    player.fullScreen.cancel('browser');
-    ok(nativeExited === 1, 'cancel 同时退出系统原生全屏');
+        player.fullScreen.toggle('browser');
+        ok(!container.classList.contains('dplayer-fulled') && !container.classList.contains('dg-ios-rot'), '再次点击退出网页全屏并移除 dg-ios-rot');
 
-    // destroy 清理 window 监听
-    player.emit('destroy');
-    ok(win.listenerCount('resize') === 0 && win.listenerCount('orientationchange') === 0, 'destroy 清理 resize/orientationchange 监听');
+        player.fullScreen.request('browser');
+        player.fullScreen.requestNative();
+        ok(!container.classList.contains('dplayer-fulled') && !container.classList.contains('dg-ios-rot') && player._st.nativeEntered === 1,
+            'PWA 齿轮 requestNative 先退网页全屏再拉起 iOS 原生全屏');
+        player.fullScreen.cancel('browser');
+        ok(player._st.nativeExited === 1, 'cancel 同时退出系统原生全屏');
 
-    // iPadOS 有 webkitRequestFullscreen → 不改 fullScreen
+        player.emit('destroy');
+        ok(win.listenerCount('resize') === 0 && win.listenerCount('orientationchange') === 0, 'destroy 清理 resize/orientationchange 监听');
+    }
+
+    // 5b) iPhone 普通 Chrome / Safari 标签页：默认全屏走系统原生全屏，齿轮进「弹幕横屏全屏」带自动 90° 旋转，再点全屏钮直接退出
+    {
+        let portrait = true;
+        const win = Object.assign(makeTarget(), {
+            navigator: { userAgent: IPHONE_UA, standalone: false },
+            matchMedia: (q) => ({ matches: q === '(orientation: portrait)' ? portrait : false }),
+            innerWidth: 390, innerHeight: 844
+        });
+        const doc = Object.assign(makeTarget(), { documentElement: {} });
+        const container = { classList: makeClassList([]) };
+        const player = makeMockPlayer(container);
+
+        ok(dgIosFs.install(player, container, win, doc) === true && player.fullScreen._dgIosMode === 'browser-native',
+            'iPhone 普通浏览器装上 browser-native 分流模式');
+        // 点右下角全屏钮 → 直接走苹果系统原生全屏（彻底藏顶栏）
+        player.fullScreen.toggle('browser');
+        ok(player._st.nativeEntered === 1 && !container.classList.contains('dplayer-fulled'),
+            '普通标签页点全屏钮 → 走系统原生全屏（不进网页全屏）');
+        player.fullScreen.cancel('browser');
+        ok(player._st.nativeExited === 1, '可正常退出原生全屏');
+
+        // 齿轮里点「弹幕横屏全屏」(request('web')) → 进网页全屏 + 自动 CSS 90° 横屏
+        player.fullScreen.request('web');
+        ok(container.classList.contains('dplayer-fulled') && container.classList.contains('dg-ios-rot') && player._st.nativeEntered === 1,
+            '普通标签页齿轮点「弹幕横屏全屏」→ 进网页全屏 + 挂 dg-ios-rot');
+        // 物理横屏同样自动取消旋转
+        portrait = false;
+        win.dispatch('orientationchange', {});
+        ok(container.classList.contains('dplayer-fulled') && !container.classList.contains('dg-ios-rot'), '普通标签页弹幕全屏物理横屏自动取消旋转');
+        portrait = true;
+        win.dispatch('resize', {});
+        ok(container.classList.contains('dg-ios-rot'), '转回竖屏恢复旋转');
+        // 在弹幕横屏全屏下点右下角全屏钮 → 直接退出弹幕全屏，不意外拉起原生播放器！
+        player.fullScreen.toggle('browser');
+        ok(!container.classList.contains('dplayer-fulled') && !container.classList.contains('dg-ios-rot') && player._st.nativeEntered === 1,
+            '弹幕横屏全屏下点右下角全屏钮直接退出，不跳进原生播放器');
+
+        player.emit('destroy');
+        ok(win.listenerCount('resize') === 0 && win.listenerCount('orientationchange') === 0, '普通标签页 destroy 清理监听');
+    }
+
+    // 5c) iPadOS 有 webkitRequestFullscreen → 不改 fullScreen
     const ipadFs = { request() { }, cancel() { }, toggle() { }, isFullScreen() { return false; } };
     const origIpadToggle = ipadFs.toggle;
     const ipadRes = dgIosFs.install(
@@ -299,7 +348,7 @@ console.log('⑥ CSS / 接线 / seek-preview.js 检查');
     ok(HTML.includes('html:has(.dplayer-fulled) .player-box') && HTML.includes('body.dplayer-fullscreen-active .detail-overlay > .close-btn'),
         '修复默认主题 .player-box z-index:30 困住网页全屏及关闭钮遮挡问题');
     ok(HTML.includes('#dplayer.dplayer-fulled.dg-ios-rot') && HTML.includes('rotate(90deg) !important'), 'CSS 包含 90° 旋转全屏规则');
-    ok(HTML.includes("row('nativefull', '系统原生全屏'") && HTML.includes("key === 'nativefull'"), 'iPhone 齿轮菜单保留「系统原生全屏」兜底入口');
+    ok(HTML.includes("row('nativefull', '系统原生全屏'") && HTML.includes("key === 'nativefull'") && HTML.includes("'弹幕横屏全屏'") && HTML.includes("'退出弹幕全屏'"), 'iPhone PWA 保留原生全屏，普通标签页齿轮提供「弹幕横屏全屏」');
     ok(HTML.includes('dgIosFs.install(dp, document.getElementById(\'dplayer\'), window, document)'), '播放器初始化后安装 dgIosFs');
     ok(HTML.includes('libs/js/seek-preview.js?v=2') && SW.includes("'./libs/js/seek-preview.js?v=2'"), 'seek-preview.js?v=2 与 sw.js 版本对齐');
     ok(SP.includes("classList.contains('dg-ios-rot')"), 'seek-preview.js 已适配 dg-ios-rot 旋转坐标');
