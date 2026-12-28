@@ -42,7 +42,7 @@ ok(fullRegion('server.js') === fullRegion('api/index.js'), 'server.js 与 api/in
     const ep = s => (norm(fs.readFileSync(path.join(ROOT, s), 'utf8')).match(/const \{ title, ep, hints, cacheKey \} = danmakuParseId\(req\.query\.id\);/g) || []).length;
     ok(ep('server.js') === 1 && ep('api/index.js') === 1, '两个后端的弹幕端点都用共用的 danmakuParseId');
 }
-const M = new Function(srvCode + '\nreturn { danmakuRankCandidates, pickDanmakuEpisode, danmakuKindOfOurs, danmakuKindOfCand, danmakuParseId, danmakuMarkers, danmakuQqPart, danmakuRaceVerdict, danmakuAirDated, danmakuQqParseList, danmakuQqVid, danmakuDurOk, danmakuTitleVariants, danmakuAirDateTarget, danmakuAirDateCompatible, danmakuAirDatePick, danmakuPoolQqCid, danmakuIsTruncated };')();
+const M = new Function(srvCode + '\nreturn { danmakuRankCandidates, pickDanmakuEpisode, danmakuKindOfOurs, danmakuKindOfCand, danmakuParseId, danmakuMarkers, danmakuQqPart, danmakuRaceVerdict, danmakuAirDated, danmakuQqParseList, danmakuQqVid, danmakuDurOk, danmakuTitleVariants, danmakuBaseSeasonTitle, danmakuAirDateTarget, danmakuAirDateCompatible, danmakuAirDatePick, danmakuPoolQqCid, danmakuIsTruncated };')();
 {
     const P = M.danmakuParseId;
     let r = P('兰香如故|第01集|v5|k:tv|y:2025|n:36');
@@ -376,6 +376,45 @@ console.log('⑦ 前端(日期式集名判定 / 弹幕重载键)');
     ok(T(Array.from({ length: 110 }, (_, i) => [i * 35, 0, 16777215, '', 'x']), 3947) === false, '纯享版(110条但覆盖64/65分) → 不误杀');
     ok(T(Array.from({ length: 41 }, (_, i) => [i * 14, 0, 16777215, '', 'x']), 600) === false, '10分钟花絮特辑 → 不误杀');
     ok(T([[10, 0, 16777215, '', 'a']], 0) === false, '无时长信息时不误杀');
+    // ⑨ 混合式(第N期上/下/纯享 + 末尾连字符日期 YYYY-MM-DD期)与基础片名补搜(《一年一度喜剧大赛第二季》360 源实测)
+    {
+        const mk = M.danmakuMarkers;
+        const mUp = mk('【qiyi】 第1期上 黄渤于和伟爆灯 25组喜剧人突围(二) 2022-09-23期');
+        const mDn = mk('【qiyi】 第1期下 黄渤给于和伟挖坑 居家办公要素过多 2022-09-23期');
+        const mCh = mk('【qiyi】 第1期纯享版  线上办公变说唱巅峰 喜剧rap好炸 2022-09-24期');
+        ok(!mUp.range && mUp.date === '20220923' && mUp.num === 1 && mUp.split === '上' && !mUp.variant && !mUp.bare, '360 混合式 第1期上 ... 2022-09-23期 不误判合集且保留 上');
+        ok(!mDn.range && mDn.date === '20220923' && mDn.num === 1 && mDn.split === '下' && !mDn.variant, '360 混合式 第1期下 ... 2022-09-23期 保留 下');
+        ok(!mCh.range && mCh.date === '20220924' && mCh.num === 1 && !mCh.split && mCh.variant === '纯享', '360 混合式 第1期纯享版 ... 2022-09-24期 保留 纯享');
+        ok(mk('第1-2期 2022-09-23期').range === true && mk('第1-2期 2022-09-23期').num === null, '真合集 + 末尾日期 照旧判合集');
+        ok(mk('第1期上 20220923上').split === '上', '前后都有 上 不重复拼成 上上');
+        const mSub = mk('第1期 上期回顾 2022-09-23期');
+        ok(!mSub.split && !mSub.bare && mSub.residual === true, '自由文本副标题里的 上 不被误扫,且不算干净整集 bare');
+        const mBare = mk('第1期 2022-09-23期');
+        ok(!mBare.range && mBare.date === '20220923' && mBare.num === 1 && mBare.bare === true, '纯 第1期 2022-09-23期 跳过末尾"期"算 bare');
+        const eps360 = [
+            { episodeId: 10039, episodeTitle: '【qiyi】 第1期纯享版  线上办公变说唱巅峰 喜剧rap好炸 2022-09-24期' },
+            { episodeId: 10040, episodeTitle: '【qiyi】 第1期上 黄渤于和伟爆灯 25组喜剧人突围(二) 2022-09-23期' },
+            { episodeId: 10041, episodeTitle: '【qiyi】 第1期下 黄渤给于和伟挖坑 居家办公要素过多 2022-09-23期' },
+            { episodeId: 10042, episodeTitle: '【qiyi】 第2期纯享版 龙傲天霸总文学有那味儿了 2022-10-01期' },
+            { episodeId: 10043, episodeTitle: '【qiyi】 第2期上 霸总逼疯于和伟  旗袍美女变霹雳娇娃 2022-09-30期' },
+        ];
+        ok(M.pickDanmakuEpisode(eps360, '第20220923期上', '2022')?.episodeId === 10040, '第20220923期上 → 360 第1期上');
+        ok(M.pickDanmakuEpisode(eps360, '第20220923期下', '2022')?.episodeId === 10041, '第20220923期下 → 360 第1期下');
+        ok(M.pickDanmakuEpisode(eps360, '第20220924期纯享', '2022')?.episodeId === 10039, '第20220924期纯享 → 360 第1期纯享版');
+        ok(M.pickDanmakuEpisode(eps360, '第20220930期上', '2022')?.episodeId === 10043, '第20220930期上 → 360 第2期上');
+        ok(M.pickDanmakuEpisode(eps360, '第20221001期', '2022') === null, '普通期号不误配只有纯享版的同日条目');
+        const B = M.danmakuBaseSeasonTitle;
+        ok(B('一年一度喜剧大赛第二季') === '一年一度喜剧大赛' && B('一年一度喜剧大赛 第2季') === '一年一度喜剧大赛'
+            && B('庆余年2') === '庆余年' && B('王牌对王牌2024') === '王牌对王牌'
+            && B('狂飙') === '' && B('2046') === '' && B('家2') === '' && B('第一季') === '', '基础片名提取(去季号/续集尾数/年份)');
+        const baseRes = [
+            C('一年一度喜剧大赛', 2021, '综艺', '360'),
+            C('一年一度喜剧大赛第1季', 2021, '综艺', 'iqiyi'),
+            C('一年一度喜剧大赛第2季', 2022, '综艺', '360'),
+        ];
+        const r2 = rank(baseRes, '一年一度喜剧大赛第二季', { kind: 'variety', year: 2022 });
+        ok(r2.bestTier === 1 && r2.pool.length === 1 && /第2季/.test(r2.pool[0].animeTitle), '基础片名补搜结果排档:只选第2季(tier1),绝不混进第1季');
+    }
 }
 
 console.log(fail ? `\nFAILED: ${pass} passed, ${fail} failed` : `\nALL PASSED: ${pass} passed, 0 failed`);

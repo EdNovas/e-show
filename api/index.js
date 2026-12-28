@@ -482,7 +482,7 @@ function danmakuMarkers(s) {
     const isDrama = /第\s*(?:\d+|[一二两三四五六七八九十百零]+)\s*[集话話]/.test(raw);
     const mdOk = (mm, dd) => +mm >= 1 && +mm <= 12 && +dd >= 1 && +dd <= 31;
     const pad = v => String(v).padStart(2, '0');
-    let date = null, tokEnd = -1, dateStart = -1, dateEnd = -1, m;
+    let date = null, tokEnd = -1, dateStart = -1, dateEnd = -1, qiEnd = -1, m;
     // dateStart 取【首个数字】位置(带 (?:^|\D) 前缀的规则 m.index 会多含一个非数字字符);dateEnd=日期 token 终点,供 num 去污染判独立性
     const dSpan = () => { dateStart = m.index + m[0].indexOf(m[1]); dateEnd = m.index + m[0].length; };
     if (isDrama) { const um = raw.match(/第\s*(?:\d+|[一二两三四五六七八九十百零]+)\s*[集话話]/); tokEnd = um.index + um[0].length; }
@@ -498,11 +498,13 @@ function danmakuMarkers(s) {
         //   不识别的话 danmakuEpNum 回退首数字=年份2026,同年所有月份塌缩同号→固定串到第一期(对抗审查实锤)
         else if ((m = raw.match(/(\d{4})\s*[-./年]\s*(\d{1,2})\s*期/)) && +m[2] >= 1 && +m[2] <= 12) { date = m[1] + pad(m[2]); dSpan(); tokEnd = dateEnd; }
         const qi = raw.match(/第?\s*(?:\d{1,8}|[一二两三四五六七八九十百零]+)\s*期/);
-        if (qi) tokEnd = Math.max(tokEnd, qi.index + qi[0].length);   // 期与日期并存(第5期20260101)取靠后者,别把日期当 residual
+        if (qi) { qiEnd = qi.index + qi[0].length; tokEnd = Math.max(tokEnd, qiEnd); }   // 期与日期并存(第5期20260101)取靠后者,别把日期当 residual
+        if (date && tokEnd === dateEnd) { const qm = raw.slice(tokEnd).match(/^\s*期/); if (qm) tokEnd += qm[0].length; }   // "第1期 副标题 2022-09-23期":跳过末尾日期紧跟的"期"
     }
     // 合集/连播条目(第1-2集 / 第2、3集 / 第1-2期)：时间轴=两集拼接,绝不能被单集号命中(错配)。num 置空 → 只能靠 ①a 原文全等(归一保留连字符)匹配同款合集。
-    // 合集范围:两侧集/期号≤3位(4位是年份,"2026-01期"是月刊不是合集,别误判)
-    const isRange = /(?<!\d)(?:\d{1,3}|[一二两三四五六七八九十百零]+)\s*[-—~～、,，]\s*(?:\d{1,3}|[一二两三四五六七八九十百零]+)\s*[集话話期]/.test(raw);
+    // 合集范围:两侧集/期号≤3位(4位是年份,"2026-01期"是月刊不是合集,别误判);排除已识别的日期段("2022-09-23期"里的"09-23期"是月-日,不是合集)
+    const rawForRange = (date && dateStart >= 0) ? raw.slice(0, dateStart) + ' '.repeat(dateEnd - dateStart) + raw.slice(dateEnd) : raw;
+    const isRange = /(?<!\d)(?:\d{1,3}|[一二两三四五六七八九十百零]+)\s*[-—~～、,，]\s*(?:\d{1,3}|[一二两三四五六七八九十百零]+)\s*[集话話期]/.test(rawForRange);
     let num = isRange ? null : danmakuEpNum(raw);
     // 🚨 num 去污染:集名带日期 token 时,num 只认【日期 token 之外】的独立 第N期/集 号。否则"6月24日"的 num=6(月份)
     //   会在源候选是纯期号式(日期配不上,②按设计不终结)时经③系统性撞上"第6期";"2026-03期"同理(num=年份)。
@@ -515,21 +517,37 @@ function danmakuMarkers(s) {
     let split = '', variant = '', extra = false, extraKw = '', residual = false;
     if (tokEnd >= 0) {
         // 有 num/date/期/集 token：① glued run(token 紧贴其后到首分隔符,逐段剥前导标记) ② 独立 token(纯标记才认,否则 residual)
+        const peelGlued = (s) => {
+            let g = s, sp = '', va = '', ex = false, ek = '';
+            for (; g;) {
+                if ((m = g.match(DM_VAR_RE))) { va += m[0].toLowerCase(); g = g.slice(m[0].length); continue; }
+                if ((m = g.match(DM_EXTRA_RE))) { ex = true; ek += m[0].toLowerCase(); g = g.slice(m[0].length); continue; }
+                if ((m = g.match(/^([上中下])(?=$|[上中下]|[^一-龥])/))) { sp += m[1]; g = g.slice(1); continue; }
+                break;
+            }
+            return { g, sp, va, ex, ek };
+        };
         const after = raw.slice(tokEnd), sepIdx = after.search(DM_SEP);
-        let g = sepIdx < 0 ? after : after.slice(0, sepIdx);
-        for (; g;) {
-            if ((m = g.match(DM_VAR_RE))) { variant += m[0].toLowerCase(); g = g.slice(m[0].length); continue; }
-            if ((m = g.match(DM_EXTRA_RE))) { extra = true; extraKw += m[0].toLowerCase(); g = g.slice(m[0].length); continue; }
-            if ((m = g.match(/^([上中下])(?=$|[上中下]|[^一-龥])/))) { split += m[1]; g = g.slice(1); continue; }
-            break;
-        }
-        const toks = ((g ? g + ' ' : '') + (sepIdx < 0 ? '' : after.slice(sepIdx))).split(DM_SEP).map(t => t.trim()).filter(Boolean);
+        const p1 = peelGlued(sepIdx < 0 ? after : after.slice(0, sepIdx));
+        split = p1.sp; variant = p1.va; extra = p1.ex; extraKw = p1.ek;
+        const toks = ((p1.g ? p1.g + ' ' : '') + (sepIdx < 0 ? '' : after.slice(sepIdx))).split(DM_SEP).map(t => t.trim()).filter(Boolean);
         for (const tok of toks) {
             const core = tok.replace(/[集部篇赛场]+$/, '');
             if (/^[上中下]+$/.test(core)) split += core;
             else if (DM_TOK_VAR.test(core)) variant += core.toLowerCase();
             else if (DM_EXTRA_LABEL.test(tok) || DM_EXTRA_LABEL.test(core)) { extra = true; extraKw += dmExtraKw(tok); }   // "独家花絮"/"预告片" 等标签形态也认(修 第5集独家花絮 被当正片)
             else residual = true;
+        }
+        // 混合式("第1期上 副标题 2022-09-23期" / "第1期纯享版 副标题 2022-09-24期"):期号在日期之前,tokEnd 落在末尾日期处,
+        //   补剥紧贴在"第N期"后面的 glued 标记(绝不扫后面的自由文本副标题),只补齐末尾未给出的标记,其余文字记 residual
+        if (qiEnd > 0 && dateStart >= qiEnd && tokEnd > qiEnd) {
+            const mid = raw.slice(qiEnd, dateStart), mSep = mid.search(DM_SEP);
+            const p0 = peelGlued(mSep < 0 ? mid : mid.slice(0, mSep));
+            if (!split && p0.sp) split = p0.sp;
+            if (!variant && p0.va) variant = p0.va;
+            if (!extra && p0.ex) { extra = true; extraKw = p0.ek; }
+            const rest = ((p0.g ? p0.g + ' ' : '') + (mSep < 0 ? '' : mid.slice(mSep))).split(DM_SEP).map(t => t.trim()).filter(Boolean);
+            if (rest.length) residual = true;
         }
     } else {
         // 无 num/date/期/集 token：纯 上集/下集(→split)、纯变体(→variant)、【标签形态】的额外内容(→extra)。
@@ -725,6 +743,19 @@ function danmakuTitleVariants(title) {
     m = t.match(/^(.*[^\d\s])\s*(?:19|20)\d{2}$/);
     if (m && m[1].trim().length >= 2) add(m[1]);
     return out.slice(0, 2);
+}
+// 去掉片名末尾季号/部号/续集尾数/年份,得到基础片名("一年一度喜剧大赛第二季" → "一年一度喜剧大赛";"庆余年2" → "庆余年"):
+//   主搜索只命中不含播出日期的平台(如 iqiyi 的"第1期上")而资源站集名是日期式(第20220923期上)时,
+//   用基础片名补搜能捞出 360 等写了"第2季"且带日期的同季源(排序仍拿原名比、只认高贴合 tier≤1,绝不混进别的季)
+function danmakuBaseSeasonTitle(title) {
+    const t = String(title || '').trim();
+    let m = t.match(/^(.*?)\s*第\s*(?:[0-9一二两三四五六七八九十]+)\s*[季部]$/);
+    if (m && m[1].trim().length >= 2) return m[1].trim();
+    m = t.match(/^(.*[^\d\s])\s*(?:[2-9]|1[0-9])$/);
+    if (m && m[1].trim().length >= 2 && !/(?:19|20)\d{2}$/.test(t)) return m[1].trim();
+    m = t.match(/^(.*[^\d\s])\s*(?:19|20)\d{2}$/);
+    if (m && m[1].trim().length >= 2) return m[1].trim();
+    return '';
 }
 // episodes: [{episodeId,episodeTitle}]。epName=资源站集名。preferYear='2026'(可选,跨年同月日消歧)。
 function pickDanmakuEpisode(episodes, epName, preferYear) {
@@ -1386,12 +1417,32 @@ async function fetchDanmakuFromInstance(base, token, title, ep, hints) {
     if (!singleInstance && animes.some(a => (a.episodes || []).length) && !animes.some(a => (a.episodes || []).some(e => e && e.url !== undefined))) danmakuWarnNoUrl(base);
     // 🏅 候选排序见 danmakuRankCandidates(分档 + 类型 + 年份 + 季号 + 平台);用户挑了候选(c:)就只用那一部(见 danmakuForcedPool)
     const forced = !!(hints && hints.cand);
-    const { pool, bestTier, why } = forced ? danmakuForcedPool(animes, hints.cand) : danmakuRankCandidates(animes, title, hints);
-    if (!pool.length) { console.log(`[弹幕诊断] "${title}" @${base}: ${animes.length} 个候选里没有可用的(${why})`); return []; }
+    let { pool, bestTier, why } = forced ? danmakuForcedPool(animes, hints.cand) : danmakuRankCandidates(animes, title, hints);
     const platOf = s => { const m = String(s || '').match(/from\s+([a-z0-9]+)/i); return m ? m[1].toLowerCase() : ''; };
     const yearM = String(title).match(/(?:19|20)\d{2}/);
     // 跨年同月日消歧(回看旧季不误取新季):剧名里的年份优先,没有就用资源站年份
     const preferYear = yearM ? yearM[0] : ((hints && Number(hints.year) > 1900) ? String(Number(hints.year)) : null);
+    const wantDate = !!danmakuMarkers(ep).date;
+    // 日期式集名靠精确播出日期配集,不同平台拆分集数(如 iqiyi 50 集 vs 360 34 集)天然差很多,兜底排档不按集数 ±1 误剔 360
+    const fbHints = wantDate ? Object.assign({}, hints, { kind: (hints && hints.kind) || danmakuHintKind(hints) || undefined, eps: 0 }) : hints;
+    let baseSearched = false;
+    const searchBaseTier1 = async (seenTitles) => {
+        if (forced || baseSearched) return null;
+        const baseTitle = danmakuBaseSeasonTitle(title);
+        if (!baseTitle) return null;
+        baseSearched = true;
+        let more = [];
+        try { more = await danmakuSearch(base, token, baseTitle); } catch (e) { return null; }
+        const fresh = more.filter(a => !seenTitles.has(String(a && a.animeTitle || '')));
+        if (!fresh.length) return null;
+        const r = danmakuRankCandidates(fresh, title, fbHints);
+        return (r.pool.length && r.bestTier <= 1) ? r : null;
+    };
+    if (!pool.length) {
+        const fb0 = await searchBaseTier1(new Set());
+        if (fb0) { pool = fb0.pool; bestTier = fb0.bestTier; why = fb0.why; }
+        else { console.log(`[弹幕诊断] "${title}" @${base}: ${animes.length} 个候选里没有可用的(${why})`); return []; }
+    }
     // 📅 腾讯综艺 + 日期式集名 + 前端给了时长:以腾讯为准(见 danmakuAirDatePick)。腾讯说不清(没有/不止一条对得上/没抓全/连不上)就没有,
     //   并告诉赛跑别的实例别按旧规则猜(_veto,见 danmakuRaceVerdict;对抗审查:aiyifan/360 这样猜,同一天几条里常挑错)。
     //   这个实例的候选里没有腾讯地址时,用别的实例认出过的 cid(danmakuQqCidMemo)。
@@ -1399,17 +1450,18 @@ async function fetchDanmakuFromInstance(base, token, title, ep, hints) {
     const ourDur = (hints && Number(hints.dur)) || 0;
     const airTarget = ourDur > 0 ? danmakuAirDateTarget(ep, preferYear) : '';
     const urlUnsupported = () => { const t = danmakuUrlMode.get(base); return !!t && Date.now() - t < 3600e3; };
-    let cid = '';
-    if (airTarget && !urlUnsupported()) {
-        cid = danmakuPoolQqCid(pool);
+    const resolveQqCid = (p) => {
+        if (!airTarget || urlUnsupported()) return '';
+        let c = danmakuPoolQqCid(p);
         const mk = nt + '|' + (preferYear || '');
         if (forced) { /* 只用候选自己的 cid */ }
-        else if (cid) {
+        else if (c) {
             if (danmakuQqCidMemo.size >= 500) { const k = danmakuQqCidMemo.keys().next().value; if (k !== undefined) danmakuQqCidMemo.delete(k); }
-            danmakuQqCidMemo.set(mk, { cid, expiry: Date.now() + 24 * 3600e3 });
-        } else { const m = danmakuQqCidMemo.get(mk); if (m && m.expiry > Date.now()) cid = m.cid; }
-    }
-    if (cid) {
+            danmakuQqCidMemo.set(mk, { cid: c, expiry: Date.now() + 24 * 3600e3 });
+        } else { const m = danmakuQqCidMemo.get(mk); if (m && m.expiry > Date.now()) c = m.cid; }
+        return c;
+    };
+    const fetchQqByCid = async (cid, tier) => {
         const day = await danmakuQqDay(cid, airTarget, Date.now() + (process.env.VERCEL ? 2500 : 8000));
         const it = day.status === 'complete' ? danmakuAirDatePick(day.items, ep, preferYear, ourDur) : null;
         console.log(`[弹幕诊断] 腾讯 ${cid} ${airTarget} 时长${ourDur}s: ${day.status}(${day.pages} 页) 当天 ${day.items.length} 条 → ${it ? it.title.slice(0, 24) + '(' + it.dur + 's)' : '认不出,不给'}`);
@@ -1425,7 +1477,7 @@ async function fetchDanmakuFromInstance(base, token, title, ep, hints) {
             if (!d.length) return danmakuVetoed();
             const trunc = danmakuIsTruncated(d, ourDur || it.dur);
             if (trunc) console.log(`[弹幕诊断] 半截弹幕(${d.length} 条,止于 ${danmakuLastMin(d)}/${Math.round((ourDur || it.dur) / 60)} 分),降为短期缓存待补全`);
-            d._tier = trunc ? Math.max(bestTier, 2) : Math.min(bestTier, 1);
+            d._tier = trunc ? Math.max(tier, 2) : Math.min(tier, 1);
             if (!trunc) d._oracle = true;
             d._src = danmakuSourceOf({ url });
             return d;
@@ -1435,7 +1487,9 @@ async function fetchDanmakuFromInstance(base, token, title, ep, hints) {
             console.warn(`[弹幕诊断] comment?url(腾讯发布日期) 失败: ${e.code || ''} ${st ? 'HTTP' + st : e.message} (${Date.now() - _q0}ms)`);
             return danmakuVetoed();
         }
-    }
+    };
+    const cid0 = resolveQqCid(pool);
+    if (cid0) return await fetchQqByCid(cid0, bestTier);
     // 前面的候选取弹幕【瞬时失败】(超时/限流/5xx)后由后面的候选顶上:多半是弹幕少得多的别的平台(实测腾讯 4 万条超时 → aiyifan 309 条),
     //   照常长缓存 7 天就一直是那几百条 → 这种结果降为低置信(只短缓存),过会儿重抓能拿到正主的
     let transient = false;
@@ -1445,58 +1499,90 @@ async function fetchDanmakuFromInstance(base, token, title, ep, hints) {
     //    Vercel 函数 10 秒封顶,照旧 12 秒。
     const cEnd = Date.now() + 60000;
     const cWait = () => process.env.VERCEL ? 12000 : Math.min(55000, cEnd - Date.now());
-    for (let tries = 0; tries < pool.length && tries < 3; tries++) {
-        if (cWait() < 5000) { transient = true; break; }
-        const episode = pickDanmakuEpisode(pool[tries].episodes, ep, preferYear);
-        if (!episode || (!episode.episodeId && !episode.url)) continue;
-        const _c0 = Date.now();
-        // 🔑 优先按【视频地址】取弹幕(comment?url=,无状态)。comment/<episodeId> 的 id 是 danmu_api【单个实例内存里】的自增号
-        //    (globals.episodeNum):部署在 CF Workers 等多实例上、或重启后,搜索落在实例 A、取弹幕落在实例 B,同一个号在 B 上
-        //    指向 B 最近搜过的别的剧 —— 真实回放实锤:三国演义拿到鬼灭之刃、庆余年第二季拿到刑侦剧、红楼梦拿到海贼王……
-        //    再被我们长缓存 7 天。按地址取没有这个问题;老版本 danmu_api 不认 ?url= 时才退回按 id,且按 id 的结果一律当低置信(只短缓存)。
-        //    按地址取只交给 danmu_api 的 getCommentByUrl 能处理的地址:http(s)(番组计划 bgm.tv / 巴哈 ani.gamer 的集地址它只在按 id 时特殊处理)
-        //    与 local:。合并源("tencent:…<分隔>iqiyi:…")、renren:123 这类非 http 地址只能按 id。
-        const rawUrl = String(episode.url || '');
-        const url = (/^local:/.test(rawUrl) || (/^https?:\/\//i.test(rawUrl) && !/bgm\.tv|bangumi\.tv|ani\.gamer\.com\.tw/i.test(rawUrl))) ? rawUrl : '';
-        let d = null, via = '';
-        // "这个 danmu_api 不认 ?url="的时间见上面 urlUnsupported;1 小时后再试一次(站长升级了 danmu_api 不用重启本站)
-        if (url && !urlUnsupported()) {
-            try {
-                const cr = await axios.get(`${base}${prefix}/api/v2/comment`, { params: { url, chConvert: '0', format: 'json' }, timeout: cWait() });
-                if (!cr.data || !Array.isArray(cr.data.comments)) throw new Error('bad body');
-                d = dandanToDplayer(cr.data.comments);
-                via = 'url';
-                danmakuUrlMode.delete(base);
-            } catch (e) {
-                const st = e.response && e.response.status;
-                // 只有"这个 danmu_api 根本不认 ?url="(老版本:404,或 400 缺参数)才记下、以后对它改走按 id;
-                //   429/5xx/超时/网络错 是这一次失败 —— 跳过这个候选,绝不退回按 id(按 id 正是多实例串剧的那条路,审查实锤)
-                const body = e.response && e.response.data;
-                if (st === 404 || (st === 400 && /missing|commentid|url/i.test(JSON.stringify(body || '')))) danmakuUrlMode.set(base, Date.now());
-                if (st === 429) danmakuWarnRateLimited(base);
-                console.warn(`[弹幕诊断] comment?url(${platOf(pool[tries].animeTitle) || '?'}) 失败: ${e.code || ''} ${st ? 'HTTP' + st : e.message} (${Date.now() - _c0}ms)`);
-                if (!urlUnsupported()) { transient = true; continue; }
+    const tryPool = async (p, tier, w) => {
+        let matched = false;
+        const maxScan = tier <= 1 ? 6 : 3;
+        for (let tries = 0, fetched = 0; tries < p.length && tries < maxScan && fetched < 3; tries++) {
+            if (cWait() < 5000) { transient = true; break; }
+            const episode = pickDanmakuEpisode(p[tries].episodes, ep, preferYear);
+            if (!episode || (!episode.episodeId && !episode.url)) continue;
+            matched = true;
+            fetched++;
+            const _c0 = Date.now();
+            // 🔑 优先按【视频地址】取弹幕(comment?url=,无状态)。comment/<episodeId> 的 id 是 danmu_api【单个实例内存里】的自增号
+            //    (globals.episodeNum):部署在 CF Workers 等多实例上、或重启后,搜索落在实例 A、取弹幕落在实例 B,同一个号在 B 上
+            //    指向 B 最近搜过的别的剧 —— 真实回放实锤:三国演义拿到鬼灭之刃、庆余年第二季拿到刑侦剧、红楼梦拿到海贼王……
+            //    再被我们长缓存 7 天。按地址取没有这个问题;老版本 danmu_api 不认 ?url= 时才退回按 id,且按 id 的结果一律当低置信(只短缓存)。
+            //    按地址取只交给 danmu_api 的 getCommentByUrl 能处理的地址:http(s)(番组计划 bgm.tv / 巴哈 ani.gamer 的集地址它只在按 id 时特殊处理)
+            //    与 local:。合并源("tencent:…<分隔>iqiyi:…")、renren:123 这类非 http 地址只能按 id。
+            const rawUrl = String(episode.url || '');
+            const url = (/^local:/.test(rawUrl) || (/^https?:\/\//i.test(rawUrl) && !/bgm\.tv|bangumi\.tv|ani\.gamer\.com\.tw/i.test(rawUrl))) ? rawUrl : '';
+            let d = null, via = '';
+            // "这个 danmu_api 不认 ?url="的时间见上面 urlUnsupported;1 小时后再试一次(站长升级了 danmu_api 不用重启本站)
+            if (url && !urlUnsupported()) {
+                try {
+                    const cr = await axios.get(`${base}${prefix}/api/v2/comment`, { params: { url, chConvert: '0', format: 'json' }, timeout: cWait() });
+                    if (!cr.data || !Array.isArray(cr.data.comments)) throw new Error('bad body');
+                    d = dandanToDplayer(cr.data.comments);
+                    via = 'url';
+                    danmakuUrlMode.delete(base);
+                } catch (e) {
+                    const st = e.response && e.response.status;
+                    // 只有"这个 danmu_api 根本不认 ?url="(老版本:404,或 400 缺参数)才记下、以后对它改走按 id;
+                    //   429/5xx/超时/网络错 是这一次失败 —— 跳过这个候选,绝不退回按 id(按 id 正是多实例串剧的那条路,审查实锤)
+                    const body = e.response && e.response.data;
+                    if (st === 404 || (st === 400 && /missing|commentid|url/i.test(JSON.stringify(body || '')))) danmakuUrlMode.set(base, Date.now());
+                    if (st === 429) danmakuWarnRateLimited(base);
+                    console.warn(`[弹幕诊断] comment?url(${platOf(p[tries].animeTitle) || '?'}) 失败: ${e.code || ''} ${st ? 'HTTP' + st : e.message} (${Date.now() - _c0}ms)`);
+                    if (!urlUnsupported()) { transient = true; continue; }
+                }
+            }
+            // 按 id:只在 ①这个 danmu_api 不支持按地址取,或 ②这一集没有可按地址取的地址 且 站长声明 danmu_api 是单实例(DANMU_API_SINGLE_INSTANCE=1)时才用。
+            //   多实例上按 id 会串到别的剧,所以按 id 的结果一律低置信、不缓存(见端点 viaId)。
+            const idAllowed = urlUnsupported() || (!url && singleInstance);
+            if (d === null && episode.episodeId && idAllowed) {
+                try {
+                    const cr = await axios.get(`${base}${prefix}/api/v2/comment/${episode.episodeId}`, { params: { withRelated: 'true', chConvert: '0' }, timeout: cWait() });
+                    d = dandanToDplayer((cr.data && cr.data.comments) || []);
+                    via = 'id';
+                } catch (e) {
+                    transient = true;
+                    if (e.response && e.response.status === 429) danmakuWarnRateLimited(base);
+                    console.warn(`[弹幕诊断] comment/${episode.episodeId} 失败: ${e.code || ''} ${e.response ? 'HTTP' + e.response.status : e.message} (${Date.now() - _c0}ms)`);
+                }
+            }
+            if (d === null) continue;
+            console.log(`[弹幕诊断] comment(${via}) ${via === 'url' ? url : episode.episodeId} (${platOf(p[tries].animeTitle) || '?'}) 《${p[tries].animeTitle}》 ${w} → ${d.length} 条 (${Date.now() - _c0}ms)`);
+            // _tier 供端点分级缓存:包含档、以及按 id 取到的(可能串到别的剧)都不给长缓存、不进持久层
+            // _src:实际取到这份弹幕的候选的平台(前面的候选失败、后面顶上时也跟着变);按 id 取的可能串到别的剧,不算数
+            if (d.length) { const trunc = danmakuIsTruncated(d, ourDur); d._tier = (via === 'url' && !transient && !trunc) ? tier : Math.max(tier, 2); if (via === 'id') d._viaId = true; else d._src = danmakuSourceOf(episode); return { data: d, matched }; }
+        }
+        return { data: null, matched };
+    };
+    const r1 = await tryPool(pool, bestTier, why);
+    if (r1.data) return r1.data;
+    // 主档候选全部连集名都配不上(如 iqiyi 集名无播出日期 vs 资源站"第20220923期上") → 试本次同批的 tier≤1 候选 + 基础片名补搜(只认高贴合 tier≤1)
+    if (!r1.matched && !transient && !forced) {
+        const tried = new Set(pool);
+        const rest = (animes || []).filter(a => !tried.has(a));
+        if (rest.length) {
+            const fb1 = danmakuRankCandidates(rest, title, fbHints);
+            if (fb1.pool.length && fb1.bestTier <= 1) {
+                fb1.pool.forEach(a => tried.add(a));
+                const cid1 = resolveQqCid(fb1.pool);
+                if (cid1) return await fetchQqByCid(cid1, fb1.bestTier);
+                const r2 = await tryPool(fb1.pool, fb1.bestTier, fb1.why);
+                if (r2.data) return r2.data;
+                if (r2.matched || transient) return transient ? danmakuFailed() : [];
             }
         }
-        // 按 id:只在 ①这个 danmu_api 不支持按地址取,或 ②这一集没有可按地址取的地址 且 站长声明 danmu_api 是单实例(DANMU_API_SINGLE_INSTANCE=1)时才用。
-        //   多实例上按 id 会串到别的剧,所以按 id 的结果一律低置信、不缓存(见端点 viaId)。
-        const idAllowed = urlUnsupported() || (!url && singleInstance);
-        if (d === null && episode.episodeId && idAllowed) {
-            try {
-                const cr = await axios.get(`${base}${prefix}/api/v2/comment/${episode.episodeId}`, { params: { withRelated: 'true', chConvert: '0' }, timeout: cWait() });
-                d = dandanToDplayer((cr.data && cr.data.comments) || []);
-                via = 'id';
-            } catch (e) {
-                transient = true;
-                if (e.response && e.response.status === 429) danmakuWarnRateLimited(base);
-                console.warn(`[弹幕诊断] comment/${episode.episodeId} 失败: ${e.code || ''} ${e.response ? 'HTTP' + e.response.status : e.message} (${Date.now() - _c0}ms)`);
-            }
+        const fb2 = await searchBaseTier1(new Set([...tried].map(a => String(a && a.animeTitle || ''))));
+        if (fb2) {
+            const cid2 = resolveQqCid(fb2.pool);
+            if (cid2) return await fetchQqByCid(cid2, fb2.bestTier);
+            const r3 = await tryPool(fb2.pool, fb2.bestTier, fb2.why);
+            if (r3.data) return r3.data;
         }
-        if (d === null) continue;
-        console.log(`[弹幕诊断] comment(${via}) ${via === 'url' ? url : episode.episodeId} (${platOf(pool[tries].animeTitle) || '?'}) 《${pool[tries].animeTitle}》 ${why} → ${d.length} 条 (${Date.now() - _c0}ms)`);
-        // _tier 供端点分级缓存:包含档、以及按 id 取到的(可能串到别的剧)都不给长缓存、不进持久层
-        // _src:实际取到这份弹幕的候选的平台(前面的候选失败、后面顶上时也跟着变);按 id 取的可能串到别的剧,不算数
-        if (d.length) { const trunc = danmakuIsTruncated(d, ourDur); d._tier = (via === 'url' && !transient && !trunc) ? bestTier : Math.max(bestTier, 2); if (via === 'id') d._viaId = true; else d._src = danmakuSourceOf(episode); return d; }
     }
     return transient ? danmakuFailed() : [];
 }
