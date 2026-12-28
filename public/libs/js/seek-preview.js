@@ -655,7 +655,9 @@
             pic.appendChild(img); box.appendChild(pic); box.appendChild(lab); cont.appendChild(box);
             const ui = { player, cont, wrap, box, pic, img, lab, src: '', shown: false, cleanup: null };
             let dragId = null;
-            const onDocMove = e => { if (e.pointerId === dragId) onPtr(ui, e.clientX, true); };
+            const isRot = () => !!(ui.cont && ui.cont.classList && ui.cont.classList.contains('dg-ios-rot'));
+            const axisOf = e => (isRot() ? e.clientY : e.clientX);
+            const onDocMove = e => { if (e.pointerId === dragId) onPtr(ui, axisOf(e), true); };
             const offDoc = () => {
                 doc.removeEventListener('pointermove', onDocMove);
                 doc.removeEventListener('pointerup', onDocUp);
@@ -663,7 +665,7 @@
             };
             const onDocUp = e => { if (e.pointerId !== dragId) return; dragId = null; offDoc(); onLeave(ui); };
             // 悬停只认鼠标/笔;触屏只在按住拖动时出(手指按下才有位置)
-            const onWrapMove = e => { if (dragId == null && e.pointerType !== 'touch') onPtr(ui, e.clientX, false); };
+            const onWrapMove = e => { if (dragId == null && e.pointerType !== 'touch') onPtr(ui, axisOf(e), false); };
             const onWrapLeave = () => { if (dragId == null) onLeave(ui); };
             const onWrapDown = e => {
                 if (e.button > 0) return;
@@ -671,7 +673,7 @@
                 doc.addEventListener('pointermove', onDocMove, { passive: true });
                 doc.addEventListener('pointerup', onDocUp, { passive: true });
                 doc.addEventListener('pointercancel', onDocUp, { passive: true });
-                onPtr(ui, e.clientX, true);
+                onPtr(ui, axisOf(e), true);
             };
             wrap.addEventListener('pointermove', onWrapMove, { passive: true });
             wrap.addEventListener('pointerleave', onWrapLeave, { passive: true });
@@ -713,8 +715,10 @@
                 const v = b.video, dur = +v.duration;
                 if (!(dur > 0) || !isFinite(dur)) return hide(ui);
                 const r = ui.wrap.getBoundingClientRect();
-                if (!(r.width > 0)) return hide(ui);
-                const ratio = Math.min(1, Math.max(0, (x - r.left) / r.width));
+                const rot = !!(ui.cont && ui.cont.classList && ui.cont.classList.contains('dg-ios-rot'));
+                const len = rot ? r.height : r.width;
+                if (!(len > 0)) return hide(ui);
+                const ratio = Math.min(1, Math.max(0, (x - (rot ? r.top : r.left)) / len));
                 S.ptr = { ui, x, t: ratio * dur, drag: !!drag, at: now() };
                 schedRender();
                 schedPump(C.IDLE_MS);
@@ -746,12 +750,20 @@
                     }
                 } else wait = !!S.job;
                 if (!ent && !wait) return hide(ui);
-                // 位置:容器内坐标(容器若被 CSS 缩放,按 offsetWidth/rect 宽换算);框底在进度条上方 10px,框顶不出播放器上沿
+                // 位置:容器内坐标(容器若被 CSS 缩放或 90° 旋转 .dg-ios-rot,按对应轴换算);框底在进度条上方 10px,框顶不出播放器上沿
+                const rot = !!(ui.cont && ui.cont.classList && ui.cont.classList.contains('dg-ios-rot'));
                 const cr = ui.cont.getBoundingClientRect();
-                const sx = cr.width > 0 ? (ui.cont.offsetWidth || cr.width) / cr.width : 1;
                 const bar = (ui.wrap.querySelector && ui.wrap.querySelector('.dplayer-bar')) || ui.wrap;
                 const br = bar.getBoundingClientRect();
-                const room = (br.top - cr.top) * sx - C.BOX_GAP - C.BOX_TOP - C.BOX_CHROME;
+                const sx = rot
+                    ? (cr.height > 0 ? (ui.cont.offsetWidth || cr.height) / cr.height : 1)
+                    : (cr.width > 0 ? (ui.cont.offsetWidth || cr.width) / cr.width : 1);
+                const sy = rot
+                    ? (cr.width > 0 ? (ui.cont.offsetHeight || cr.width) / cr.width : 1)
+                    : sx;
+                const room = rot
+                    ? (cr.right - br.right) * sy - C.BOX_GAP - C.BOX_TOP - C.BOX_CHROME
+                    : (br.top - cr.top) * sx - C.BOX_GAP - C.BOX_TOP - C.BOX_CHROME;
                 const sz = fitSize(ent ? { w: ent.w, h: ent.h } : (b.lastSize || thumbSize(0, 0)), room);
                 if (!sz) return hide(ui);
                 if (ent && ui.src !== ent.url) { ui.img.src = ent.url; ui.src = ent.url; }
@@ -762,9 +774,11 @@
                 ui.box.style.width = boxW + 'px';
                 const label = fmtTime(p.t);
                 if (ui.lab.textContent !== label) ui.lab.textContent = label;
-                const left = boxLeft((p.x - cr.left) * sx, boxW, ui.cont.offsetWidth || cr.width, 6);
+                const left = rot
+                    ? boxLeft((p.x - cr.top) * sx, boxW, ui.cont.offsetWidth || cr.height, 6)
+                    : boxLeft((p.x - cr.left) * sx, boxW, ui.cont.offsetWidth || cr.width, 6);
                 ui.box.style.left = Math.round(left) + 'px';
-                ui.box.style.bottom = Math.round(Math.max(0, (cr.bottom - br.top) * sx + C.BOX_GAP)) + 'px';
+                ui.box.style.bottom = Math.round(Math.max(0, (rot ? (br.right - cr.left) * sy : (cr.bottom - br.top) * sx) + C.BOX_GAP)) + 'px';
                 if (!ui.shown) { ui.shown = true; cl.add('on'); ui.cont.classList.add('dg-sp-on'); }
             } catch (e) { }
         }

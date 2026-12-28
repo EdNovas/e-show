@@ -895,8 +895,66 @@ try {
             left: 0 !important;
             width: 100vw !important;
             height: 100vh !important;
+            height: 100dvh !important;
             z-index: 2147483647 !important;
             background: #000 !important;
+        }
+        /* 📱 手机端默认风格 .player-box 是 sticky + z-index:30，会困住内部网页全屏的层叠上下文导致右上角关闭钮压在全屏画面上 */
+        html:has(.dplayer-fulled) .player-box,
+        body.dplayer-fullscreen-active .player-box {
+            z-index: 2147483647 !important;
+            box-shadow: none !important;
+        }
+        html:has(.dplayer-fulled) .detail-overlay > .close-btn,
+        body.dplayer-fullscreen-active .detail-overlay > .close-btn {
+            display: none !important;
+        }
+        /* 📱 iPhone 竖屏点全屏：网页全屏 + CSS 90° 顺时针横屏，保留弹幕与全部播放器功能；手机物理横过来后自动撤掉 .dg-ios-rot */
+        #dplayer.dplayer-fulled.dg-ios-rot {
+            top: 50% !important;
+            left: 50% !important;
+            width: 100vh !important;
+            width: 100dvh !important;
+            height: 100vw !important;
+            transform: translate(-50%, -50%) rotate(90deg) !important;
+            transform-origin: center center !important;
+        }
+        /* 安全区避让：旋转后原屏幕顶部(刘海/灵动岛)=播放器左侧、原底部(Home 条)=播放器右侧 */
+        #dplayer.dplayer-fulled.dg-ios-rot .dplayer-controller {
+            padding-left: max(20px, env(safe-area-inset-top, 0px)) !important;
+            padding-right: max(20px, env(safe-area-inset-bottom, 0px)) !important;
+        }
+        #dplayer.dplayer-fulled.dg-ios-rot .dplayer-bar-wrap {
+            left: max(20px, env(safe-area-inset-top, 0px)) !important;
+            width: calc(100% - max(20px, env(safe-area-inset-top, 0px)) - max(20px, env(safe-area-inset-bottom, 0px))) !important;
+        }
+        #dplayer.dplayer-fulled.dg-ios-rot .dplayer-icons.dplayer-icons-left {
+            left: max(20px, env(safe-area-inset-top, 0px)) !important;
+        }
+        #dplayer.dplayer-fulled.dg-ios-rot .dplayer-icons.dplayer-icons-right {
+            right: max(20px, env(safe-area-inset-bottom, 0px)) !important;
+        }
+        #dplayer.dplayer-fulled.dg-ios-rot .dg-lock-btn {
+            left: max(16px, calc(env(safe-area-inset-top, 0px) + 8px)) !important;
+        }
+        #dplayer.dplayer-fulled.dg-ios-rot .dg-eps-panel {
+            padding-right: env(safe-area-inset-bottom, 0px) !important;
+        }
+        /* 物理横屏时的网页全屏安全区：左右让开刘海/灵动岛，底边让开 Home 条 */
+        #dplayer.dplayer-fulled:not(.dg-ios-rot) .dplayer-controller {
+            padding-left: max(20px, env(safe-area-inset-left, 0px)) !important;
+            padding-right: max(20px, env(safe-area-inset-right, 0px)) !important;
+            padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+        }
+        #dplayer.dplayer-fulled:not(.dg-ios-rot) .dplayer-bar-wrap {
+            left: max(20px, env(safe-area-inset-left, 0px)) !important;
+            width: calc(100% - max(20px, env(safe-area-inset-left, 0px)) - max(20px, env(safe-area-inset-right, 0px))) !important;
+        }
+        #dplayer.dplayer-fulled:not(.dg-ios-rot) .dplayer-icons.dplayer-icons-left {
+            left: max(20px, env(safe-area-inset-left, 0px)) !important;
+        }
+        #dplayer.dplayer-fulled:not(.dg-ios-rot) .dplayer-icons.dplayer-icons-right {
+            right: max(20px, env(safe-area-inset-right, 0px)) !important;
         }
 
         /* 📱 修复全屏模式下进度条不显示的问题 */
@@ -7161,6 +7219,7 @@ try {
             left: 0 !important;
             width: 100vw !important;
             height: 100vh !important;
+            height: 100dvh !important;
             z-index: 2147483647 !important;
             background: #000 !important;
         }
@@ -10500,7 +10559,7 @@ try {
                 { src: 'libs/js/hls.min.js?v=1.1.5-lc1', ok: function () { return !!window.Hls; } },   // ?v= 必带:/libs 有 30 天 HTTP 缓存,补丁版(AAC-LC 信令,见 _dgHlsCustomType 注释)靠换 URL 才能到达老用户浏览器
                 { src: 'libs/js/DPlayer.min.js', ok: function () { return !!window.DPlayer; } },
                 { src: 'libs/js/ad-clip-core.js?v=8', ok: function () { return !!window.AdClipCore; } },   // 🛡️ 插播广告"分辨率突变/时间戳重启"判定 + 原生 HLS 分片头解析(window.adClipSkip 用;改了要升 ?v= 和 sw.js 版本)
-                { src: 'libs/js/seek-preview.js?v=1', ok: function () { return !!window.DgSeekPreviewCore; } }   // 🖼️ 进度条缩略图预览(window.dgSeekPreview;改了要升 ?v= 和 sw.js 版本,回归 scripts/seek-preview-test.mjs)
+                { src: 'libs/js/seek-preview.js?v=2', ok: function () { return !!window.DgSeekPreviewCore; } }   // 🖼️ 进度条缩略图预览(window.dgSeekPreview;改了要升 ?v= 和 sw.js 版本,回归 scripts/seek-preview-test.mjs)
             ];
             var L = window.dgPlayerLibs = { state: 'idle', urls: LIBS.map(function (l) { return l.src; }) };   // state:idle 没开始 / loading 在下 / ok 到齐 / fail 这次没下来
             var P = null;
@@ -17434,6 +17493,263 @@ try {
             return true;
         };
         // </dg-dm-resync-core>
+        // 📱 iPhone 全屏保留弹幕 + 竖屏自动 CSS 90° 旋转横屏：
+        //    iPhone 所有浏览器（Safari/Chrome/Edge/PWA）都被系统禁用了容器 div.requestFullscreen，DPlayer 原生会退回
+        //    video.webkitEnterFullscreen() 拉起 iOS 自带 AVPlayer，导致弹幕/选集/锁屏/倍速全部消失，且竖屏锁定下不横屏。
+        //    这里按能力探测（iOS 且无容器全屏能力；iPadOS 有容器全屏不受影响）：
+        //      ① 把 browser 全屏路由到网页全屏（齿轮保留「系统原生全屏」requestNative() 兜底）；
+        //      ② 竖屏下给 #dplayer 挂 .dg-ios-rot（CSS 顺时针 90° 填满整屏），物理转横屏时自动撤掉；
+        //      ③ 适配旋转态的三个坐标消费者：弹幕碰撞检测（getBoundingClientRect().right → bottom）、进度条点按/拖动（clientY）、
+        //         亮度滑动与左右双击快进快退（dgTouchLocal）。
+        // <dg-ios-fs-core>
+        const dgIosNeedsWebFs = (ua, docEl) => {
+            const s = String(ua || '');
+            const canElFs = !!(docEl && (docEl.requestFullscreen || docEl.webkitRequestFullscreen || docEl.mozRequestFullScreen || docEl.msRequestFullscreen));
+            if (canElFs) return false;
+            return /iPhone|iPod|iPad/i.test(s);
+        };
+        const dgIosIsPortrait = (win) => {
+            try {
+                if (win && typeof win.matchMedia === 'function') {
+                    const m = win.matchMedia('(orientation: portrait)');
+                    if (m && typeof m.matches === 'boolean') return m.matches;
+                }
+            } catch (e) { }
+            return !!(win && win.innerHeight > win.innerWidth);
+        };
+        const dgTouchLocal = (rect, clientX, clientY, rotated) => {
+            if (!rect) return { x: 0, y: 0, w: 1, h: 1 };
+            if (rotated) {
+                return { x: clientY - rect.top, y: rect.right - clientX, w: rect.height || 1, h: rect.width || 1 };
+            }
+            return { x: clientX - rect.left, y: clientY - rect.top, w: rect.width || 1, h: rect.height || 1 };
+        };
+        const dgBarRatio = (rect, clientX, clientY, rotated) => {
+            if (!rect) return 0;
+            const len = rotated ? rect.height : rect.width;
+            if (!(len > 0)) return 0;
+            const pos = rotated ? (clientY - rect.top) : (clientX - rect.left);
+            return Math.min(1, Math.max(0, pos / len));
+        };
+        const dgPatchDanmakuRot = (player, container) => {
+            const dm = player && player.danmaku;
+            if (!dm || dm._dgRotPatched || typeof dm.draw !== 'function' || !container) return false;
+            const origDraw = dm.draw;
+            const swapRect = (el) => {
+                const orig = el.getBoundingClientRect;
+                if (typeof orig !== 'function') return null;
+                el.getBoundingClientRect = function () {
+                    const r = orig.call(this);
+                    return { left: r.top, right: r.bottom, top: r.left, bottom: r.right, width: r.height, height: r.width };
+                };
+                return () => { el.getBoundingClientRect = orig; };
+            };
+            dm.draw = function () {
+                if (!container.classList || !container.classList.contains('dg-ios-rot')) return origDraw.apply(this, arguments);
+                const restores = [];
+                try {
+                    const box = this.container;
+                    if (box) { const u = swapRect(box); if (u) restores.push(u); }
+                    const tun = this.danTunnel && this.danTunnel.right;
+                    if (tun) {
+                        const seen = new Set();
+                        for (const k of Object.keys(tun)) {
+                            const arr = tun[k];
+                            if (!Array.isArray(arr)) continue;
+                            for (const it of arr) {
+                                if (!it || seen.has(it)) continue;
+                                seen.add(it);
+                                const u = swapRect(it);
+                                if (u) restores.push(u);
+                            }
+                        }
+                    }
+                    return origDraw.apply(this, arguments);
+                } finally {
+                    for (let i = restores.length - 1; i >= 0; i--) { try { restores[i](); } catch (e) { } }
+                }
+            };
+            dm._dgRotPatched = true;
+            return true;
+        };
+        const dgBindRotBar = (player, container, doc) => {
+            const tpl = player && player.template;
+            const wrap = tpl && tpl.playedBarWrap;
+            if (!wrap || !container || !doc || wrap._dgRotBar) return false;
+            wrap._dgRotBar = true;
+            const fmt = (sec) => {
+                if (typeof dgClockFmt === 'function') return dgClockFmt(sec);
+                const s = Math.max(0, Math.floor(sec || 0));
+                const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+                return (h > 0 ? [h, m, x] : [m, x]).map(n => (n < 10 ? '0' + n : '' + n)).join(':');
+            };
+            const listTotal = () => {
+                try { return (typeof dgHlsListTotal === 'function' && player.plugins && player.plugins.hls) ? dgHlsListTotal(player.plugins.hls) : 0; } catch (e) { return 0; }
+            };
+            const toPlayTime = (ratio) => {
+                const v = player.video, dur = v && Number.isFinite(v.duration) ? v.duration : 0;
+                const L = listTotal();
+                if (L > 0 && typeof dgHlsToPlay === 'function') return dgHlsToPlay(player.plugins.hls, ratio * L);
+                return dur > 0 ? ratio * dur : 0;
+            };
+            const dispDur = () => {
+                const L = listTotal();
+                if (L > 0) return L;
+                const v = player.video;
+                return (v && Number.isFinite(v.duration) && v.duration > 0) ? v.duration : 0;
+            };
+            const pt = (ev) => (ev && ev.touches && ev.touches[0]) || (ev && ev.changedTouches && ev.changedTouches[0]) || ev;
+            let dragging = false, lastRatio = 0;
+            const paintAt = (ev) => {
+                const p = pt(ev);
+                if (!p || p.clientY == null) return false;
+                const ratio = dgBarRatio(wrap.getBoundingClientRect(), p.clientX, p.clientY, true);
+                lastRatio = ratio;
+                try { if (player.bar) player.bar.set('played', ratio, 'width'); } catch (e) { }
+                const d = dispDur();
+                if (d > 0) {
+                    const txt = fmt(ratio * d);
+                    if (tpl.ptime) tpl.ptime.innerHTML = txt;
+                    if (tpl.playedBarTime) {
+                        const w = wrap.offsetWidth || wrap.getBoundingClientRect().height || 0;
+                        const px = ratio * w;
+                        tpl.playedBarTime.innerText = txt;
+                        tpl.playedBarTime.style.left = (px - (ratio * d >= 3600 ? 25 : 20)) + 'px';
+                        tpl.playedBarTime.classList.remove('hidden');
+                    }
+                }
+                return true;
+            };
+            const onMove = (ev) => {
+                if (!dragging) return;
+                if (ev.cancelable) ev.preventDefault();
+                ev.stopImmediatePropagation();
+                paintAt(ev);
+            };
+            const finish = (ev, doSeek) => {
+                if (!dragging) return;
+                dragging = false;
+                doc.removeEventListener('touchmove', onMove, true);
+                doc.removeEventListener('touchend', onEnd, true);
+                doc.removeEventListener('touchcancel', onCancel, true);
+                if (ev && ev.cancelable) ev.preventDefault();
+                if (ev && ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+                if (doSeek) {
+                    paintAt(ev);
+                    const t = toPlayTime(lastRatio);
+                    try { if (Number.isFinite(t)) player.seek(t); } catch (e) { }
+                }
+                if (tpl.playedBarTime) tpl.playedBarTime.classList.add('hidden');
+            };
+            const onEnd = (ev) => finish(ev, true);
+            const onCancel = (ev) => finish(ev, false);
+            wrap.addEventListener('touchstart', (ev) => {
+                if (!container.classList || !container.classList.contains('dg-ios-rot')) return;
+                if (ev.touches && ev.touches.length > 1) return;
+                dragging = true;
+                if (ev.cancelable) ev.preventDefault();
+                ev.stopImmediatePropagation();
+                paintAt(ev);
+                doc.addEventListener('touchmove', onMove, { capture: true, passive: false });
+                doc.addEventListener('touchend', onEnd, { capture: true, passive: false });
+                doc.addEventListener('touchcancel', onCancel, { capture: true, passive: false });
+            }, { capture: true, passive: false });
+            try { player.on('destroy', () => finish(null, false)); } catch (e) { }
+            return true;
+        };
+        const dgIosFs = {
+            needs: dgIosNeedsWebFs,
+            isPortrait: dgIosIsPortrait,
+            touchLocal: dgTouchLocal,
+            barRatio: dgBarRatio,
+            install(player, container, win, doc) {
+                if (!player || !container) return false;
+                win = win || (typeof window !== 'undefined' ? window : null);
+                doc = doc || (typeof document !== 'undefined' ? document : null);
+                dgPatchDanmakuRot(player, container);
+                if (doc) dgBindRotBar(player, container, doc);
+                const nav = win && win.navigator;
+                if (!dgIosNeedsWebFs(nav && nav.userAgent, doc && doc.documentElement)) return false;
+                const fs = player.fullScreen;
+                if (!fs || fs._dgIosPatched) return false;
+                const origReq = fs.request.bind(fs);
+                const origCancel = fs.cancel.bind(fs);
+                const origIsFs = fs.isFullScreen.bind(fs);
+                let inOrig = false, rotTimer = 0;
+                const syncRot = (forceResize) => {
+                    const webOn = !!(container.classList && container.classList.contains('dplayer-fulled'));
+                    const rot = webOn && dgIosIsPortrait(win);
+                    const had = !!(container.classList && container.classList.contains('dg-ios-rot'));
+                    if (container.classList) container.classList.toggle('dg-ios-rot', rot);
+                    if (forceResize || had !== rot) { try { if (player.resize) player.resize(); } catch (e) { } }
+                };
+                const schedSync = () => {
+                    syncRot(false);
+                    if (rotTimer) clearTimeout(rotTimer);
+                    rotTimer = setTimeout(() => { rotTimer = 0; syncRot(true); }, 140);
+                };
+                fs.isFullScreen = (type) => {
+                    const t = type === undefined ? 'browser' : type;
+                    if (inOrig) return origIsFs(t);
+                    return t === 'browser' ? (origIsFs('web') || origIsFs('browser')) : origIsFs(t);
+                };
+                fs.request = () => {
+                    if (!origIsFs('web')) {
+                        inOrig = true;
+                        try { origReq('web'); } finally { inOrig = false; }
+                    }
+                    schedSync();
+                };
+                fs.cancel = () => {
+                    if (origIsFs('web')) {
+                        inOrig = true;
+                        try { origCancel('web'); } finally { inOrig = false; }
+                    }
+                    try {
+                        if (player.video && player.video.webkitDisplayingFullscreen && player.video.webkitExitFullscreen) {
+                            player.video.webkitExitFullscreen();
+                        }
+                    } catch (e) { }
+                    if (container.classList) container.classList.remove('dg-ios-rot');
+                    try { if (player.resize) player.resize(); } catch (e) { }
+                };
+                fs.toggle = () => {
+                    if (origIsFs('web')) fs.cancel('web');
+                    else fs.request('web');
+                };
+                fs.requestNative = () => {
+                    if (origIsFs('web')) fs.cancel('web');
+                    try {
+                        const v = player.video;
+                        if (v && v.webkitEnterFullscreen) v.webkitEnterFullscreen();
+                        else if (v && v.webkitEnterFullScreen) v.webkitEnterFullScreen();
+                    } catch (e) { }
+                };
+                fs._dgIosPatched = true;
+                try {
+                    player.on('webfullscreen', schedSync);
+                    player.on('webfullscreen_cancel', () => {
+                        if (rotTimer) { clearTimeout(rotTimer); rotTimer = 0; }
+                        if (container.classList) container.classList.remove('dg-ios-rot');
+                        try { if (player.resize) player.resize(); } catch (e) { }
+                    });
+                } catch (e) { }
+                if (win && typeof win.addEventListener === 'function') {
+                    win.addEventListener('resize', schedSync);
+                    win.addEventListener('orientationchange', schedSync);
+                    try {
+                        player.on('destroy', () => {
+                            if (rotTimer) { clearTimeout(rotTimer); rotTimer = 0; }
+                            win.removeEventListener('resize', schedSync);
+                            win.removeEventListener('orientationchange', schedSync);
+                            if (container.classList) container.classList.remove('dg-ios-rot');
+                        });
+                    } catch (e) { }
+                }
+                return true;
+            }
+        };
+        // </dg-ios-fs-core>
         // ⏱️ hls.js 的播放时间会比清单时间越跑越快(2026-12-01 实测):hls.js 1.1.5 碰到 DISCONTINUITY,把新的一段接在上一片【实际】结束处
         //    (updateFromToPTS:cc 不同 → start = 上一片 start + duration,duration = 音视频最晚结束 − 最早开始)。纯净 / 最大 / 闪电 / 鸭鸭
         //    (场景切块,每分钟 3~4 个假断点)、西瓜 / 如意(每 5~7 片一个)每个断点后音频都比画面早 47~78ms,于是 currentTime 一路变快:
@@ -36331,6 +36647,7 @@ try {
                         dmTime.install(dp);   // 🗨️ 弹幕时间映射(新实例的 options.time 是原始的,要重新挂)
                         try { dgDpClockUi(dp, document, /mobile/i.test(navigator.userAgent)); } catch (e) { }   // ⏱️ 进度条显示清单时间(移动端判断与 DPlayer 同一条)
                         try { dgVolZero.install(dp); } catch (e) { console.warn('[播放器] 音量检查失败:', e && e.message); }   // 🔇 手机上记住的音量是 0 → 恢复
+                        try { dgIosFs.install(dp, document.getElementById('dplayer'), window, document); } catch (e) { console.warn('[播放器] iPhone 全屏适配失败:', e && e.message); }   // 📱 iPhone 全屏改走网页全屏 + 竖屏自动 90° 横屏（保弹幕）
 
                         // ========== 🔧 设置菜单修复 ==========
                         setTimeout(() => {
@@ -38263,7 +38580,8 @@ try {
                                         }
                                         if (!hasDm && dmLoginGate()) html += row('dmlogin', '登录后看弹幕', '<span class="dg-mob-arrow">›</span>');   // 🔓 开放访问没登录:弹幕那几行换成这一行,点了出登录提示
                                         if (pipBtn) html += row('pip', '画中画', '<span class="dg-mob-arrow">›</span>');
-                                        html += row('webfull', '网页全屏', '<span class="dg-mob-arrow dg-webfull-label">›</span>');
+                                        if (dgIosFs.needs(navigator.userAgent, document.documentElement)) html += row('nativefull', '系统原生全屏', '<span class="dg-mob-arrow">›</span>');
+                                        else html += row('webfull', '网页全屏', '<span class="dg-mob-arrow dg-webfull-label">›</span>');
                                         html += row('frame', '分享当前画面', '<span class="dg-mob-arrow">›</span>');   // 📸 直播/未登录预览由 .player-box.dg-no-frame 藏掉
                                         settingPanel.insertAdjacentHTML('beforeend', html);
                                         dmTime.render();   // 🗨️ 弹幕时间:面板和菜单行都已就位,写当前值(直播时隐藏)
@@ -38318,6 +38636,8 @@ try {
                                                         else dp.fullScreen.request('web');
                                                     }
                                                     setTimeout(setWebFullLabel, 50);
+                                                } else if (key === 'nativefull') {
+                                                    if (dp && dp.fullScreen && dp.fullScreen.requestNative) dp.fullScreen.requestNative();
                                                 } else if (key === 'dmlogin') {
                                                     this._dgNeedLogin('danmaku');
                                                 } else if (key === 'frame') {
@@ -38793,14 +39113,17 @@ try {
                                 if (!_gFull()) return;   // 非全屏:不接管,让页面正常滚动
                                 if (e.target.closest('.dplayer-controller, .dplayer-setting-box, .dm-settings-panel, .intro-skip-btn, .mobile-play-overlay, .dplayer-mask, .dplayer-comment-box, .dplayer-bar-wrap, .dg-eps-panel, .dg-lock-btn')) return;
                                 const rect = container.getBoundingClientRect();
-                                _gx = e.touches[0].clientX; _gy = e.touches[0].clientY;
-                                const rx = (_gx - rect.left) / rect.width;
+                                const p = dgTouchLocal(rect, e.touches[0].clientX, e.touches[0].clientY, container.classList.contains('dg-ios-rot'));
+                                _gx = p.x; _gy = p.y;
+                                const rx = p.x / p.w;
                                 if (rx <= 1 / 3) _gmode = 'bri?';
                                 else if (rx >= 2 / 3 && !_gIOS) _gmode = 'vol?';
                             }, { passive: true });
                             container.addEventListener('touchmove', (e) => {
                                 if (!_gmode) return;
-                                const dx = e.touches[0].clientX - _gx, dy = e.touches[0].clientY - _gy;
+                                const rect = container.getBoundingClientRect();
+                                const p = dgTouchLocal(rect, e.touches[0].clientX, e.touches[0].clientY, container.classList.contains('dg-ios-rot'));
+                                const dx = p.x - _gx, dy = p.y - _gy;
                                 if (_gmode === 'bri?' || _gmode === 'vol?') {
                                     if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx) * 1.2) {
                                         // 锁定为竖向手势，记录起始值
@@ -38810,8 +39133,7 @@ try {
                                     else return;
                                 }
                                 if (e.cancelable) e.preventDefault();  // 已锁定竖向手势 → 阻止页面滚动
-                                const rect = container.getBoundingClientRect();
-                                const delta = -dy / (rect.height * 0.7);  // 上滑为正；滑约 70% 屏高 = 全程
+                                const delta = -dy / (p.h * 0.7);  // 上滑为正；滑约 70% 屏高 = 全程
                                 if (_gmode === 'vol' && dp) {
                                     const v = Math.min(1, Math.max(0, _gstart + delta));
                                     try { dp.volume(v, true, true); } catch (err) { }
@@ -38877,8 +39199,9 @@ try {
 
                             const now = Date.now();
                             const rect = container.getBoundingClientRect();
-                            const x = e.changedTouches[0].clientX - rect.left;
-                            const width = rect.width;
+                            const lp = dgTouchLocal(rect, e.changedTouches[0].clientX, e.changedTouches[0].clientY, container.classList.contains('dg-ios-rot'));
+                            const x = lp.x;
+                            const width = lp.w;
                             const isLeftSide = x < width * 0.35;   // 左侧 35%
                             const isRightSide = x > width * 0.65; // 右侧 35%
                             const isCenter = !isLeftSide && !isRightSide;  // 中间 30%
