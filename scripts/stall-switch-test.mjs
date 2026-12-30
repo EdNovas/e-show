@@ -139,6 +139,38 @@ const RCASES = [
 ];
 for (const [name, f, want] of RCASES) eq(f(W), want, name);
 
+console.log('②✂️ 线路断了(拉不到分片):什么时候该去看一眼这条线路');
+const cs = o => Object.assign({ idle: false, fatal: false, errs: 0, since: 0, quiet: 0, ahead: 0, rate: 1 }, o);
+const CUTCASES = [
+    ['连着 2 次拉不下来、断了满 1.5 秒 → 看;才失败 1 次 / 才断 1 秒(偶尔一片 503)→ 先不管', c => [cs({ errs: 2, since: 1500 }), cs({ errs: 1, since: 9000 }), cs({ errs: 5, since: 1000 })].map(c.cutStep), [true, false, false]],
+    ['hls.js 已经放弃了 → 满 1.5 秒就看', c => [cs({ fatal: true, errs: 1, since: 1500 }), cs({ fatal: true, errs: 7, since: 1400 })].map(c.cutStep), [true, false]],
+    ['正在拉的那片 4 秒没来一点数据 → 看', c => [cs({ quiet: 4000 }), cs({ quiet: 3900 })].map(c.cutStep), [true, false]],
+    ['前面还有 8 秒以上的缓冲 → 先不管;2 倍速要 16 秒;慢放按 1 倍', c => [cs({ errs: 9, since: 9e4, ahead: 8 }), cs({ errs: 9, since: 9e4, ahead: 7.9 }), cs({ quiet: 9e4, ahead: 15, rate: 2 }), cs({ quiet: 9e4, ahead: 16, rate: 2 }), cs({ quiet: 9e4, ahead: 7, rate: 0.5 })].map(c.cutStep), [false, true, true, false, true]],
+    ['一切正常(没失败、没在拉)→ 缓冲见底也不管(归卡顿那套)', c => c.cutStep(cs({})), false],
+    ['暂停 / 放完 → 不管', c => c.cutStep(cs({ idle: true, fatal: true, errs: 9, since: 9e4, quiet: 9e4 })), false],
+    ['记账:失败从第一次算起;放进缓冲一片就全清', c => { const C = c.cutNew(); c.cutErr(C, false, 100); c.cutErr(C, true, 900); const a = [C.n, C.at, C.fatal]; C.kick = 1; c.cutWait(C, 1000); c.cutGood(C); return [a, C.n, C.fatal, C.kick, C.next, C.round, C.ok]; }, [[2, 100, true], 0, false, 0, 0, 0, 1]],
+    ['多久没来数据:来一点就从头数;拉完 / 失败 / 被 hls.js 取消的不算', c => {
+        const C = c.cutNew(), f = { stats: { loaded: 0 } }, out = [c.cutQuiet(C, 500)];
+        c.cutLoad(C, f, 1000); out.push(c.cutQuiet(C, 4000)); f.stats.loaded = 10; out.push(c.cutQuiet(C, 5000), c.cutQuiet(C, 9000, { fragCurrent: f }), c.cutQuiet(C, 9000, { fragCurrent: null }), c.cutQuiet(C, 9500));
+        c.cutLoad(C, f, 10000); c.cutErr(C, false, 11000); out.push(c.cutQuiet(C, 19000)); return out;
+    }, [0, 3000, 0, 4000, 0, 0, 0]],
+    ['好了没有:又放进缓冲一片 / 正在拉的 1 秒内来过数据 → 好了;一直没数据、没在拉 → 还没', c => {
+        const C = c.cutNew(), f = { stats: { loaded: 0 } }, out = [c.cutBack(C, 0, 100)];
+        c.cutLoad(C, f, 1000); out.push(c.cutBack(C, 0, 1200)); f.stats.loaded = 9; out.push(c.cutBack(C, 0, 5000), c.cutBack(C, 0, 5900), c.cutBack(C, 0, 6100)); c.cutGood(C); out.push(c.cutBack(C, 0, 9000)); return out;
+    }, [false, false, true, true, false, true]],
+    ['计时停过 3 秒以上(手机切走 / 电脑睡眠)、在后台、断网 → 从头计;平常每 0.5 秒一拍不动它', c => {
+        const C = c.cutNew(), out = []; C.at = C.q = 1;
+        for (const [off, now] of [[false, 1000], [false, 1500], [false, 4500], [false, 7600], [true, 8000], [false, 8500]]) out.push([c.cutIdle(C, off, now), C.at, C.q]);
+        return out;
+    }, [[false, 1, 1], [false, 1, 1], [false, 1, 1], [true, 7600, 7600], [true, 8000, 8000], [false, 8000, 8000]]],
+    ['查过还没好:隔 2 秒再看,越等越久,最多 15 秒', c => { const C = c.cutNew(), out = []; for (let i = 0; i < 26; i++) { c.cutWait(C, 0); out.push(C.next / 1000); } return [out.slice(0, 7), Math.max(...out)]; }, [[2, 2, 4, 4, 4, 6, 6], 15]],
+    ['接着拉:一档画质只重启管分片的那一半(清单不重拉),多档 / 有单独音轨才整个重启', c => {
+        const hit = [], mk = o => Object.assign({ streamController: { startLoad: t => hit.push('分片@' + t) }, startLoad: t => hit.push('全部@' + t) }, o);
+        c.cutRestart(mk({ levels: [{}] }), 5); c.cutRestart(mk({ levels: [{}, {}] }), 6); c.cutRestart(mk({ levels: [{}], audioTracks: [{}] }), 7); c.cutRestart({ startLoad: t => hit.push('全部@' + t) }, 8); return hit;
+    }, ['分片@5', '全部@6', '全部@7', '全部@8']],
+];
+for (const [name, f, want] of CUTCASES) eq(f(W), want, name);
+
 console.log('②\' 视频测速提前下结论');
 const VCASES = [
     [[200 * 1024, 100, 250], 'fast', '快线路:首字节后 0.1 秒就到 200KB(远超码率)→ 不用拉满'],
@@ -159,6 +191,8 @@ eq(T.fragRate({ loaded: 1048576, loading: { start: 0, first: 200, end: 4200 } },
 ok(T.fragSlow([fa, sl, sl, sl]) === W.fragSlow([fa, sl, sl, sl]) && T.fragSlow([sl, fa, sl]) === W.fragSlow([sl, fa, sl]), '电视版 fragSlow 同结果');
 eq(JSON.stringify(T.RATE), JSON.stringify(W.RATE), '电视版倍速的几个数一样');
 for (const [name, f, want] of RCASES) eq(f(T), want, '电视版同结果:⚡ ' + name);
+eq(JSON.stringify(T.CUT), JSON.stringify(W.CUT), '电视版断线的几个数一样');
+for (const [name, f, want] of CUTCASES) eq(f(T), want, '电视版同结果:✂️ ' + name);
 
 {
     // 电视版 segVerdict 在 api.js(_pure):单独抽函数体跑
@@ -409,7 +443,7 @@ console.log('⑥ 打开剧一律自动开播');
 console.log('⑦ 卡顿换线回归(网页 _stall* 在沙箱里真跑)');
 {
     const meth = (name) => { const s = m(name); return s ? s + '\n                }' : ''; };
-    const NAMES = ['_stallEnsure', '_stallKey', '_midPos', '_stallTick', '_stallFrag', 'async _stallSwitch', 'async _rateProbe', '_rateTip', '_viaSet', '_stallResumeTake', '_epMatchKey', '_posNow'];
+    const NAMES = ['_stallEnsure', '_stallKey', '_midPos', '_stallTick', '_cutTick', '_stallFrag', 'async _stallSwitch', 'async _rateProbe', '_rateTip', '_viaSet', '_stallResumeTake', '_epMatchKey', '_posNow'];
     const idle = () => new Promise(r => setImmediate(r));   // 换线前要先问备用线(异步)
     ok(NAMES.every(n => meth(n).trim().startsWith(n + '(')), '抽得出 ' + NAMES.join(' / '));
     let nInterval = 0;
@@ -617,7 +651,7 @@ console.log('⑦ 卡顿换线回归(网页 _stall* 在沙箱里真跑)');
     {
         let frames = 0, clock = 1e6;
         const box2 = Object.assign({}, box, { console: { log() { }, warn() { } }, Date: { now: () => clock } });
-        const P2 = vm.runInNewContext('({' + ['_stallKey', '_midPos', '_stallTick', 'async _stallSwitch', '_viaSet', '_stallResumeTake', '_epMatchKey', '_posNow', '_clockRescue'].map(meth).join(',\n') + '})', box2);
+        const P2 = vm.runInNewContext('({' + ['_stallKey', '_midPos', '_stallTick', '_cutTick', 'async _stallSwitch', '_viaSet', '_stallResumeTake', '_epMatchKey', '_posNow', '_clockRescue'].map(meth).join(',\n') + '})', box2);
         ok(meth('_clockRescue').trim().startsWith('_clockRescue('), '抽得出 _clockRescue');
         const v = mkVid({ currentTime: 0, duration: 1190, playbackRate: 2, getVideoPlaybackQuality: () => ({ totalVideoFrames: frames }) });
         box2.dp = { plugins: {}, video: v, notice() { } };

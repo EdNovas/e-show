@@ -3,7 +3,7 @@
 //   2026-12-21 iPad 看《新聊斋》:「如意」卡住 → 自动换到的备用线此刻正好打不开(它的测速是一个多小时前的)→ 剪清单的占位地址一直没人交付
 //   (服务器记 404)→ 黑了二十多秒才轮到下一条;备用线一直打不开的话要一分钟以上,还会绕回刚卡住的「如意」。
 //   ① 判定表 stuckPlan  ② _lineNow 查一条线路此刻通不通(假网络 + 虚拟时钟)  ③ 备用线地址和 play() 同一条路  ④ _firstAlive 挑打得开的
-//   ⑤ 整条链(_stallTick 每 0.5 秒一拍,虚拟时钟)  ⑥ 出错换线  ⑦ 接线
+//   ⑤ 整条链(_stallTick 每 0.5 秒一拍,虚拟时钟)  ⑤' 线路断了快点换(hls.js 拉不到分片:以前要等 16~20 秒)  ⑥ 出错换线  ⑦ 接线
 //   卡顿判定本身(stallStep)和换线的其它规则在 stall-switch-test.mjs;原位重装 adCut.reloadInPlace 在 adclip-test.mjs
 import fs from 'node:fs';
 import path from 'node:path';
@@ -59,9 +59,9 @@ const mkLine = (net, o = {}) => {
         };
         return { ok: r.st >= 200 && r.st < 300, status: r.st, url: r.url || url, text: async () => r.body, headers: { get: k => (k === 'content-length' && r.total ? String(r.total) : null) }, body: { getReader: () => ({ read }) } };
     };
-    const self = new Function('DgStall', 'fetch', 'performance', 'location', 'setTimeout', 'clearTimeout', 'window',
+    const self = new Function('DgStall', 'fetch', 'performance', 'location', 'setTimeout', 'clearTimeout', 'window', 'dp',
         'return {\n' + ['async _lineNow', 'async _lineProbe', '_lineRoutes', '_pickOk', '_epUrlIn', '_lineUrl', '_segAt', '_segTopVariant', '_epMatchKey'].map(meth).join(',\n') + '\n};')(
-        W, fetch, { now: () => vt }, { protocol: o.proto || 'https:' }, (f, ms) => { const x = { at: vt + ms, f }; timers.add(x); return x; }, (x) => timers.delete(x), { AdFilter: { isEnabled: () => o.filter !== false } });
+        W, fetch, { now: () => vt }, { protocol: o.proto || 'https:' }, (f, ms) => { const x = { at: vt + ms, f }; timers.add(x); return x; }, (x) => timers.delete(x), { AdFilter: { isEnabled: () => o.filter !== false } }, { plugins: o.hls ? { hls: {} } : {} });
     Object.assign(self, { dgAnon: !!o.anon, corsProxyUrl: 'https://w.example', corsProxyUrls: ['https://w.example', ...(o.spare || [])], _adProxyBad: (k) => !!(o.bad && o.bad[k]) });
     return { self, reqs, now: () => vt };
 };
@@ -87,6 +87,7 @@ const mkLine = (net, o = {}) => {
     eq((await go({ [U]: { err: 1 } })).r, { ok: false, why: '连不上' }, '真连不上(no-cors 也失败)→ 打不开');
     eq((await go({ [U]: { err: 1, opaque: 1 } })).r, null, '清单只是跨域不给读 → 查不了,不当成打不开');
     eq((await go({ [U]: pl, [seg(1)]: { err: 1, opaque: 1 } })).r, { ok: true }, '分片跨域不给读、但有回应 → 通(量不出速度)');
+    eq((await go({ [U]: pl, [seg(1)]: { err: 1, opaque: 1 } }, null, { hls: 1 })).r, { ok: false, why: '分片不给读' }, '…hls.js 在放的时候不算通:它自己拉分片,不给读就是放不了(CDN 的 503 错误页常常不带跨域头)');
     eq((await go({ [U]: { st: 200, body: '#EXTM3U\n#EXT-X-ENDLIST\n' } })).r, { ok: false, why: '空清单' }, '空清单 → 打不开');
     x = await go({ [U]: { st: 200, body: '<html>\n<body>维护中</body>' } });
     eq([x.r, x.reqs.length], [{ ok: false, why: '空清单' }, 1], '200 的维护页(不是清单)→ 打不开,不把网页当分片去拉');
@@ -187,7 +188,7 @@ console.log('④ 挑一条此刻打得开的(_firstAlive)');
 }
 
 console.log('⑤ 整条链');
-const CHAIN = ['_stallKey', '_midPos', '_stallTick', 'async _stallSwitch', '_viaSet', '_stuckCheck', '_stuckReload', '_stuckFixTick', '_stallResumeTake', '_epMatchKey', '_posNow'];
+const CHAIN = ['_stallKey', '_midPos', '_stallTick', '_cutTick', 'async _cutCheck', 'async _stallSwitch', '_viaSet', '_stuckCheck', '_stuckReload', '_stuckFixTick', '_stallResumeTake', '_epMatchKey', '_posNow'];
 ok(CHAIN.every(n => meth(n).trim().startsWith(n + '(')), '抽得出 ' + CHAIN.join(' / '));
 const mkWorld = (o = {}) => {
     let clock = 1e6, playing = true;
@@ -198,7 +199,7 @@ const mkWorld = (o = {}) => {
     const doc = { hidden: false };
     const box = { DgStall: W, _navSeq: 1, document: doc, navigator: { onLine: true }, console: { log() { }, warn() { } }, Date: { now: () => clock }, setTimeout: (f, ms) => later(ms, f), clearTimeout() { }, setInterval: () => 1 };
     box.window = { adCut: { reloadInPlace: (vv, t) => { reloads.push([at(), t]); v.readyState = 0; v.currentTime = 0; if (o.onReload) o.onReload(t); return true; } } };
-    box.dp = { plugins: o.hls ? { hls: {} } : {}, video: v, notice: s => notices.push(s) };
+    box.dp = { plugins: o.hls ? { hls: o.hls === true ? {} : o.hls } : {}, video: v, notice: s => notices.push(s) };
     const A = { site_key: 'rycj', site_name: '如意资源', _testType: 'proxy', latency: 100 }, B = { site_key: 'suonizy', site_name: '索尼资源', _testType: 'direct', latency: 200 }, C = { site_key: 'zuid', site_name: '最大资源', _testType: 'direct', latency: 300 };
     const app = Object.assign(Object.create(vm.runInNewContext('({' + CHAIN.map(meth).join(',\n') + '})', box)), {
         _activePlaySeq: 1, _playToken: 1, loadingDetail: false, _activeOffCached: false, isAutoRetrying: false, _proxyRetrying: false, _liveActive: false, _activeKz: null, _activeFinalUrl: 'https://w/?url=x', _lineTip: s => notices.push(s),
@@ -209,13 +210,15 @@ const mkWorld = (o = {}) => {
         _firstAlive: async (list) => { const dead = [], unk = []; for (const s of list) { const r = o.alt ? o.alt(s) : true; if (r) return { src: s, dead, unk }; (r === null ? unk : dead).push(s); } return { src: null, dead, unk }; }
     });
     const X = {
-        app, v, doc, reloads, asks, notices, A, later,
+        app, v, doc, box, reloads, asks, notices, A, B, C, later, now: () => clock, sleep(ms) { clock += ms; },   // 睡眠:时间过去了,计时没走
         stall() { playing = false; v.readyState = 2; },
+        go() { playing = true; v.readyState = 4; },
         back(t, ms) { later(ms, () => { v.currentTime = t; v.readyState = 4; playing = true; }); },   // 重装 ms 毫秒后接上
         async step(ms) {
             for (const e = clock + ms; clock < e;) {
                 clock += 500;
                 if (playing && !v.paused && v.readyState >= 3) v.currentTime += 0.5;
+                if (X.end != null && playing && v.currentTime >= X.end) { v.currentTime = X.end; playing = false; v.readyState = 2; }   // 缓冲放完了
                 for (const x of timers.splice(0)) if (x.at <= clock) x.f(); else timers.push(x);
                 app._stallTick();
                 await idle(); await idle(); await idle();
@@ -334,13 +337,121 @@ for (const [r, name] of [[{ ok: true, kbps: 120, need: 100 }, '慢'], [null, '�
     eq(X.app._midPos(), 0, '…换了一次播放(新的一集还没放起来)→ 0,不会把新的一集拽到旧位置');
 }
 
+console.log('⑤\' 线路断了快点换(hls.js 拉不到分片)');
+{
+    const DEAD = () => ({ ok: false, why: '分片 HTTP 503' }), GOOD = () => ({ ok: true });
+    // 甲线放了 12 秒(停在 112 秒左右)。err(n, fatal) = 连着 n 次拉不下来;hang() = 正在拉的那片一直没数据;got() = 拉下来一片、放进缓冲
+    const mk = async (o = {}) => {
+        const starts = [], h = { _dgCut: W.cutNew(), levels: [{}], streamController: { startLoad: t => { starts.push([X.now(), t]); if (o.onStart) o.onStart(X); } } };
+        const X = mkWorld(Object.assign({}, o, { hls: h }));
+        Object.assign(X, {
+            starts, cut: h._dgCut, h, end: 1e9,
+            err(n, fatal) { for (let i = 0; i < n; i++) W.cutErr(h._dgCut, !!fatal && i === n - 1, X.now()); },
+            hang() { const f = { stats: { loaded: 0 } }; h.streamController.fragCurrent = f; W.cutLoad(h._dgCut, f, X.now()); return f; },
+            got(sec) { W.cutGood(h._dgCut); X.end = Math.max(X.end, X.v.currentTime) + (sec || 30); X.go(); },
+            drag(t) { X.v.currentTime = t; X.end = t; X.stall(); }, left(sec) { X.end = X.v.currentTime + sec; }
+        });
+        X.v.buffered = { length: 1, start: () => 0, end: () => X.end };
+        X.app.switchSource = ((f) => function (s) { X.box.dp.plugins.hls = { _dgCut: W.cutNew(), levels: [{}] }; X.end = 1e9; f.call(this, s); })(X.app.switchSource);   // 换过去是新的 hls 实例
+        await X.step(12000);
+        return X;
+    };
+    let X = await mk({ line: DEAD });
+    X.drag(1500); X.err(7, true); await X.step(4000);
+    ok(X.app.switched.length === 1 && X.app.switched[0][0] === 'suonizy' && X.app.switched[0][1] >= 1.5 && X.app.switched[0][1] <= 2.5, '拖过去正好断了:2 秒左右就换(以前要等 19 秒)', X.app.switched);
+    eq([X.asks[0][0], X.asks[0][2]], ['rycj', 1520.5], '…先看在播这条、拖到的那一片(原时间轴)');
+    eq([X.notices, X.app._stallResume.t, X.app._stallSwNav], [['「如意资源」现在连不上，换到「索尼资源」'], 1520, undefined], '…说一句、接着拖到的位置、不占卡顿换线的 2 次');
+    X = await mk({ line: DEAD });
+    X.left(30); X.err(4); await X.step(21000);
+    eq([X.asks.length, X.app.switched], [0, []], '放着放着断了:缓冲还够放 8 秒以上 → 先不动');
+    await X.step(3000);
+    ok(X.app.switched.length === 1 && X.app._stallResume.c < X.end && X.v.readyState === 4, '…只够放不到 8 秒了 → 趁还没卡住就换过去,画面不停', [X.app.switched, X.app._stallResume]);
+    X = await mk({ line: GOOD, onStart: x => x.got() });
+    X.drag(1500); X.err(7, true); await X.step(20000);
+    eq([X.starts.length, X.starts[0][1], X.app.switched, X.notices], [1, 1500, [], []], '线路其实是通的(hls.js 自己放弃了)→ 让它接着拉,不换线也不打扰');
+    X = await mk({ line: GOOD });
+    X.h.streamController.startLoad = t => { X.starts.push(t); X.err(3, true); };
+    X.drag(1500); X.err(7, true); await X.step(9000);
+    eq([X.starts.length, X.app.switched.map(s => s[0]), X.A._failNav], [1, ['suonizy'], 1], '页面拉得到、播放器接了还是不行 → 换线,这次打开里不再回到它');
+    X = await mk({ line: GOOD }); const old = []; X.box.window._offHandlePlayError = s => old.push(s); X.app._activeAdFilterProxyUsed = true;
+    X.h.streamController.startLoad = () => X.err(3, true);
+    X.drag(1500); X.err(7, true); await X.step(4500);
+    eq([old, X.app.switched], [['hls'], []], '…走去广告代理的先重新取一次清单(地址多半过期了),不急着换');
+    for (const [name, act] of [['在等的那片没动静', x => x.hang()], ['失败过 1 次、又没动静', x => { x.err(1); x.hang(); }]]) {
+        X = await mk({ line: DEAD }); X.drag(1500); act(X); await X.step(3500);
+        eq(X.asks.length, 0, name + ':3.5 秒还不问');
+        await X.step(1500);
+        eq([X.app.switched.map(s => s[0]), X.app._stallSwNav && X.app._stallSwNav.n], [['suonizy'], 1], name + ' → 满 4 秒就查,打不开就换;算一次卡顿换线(可能是自己的网不好)');
+    }
+    X = await mk({ line: DEAD }); X.app._stallSwNav = { nav: 1, n: 2 }; X.drag(1500); X.hang(); await X.step(9000);
+    eq([X.app.switched, X.notices], [[], ['网速有点慢，暂停缓冲一会儿再看会顺一些']], '没动静已经换过 2 次 → 不再换,劝一句');
+    X.err(2); await X.step(4500);
+    eq(X.app.switched.map(s => s[0]), ['suonizy'], '…真报错的不受 2 次限制');
+    X = await mk({ line: DEAD }); X.drag(1500); const f = X.hang();
+    for (let i = 0; i < 12; i++) { f.stats.loaded += 9000; await X.step(500); }
+    eq([X.asks.length, X.app.switched], [0, []], '慢但一直有数据 → 不当成断了');
+    X = await mk({ line: GOOD }); X.drag(1500); const f2 = X.hang(); await X.step(3500); X.app._lineNow = async () => { f2.stats.loaded = 500; X.asks.push(1); return { ok: true }; }; await X.step(1000);
+    eq([X.asks.length, X.starts.length], [1, 0], '查的时候数据来了 → 不打断它');
+    X = await mk({ line: DEAD }); X.drag(1500); const f3 = X.hang(); await X.step(3500); X.app._lineNow = async () => { f3.stats.loaded = 500; X.asks.push(1); return DEAD(); }; await X.step(1500);
+    eq([X.asks.length, X.app.switched], [1, []], '…查的结果是「超时没回应」、可数据这时候来了(这片本来就慢)→ 不换');
+    X = await mk({ line: DEAD }); X.drag(1500); const f4 = X.hang(), fa4 = X.app._firstAlive; X.app._firstAlive = async (...a) => { f4.stats.loaded = 500; return fa4(...a); }; await X.step(5000);
+    eq(X.app.switched, [], '…问备用线的时候数据来了 → 也不换');
+    X = await mk({ line: DEAD }); X.drag(1500); X.hang(); X.sleep(6e5); await X.step(3500);
+    eq([X.asks.length, X.app.switched], [0, []], '电脑睡醒 / 手机切回来(计时停过)→ 从头计,不一回来就查'); await X.step(1500); eq(X.app.switched.length, 1, '…还是没动静 → 换');
+    for (const [name, r, n] of [['查不了、但播放器确实拉不下来 → 换', x => x.err(3), 1], ['查不了、只是没动静 → 再等等', x => x.hang(), 0]]) {
+        X = await mk({ line: () => null }); X.drag(1500); r(X); await X.step(9000);
+        eq(X.app.switched.length, n, name);
+    }
+    {   // 自己断网:不乱换;缓冲没放完不出声;网好了原线路接着放
+        let up = false;
+        X = await mk({ line: () => (up ? { ok: true } : { ok: false, why: '连不上' }), alt: () => up, onStart: x => x.got() });
+        X.left(7); X.err(4); await X.step(5000);
+        ok(X.asks.length >= 1 && !X.notices.length, '都打不开、缓冲还在放 → 先不出声', [X.asks, X.notices]);
+        await X.step(5000);
+        eq([X.app.switched, X.notices], [[], ['别的线路也都连不上，可能是网络断了，先在原处等']], '…放完了还没好 → 说一句,不换');
+        const n = X.asks.length; await X.step(60000);
+        ok(X.asks.length - n >= 4 && X.asks.length - n <= 12, '…一直没好:越问越稀(一分钟十次以内)', X.asks.length - n);
+        up = true; await X.step(16000);
+        ok(!X.app.switched.length && X.starts.length === 1 && X.v.readyState === 4 && X.cut.round === 0, '…网好了 → 原线路原处接着放,没换线', [X.app.switched, X.starts, X.cut]);
+    }
+    {   // 问备用线的时候自己好了
+        X = await mk({ line: DEAD }); const fa = X.app._firstAlive; X.app._firstAlive = async (...a) => { X.got(); return fa(...a); };
+        X.drag(1500); X.err(7, true); await X.step(6000);
+        eq(X.app.switched, [], '问备用线的这会儿分片拉下来了 → 不换');
+    }
+    for (const [name, set] of [['暂停着', x => { x.v.paused = true; }], ['在后台', x => { x.doc.hidden = true; }], ['系统说没网', x => { x.box.navigator.onLine = false; }], ['番剧 / 福盈(地址过期要重新解析,走原来那条路)', x => { x.app._activeKz = { type: 'hls' }; }]]) {
+        X = await mk({ line: DEAD }); set(X); X.drag(1500); X.err(7, true); await X.step(9000);
+        eq([X.asks.length, X.app.switched], [0, []], name + ' → 不查不换');
+    }
+    X = await mk({ line: DEAD }); X.doc.hidden = true; X.drag(1500); X.err(7, true); await X.step(9000); X.doc.hidden = false; await X.step(1000);
+    eq(X.asks.length, 0, '从后台回来:先给 1.5 秒(网络可能刚接上)');
+    await X.step(2000); eq(X.app.switched.length, 1, '…还是断的 → 换');
+    {   // 能换的:测得慢 / 没测通的也算上,排最后;锁着的线路不问
+        X = await mk({ line: DEAD }); X.B._slow = true; Object.assign(X.C, { _testType: null, latency: 9998 }); const seen = [], fa = X.app._firstAlive;
+        X.app._firstAlive = (l, ...a) => { seen.push(l.map(s => s.site_key)); return fa(l, ...a); };
+        const D = { site_key: 'ok', site_name: '好线', _testType: 'direct', latency: 900 }; X.app.availableSources.push(D);
+        X.drag(1500); X.err(7, true); await X.step(4000);
+        eq([seen[0], X.app.switched[0][0]], [['ok', 'suonizy', 'zuid'], 'ok'], '先问测通的,测得慢 / 没测通的排后面也问(能放总比放不了强)');
+    }
+    {   // 普通线路一条都没有,只剩番剧这类要先解析的
+        X = await mk({ line: DEAD }); const K = { site_key: 'kz_a', site_name: '番剧源' }, hit = [];
+        Object.assign(X.app, { availableSources: [X.A, K], _isKzSource: s => s === K, _failoverNext: () => K, handlePlaybackError: o2 => hit.push([X.end - X.v.currentTime < 1, o2]) });
+        X.left(6); X.err(4); await X.step(4000);
+        eq([hit.length, X.notices.length], [0, 0], '只剩番剧线路:缓冲还在放 → 先等等');
+        await X.step(7000);
+        eq(hit[0], [true, { force: true, note: '「如意资源」现在连不上' }], '…剩不到 1 秒了 → 照出错换线那条路换过去');
+        X = await mk({ line: DEAD }); Object.assign(X.app, { availableSources: [X.A], _failoverNext: () => null }); X.drag(1500); X.err(7, true); await X.step(30000);
+        eq([X.app.switched, X.notices], [[], ['「如意资源」现在连不上，也没有别的线路能换，先在原处等']], '就这一条线路:说一次,原处等');
+    }
+}
+
 console.log('⑥ 出错换线(handlePlaybackError)');
 {
     const mk = async (o) => {
         const timers = [], asked = [];
         const S = k => ({ site_key: k, site_name: k });
         const list = ['a', 'b', 'c', 'd'].map(S);
-        const box = { _navSeq: 3, console: { log() { } }, performance: { now: () => 1e6 }, setTimeout: (f, ms) => { timers.push([ms, f]); return 1; }, clearTimeout() { }, dp: { video: { error: { code: 4 }, readyState: 0, buffered: { length: 0 } } }, Date };
+        const box = { _navSeq: 3, DgStall: W, document: { hidden: !!o.hidden }, console: { log() { } }, performance: { now: () => 1e6 }, setTimeout: (f, ms) => { timers.push([ms, f]); return 1; }, clearTimeout() { }, dp: { video: o.video || { error: { code: 4 }, readyState: 0, buffered: { length: 0 } } }, Date };
         const app = Object.assign(Object.create(vm.runInNewContext('({' + ['_failoverNext', 'handlePlaybackError', '_viaSet'].map(meth).join(',\n') + '})', box)), {
             playbackErrorCount: 0, isAutoRetrying: false, availableSources: list, currentSource: list[0], currentGroup: { name: 'X' }, currentUrl: 'u', episodeList: [{ name: '第4集', url: 'u' }], dgAnon: false, _detailOpenAt: o.fresh ? 1e6 - 60000 : 0, switched: [],
             _isCasting: () => false, _sourceHasEpisode: () => true, _isFyLine: () => false, srcLazy: () => false, srcHdLocked: () => false, _offMarkBadCache() { }, _srcLenKeep() { }, _midPos: () => 2040, _midRec: () => ({ t: 2040, c: 2020, s: 'a' }),
@@ -355,6 +466,13 @@ console.log('⑥ 出错换线(handlePlaybackError)');
     let x = await mk({ alive: 'c' });
     eq([x.asked, x.app.switched], [[['b', 'c', 'd']], ['c']], '打开很久了:按顺序问,b 打不开 → 直接换 c');
     eq(x.app._stallResume && [x.app._stallResume.t, x.app._stallResume.c, x.app._stallResume.s, x.app._stallResume.ep], [2040, 2020, 'a', '第4集'], '…接着确切位置(带正片时间)');
+    {   // 播到一半出的错:以前放过的地方留着的缓冲不算「还能播」
+        const vid = (t, end, rs) => ({ error: null, readyState: rs, currentTime: t, buffered: { length: 1, start: () => 0, end: () => end } });
+        x = await mk({ alive: 'c', video: vid(900, 60, 1) }); eq(x.app.switched, ['c'], '拖到没缓冲的地方断了 → 换线(以前看到开头还有缓冲就取消,一直黑着)');
+        x = await mk({ alive: 'c', video: vid(30, 60, 1) }); eq(x.app.switched, [], '这个位置后面还有缓冲 → 不换');
+        x = await mk({ alive: 'c', hidden: 1, video: vid(900, 60, 1) }); eq(x.app.switched, [], '在后台:照旧不换');
+        x = await mk({ alive: 'c', video: vid(0, 60, 1), before: (l, a) => { a._midRec = () => null; } }); eq(x.app.switched, [], '还没放起来、已经有缓冲 → 照旧不换(只是没让自动播)');
+    }
     x = await mk({ alive: 'c', via: { direct: true } });
     eq(x.app._directOnce && x.app._directOnce.site, 'c', '…c 只有直连通 → 这一次直连');
     x = await mk({});
@@ -379,6 +497,32 @@ console.log('⑥ 出错换线(handlePlaybackError)');
 }
 
 console.log('⑦ 接线');
+{   // _attachHlsErrorHook 原文 + 假 hls:分片的事件记进 _dgCut;放起来以后 hls.js 放弃拉分片 → 不走出错那条老路
+    const EVS = Object.fromEntries(['LEVEL_LOADED', 'FRAG_LOADING', 'FRAG_LOADED', 'FRAG_LOAD_EMERGENCY_ABORTED', 'FRAG_BUFFERED', 'ERROR'].map(k => [k, k]));
+    const mk = (o = {}) => {
+        const on = {}, old = [], h = { on: (e, f) => { (on[e] = on[e] || []).push(f); } }, Hls = { Events: EVS, ErrorDetails: {} };
+        const box = { DgStall: W, _navSeq: 1, Hls, document: { hidden: !!o.hidden }, navigator: { onLine: true }, console: { log() { }, warn() { } }, performance: { now: () => 5 }, Date: { now: () => 7000 }, dgPlayerCtl: { hookHls() { } }, dp: { plugins: { hls: h }, notice() { } } };
+        box.window = { Hls, _offHandlePlayError: s => old.push(s) };
+        const app = Object.assign(Object.create(vm.runInNewContext('({' + ['_attachHlsErrorHook', '_cutOwns', '_stallKey'].map(meth).join(',\n') + '})', box)), {
+            _activePlaySeq: 1, _playToken: 1, currentSource: { site_key: 'a' }, currentUrl: 'u', currentGroup: {}, _activeKz: null, _isCasting: () => false, _offSwitchToCacheIfAvailable: () => !!o.off, _stallFrag() { }
+        }, o.app);
+        app._stallS = { key: app._stallKey(), startedAt: o.start === false ? 0 : 1 };
+        app._attachHlsErrorHook();
+        return { h, C: h._dgCut, old, fire: (e, d) => (on[e] || []).forEach(f => f(e, d)) };
+    };
+    const main = { type: 'main' }, audio = { type: 'audio' }, net = (fatal, frag) => ({ type: 'networkError', details: 'fragLoadError', fatal, frag: frag || main });
+    let x = mk();
+    x.fire('FRAG_LOADING', { frag: main }); const a = [x.C.f === main, x.C.q]; x.fire('FRAG_LOADED', { frag: main }); const b = x.C.f;
+    x.fire('ERROR', net(false)); x.fire('ERROR', net(false, audio)); x.fire('FRAG_LOADED', { frag: main }); const c = [x.C.n, x.C.at];
+    x.fire('FRAG_BUFFERED', { frag: audio }); const d = x.C.n; x.fire('FRAG_BUFFERED', { frag: main });
+    eq([a, b, c, d, x.C.n, x.C.ok], [[true, 7000], null, [1, 7000], 1, 0, 1], '分片开始拉 / 拉完 / 失败 / 放进缓冲都记下;「下载完」不算好(200 的错误页也算下载完);单独的音轨不混进来');
+    x.fire('ERROR', net(true)); eq([x.C.fatal, x.old], [true, []], '放起来以后 hls.js 放弃拉分片 → 归断线检查,不走出错那条老路');
+    x.fire('ERROR', { type: 'mediaError', details: 'fragParsingError', fatal: true, frag: main }); eq([x.C.fatal, x.old], [true, ['hls']], '解析不了这类 → 老路照走,也记下');
+    for (const [name, o] of [['还没放起来', { start: false }], ['在后台', { hidden: 1 }], ['番剧', { app: { _activeKz: {} } }], ['投屏中', { app: { _isCasting: () => true } }], ['放的是离线缓存', { app: { _activeOffCached: true } }], ['直播', { app: { _liveActive: true } }]]) {
+        x = mk(o); x.fire('ERROR', net(true)); eq(x.old, ['hls'], name + ' → 照旧走出错那条路');
+    }
+    x = mk({ off: 1 }); x.fire('ERROR', net(true)); eq(x.old, [], '本机有离线缓存 → 还是先切到缓存');
+}
 {
     const tick = m('_stallTick'), sw = m('async _stallSwitch'), hp = m('handlePlaybackError');
     ok(/if \(S\.fix\) \{ this\._stuckFixTick\(S, v\); return; \}/.test(tick) && /else if \(native && S\.st\.cur\) this\._stuckCheck\(S, v\);/.test(tick), '_stallTick:重装中先等它;原生通道卡着就查');

@@ -19167,7 +19167,46 @@ try {
                 if (!r.ok) return 'switch';
                 return (r.kbps >= (r.need || 250) * 2.5 && !(tried >= STUCK.MAX)) ? 'reload' : 'wait';
             };
-            return { STALL, stallNew, stallStep, bufAhead, fragRate, fragSlow, fragMid, RATE, rateOnly, rateFit, rateDown, fragBad, segVerdict, SEGBG, segBgGate, segBgKeep, segBgTrust, CLOCK, clockNew, clockStep, CAST_END, castEndOk, STUCK, stuckPlan };
+            // ✂️ 线路断了(hls.js 拉不到分片)就快点换(和电视版 play.js cutStep 同一套):hls.js 自己要重试 63 秒才认输,拖动时 1 秒就放弃、之后再也不拉;
+            //   以前只能等缓冲放完、再卡满 15 秒。现在前面的缓冲只够放不到 LEFT 秒了,就看它拉分片的情况:
+            //     连着 ERR 次拉不下来(或已经放弃)、断了满 HOLD(偶尔一片 503 它自己重试就好),或者正在拉的那片 QUIET 没来一点数据
+            //   → 用页面自己的请求看一眼接下来要的那一片(vue._cutCheck):
+            //     打得开 → 让 hls.js 马上接着拉(它在等下一次重试 / 放弃了 / 挂在一条死连接上);接了 KICK 次还是拉不下来 = 这条放不了
+            //     打不开 → 马上找一条此刻打得开的换过去;都打不开(自己断网)→ 原处等,隔 GAP(越等越久,最多 MAX)再看,好了原处接着放
+            //   C(每个 hls 实例一份):n 连着失败几次,fatal 放弃了,at 这一轮从什么时候断的,f 正在拉的那片(b 收到多少字节,q 最近一次来数据的时间),
+            //     ok 拉下来而且放进缓冲的片数(变了 = 好了。不看「下载完」:200 的错误页也算下载完),kick 接过几次,next / round 下次什么时候再看,t 上一拍的时间
+            //   s = { idle, fatal, errs, since, quiet, ahead, rate }
+            const CUT = { ERR: 2, HOLD: 1500, QUIET: 4000, LEFT: 8, GAP: 2000, MAX: 15000, KICK: 1, PAUSE: 3000 };
+            const cutNew = () => ({ n: 0, fatal: false, at: 0, f: null, b: 0, q: 0, ok: 0, kick: 0, next: 0, round: 0, t: 0 });
+            const cutLoad = (C, f, now) => { C.f = f; C.b = 0; C.q = now; };
+            const cutErr = (C, fatal, now) => { if (!C.n) C.at = now; C.n++; if (fatal) C.fatal = true; C.f = null; };
+            const cutGood = (C) => { C.n = C.kick = C.next = C.round = 0; C.fatal = false; C.ok++; };
+            // 正在拉的那片多久没来新数据了(毫秒);没在拉 = 0。sc = hls.streamController:拖到别处时它会取消在拉的那片,不发事件
+            const cutQuiet = (C, now, sc) => {
+                if (C.f && sc && sc.fragCurrent !== undefined && sc.fragCurrent !== C.f) C.f = null;
+                if (!C.f) return 0;
+                const b = (C.f.stats && C.f.stats.loaded) || 0;
+                if (b !== C.b) { C.b = b; C.q = now; }
+                return now - C.q;
+            };
+            // 好了没有(比 ok0 那会儿):又有分片放进缓冲了,或者正在拉的那片 1 秒内来过数据
+            const cutBack = (C, ok0, now, sc) => C.ok !== ok0 || (cutQuiet(C, now, sc) < 1000 && !!C.f && C.b > 0);
+            // 每一拍先过这里:在后台 / 断网 / 两拍隔了 PAUSE 以上(手机切走、电脑睡眠,计时停过)→ 从头计,网络可能刚接上
+            const cutIdle = (C, off, now) => {
+                const gap = now - (C.t || now);
+                C.t = now;
+                if (off || gap > CUT.PAUSE) { C.at = C.q = now; return true; }
+                return false;
+            };
+            const cutStep = (s) => !s.idle && s.ahead < CUT.LEFT * (s.rate > 1 ? s.rate : 1) &&
+                (((s.fatal || s.errs >= CUT.ERR) && s.since >= CUT.HOLD) || s.quiet >= CUT.QUIET);
+            const cutWait = (C, now) => { C.round++; C.next = now + Math.min(CUT.GAP * (1 + Math.floor(C.round / 3)), CUT.MAX); };
+            // 让 hls.js 从 t 秒接着拉。只有一档画质时只动管分片的那一半:hls.startLoad 会连清单一起重拉,剪插播 / 接缝 / 时钟要跟着重来
+            const cutRestart = (h, t) => {
+                const sc = h.streamController, many = (h.levels && h.levels.length > 1) || (h.audioTracks && h.audioTracks.length);
+                if (sc && sc.startLoad && !many) sc.startLoad(t); else h.startLoad(t);
+            };
+            return { STALL, stallNew, stallStep, bufAhead, fragRate, fragSlow, fragMid, RATE, rateOnly, rateFit, rateDown, fragBad, segVerdict, SEGBG, segBgGate, segBgKeep, segBgTrust, CLOCK, clockNew, clockStep, CAST_END, castEndOk, STUCK, stuckPlan, CUT, cutNew, cutLoad, cutErr, cutGood, cutQuiet, cutBack, cutIdle, cutStep, cutWait, cutRestart };
         })();
         // </dg-stall-core>
         // ⏭️ 跳过片头的判定核心(纯函数,包络是 10Hz RMS):续接(中段掉窗)/尾部判定(静音、越界)/静音延伸/定位命中和尾部核对/标记迁移的取舍。
@@ -35846,6 +35885,7 @@ try {
                     }
                     if (!S.startedAt) { if (!v.paused && v.readyState >= 3) S.startedAt = Date.now(); return; }
                     if (v.readyState >= 3 && !v.seeking && v.currentTime > 1) { S.pos = v.currentTime; S.posR = this._posNow(S.pos); }   // 最后一次正常放到的位置(播放器时间 / _posNow 那三样;重新装载时 currentTime 会归零)
+                    if (pl && pl.hls) this._cutTick(S, v, pl.hls);
                     const d = DgStall.stallStep(S.st, {
                         now: Date.now(), t: v.currentTime || 0, paused: v.paused, seeking: v.seeking, ended: v.ended, rate: v.playbackRate,
                         hidden: document.hidden, offline: navigator.onLine === false, ahead: DgStall.bufAhead(v), sinceStart: Date.now() - S.startedAt
@@ -35874,19 +35914,22 @@ try {
                     const S = this._stallS, v = dp.video;
                     if (S && S.startedAt && v && !v.paused && !v.ended && !document.hidden && !(h.levels && h.levels.length > 1) && DgStall.fragBad(fr, v.playbackRate, DgStall.bufAhead(v))) this._stallSwitch('slowfrag');
                 },
-                //   why:'long' / 'often'(stallStep)、'slowfrag'(_stallFrag)、'dead'(_stuckCheck 查过这条此刻打不开)
+                //   why:'long' / 'often'(stallStep)、'slowfrag'(_stallFrag)、'dead'(_stuckCheck 查过这条此刻打不开)、
+                //     'cut'(_cutCheck:分片拉不下来。这时缓冲可能还没放完,不等它卡住;测得慢 / 没测通的线路也算上(排最后),能放总比放不了强;不占 2 次的名额。
+                //       soft = 只是没动静,也可能是自己的网不好 → 照样只换 2 次;bad = 页面拉得到、播放器就是放不出来 → 这次打开里不再回到它)
                 //   ⚡ 倍速放着、只是跟不上这个倍速的(线路没坏,见 rateOnly):只换到够这个倍速的线路 —— 先看测过的,没有就当场量(_rateProbe);
                 //   都没有 → 劝把倍速调低(_rateTip),同一条线路同一个倍速只说一次、以后不再管
                 //   🔎 换之前先问备用线此刻打不打得开(_firstAlive):它们的测速可能是一两个小时前的。2026-12-21 iPad:「如意」卡住后换到的备用线正好打不开,
                 //   剪清单的占位地址等不到交付(服务器记 404),黑了二十多秒才轮到下一条;一直打不开的话要一分钟以上,还会绕回刚卡住的那条
-                async _stallSwitch(why) {
-                    const S = this._stallS, cur = this.currentSource;
+                async _stallSwitch(why, soft, bad) {
+                    const S = this._stallS, cur = this.currentSource, cut = why === 'cut';
                     if (!S || S.asking || !cur || this.loadingDetail || this.isAutoRetrying || this._proxyRetrying || this._isCasting()) return;
                     S.st = DgStall.stallNew();   // 判过一次就从头数:换不成也别每 0.5 秒再判
                     const nav = _navSeq, tok = this._playToken;
                     const n = (this._stallSwNav && this._stallSwNav.nav === nav) ? this._stallSwNav.n : 0;
                     const v = (typeof dp !== 'undefined' && dp) ? dp.video : null, h = (v && dp.plugins) ? dp.plugins.hls : null;
                     const t0 = v ? v.currentTime : 0, pos = t0 > 1 ? t0 : (S.pos || 0);   // 刚原位重装过、还没装载好:currentTime 是 0
+                    const C = cut && h ? h._dgCut : null, ok0 = C ? C.ok : 0;
                     const same = () => this._stallS === S && nav === _navSeq && this._playToken === tok && this.currentSource === cur &&
                         !this.loadingDetail && !this.isAutoRetrying && !this._proxyRetrying && !this._isCasting() && !(v && (v.paused || v.ended)) && !document.hidden;
                     const rate = (v && v.playbackRate > 1) ? v.playbackRate : 1, told = nav + '|' + cur.site_key + '|' + rate;
@@ -35901,15 +35944,16 @@ try {
                     }
                     const only = DgStall.rateOnly(why, rate, m);
                     const epName = ((this.episodeList || []).find(e => e.url === this.currentUrl) || {}).name;
-                    const ok = s => !!s && s !== cur && s.site_key !== cur.site_key && !this._isKzSource(s) && !s._kzMismatch &&
-                        (s._testType === 'direct' || s._testType === 'proxy') && typeof s.latency === 'number' && s.latency < 9000 &&
-                        !s._slow && s._failNav !== nav && this._sourceHasEpisode(s, epName) !== false;
-                    let cands = n < DgStall.STALL.MAX_SW ? (this.availableSources || []).filter(ok) : [];
+                    const ok = s => (s._testType === 'direct' || s._testType === 'proxy') && typeof s.latency === 'number' && s.latency < 9000 && !s._slow;
+                    const can = s => !!s && s !== cur && s.site_key !== cur.site_key && !this._isKzSource(s) && !s._kzMismatch &&
+                        s._failNav !== nav && this._sourceHasEpisode(s, epName) !== false && (cut || ok(s));
+                    const full = (!cut || soft) && n >= DgStall.STALL.MAX_SW;
+                    let cands = full ? [] : (this.availableSources || []).filter(can);
                     if (this.dgAnon) { const un = cands.filter(s => !this.srcHdLocked(s)); if (un.length) cands = un; }   // 🔓 没登录:锁着的线路不问
                     // 按自动选线的规则排好前 8 条;倍速放着的时候,测出来够这个倍速的排最前
                     const rank = list => { const out = []; while (list.length && out.length < 8) { const x = this._autoPick(list, 1) || list[0]; out.push(x); list = list.filter(s => s !== x); } return out; };
-                    const fast = rate > 1 ? cands.filter(s => DgStall.rateFit(s._segKBps, s._segNeed, rate)) : [];
-                    const order = rank(fast).concat(only ? [] : rank(cands.filter(s => !fast.includes(s)))).slice(0, 8);
+                    const fast = rate > 1 ? cands.filter(s => ok(s) && DgStall.rateFit(s._segKBps, s._segNeed, rate)) : [];
+                    const order = rank(fast).concat(only ? [] : rank(cands.filter(s => ok(s) && !fast.includes(s))), rank(cands.filter(s => !ok(s)))).slice(0, 8);
                     let r = null;
                     S.asking = true;
                     try {
@@ -35919,27 +35963,34 @@ try {
                     if (!same() || (only && v.playbackRate !== rate)) return;   // 问的这一两秒里:换了集 / 线路、暂停了、切到后台、自己把倍速调了
                     if (only && !(r && r.src)) { this._rateTold = told; this._rateTip(m, rate); return; }
                     if (!only && !order.length) {
-                        console.log(`[卡顿换线] ${cur.site_name} 卡(${why}),` + (n >= DgStall.STALL.MAX_SW ? `这次打开已经换过 ${n} 次` : '没有别的能换的线路'));
+                        console.log(`[卡顿换线] ${cur.site_name} 卡(${why}),` + (full ? `这次打开已经换过 ${n} 次` : '没有别的能换的线路'));
+                        if (cut) {
+                            if (DgStall.bufAhead(v) >= 1) return;   // 缓冲还没放完:先不出声,过一会儿再看
+                            // 普通线路一条都没有了,还有番剧 / 福盈这类点开要先解析的 → 照出错换线那条路换过去
+                            const x = full ? null : this._failoverNext(this.availableSources, cur, epName);
+                            if (x && this._sourceHasEpisode(x, epName) !== false) { this.handlePlaybackError({ force: true, note: `「${cur.site_name}」现在连不上` }); return; }
+                        }
                         if (why !== 'slowfrag' && this._stallTold !== nav) {   // 真卡着又没处换:说一声,一次打开只说一次
                             this._stallTold = nav;
-                            this._lineTip(why === 'dead' ? `「${cur.site_name}」现在连不上，也没有别的线路能换，先在原处等` : '网速有点慢，暂停缓冲一会儿再看会顺一些');
+                            this._lineTip(why === 'dead' || (cut && !full) ? `「${cur.site_name}」现在连不上，也没有别的线路能换，先在原处等` : '网速有点慢，暂停缓冲一会儿再看会顺一些');
                         }
                         return;
                     }
                     if (!r) return;
-                    if (why !== 'slowfrag' && !only && v && v.readyState >= 3 && v.currentTime > t0 + 0.3) { console.log('[卡顿换线] 自己缓过来了,不换'); return; }
+                    if (cut ? !!C && DgStall.cutBack(C, ok0, Date.now(), h.streamController) : (why !== 'slowfrag' && !only && v && v.readyState >= 3 && v.currentTime > t0 + 0.3)) { console.log('[卡顿换线] 自己缓过来了,不换'); return; }
                     // 有几条查不了(快照里没有选集地址)、又没有一条确认打不开的 → 照旧换第一条查不了的;问到的都打不开 → 多半是自己的网络断了,换谁都一样
                     const next = r.src || (r.dead.length ? null : r.unk[0]) || null;
                     if (!next) {
                         console.log(`[卡顿换线] ${cur.site_name} 卡(${why}),问了 ${r.dead.length} 条备用线此刻都打不开 → 不换,原处等`);
-                        if (Date.now() - (this._stallNetAt || 0) > 30000) {
+                        if (!(cut && DgStall.bufAhead(v) >= 1) && Date.now() - (this._stallNetAt || 0) > 30000) {
                             this._stallNetAt = Date.now();
                             this._lineTip('别的线路也都连不上，可能是网络断了，先在原处等');
                         }
                         return;
                     }
-                    this._stallSwNav = { nav, n: n + 1 };
+                    if (!cut || soft) this._stallSwNav = { nav, n: n + 1 };
                     if (!only) cur._stallNav = nav;   // 出错换线(_failoverNext)别又绕回刚卡住的这条
+                    if (bad) cur._failNav = nav;
                     // 这条记成视频慢(1 小时):自动选线先不挑、同组排后。只是跟不上倍速的记量到的真实速度,不硬标成慢
                     const need = m ? m.need : 250;
                     if (!this._isKzSource(cur) && (m || !only)) { const x = { kbps: only ? m.kbps : Math.min(m ? m.kbps : 0, need), need }; this._segSet(cur.site_key, x); this._segApply(cur, x); }
@@ -35947,7 +35998,7 @@ try {
                     // 换过去接着这里放:进度记忆开头 1 分钟不存、最后 2 分钟清掉(算看完),靠不住 → 记下确切位置(_posNow),新线路起播时用一次(_stallResumeTake)
                     const rec = (v && v.currentTime > 1) ? this._posNow(v.currentTime) : pos > 1 ? (S.posR || this._posNow(pos)) : null;
                     this._stallResume = rec ? Object.assign({ nav, ep: epName, one: (this.episodeList || []).length === 1 }, rec) : null;
-                    const msg = `「${cur.site_name}」${only ? `跟不上 ${rate} 倍速` : why === 'dead' ? '现在连不上' : '太卡了'}，换到「${next.site_name}」`;
+                    const msg = `「${cur.site_name}」${only ? `跟不上 ${rate} 倍速` : why === 'dead' || cut ? '现在连不上' : '太卡了'}，换到「${next.site_name}」`;
                     console.log(`[卡顿换线] ${why}:${msg}`);
                     this._lineTip(msg);
                     this._viaSet(next, r.via);
@@ -35971,6 +36022,46 @@ try {
                     const to = DgStall.rateDown(m, rate, (dp.options && dp.options.playbackSpeed) || [1]);
                     console.log(`[卡顿换线] 网速跟不上 ${rate} 倍速(` + (m ? `${m.kbps}KB/s,码率约 ${m.need}KB/s` : '量不出网速') + `),没有够快的线路 → 劝调到 ${to} 倍`);
                     this._lineTip(`网速跟不上 ${rate} 倍速`, { ms: 10000, btn: to > 1 ? `调到 ${to} 倍` : '调回正常速度', on: () => { try { dgPickSpeed(to); dp.speed(to); } catch (e) { } } });
+                },
+                // ✂️ hls.js 通道:线路断了就快点换(规则见 <dg-stall-core> cutStep)。番剧 / 福盈的地址有时效,断了要重新解析,照旧走出错那条路
+                _cutTick(S, v, h) {
+                    const C = h._dgCut, now = Date.now();
+                    if (!C || this._activeKz) return;
+                    if (DgStall.cutIdle(C, document.hidden || navigator.onLine === false, now)) return;
+                    const quiet = DgStall.cutQuiet(C, now, h.streamController);
+                    if (S.asking || now < C.next || !DgStall.cutStep({
+                        idle: v.paused || v.ended, fatal: C.fatal, errs: C.n, since: now - C.at, quiet, ahead: DgStall.bufAhead(v), rate: v.playbackRate
+                    })) return;
+                    this._cutCheck(S, v, h, C);
+                },
+                async _cutCheck(S, v, h, C) {
+                    const cur = this.currentSource, ok0 = C.ok, at = v.currentTime + DgStall.bufAhead(v);   // 缓冲到哪了:接下来要的就是那一片
+                    const mine = () => this._stallS === S && typeof dp !== 'undefined' && !!dp && !!dp.plugins && dp.plugins.hls === h;
+                    S.asking = true;
+                    const r = await this._lineNow(cur, { url: this._activeFinalUrl, t: this._cutToBase(at + 0.5) }).catch(() => null);
+                    S.asking = false;
+                    DgStall.cutWait(C, Date.now());
+                    if (!mine() || DgStall.cutBack(C, ok0, Date.now(), h.streamController)) return;   // 查的这一会儿里又拉得下来了 / 换了集、线路
+                    const soft = !C.fatal && C.n < DgStall.CUT.ERR;
+                    console.log(`[断线] ${cur.site_name} 的分片拉不下来(` + (soft ? '没动静' : `失败 ${C.n} 次${C.fatal ? ',hls.js 已放弃' : ''}`) + `),缓冲到 ${Math.round(at)} 秒,线路此刻` + (!r ? '查不了' : r.ok ? '是通的' : '打不开(' + r.why + ')'));
+                    if (r && r.ok) {
+                        if (C.kick < DgStall.CUT.KICK) {
+                            C.kick++; C.n = 0; C.fatal = false; C.f = null;
+                            DgStall.cutRestart(h, v.currentTime);
+                            return;
+                        }
+                        // 页面拉得到、播放器接了还是不行:多半是手里那份清单的分片地址过期了 → 走去广告代理的重新取一次清单,别的换线
+                        if (this._activeAdFilterProxyUsed && !this._proxyRetried && typeof window._offHandlePlayError === 'function') { window._offHandlePlayError('hls'); return; }
+                    } else if (!r && soft) return;
+                    await this._stallSwitch('cut', soft, !!(r && r.ok));
+                    if (mine()) C.kick = 0;   // 没换成:过一会儿线路好了,还能接着拉
+                },
+                // 放起来以后 hls.js 放弃拉分片了,归 _cutTick 管(上面那套:先看线路此刻怎么样,再接着拉 / 换线),不走出错那条老路 ——
+                //   老路看见以前放过的地方还有缓冲就当「还能播」,什么都不做。还没放起来 / 番剧 / 在后台 / 直播 / 离线 / 投屏的照旧
+                _cutOwns(h, d) {
+                    const S = this._stallS, g = this.currentGroup;
+                    return !!(h._dgCut && d.frag && d.type === 'networkError' && (!d.frag.type || d.frag.type === 'main') && S && S.startedAt && S.key === this._stallKey() &&
+                        !this._activeKz && !this._activeOffCached && !document.hidden && !this._liveActive && !(g && (g._isLive || g._offlineCtx)) && !this._isCasting());
                 },
                 // 🔎 原生通道卡满 5 秒:用页面自己的请求看一眼在播这条此刻怎么样,再定原位重装 / 换线 / 照旧等(规则见 <dg-stall-core> stuckPlan)。
                 //   每次卡住只查一轮;打不开的到卡满 8 秒再确认一次(一片偶尔 5xx / 超时不算)。MP4 / 福盈官方流不查(地址不是普通清单)
@@ -36079,6 +36170,8 @@ try {
                 async _lineProbe(s, u, o) {
                     const mixed = x => location.protocol === 'https:' && /^http:/i.test(x);   // https 页面上页面自己发不了 http 请求,系统播放器却可能放得了
                     if (!u || mixed(u) || !/m3u8/i.test(u)) return null;
+                    // hls.js 自己拉分片:跨域不给读就是放不了(CDN 的 5xx 错误页常常不带跨域头,看着像「不给读」);系统播放器不受这个限制
+                    const mse = typeof dp !== 'undefined' && !!(dp && dp.plugins && dp.plugins.hls);
                     const lim = Math.min(7000, Math.max(o.url ? 3500 : 5000, 3 * ((s && +s.latency) || 0) + 1500));
                     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), lim), opt = { cache: 'no-store', credentials: 'omit', signal: ctl.signal };
                     let list = true;
@@ -36107,7 +36200,7 @@ try {
                         list = false;
                         if (mixed(seg.url)) return { ok: true };
                         const t0 = performance.now(), x = await get(seg.url);
-                        if (!x) return { ok: true };
+                        if (!x) return mse ? bad('分片不给读') : { ok: true };
                         if (!x.ok) return bad('分片 HTTP ' + x.status);
                         if (!x.body || !x.body.getReader) return { ok: true };
                         const total = seg.len || +(x.headers.get('content-length') || 0) || 0;
@@ -40514,7 +40607,9 @@ try {
                             if (!stillSameSource) return;
 
                             const v = dp && dp.video;
-                            const isPlayable = !force && v && !v.error && (v.readyState >= 2 || (v.buffered && v.buffered.length > 0));
+                            // 播到一半出的错:要【现在这个位置】有缓冲才算(以前放过的地方还留着缓冲,拖到别处断了也被当成「还能播」,就一直黑着)
+                            const mid = !document.hidden && !!this._midRec();
+                            const isPlayable = !force && v && !v.error && (v.readyState >= 2 || (mid ? DgStall.bufAhead(v) > 0 : (v.buffered && v.buffered.length > 0)));
                             if (isPlayable) {
                                 console.log('[Auto-Failover] 该源实际可播放（已就绪/有缓冲），取消跳过，保留当前线路');
                                 this.playbackErrorCount = 0;  // 允许后续若真正失败再判定
@@ -40945,6 +41040,14 @@ try {
                         if (Hls.Events.FRAG_LOADED) h.on(Hls.Events.FRAG_LOADED, fragDone);
                         if (Hls.Events.FRAG_LOAD_EMERGENCY_ABORTED) h.on(Hls.Events.FRAG_LOAD_EMERGENCY_ABORTED, fragDone);
                         h.on(Hls.Events.ERROR, (evt, d) => { if (d && d.frag) fragDone(); });
+                        // ✂️ 分片拉不拉得下来(断线快点换,见 _cutTick)
+                        const C = h._dgCut = DgStall.cutNew(), main = d => !!(d && d.frag) && (!d.frag.type || d.frag.type === 'main');
+                        const over = () => { C.f = null; };
+                        if (Hls.Events.FRAG_LOADING) h.on(Hls.Events.FRAG_LOADING, (evt, d) => { if (main(d)) DgStall.cutLoad(C, d.frag, Date.now()); });
+                        if (Hls.Events.FRAG_LOADED) h.on(Hls.Events.FRAG_LOADED, (evt, d) => { if (main(d)) over(); });
+                        if (Hls.Events.FRAG_LOAD_EMERGENCY_ABORTED) h.on(Hls.Events.FRAG_LOAD_EMERGENCY_ABORTED, over);
+                        if (Hls.Events.FRAG_BUFFERED) h.on(Hls.Events.FRAG_BUFFERED, (evt, d) => { if (main(d)) DgStall.cutGood(C); });
+                        h.on(Hls.Events.ERROR, (evt, d) => { if (d && (d.fatal || (d.type === 'networkError' && main(d)))) DgStall.cutErr(C, !!d.fatal, Date.now()); });
                         let netErrCount = 0;
                         h.on(Hls.Events.ERROR, (evt, data) => {
                             try {
@@ -40971,6 +41074,7 @@ try {
                                 netErrCount = 0;
                                 if (this._offSwitchToCacheIfAvailable()) return;
                                 if (!data.fatal) return;   // 非致命且无缓存可切:留给 hls 自己继续重试
+                                if (this._cutOwns(h, data)) { console.log('[播放器] hls.js 放弃拉分片了(' + data.details + ')→ 交给断线检查'); return; }
                                 console.log('[播放器] hls 致命错误(' + data.type + '/' + data.details + '),交给错误处理链');
                                 if (typeof window._offHandlePlayError === 'function') window._offHandlePlayError('hls');
                                 else this.handlePlaybackError();
