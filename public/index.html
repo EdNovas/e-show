@@ -37356,7 +37356,7 @@ try {
                                     },
                                     // 去均值 Pearson(响度包络的形状相关,音量/码率无关)
                                     _p(a, ao, b, bo, w) { let ma = 0, mb = 0; for (let i = 0; i < w; i++) { ma += a[ao + i]; mb += b[bo + i]; } ma /= w; mb /= w; let d = 0, na = 0, nb = 0; for (let i = 0; i < w; i++) { const x = a[ao + i] - ma, y = b[bo + i] - mb; d += x * y; na += x * x; nb += y * y; } return (na > 1e-9 && nb > 1e-9) ? d / Math.sqrt(na * nb) : 0; },
-                                    // —— 学习:全 lag 粗扫(30s窗找最亮对齐) → 候选逐个 5s 窗量程 + 2s 窗精修首尾 + 整段复核 ——
+                                    // —— 学习:全 lag 粗扫(30s窗找最亮对齐) → 候选逐个 5s 窗量程(平稳乐段断窗时按响度比桥接并走 IntroCore.locate 复核) + 2s 窗精修首尾 + 整段复核 ——
                                     //   双过滤(连续5s窗≥0.5达15s+ 且 整段≥0.6)已在真实数据上验证:同片头 conf≈0.89,倒序负样本全灭。
                                     async _xcorrLearn(eA, nA, eB, nB) {
                                         const CW = 300, CHOP = 20, EW = 50, EHOP = 10, MINL = 150, MAXL = 1500;
@@ -37374,6 +37374,38 @@ try {
                                         lagP.sort((x, y) => y.p - x.p);
                                         const cands = [];
                                         for (const c of lagP) { if (c.p < 0.55) break; if (cands.every(x => Math.abs(x.lag - c.lag) > 50)) cands.push(c); if (cands.length >= 8) break; }
+                                        let ctxL = null;
+                                        const getCtxL = () => ctxL || (ctxL = { eA: eA.subarray(0, nA), eB: eB.subarray(0, nB), covA: new Uint8Array(nA).fill(1), covB: new Uint8Array(nB).fill(1) });
+                                        // 校验一段候选区间并做连续 2s 边界精修:只从当前边界连续外扩或内收,绝不跨过无关空隙去抓 st-30 处的孤立 2s 巧合(曾把生活大爆炸 S1 第1/2集 20s 片尾拉进 3s 对白导致 Pearson 0.79→0.48 误杀)
+                                        const evalSpan = (rl, i0, i1, st, en, isBridged) => {
+                                            // 开头位置(两集都在前60s)的未桥接区段放宽到 ≥5s——贴片广告常短于片头的 15s 门槛;桥接段与其余位置一律须 ≥15s 防噪声
+                                            const headish = !isBridged && st < 600 && st - rl < 600, minl = headish ? 50 : MINL;
+                                            let len = en - st; if (len < minl) return null; if (len > MAXL) { len = MAXL; en = st + len; }
+                                            const minP = isBridged ? 0.7 : 0.6, pWhole = this._p(eA, st, eB, st - rl, len);
+                                            if (pWhole < minP) return null;
+                                            let st2 = st, en2 = en;
+                                            if (st + 20 <= i1 && this._p(eA, st, eB, st - rl, 20) >= 0.5) {
+                                                for (let s = st - 2; s >= Math.max(i0, st - 10); s -= 2) { if (this._p(eA, s, eB, s - rl, 20) >= 0.5) st2 = s; else break; }
+                                            } else {
+                                                for (let s = st + 2; s <= st + 30 && s + 20 <= i1; s += 2) { if (this._p(eA, s, eB, s - rl, 20) >= 0.5) { st2 = s; break; } }
+                                            }
+                                            if (en - 20 >= i0 && this._p(eA, en - 20, eB, en - 20 - rl, 20) >= 0.5) {
+                                                for (let s = en - 18; s + 20 <= Math.min(i1, en + 10); s += 2) { if (this._p(eA, s, eB, s - rl, 20) >= 0.5) en2 = s + 20; else break; }
+                                            } else {
+                                                for (let s = Math.min(en - 22, i1 - 20); s >= Math.max(st2, en - 50); s -= 2) { if (this._p(eA, s, eB, s - rl, 20) >= 0.5) { en2 = s + 20; break; } }
+                                            }
+                                            if (en2 - st2 < minl) { st2 = st; en2 = en; }
+                                            let conf = this._p(eA, st2, eB, st2 - rl, en2 - st2);
+                                            if (conf < minP) { st2 = st; en2 = en; conf = pWhole; }
+                                            if (conf < minP) return null;
+                                            if (isBridged) {
+                                                // 桥接段必过 IntroCore.locate 原位复核(响度比 + 10s 子窗 + HIT_CONF),防无关音频借桥接造假
+                                                const b0 = Math.max(0, st2 - rl - 20), b1 = Math.min(nB, en2 - rl + 20);
+                                                const loc = IntroCore.locate(eA.subarray(st2, en2), eB.subarray(b0, b1), b1 - b0, null);
+                                                if (!loc || Math.abs((b0 + loc.at) - (st2 - rl)) > 10) return null;
+                                            }
+                                            return { aStart: st2, bStart: st2 - rl, len: en2 - st2, conf };
+                                        };
                                         const regs = [];
                                         for (const c of cands) {
                                             let rl = c.lag, rp = -1;   // lag 微调 ±0.3s
@@ -37385,24 +37417,48 @@ try {
                                                 if (bp > rp) { rp = bp; rl = lag; }
                                             }
                                             const i0 = Math.max(0, rl), i1 = Math.min(nA, nB + rl);
-                                            let st = -1, en = -1, cs = -1;   // 沿对齐扫 5s 窗,取最长连续 ≥0.5 区段
+                                            const runs = []; let cs = -1;   // 沿对齐扫 5s 窗,收集全部 ≥0.5 连续区段
                                             for (let s = i0; s + EW <= i1; s += EHOP) {
                                                 const p = this._p(eA, s, eB, s - rl, EW);
-                                                if (p >= 0.5) { if (cs < 0) cs = s; if (s + EW - cs > en - st) { st = cs; en = s + EW; } }
-                                                else cs = -1;
+                                                if (p >= 0.5) { if (cs < 0) cs = s; }
+                                                else if (cs >= 0) { runs.push({ st: cs, en: s - EHOP + EW }); cs = -1; }
                                             }
-                                            if (st < 0) continue;
-                                            // 开头位置(两集都在前60s)的区段放宽到 ≥5s——贴片广告常短于片头的 15s 门槛;其余仍须 ≥15s 防噪声
-                                            const headish = st < 600 && st - rl < 600, minl = headish ? 50 : MINL;
-                                            let len = en - st; if (len < minl) continue; if (len > MAXL) { len = MAXL; en = st + len; }
-                                            if (this._p(eA, st, eB, st - rl, len) < 0.6) continue;
-                                            let st2 = st, en2 = en;   // 2s 窗精修首尾(±1s,防 5s 窗溢出边界导致"跳过头"多跳几秒)
-                                            for (let s = Math.max(i0, st - 30); s <= st + 30 && s + 20 <= i1; s += 2) { if (this._p(eA, s, eB, s - rl, 20) >= 0.5) { st2 = s; break; } }
-                                            for (let s = Math.min(en, i1 - 20); s >= en - 60; s -= 2) { if (this._p(eA, s, eB, s - rl, 20) >= 0.5) { en2 = s + 20; break; } }
-                                            if (en2 - st2 < minl) continue;
-                                            const conf = this._p(eA, st2, eB, st2 - rl, en2 - st2);
-                                            if (conf < 0.6) continue;
-                                            regs.push({ aStart: st2, bStart: st2 - rl, len: en2 - st2, conf });
+                                            if (cs >= 0) runs.push({ st: cs, en: i0 + Math.floor((i1 - EW - i0) / EHOP) * EHOP + EW });
+                                            if (!runs.length) continue;
+                                            let uBest = runs[0];
+                                            for (const r of runs) if (r.en - r.st > uBest.en - uBest.st) uBest = r;
+                                            const rawRes = evalSpan(rl, i0, i1, uBest.st, uBest.en, false);
+                                            // 🧵 短片头/片尾中段掉窗(如生活大爆炸 22s 摇滚主题曲副歌响度平坦,5s Pearson 偶发掉到 0.3~0.49 把片头截成 14s+11s 两截双双 <15s):
+                                            //   同 lag 上相邻 ≤15s 的 5s 区段,若重叠或经 IntroCore.levelWalk 逐秒响度比连得上,串成一簇再走 evalSpan(整段≥0.7 + IntroCore.locate 复核);
+                                            //   簇首尾偶发粘到无关巧合段导致整簇未过时,去首/去尾再试(簇通常仅 2~5 段)。
+                                            let brRes = null;
+                                            if (runs.length >= 2) {
+                                                const cL = getCtxL();
+                                                let grp = [runs[0]];
+                                                const finish = (g) => {
+                                                    if (g.length < 2) return;
+                                                    const tryRange = (a, b) => {
+                                                        if (b <= a) return false;
+                                                        const cand = evalSpan(rl, i0, i1, g[a].st, g[b].en, true);
+                                                        if (cand && (!brRes || cand.len > brRes.len)) brRes = cand;
+                                                        return !!cand;
+                                                    };
+                                                    if (!tryRange(0, g.length - 1) && g.length >= 3) {
+                                                        tryRange(1, g.length - 1);
+                                                        tryRange(0, g.length - 2);
+                                                    }
+                                                };
+                                                for (let k = 1; k < runs.length; k++) {
+                                                    const nx = runs[k], prevEn = grp[grp.length - 1].en;
+                                                    if (nx.st <= prevEn || (nx.st <= prevEn + 150 && IntroCore.levelWalk(cL, rl, prevEn, Math.min(i1, nx.st + 20), 0) >= nx.st)) {
+                                                        grp.push(nx); continue;
+                                                    }
+                                                    finish(grp); grp = [nx];
+                                                }
+                                                finish(grp);
+                                            }
+                                            const pick = (!rawRes || (brRes && brRes.len > rawRes.len + 40)) ? (brRes || rawRes) : rawRes;
+                                            if (pick) regs.push(pick);
                                         }
                                         if (!regs.length) return null;
                                         regs.sort((x, y) => y.len - x.len);
