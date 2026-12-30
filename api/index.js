@@ -1710,22 +1710,16 @@ async function fetchDanmakuFromInstance(base, token, title, ep, hints) {
         const res = await Promise.all(parts.map(async (pt) => {
             const url = pt.url;
             try {
-                let d = await danmakuViaFy(url, 15000), how = 'fy';
-                if (!d || !d.length || danmakuFyThin(d)) {
-                    try {
-                        const cr = await axios.get(`${base}${prefix}/api/v2/comment`, { params: { url, chConvert: '0', format: 'json' }, timeout: perTimeout });
-                        if (!cr.data || !Array.isArray(cr.data.comments)) throw new Error('bad body');
-                        const dd = dandanToDplayer(cr.data.comments);
-                        if (!d || dd.length > d.length) { d = dd; how = 'url'; }
-                    } catch (e) {
-                        const st = e.response && e.response.status;
-                        if (st === 429) danmakuWarnRateLimited(base);
-                        anyTransient = true;
-                        if (!d || !d.length) return { dur: pt.dur, data: [], how: 'fail' };
-                    }
-                }
-                return { dur: pt.dur, data: d || [], how };
-            } catch (e) { anyTransient = true; return { dur: pt.dur, data: [], how: 'fail' }; }
+                const cr = await axios.get(`${base}${prefix}/api/v2/comment`, { params: { url, chConvert: '0', format: 'json' }, timeout: perTimeout });
+                if (!cr.data || !Array.isArray(cr.data.comments)) throw new Error('bad body');
+                const d = dandanToDplayer(cr.data.comments);
+                return { dur: pt.dur, data: d, how: 'url' };
+            } catch (e) {
+                const st = e.response && e.response.status;
+                if (st === 429) danmakuWarnRateLimited(base);
+                anyTransient = true;
+                return { dur: pt.dur, data: [], how: 'fail' };
+            }
         }));
         const d = parts.length > 1 ? danmakuStitchParts(res) : (res[0] && res[0].data ? res[0].data.slice() : []);
         const hows = res.map(x => `${x.how}:${x.data.length}`).join('+');
