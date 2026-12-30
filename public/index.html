@@ -1954,6 +1954,7 @@ try {
             color: var(--text-3); font-size: 12.5px; line-height: 1.55;
         }
         .fb-stall-tip i { color: var(--warn); margin-top: 2px; flex: none; }
+        .fb-tip-btn { padding: 0 2px; border: 0; background: none; color: var(--text-1); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
         .info-modal-overlay.fb-confirm-mask { z-index: 10020; padding: 16px; }
         .fb-confirm-box { max-width: 440px; width: 100%; padding: 22px 22px 18px; max-height: 86vh; overflow-y: auto; }
         .fb-confirm-h { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 17px; font-weight: 700; color: var(--text-1); }
@@ -5124,7 +5125,7 @@ try {
         .preview-lock-overlay.trial-end { z-index: 2000; }
         .player-box.trial-ended .desktop-play-overlay { display: none; }
         .preview-lock-card > i { color: #fff; }   /* 卡片一直是黑底:亮色主题下图标别跟着变黑(锁图标另有主色) */
-        /* 「今天的免费时间用完了」卡片里,登录按钮下面的另外两条路(注册送会员 / 邀请朋友) */
+        /* 「今天的免费时间用完了」小卡片(TV 模式)里,登录按钮下面的注册送会员 */
         .daily-alt { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 22px; margin-top: 14px; font-size: 13px; }
         .daily-alt a, .daily-alt button { padding: 0; border: 0; background: none; color: #fff; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.45); text-underline-offset: 4px; cursor: pointer; }
         .daily-alt a:hover, .daily-alt button:hover { text-decoration-color: currentColor; }
@@ -5136,6 +5137,79 @@ try {
         }
         .invite-box b { font-size: 15px; color: var(--text-1); }
         .invite-now { color: var(--accent-text); }
+
+        /* ⏳ 「今天的免费时间用完了」弹窗:两个办法(邀请朋友 / 注册送会员)一样大、并排(窄屏上下排),已有账号的登录缩成最下面一行。
+           层级:播放页(.detail-overlay 9999,弹窗在 DOM 里排它后面)上面、登录框(10000)下面 —— 从这里点登录,登录框叠上来,关掉还回到这里。
+           按钮和链接框借登录框的 .password-submit / .password-input(各风格都改写过) */
+        .daily-mask {
+            position: fixed; inset: 0; z-index: 9999; box-sizing: border-box; display: flex; padding: 24px 16px;
+            overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; background: rgba(8, 8, 12, 0.8);
+        }
+        @supports (top: max(1px, 2px)) {
+            .daily-mask {
+                padding: max(24px, calc(var(--dg-sat, env(safe-area-inset-top, 0px)) + 12px)) max(16px, calc(env(safe-area-inset-right, 0px) + 8px))
+                    max(24px, calc(env(safe-area-inset-bottom, 0px) + 12px)) max(16px, calc(env(safe-area-inset-left, 0px) + 8px));
+            }
+        }
+        .daily-box {
+            position: relative; box-sizing: border-box; width: 100%; max-width: 800px; margin: auto; padding: 44px 40px 24px; text-align: center; color: var(--text-1);
+            background: rgb(var(--login-card-rgb)); border: 1px solid rgba(var(--fg-rgb), 0.1); border-radius: calc(26px * var(--radius-k));
+        }
+        /* 打开时焦点落在弹窗框本身,不要全站 TV 焦点规则([tabindex]:focus)那圈红框 */
+        .daily-mask .daily-box:focus { outline: none !important; box-shadow: none !important; }
+        .daily-x {
+            position: absolute; top: 14px; right: 14px; width: 36px; height: 36px; padding: 0; border: 0; border-radius: calc(999px * var(--radius-k));
+            background: rgba(var(--fg-rgb), 0.08); color: var(--text-5); font-size: 17px; line-height: 1; cursor: pointer;
+        }
+        .daily-x:hover { background: rgba(var(--fg-rgb), 0.16); color: var(--text-1); }
+        .daily-title { margin: 0; font-family: var(--font-display); font-size: 29px; font-weight: 800; line-height: 1.25; color: var(--text-1); }
+        .daily-sub { margin: 10px 0 0; font-size: 15px; line-height: 1.6; color: var(--text-6); }
+        .daily-opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 26px; text-align: left; }
+        .daily-opts.one { grid-template-columns: minmax(0, 420px); justify-content: center; }
+        .daily-opt {
+            display: flex; flex-direction: column; padding: 22px; background: rgba(var(--fg-rgb), 0.045);
+            border: 1px solid rgba(var(--fg-rgb), 0.12); border-radius: calc(18px * var(--radius-k));
+        }
+        .daily-kind { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; line-height: 1.4; color: var(--accent-text); }
+        .daily-gain { margin: 6px 0 0; font-family: var(--font-display); font-size: 25px; font-weight: 800; line-height: 1.3; color: var(--text-1); }
+        .daily-how { margin: 8px 0 0; font-size: 13.5px; line-height: 1.7; color: var(--text-5); }
+        .daily-now { margin: 8px 0 0; font-size: 13px; line-height: 1.6; color: var(--accent-text); }
+        .daily-act { display: flex; gap: 8px; margin-top: auto; padding-top: 18px; }   /* 两张卡的按钮对齐在同一条线上 */
+        .daily-act .password-submit { height: 48px; font-size: 15.5px; text-decoration: none; }
+        .daily-act a.password-submit:hover { color: var(--on-accent); }
+        .daily-act .password-input { flex: 1 1 0; width: auto; min-width: 0; height: 48px; padding: 0 12px; font-size: 13px; color: var(--text-4); text-overflow: ellipsis; }
+        .daily-act .password-input + .password-submit { flex: none; width: 88px; padding: 0; letter-spacing: 0.04em; }
+        .daily-login { margin: 16px 0 0; font-size: 13.5px; color: var(--text-7); }
+        .daily-login button {
+            padding: 6px 4px; border: 0; background: none; color: var(--text-3); text-decoration: underline;
+            text-decoration-color: rgba(var(--fg-rgb), 0.3); text-underline-offset: 4px; cursor: pointer;
+        }
+        .daily-login button:hover { color: var(--text-1); text-decoration-color: currentColor; }
+        @media (max-width: 639px) {
+            .daily-box { max-width: 440px; padding: 34px 16px 14px; border-radius: calc(22px * var(--radius-k)); }
+            .daily-x { top: 10px; right: 10px; width: 32px; height: 32px; font-size: 15px; }
+            .daily-title { font-size: 22px; font-size: min(22px, 6.1vw); }   /* 320 / 360 宽的手机:标题不碰右上角的 × */
+            .daily-sub { margin-top: 6px; font-size: 13.5px; }
+            .daily-opts, .daily-opts.one { grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 18px; }
+            .daily-opt { padding: 16px; }
+            .daily-kind { font-size: 13px; }
+            .daily-gain { margin-top: 2px; font-size: 21px; }
+            .daily-how { margin-top: 6px; font-size: 13px; line-height: 1.65; }
+            .daily-act { padding-top: 14px; }
+            .daily-login { margin-top: 10px; }
+        }
+        /* 横着拿的手机:矮,收紧上下留白 */
+        @media (min-width: 640px) and (max-height: 480px) {
+            .daily-box { padding: 22px 24px 12px; }
+            .daily-title { font-size: 22px; }
+            .daily-sub { margin-top: 4px; font-size: 13.5px; }
+            .daily-opts { gap: 12px; margin-top: 14px; }
+            .daily-opt { padding: 14px 16px; }
+            .daily-gain { margin-top: 2px; font-size: 20px; }
+            .daily-how { margin-top: 4px; font-size: 13px; line-height: 1.6; }
+            .daily-act { padding-top: 12px; }
+            .daily-login { margin-top: 6px; }
+        }
         .trial-bar {
             display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px;
             padding: 6px 8px 6px 12px; border-radius: calc(999px * var(--radius-k)); font-size: 13px; color: var(--gold);
@@ -6298,7 +6372,9 @@ try {
 
         /* 鼠标 / 手指点过的按钮不留全站 TV 焦点红框(键盘 / 遥控器焦点 :focus-visible 照常有;老 WebView 不认 :focus-visible 就整条不生效,退回红框) */
         .password-screen button:focus:not(:focus-visible),
-        .password-screen a:focus:not(:focus-visible) {
+        .password-screen a:focus:not(:focus-visible),
+        .daily-mask button:focus:not(:focus-visible),
+        .daily-mask a:focus:not(:focus-visible) {
             outline: none !important;
             box-shadow: none !important;
         }
@@ -7117,7 +7193,8 @@ try {
         /* ── 各风格的登录框(颜色都来自主题变量,这里只换形状 / 线条 / 字体) ── */
         /* 极简黑白:粗黑框、直角、不要渐变;选中的标签 / 「会员专享」反白 */
         html[data-style="mono"] .password-screen:not(.deeplink-mode) { background: var(--bg); }
-        html[data-style="mono"] .password-container { background: var(--surface-1); border: 2px solid var(--text-1); }
+        html[data-style="mono"] .password-container, html[data-style="mono"] .daily-box { background: var(--surface-1); border: 2px solid var(--text-1); }
+        html[data-style="mono"] .daily-opt { background: none; border: 2px solid var(--text-1); }
         html[data-style="mono"] .login-value { background: var(--surface-2); border-right: 2px solid var(--text-1); }
         html[data-style="mono"] .login-headline { font-weight: 900; }
         html[data-style="mono"] .login-perks-h { background: var(--text-1); color: var(--bg); }
@@ -7133,6 +7210,9 @@ try {
         /* 杂志风:纸色卡片、细线、衬线大标题上压一道杂志红;会员功能像目录一样一行一条细线 */
         html[data-style="magazine"] .password-container { background: var(--surface-1); border: 1px solid var(--line-3); box-shadow: 0 24px 60px rgba(var(--shadow-rgb), 0.22); }
         html[data-style="magazine"] .login-value { background: var(--bg); border-right: 1px solid var(--line-2); }
+        html[data-style="magazine"] .daily-box { background: var(--surface-1); border-color: var(--line-3); }
+        html[data-style="magazine"] .daily-title, html[data-style="magazine"] .daily-gain { font-weight: 700; }
+        html[data-style="magazine"] .daily-opt { background: none; border-color: var(--line-3); border-top: 4px solid var(--accent); }
         html[data-style="magazine"] .login-headline { font-weight: 700; padding-top: 14px; border-top: 4px solid var(--accent); }
         html[data-style="magazine"] .login-tagline { font-family: var(--font-display); font-style: italic; }
         html[data-style="magazine"] .login-perks-h { align-self: stretch; background: none; padding: 0 0 8px; border-bottom: 1px solid var(--line-3); letter-spacing: 0.3em; }
@@ -7150,11 +7230,15 @@ try {
         html[data-style="magazine"] .login-buy-go { font-family: var(--font-display); }
         /* 复古胶片:琥珀描边、打字机字体的小标签 */
         html[data-style="film"] .password-container { border-color: rgba(var(--accent-rgb), 0.24); }
+        html[data-style="film"] .daily-box { border-color: rgba(var(--accent-rgb), 0.24); }
         html[data-style="film"] .login-perks-h { font-family: var(--font-type); letter-spacing: 0.16em; }
+        html[data-style="film"] .daily-kind { font-family: var(--font-type); letter-spacing: 0.08em; }
         html[data-style="film"] .login-tagline { font-family: var(--font-type); letter-spacing: 0.04em; }
         html[data-style="film"] .password-submit { font-family: var(--font-type); letter-spacing: 0.14em; }
         /* 赛博霓虹:青色描边 + 紫色外发光,图标青色,主按钮品红发光 */
         html[data-style="neon"] .password-container { border-color: rgba(var(--neon-cyan-rgb), 0.28); box-shadow: 0 0 44px rgba(var(--accent-deep-rgb), 0.3), inset 0 0 26px rgba(var(--neon-cyan-rgb), 0.05); }
+        html[data-style="neon"] .daily-box { border-color: rgba(var(--neon-cyan-rgb), 0.28); }
+        html[data-style="neon"] .daily-opt { border-color: rgba(var(--neon-cyan-rgb), 0.3); }
         html[data-style="neon"] .login-headline { text-shadow: 0 0 18px rgba(var(--accent-rgb), 0.55), 2px 2px 0 rgba(var(--neon-cyan-rgb), 0.35); }
         html[data-style="neon"] .login-perks li > i { background: rgba(var(--neon-cyan-rgb), 0.07); border: 1px solid rgba(var(--neon-cyan-rgb), 0.35); color: var(--neon-cyan); }
         html[data-style="neon"] .login-mode-switch .mode-switch-btn.on { box-shadow: 0 0 0 1px rgba(var(--neon-cyan-rgb), 0.55), 0 0 14px rgba(var(--neon-cyan-rgb), 0.25); }
@@ -10513,6 +10597,39 @@ try {
 </head>
 
 <body>
+    <!-- 💬 微信 / QQ 里直接打开:顶上一条「建议用浏览器打开」,箭头指着它们右上角的「···」。样式跟着条子一起插,别的浏览器什么都不多。
+         条子多高,顶部安全区(--dg-sat)就让多高:页头、关闭按钮、吸在顶上的播放器都往下挪,不会被盖住。关掉后 7 天不再出;手机横过来不出(地方留给画面)。
+         window.dgInAppRef = 落地链接里的分享码:页面改写地址栏时一直带着它(syncShareUrl / _dailyBlock / closeDetail)——
+         「在浏览器打开」拿的就是地址栏,丢了的话朋友在浏览器里看满也不算数,两边都加不到时长 -->
+    <script>
+        (function () {
+            try {
+                if (!/MicroMessenger|(^|[^A-Za-z])QQ\/\d/i.test(navigator.userAgent)) return;
+                var ref = /[?&]s=([A-Za-z0-9]{6,16})(?=&|$)/.exec(location.search), KEY = 'donggua_inapp_tip', css = document.documentElement.style;
+                if (ref) window.dgInAppRef = ref[1];
+                if (Date.now() - (+localStorage.getItem(KEY) || 0) < 7 * 86400000) return;
+                var el = document.createElement('div');
+                el.id = 'dg-inapp';
+                el.innerHTML = '<style>#dg-inapp{position:fixed;top:0;left:0;right:0;z-index:10060;display:flex;align-items:center;gap:6px;box-sizing:border-box;min-height:56px;padding:6px 12px 6px 4px;background:var(--panel);color:var(--text-1);border-bottom:1px solid rgba(var(--fg-rgb),.16);box-shadow:0 6px 18px rgba(var(--shadow-rgb),.35)}' +
+                    '#dg-inapp button{flex:none;width:38px;height:44px;padding:0;border:0;background:none;color:var(--text-7);font-size:22px;line-height:1;cursor:pointer}' +
+                    '#dg-inapp p{flex:1;min-width:0;margin:0;text-align:right;font-size:12.5px;line-height:1.5;color:var(--text-5)}#dg-inapp b{display:block;font-size:14.5px;line-height:1.4;color:var(--text-1)}' +
+                    '#dg-inapp svg{flex:none;width:32px;height:40px;color:var(--accent-text);animation:dgInapp 1.3s ease-in-out infinite}@keyframes dgInapp{50%{transform:translateY(-4px)}}' +
+                    '@media (prefers-reduced-motion:reduce){#dg-inapp svg{animation:none}}@media (min-width:560px) and (max-height:480px){#dg-inapp{display:none}}</style>' +
+                    '<button type="button" aria-label="关闭提示">×</button><p><b>为了更好的体验，建议用浏览器打开</b>点右上角「···」，选择用浏览器打开</p>' +
+                    '<svg viewBox="0 0 32 40" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 36C15 36 22 27 22 6M13 14L22 5L30 15"/></svg>';
+                document.body.insertBefore(el, document.body.firstChild);
+                var fit = function () { if (el.offsetHeight) css.setProperty('--dg-sat', el.offsetHeight + 'px'); else css.removeProperty('--dg-sat'); };
+                fit();
+                window.addEventListener('resize', fit);
+                el.querySelector('button').onclick = function () {
+                    window.removeEventListener('resize', fit);
+                    el.parentNode.removeChild(el);
+                    css.removeProperty('--dg-sat');
+                    try { localStorage.setItem(KEY, Date.now()); } catch (e) { }
+                };
+            } catch (e) { }
+        })();
+    </script>
     <!-- Initial Loading Screen (Buffer) -->
     <div id="app-loader" class="app-loader">
         <div class="loader-logo" style="display: flex; align-items: center; justify-content: center;"><img
@@ -10751,7 +10868,7 @@ try {
                 </div>
 
                 <!-- 🌐 开放访问才有(.is-open):登录是可选的 -->
-                <button type="button" class="login-guest" onclick="dgLoginGuest()">先不登录，继续看</button>
+                <button type="button" class="login-guest" onclick="dismissDeepLinkLogin()">先不登录，继续看</button>
             </section>
         </div>
     </div>
@@ -12606,6 +12723,10 @@ try {
                                 <div class="fb-ctx-n">提交时会自动带上这些，还有播放方式、画面和网络情况、浏览器和设备，方便我们复现</div>
                             </div>
                             <input v-else class="req-input" v-model="reqForm.name" placeholder="哪部片？（片名，必填）" maxlength="200">
+                            <div v-if="fbCtx && fbCtx.gate === 'daily'" class="fb-stall-tip" role="note">
+                                <i class="fas fa-hourglass-half" aria-hidden="true"></i>
+                                <span>现在放不了，是因为今天的免费时间用完了，不是线路坏了。<button type="button" class="fb-tip-btn" @click="dailyOpen">怎么接着看</button></span>
+                            </div>
                             <div class="fb-cats" role="radiogroup" aria-label="遇到了什么问题">
                                 <button v-for="c in fbCats" :key="c.v" type="button" role="radio" :aria-checked="fbCat === c.v ? 'true' : 'false'"
                                     :class="{ on: fbCat === c.v }" @click="fbCat = c.v; fbStallConfirm = false">{{ c.label }}</button>
@@ -12763,6 +12884,41 @@ try {
                         <button type="button" @click="dgNlClose()">知道了</button>
                         <button type="button" class="pri" @click="dgNlLogin()">登录</button>
                     </div>
+                </div>
+            </div>
+        </teleport>
+
+        <!-- ⏳ 今天的免费时间用完了(_dailyBlock 弹):写明为什么停了 + 两个办法 —— 邀请朋友加时长(自己的链接,当场复制)、注册送会员;已有账号的登录缩成最下面一行。
+             关掉以后播放器上还有一张小卡片,点「接着看」再打开。朋友看满了 / 过了零点 / 关了播放页,自己收起来。TV 模式不出(遥控器复制不了链接),照旧直接出登录框。
+             奖励只写在这里给分享的人看,复制出去的只有链接(微信把有奖转发算违规) -->
+        <teleport to="body">
+            <div v-if="showDetail && daily.blocked && daily.ask && !(daily.left > 0)" class="daily-mask" @click.self="daily.ask = false">
+                <div class="daily-box" ref="dailyBox" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="daily-title">
+                    <button type="button" class="daily-x" @click="daily.ask = false" aria-label="关闭"><i class="fas fa-xmark" aria-hidden="true"></i></button>
+                    <h2 class="daily-title" id="daily-title">今天的免费时间用完了</h2>
+                    <p class="daily-sub">没登录每天免费看 {{ dailyLimitText }}，{{ inviteCan ? '想接着看有两个办法' : '登录后不限时' }}</p>
+                    <div class="daily-opts" :class="{ one: !inviteCan }">
+                        <section v-if="inviteCan" class="daily-opt">
+                            <div class="daily-kind"><i class="fas fa-user-plus" aria-hidden="true"></i>邀请朋友</div>
+                            <h3 class="daily-gain">每天多看 {{ inviteGain }}</h3>
+                            <p class="daily-how">朋友第一次来，用这个链接看满 {{ invite.need }} 分钟，你们俩接下来 {{ invite.days }} 天每天都多 {{ inviteGain }}。多邀请几位可以叠加，最多每天多 {{ inviteMax }}。</p>
+                            <p v-if="inviteState || invite.shared" class="daily-now" role="status">{{ inviteState || '链接复制过了，发给朋友。朋友看满 ' + invite.need + ' 分钟，这里就能接着看' }}</p>
+                            <div class="daily-act">
+                                <input class="password-input" readonly :value="shareUrl" onclick="this.select()" @copy="onShareInputCopy" aria-label="你的邀请链接">
+                                <button type="button" class="password-submit" @click="dailyCopy">{{ daily.copied ? '已复制' : '复制' }}</button>
+                            </div>
+                        </section>
+                        <section class="daily-opt">
+                            <div class="daily-kind"><i class="fas fa-crown" aria-hidden="true"></i>{{ signupDays ? '免费注册' : '开通 VPN' }}</div>
+                            <h3 class="daily-gain">{{ signupDays ? '送 ' + signupDays + ' 天会员' : '送影视会员' }}</h3>
+                            <p class="daily-how">看多久都行，自动跳过广告，1080P、4K 线路全开。{{ signupDays ? '注册' : '开通' }}好回到这里登录，{{ daily.mid ? '从停下的地方接着看' : '就能接着看' }}。</p>
+                            <div class="daily-act">
+                                <a v-if="!daily.reg" class="password-submit" href="https://domain.ednovas.me/#/register" target="_blank" rel="noopener noreferrer" data-buy="daily" @click="dailyReg">{{ signupDays ? '免费注册' : '去开通' }}</a>
+                                <button v-else type="button" class="password-submit" @click="promptLogin">{{ signupDays ? '注册' : '开通' }}好了，去登录</button>
+                            </div>
+                        </section>
+                    </div>
+                    <p class="daily-login">已有账号？<button type="button" @click="promptLogin">登录</button></p>
                 </div>
             </div>
         </teleport>
@@ -13012,12 +13168,18 @@ try {
                         <div v-else class="preview-lock-card">
                             <i class="fas fa-hourglass-half" aria-hidden="true"></i>
                             <div class="preview-lock-title">今天的免费时间用完了</div>
-                            <div class="preview-lock-sub">登录后不限时，从{{ daily.mid ? '这里' : '这一集' }}接着看</div>
-                            <button class="preview-lock-btn" @click="dailyLogin">立即登录</button>
-                            <div v-if="signupDays || invite.on" class="daily-alt">
-                                <a v-if="signupDays" href="https://domain.ednovas.me/#/register" target="_blank" rel="noopener noreferrer" data-buy="daily">注册送 {{ signupDays }} 天会员</a>
-                                <button v-if="invite.on && !isTVMode" type="button" @click="openSharePanel">邀请朋友 +{{ inviteGain }}</button>
-                            </div>
+                            <!-- TV 模式直接登录(扫码);别的设备点「接着看」= 再打开写着两个办法的弹窗 -->
+                            <template v-if="isTVMode">
+                                <div class="preview-lock-sub">登录后不限时，从{{ daily.mid ? '这里' : '这一集' }}接着看</div>
+                                <button class="preview-lock-btn" @click="dailyLogin">立即登录</button>
+                                <div v-if="signupDays" class="daily-alt">
+                                    <a href="https://domain.ednovas.me/#/register" target="_blank" rel="noopener noreferrer" data-buy="daily">注册送 {{ signupDays }} 天会员</a>
+                                </div>
+                            </template>
+                            <template v-else>
+                                <div class="preview-lock-sub">{{ inviteCan ? '邀请朋友加时长，或者' : '' }}{{ signupDays ? '注册送 ' + signupDays + ' 天会员' : inviteCan ? '登录' : '登录后不限时' }}</div>
+                                <button class="preview-lock-btn" @click="dailyOpen">接着看</button>
+                            </template>
                         </div>
                     </div>
                     <!-- 自动切换线路提示 -->
@@ -15387,18 +15549,8 @@ try {
             // 🌐 开放访问:登录可选 → 出「先不登录，继续看」(.is-open)、不出「请登录以继续」;不开放的站(分享链接的锁定框架)副标题照 showLoginScreen 设的
             if (window.dgOpenAccess === true) { screen.classList.add('is-open'); dgLoginSubtitle(true); }
             else screen.classList.remove('is-open');
-            // 🎁 今天的免费时间用完了:「继续看」看不成,换成邀请朋友(加时长)
-            try {
-                const a = window.vueApp;
-                screen._dgInvite = !!(a && a.daily.blocked && a.invite.on);
-                screen.querySelector('.login-guest').textContent = screen._dgInvite ? '邀请朋友来看，每天多 ' + a.inviteGain : '先不登录，继续看';
-            } catch (e) { }
-        };
-        // 登录框最下面那个按钮:关掉登录框;写的是邀请朋友时再打开分享面板
-        window.dgLoginGuest = function () {
-            window.dismissDeepLinkLogin();
-            const screen = document.getElementById('password-screen');
-            if (screen && screen._dgInvite) window.vueApp.openSharePanel();
+            // ⏳ 今天的免费时间用完了:不登录就看不了,这一行不写「继续看」(关掉登录框 = 回到写着两个办法的弹窗)
+            try { screen.querySelector('.login-guest').textContent = window.vueApp && window.vueApp.daily.blocked ? '先不登录' : '先不登录，继续看'; } catch (e) { }
         };
 
         // 🔗 关闭深链登录浮层(回看背景框架；仅隐藏浮层，不改变登录状态)
@@ -23924,8 +24076,9 @@ try {
                     // 🎟️ 分享链接试看(没登录):on = 试看中;ended = 时间到了(暂停着等登录);used / limit 秒(DgTrial 按剧名记在本机)
                     trial: { on: false, ended: false, name: '', used: 0, limit: 0 },
                     // ⏳ 开放访问没登录:每天免费看 limit 秒(DgDaily 记在本机)。left 只是粗略值(十几秒更新一次,秒数由 _dailyTick 直接写进 .dg-daily-left);
-                    //   warn = 最后 5 分钟;over = 今天用完了;tail = 在看的这一集剩不到 30 分钟、可以看完;blocked = 停下来 / 新开的一集被拦下、盖着登录卡;mid = 停在半路(不是新开的一集)
-                    daily: { on: false, limit: 0, left: 0, warn: false, over: false, tail: false, blocked: false, mid: false },
+                    //   warn = 最后 5 分钟;over = 今天用完了;tail = 在看的这一集剩不到 30 分钟、可以看完;blocked = 停下来 / 新开的一集被拦下、盖着小卡片;mid = 停在半路(不是新开的一集);
+                    //   ask = 写着两个办法的弹窗开着;copied = 刚复制了邀请链接(按钮变「已复制」);reg = 点过注册(按钮变「注册好了，去登录」)
+                    daily: { on: false, limit: 0, left: 0, warn: false, over: false, tail: false, blocked: false, mid: false, ask: false, copied: false, reg: false },
                     signupDays: 0,   // 🎁 注册 VPN 账号送几天影视会员(登录门从 /api/auth/check 读的;0 = 不送),没登录的几处文案看它
                     // 🎁 邀请加时长(没登录才有):on = 本站开着;code = 这台设备的邀请码(分享链接的 ?s=);其余是服务器回的现状(lib/invite 的 info),见 _inviteApply
                     invite: { on: false, per: 60, days: 7, need: 5, max: 3, code: '', bonus: 0, until: 0, shared: false, done: 0, wait: 0, mine: '', left: 0 },
@@ -24365,6 +24518,13 @@ try {
                         self.closePlSheet();
                         return;
                     }
+                    // ⏳「今天的免费时间用完了」弹窗开着:Esc 只关它(点过「复制」以后焦点不在弹窗里,挂在弹窗上收不到)。登录框叠在上面时先关登录框(loginScreenKey)
+                    if (self.daily.ask && (e.key === 'Escape' || e.key === 'Esc') && document.querySelector('.daily-mask') && document.getElementById('password-screen').style.display === 'none') {
+                        e.preventDefault();
+                        e.stopImmediatePropagation();
+                        self.daily.ask = false;
+                        return;
+                    }
                     // 🐢 卡顿反馈提交前确认框开着:Esc / 返回键只关确认框,不关外层反馈弹窗
                     if (self.showRequestModal && self.fbStallConfirm && (e.key === 'Escape' || e.key === 'Esc' || e.key === 'GoBack' || e.key === 'BrowserBack'
                         || (self.isTVMode && e.key === 'Backspace'))) {
@@ -24761,6 +24921,8 @@ try {
                 dailyLimitText() { return DgDaily.limitText(this.daily.limit); },
                 inviteGain() { return DgDaily.fmtLeft(this.invite.per * 60); },   // 一位朋友加多少:「1 小时」
                 inviteMax() { return DgDaily.fmtLeft(this.invite.per * this.invite.max * 60); },
+                // 还能不能靠邀请加时长(开着、没加到最多的那几份;TV 模式复制不了链接)
+                inviteCan() { const v = this.invite; return v.on && !this.isTVMode && v.bonus < v.per * v.max; },
                 // 分享面板里的现状:「1 位朋友来了，还没看满 · 2 位朋友看满了 · 现在每天能看 3 小时，到 12 月 28 日」
                 inviteState() {
                     const v = this.invite, out = [], d = new Date(v.until - 1);
@@ -28410,6 +28572,7 @@ try {
                     if (ok) this.showMiniToast('🔗 链接已复制');
                     else window.prompt('复制此链接分享：', url);
                     this._shareRotate();
+                    return ok;
                 },
                 // 秒数格式化 mm:ss
                 formatSeconds(s) {
@@ -28870,6 +29033,7 @@ try {
                             ? this.episodeList.find(e => e.url === this.currentUrl) : null;
                         if (cur && cur.name) u += '&ep=' + encodeURIComponent(cur.name);
                         if (this.currentGroup._workLabel && this.currentGroup._workSig) u += '&w=' + encodeURIComponent(this.currentGroup._workSig);   // 🧩 同名多部:刷新/分享后还开这一部
+                        if (window.dgInAppRef) u += '&s=' + window.dgInAppRef;   // 💬 微信 / QQ 里:换到浏览器打开还带着朋友的分享码
                         history.replaceState(history.state, '', u);
                     } catch (e) { }
                 },
@@ -29348,7 +29512,7 @@ try {
                     this._dailySt = st; this._dailyPend = 0; this._dailyAt = Date.now(); this._dailySavedAt = Date.now();
                     this._dailyCt = -1; this._dailyVid = null; this._dailySrc = ''; this._dailyDone = ''; this._dailyFar = 0;
                     const left = DgDaily.left(st, lim);
-                    this.daily = { on: true, limit: lim, left, warn: left <= 300, over: left <= 0, tail: !!st.grace, blocked: false, mid: false };
+                    this.daily = { on: true, limit: lim, left, warn: left <= 300, over: left <= 0, tail: !!st.grace, blocked: false, mid: false, ask: false, copied: false, reg: false };
                     this._dailyTimer = setInterval(() => this._dailyTick(), 1000);
                     window.addEventListener('pagehide', () => this._dailySave());
                     document.addEventListener('visibilitychange', () => { if (document.hidden) this._dailySave(); });
@@ -29487,7 +29651,7 @@ try {
                     this._dailyBlock(url);
                     return true;
                 },
-                // 拦下:地址栏写成要开的那一集(登录后刷新从这一集开始),暂停,退出全屏 / 画中画(那里面看不到遮罩和登录框),盖登录卡,出登录框。
+                // 拦下:地址栏写成要开的那一集(登录后刷新从这一集开始),暂停,退出全屏 / 画中画(那里面看不到遮罩和弹窗),盖小卡片,出弹窗(_dailyAsk)。
                 //   at = 看到一半停下来的(播放器时间):位置记进本机记录、也写进地址栏,登录后 / 加了时长从那里接着放
                 _dailyBlock(url, at) {
                     const d = this.daily, key = this._dailyEpKey(url);
@@ -29504,12 +29668,14 @@ try {
                             if (ep && ep.name) u += '&ep=' + encodeURIComponent(ep.name);
                             if (g._workLabel && g._workSig) u += '&w=' + encodeURIComponent(g._workSig);
                             if (p) u += '&t=' + Math.floor(p.t);
+                            if (window.dgInAppRef) u += '&s=' + window.dgInAppRef;   // 同 syncShareUrl
                             history.replaceState(history.state, '', u);
                         }
                     } catch (e) { }
                     if (d.blocked) return;   // 已经拦着(自动选源又调了一次 play / 看完自动下一集):只换要开的那一集
                     d.blocked = true;
                     d.over = true;
+                    d.ask = false;
                     this.deepLinkLoading = false;
                     this._dailySave();
                     const v = (typeof dp !== 'undefined' && dp) ? dp.video : null;
@@ -29519,8 +29685,27 @@ try {
                     try { if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => { }); } catch (e) { }
                     try { if (v && v.webkitDisplayingFullscreen && v.webkitExitFullscreen) v.webkitExitFullscreen(); } catch (e) { }   // iPhone 原生全屏
                     try { if (v && v.webkitPresentationMode && v.webkitPresentationMode !== 'inline') v.webkitSetPresentationMode('inline'); } catch (e) { }   // Safari 画中画
-                    this._dgNeedLogin('daily');
+                    this._dailyAsk();
                 },
+                // 弹窗:为什么停了 + 两个办法(邀请朋友 / 注册送会员)。TV 模式照旧直接出登录框
+                _dailyAsk() {
+                    if (this.isTVMode) { this._dgNeedLogin('daily'); return; }
+                    if (this.daily.ask || this.daily.left > 0) return;   // 已经开着 / 朋友的时长到账了(小卡片上点「接着看」就能放)
+                    Object.assign(this.daily, { ask: true, copied: false, reg: false });
+                    this.dgNlClose();
+                    try { if (window.dgVisit && window.dgVisit.active()) window.dgVisit.prompt('daily'); } catch (e) { }   // 📈 访客记录:每天免费时间用完
+                    this.$nextTick(() => { try { this.$refs.dailyBox.focus({ preventScroll: true }); } catch (e) { } });
+                },
+                // 小卡片上的「接着看」、反馈里的「怎么接着看」
+                dailyOpen() { this.showRequestModal = false; this._dailyAsk(); },
+                async dailyCopy() {
+                    if (!await this.confirmShare()) return;
+                    this.daily.copied = true;
+                    clearTimeout(this._dailyCopyT);
+                    this._dailyCopyT = setTimeout(() => { this.daily.copied = false; }, 2500);
+                },
+                // 点了注册(开了新标签页):等它打开再换按钮,回到这一页时写的是「注册好了，去登录」
+                dailyReg() { setTimeout(() => { this.daily.reg = true; }, 600); },
                 // 'ended' 里调:今天已经用完 → 看完的这一集到头了(不能再从头放;下一集 / 重播都拦)。返回 true = 用完了(不再出「看完一集」那条提示)
                 _dailyEnded() {
                     const d = this.daily;
@@ -32521,6 +32706,7 @@ try {
                         if (this.showDetail && g && g.name) {
                             o.title = String(g.name);
                             if (g._isLive) o.live = true;
+                            if (this.daily.blocked) o.gate = 'daily';   // ⏳ 没在放是因为今天的免费时间用完了(这时播放器信息是空的)
                             const eps = this.episodeList || [];
                             const i = eps.findIndex(e => e && e.url === this.currentUrl);
                             if (i >= 0) { o.ep = String(eps[i].name || ''); o.epIdx = i + 1; }
@@ -33477,8 +33663,8 @@ try {
                     this.isTestingSources = false;
                     this.autoPicking = false; this.fastestPicking = false;   // ⏳ 选线闸可能还在收尾(等着清单 / 分片):它的标志别挂到下一部剧上
 
-                    // 🔗 清理地址栏深链参数（回到首页 URL）
-                    try { history.replaceState(history.state, '', location.pathname); } catch (e) { }
+                    // 🔗 清理地址栏深链参数（回到首页 URL;微信 / QQ 里留着朋友的分享码,同 syncShareUrl）
+                    try { history.replaceState(history.state, '', location.pathname + (window.dgInAppRef ? '?s=' + window.dgInAppRef : '')); } catch (e) { }
 
                     // 🧹 重置进度保存节流（timeupdate 随播放器销毁自动停止）
                     _lastProgressSaveTime = 0;
@@ -35191,6 +35377,7 @@ try {
                 },
                 // 换集(选集按钮 / 下一集 / 放完自动下一集):先看要不要换到更快的线路(_epFasterLine),不换就照常放这一集
                 playEp(url) {
+                    if (this.daily.blocked && !this.isTVMode) this._dailyAsk();   // ⏳ 免费时间用完了,关了弹窗又来点选集:再出来说一声,不然像是点了没反应
                     const ep = (this.episodeList || []).find(e => e.url === url);
                     const fyOut = (ep && url !== this.currentUrl) ? this._fyAutoLeave(ep.name) : null;
                     const s = fyOut || ((ep && url !== this.currentUrl) ? this._epFasterLine(ep.name) : null);
@@ -35914,6 +36101,7 @@ try {
                 // 用户在线路列表里手点/遥控确认的线路:本次导航内自动选源(提前起播/3s/6.5s/测速完成)不再顶掉它
                 pickSourceManual(source) {
                     if (this.dgAnon && this.srcHdLocked(source)) { this._dgNeedLogin(this.srcSiteLocked(source) ? 'line' : 'hd'); return; }   // 🔓 没登录:2K/4K 线路点了出登录,不换线
+                    if (this.daily.blocked && !this.isTVMode) this._dailyAsk();   // ⏳ 同 playEp:换线路也放不了,说清楚不是线路的事
                     this._manualPickNav = _navSeq;
                     this._prefSiteSet(source && source.site_key);
                     this.switchSource(source);

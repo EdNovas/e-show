@@ -145,6 +145,18 @@ ok(/if \(this\.dgAnon && !this\._dailyEnded\(\)\) this\._dgNeedLogin\('ended'\);
 ok((HTML.match(/if \(window\.dgOpenAccess === true\) \{ dgReloadAfterLogin\(\); return/g) || []).length === 3, '网页:三处登录成功刷新前都记下位置(?play=&ep=&t=)');
 ok(/daily: '[^']+'/.test(HTML), '网页:登录提示有 daily 这一条');
 ok((HTML.match(/this\._stallResumeTake\((?:this\.currentUrl|url)\);[\s\S]{0,900}?if \(this\.dgAnon\) \{[\s\S]{0,200}?const at = this\._dailySpot\(\);[\s\S]{0,260}?return;/g) || []).length === 2, '网页:新建 / 复用播放器两处,没登录的先看换线的位置,再看停在半路的那一集');
+{
+    // 弹窗:写明原因 + 两个办法(邀请朋友 / 注册送会员),登录缩成最下面一行
+    const box = (/<div v-if="showDetail && daily\.blocked && daily\.ask && !\(daily\.left > 0\)" class="daily-mask"[\s\S]*?<\/teleport>/.exec(HTML) || [''])[0];
+    ok(/<h2 class="daily-title" id="daily-title">今天的免费时间用完了<\/h2>/.test(box), '弹窗:最上面写明为什么停了');
+    ok(/v-if="inviteCan"[\s\S]*:value="shareUrl"[\s\S]*@click="dailyCopy"/.test(box), '弹窗:邀请朋友 = 自己的链接 + 复制');
+    ok(/href="https:\/\/domain\.ednovas\.me\/#\/register"[^>]*data-buy="daily"/.test(box) && /signupDays/.test(box), '弹窗:注册送会员,点了记成「免费时间用完」');
+    ok((box.match(/@click="promptLogin"/g) || []).length === 2 && box.indexOf('已有账号？') > box.indexOf('daily-opts'), '弹窗:登录在两个办法下面');
+    const S = (n, to) => { const i = HTML.indexOf(n); return HTML.slice(i, HTML.indexOf(to, i)); };
+    ok(['                playEp(url) {', '                pickSourceManual(source) {'].every(f => /if \(this\.daily\.blocked && !this\.isTVMode\) this\._dailyAsk\(\);/.test(S(f, '\n                },'))), '用完以后点选集 / 点线路:弹窗再出来,不像点了没反应');
+    ok(/daily\.blocked \? '先不登录' : '先不登录，继续看'/.test(HTML), '登录框:用完以后不写「继续看」');
+    ok(/if \(this\.daily\.blocked\) o\.gate = 'daily';/.test(HTML) && /\bgate: 20\b/.test(SJ) && /s\(c\.gate\) === 'daily'/.test(read('public/admin.html')), '反馈里带上「免费时间用完」,服务器收、后台显示');
+}
 ok(/class="trial-bar daily-bar"/.test(HTML) && /class="dg-daily-left"/.test(HTML), '网页:播放页标题下面的倒计时条');
 
 console.log('④ 网页的计时真的跑一遍:时间到了是看完还是停下来、从哪接着放、加的时长足足多看那么久');
@@ -162,7 +174,7 @@ console.log('④ 网页的计时真的跑一遍:时间到了是看完还是停�
         // 打开一次页面(同一台设备:本机记录留着;新页面里播放器还没有片子)
         const open = (min) => {
             const vm = Object.assign(new Function(...Object.keys(env), 'return {\n' + src + '\n};')(...Object.values(env)), { daily: { on: false }, tips: [], login: 0, plays: [], showDetail: true, currentGroup: { name: 'A剧' }, episodeList: EPS[kind], currentUrl: '', _invLeft: 0,
-                _inviteTick() { }, _dailyTip(k, g, soon) { this.tips.push(k + (soon ? '!' : '')); }, _dgNeedLogin() { this.login++; return true; }, _posNow: (t) => ({ t, c: t, s: 'x' }), _posToPlay: (p) => p.t,
+                _inviteTick() { }, _dailyTip(k, g, soon) { this.tips.push(k + (soon ? '!' : '')); }, _dgNeedLogin() { this.login++; return true; }, isTVMode: false, dgNlClose() { }, $refs: {}, $nextTick() { }, _posNow: (t) => ({ t, c: t, s: 'x' }), _posToPlay: (p) => p.t,
                 play(url) { this.plays.push(url); if (this._dailyGate(url)) return; this.currentUrl = url; video.currentTime = 0; video.paused = false; video.ended = false; video.currentSrc = 'blob:' + url + this.plays.length; this._dailyTick(); const at = this._dailySpot(); if (at != null) dp.seek(at); } });
             video.currentTime = 0; video.paused = true;
             vm._dailyInit(min);
@@ -193,12 +205,16 @@ console.log('④ 网页的计时真的跑一遍:时间到了是看完还是停�
     // 2 小时的电影:时间到时还剩 90 分钟 → 当场停
     S = mk('one', 120); vm = S.open(30);
     vm.play('m1'); S.watch(vm, 40);
-    eq([vm.tips, vm.daily.blocked, vm.daily.mid, S.video.paused, vm.login], [['w5!', 'w1!'], true, true, true, 1], '电影时间到时还剩 90 分钟:提前说「到时会暂停」,到了就停、盖卡片、出登录框');
+    eq([vm.tips, vm.daily.blocked, vm.daily.mid, S.video.paused, vm.daily.ask, vm.login], [['w5!', 'w1!'], true, true, true, true, 0], '电影时间到时还剩 90 分钟:提前说「到时会暂停」,到了就停、盖小卡片、出弹窗(不是登录框)');
     ok(S.video.currentTime >= 1800 && S.video.currentTime <= 1804, '…停在 30 分钟处(3 秒内)', S.video.currentTime);
     const url = S.urls[S.urls.length - 1], t = +(/&t=(\d+)$/.exec(url) || [])[1];
     ok(/^\/\?play=A剧&t=/.test(url) && t >= 1800 && t <= 1804, '…地址栏带着停下的秒数(登录后刷新从那里接着放)', url);
     S.video.paused = false; S.watch(vm, 0.1);
     ok(S.video.paused && S.video.currentTime < 1810, '…盖着卡片又被播起来:按住');
+    vm.daily.ask = false; vm.play('m1');
+    ok(vm.daily.blocked && !vm.daily.ask, '…关了弹窗以后自动选线又调了一次 play:弹窗不再冒出来');
+    vm.showRequestModal = true; vm.dailyOpen();
+    ok(vm.daily.ask && !vm.showRequestModal, '…点小卡片上的「接着看」/ 反馈里的「怎么接着看」:弹窗再打开');
     vm._dailySetLimit(90);
     ok(vm.daily.blocked && S.left(vm) === 60, '…盖着卡片时到账:还剩 60 分钟,等人点', S.left(vm));
     const n = vm.plays.length; vm.dailyResume(); S.watch(vm, 5);
@@ -211,6 +227,9 @@ console.log('④ 网页的计时真的跑一遍:时间到了是看完还是停�
     ok(vm.daily.blocked && vm.daily.mid && /&t=180\d$/.test(S.urls[S.urls.length - 1]), '停下以后刷新:还是停着的,位置没丢', S.urls);
     vm._dailySetLimit(90); vm.dailyResume();
     ok(vm.plays.length === 2 && Math.abs(S.at() - 30) < 0.1, '…加了时长再点「接着看」:重新打开,从停下的地方放', [vm.plays, S.at()]);
+    // TV 模式:遥控器复制不了链接,照旧直接出登录框(扫码)
+    S = mk('one', 120); vm = S.open(30); vm.isTVMode = true; vm.play('m1'); S.watch(vm, 31);
+    eq([vm.daily.blocked, vm.daily.ask, vm.login], [true, false, 1], 'TV 模式:出登录框,不出弹窗');
     // 可以看完的那一段:小幅倒回去没事,拖回前面 / 重开从头放 → 回到刚才的地方
     S = mk('one', 55); vm = S.open(30); vm.play('m1'); S.watch(vm, 32);
     vm.tips.length = 0; S.video.currentTime -= 270; S.watch(vm, 0.5);

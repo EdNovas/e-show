@@ -3647,6 +3647,7 @@
                         const num = v => (v === '' || v == null || !isFinite(+v)) ? null : +v;
                         const rows = [];
                         const add = (k, v, o) => { v = s(v); if (v) rows.push(Object.assign({ k, v }, o || {})); };
+                        if (s(c.gate) === 'daily') add('没在播放', '今天的免费时间用完了，弹窗拦着(播放器信息是空的)', { cls: 'bad' });
                         const ei = num(c.epIdx), et = num(c.epTotal);
                         const epNo = ei ? '第 ' + ei + (et ? ' / ' + et : '') + ' 集' : '';
                         add('集数', s(c.ep) ? s(c.ep) + (epNo ? '（' + epNo + '）' : '') : epNo);

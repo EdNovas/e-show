@@ -2207,7 +2207,9 @@ async function renderSharePage(req, res, rawName) {
     const canonUrl = landing || playUrl;
     // 📊 分享码 s 要跟着跳回 SPA:微信/QQ 内置浏览器的真人也会先落到这一页(isSocialCrawler 把它们算进来了),丢了就记不到"带来登录"
     const shareCode = /^[A-Za-z0-9]{6,16}$/.test(String(req.query.s || '')) ? String(req.query.s) : '';
-    const spaUrl = `/?play=${encodeURIComponent(name)}&_spa=1${shareCode ? '&s=' + shareCode : ''}`;
+    // 第几集 / 第几秒 / 同名的哪一部也要带上:在微信里点开「第 5 集」的链接、登录后刷新,都还是那一集那一秒
+    const where = ['ep', 't', 'w'].map(k => typeof req.query[k] === 'string' && req.query[k] ? `&${k}=${encodeURIComponent(req.query[k].slice(0, 100))}` : '').join('');
+    const spaUrl = `/?play=${encodeURIComponent(name)}${where}&_spa=1${shareCode ? '&s=' + shareCode : ''}`;
     const html = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -3640,7 +3642,7 @@ const fbIpHash = (req) => crypto.createHash('sha256').update('fbip|' + ADMIN_TOK
 const FB_CTX_KEYS = {
     title: 200, ep: 100, epIdx: 0, epTotal: 0, line: 100, site: 80, res: 20, w: 0, h: 0, t: 0, dur: 0, url: 1000, chan: 30, info: 120,
     err: 200, rs: 0, ns: 0, buf: 0, paused: 0, muted: 0, amute: 0, vol: 0, dm: 0, dmOff: 0, adcut: 60, ua: 400, dev: 40, scr: 40, net: 20,
-    lang: 20, tz: 60, theme: 40, sw: 40, page: 300, app: 40, logged: 0, at: 0, live: 0,
+    lang: 20, tz: 60, theme: 40, sw: 40, page: 300, app: 40, logged: 0, at: 0, live: 0, gate: 20,   // gate = 'daily':今天的免费时间用完了,没在放
     sk: 0, rate: 0, bufr: 80, fr: 0, cast: 0, pm: 30, clk: 60   // 查「卡在 0 秒」:拖动中 / 倍速 / 缓冲区间 / 已解帧数 / 投屏 / 全屏画中画 / 原生时钟冻住
 };
 function fbCleanCtx(c) {

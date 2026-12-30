@@ -186,11 +186,54 @@ console.log('③ 接线(静态)');
 {
     ok(/code: this\.invite\.on \? this\.invite\.code/.test(HTML), '没登录的分享链接带邀请码');
     ok(/'\/api\/config' \+ \(_tq \|\| \(_vid && '\?vid=' \+ _vid\)\)/.test(HTML), '取配置时没登录的带设备号,登录的带令牌');
+    // 免费时间用完的弹窗:复制走分享面板那条路(先登记邀请码、记一次分享),复制出去的只有链接
+    const cf = cut('                async confirmShare() {', '                // 秒数格式化');
+    ok(/this\._shareTrack\('copy'\);[\s\S]*const url = this\.shareUrl;[\s\S]*return ok;/.test(cf) && !/邀请|小时/.test(cf), '复制:先登记邀请码,复制的只有链接,告诉调用方成没成');
+    {
+        const run = async (ok1) => {
+            const vm = Object.assign(new Function('setTimeout', 'clearTimeout', 'return {\n' + cut('                async dailyCopy() {', '                // 点了注册(开了新标签页)') + '\n};')((f) => { vm.later = f; return 1; }, () => { }), { daily: { copied: false }, confirmShare: async () => ok1 });
+            await vm.dailyCopy();
+            return vm;
+        };
+        const a = await run(true), b = await run(false);
+        ok(a.daily.copied === true && b.daily.copied === false, '复制好了按钮才变「已复制」');
+        a.later(); ok(a.daily.copied === false, '…过一会儿变回「复制」');
+    }
+    const can = (/\n\s*inviteCan\(\) \{([^\n]*)\},\n/.exec(HTML) || [])[1];
+    const canOf = (invite, tv) => new Function(can).call({ invite: Object.assign({ on: true, per: 60, max: 3, bonus: 0 }, invite), isTVMode: !!tv });
+    eq([canOf({}), canOf({ bonus: 120 }), canOf({ bonus: 180 }), canOf({ on: false }), canOf({}, true)], [true, true, false, false, false], '弹窗里有没有「邀请朋友」:开着、没加满、不是 TV');
     const share = cut('                _shareToInner(platform) {', '                // 🔗 分享链接的各段');
     ok(!/邀请|多看|小时/.test(share), '发出去的文字里没有奖励');
     const SJ = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8').replace(/\r/g, '');
     const page = (/\nasync function renderSharePage\([\s\S]*?\n\}\n/.exec(SJ) || [''])[0];
     ok(page.length > 500 && !/邀请|加时长/.test(page), '微信 / QQ 里的分享卡片页没有奖励');
+    // 💬 微信 / QQ 里直接打开:顶上提示用浏览器打开;换过去邀请码不能丢(朋友在浏览器里看满也要算数)
+    const TIP = [...HTML.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).find(s => s.includes("el.id = 'dg-inapp'"));
+    const openIn = (ua, search, store = {}) => {
+        const css = {}, kids = [], btn = {}, window = { addEventListener() { }, removeEventListener() { } };
+        const el = { offsetHeight: 56, querySelector: () => btn, parentNode: { removeChild: () => kids.pop() } };
+        const document = { documentElement: { style: { setProperty: (k, v) => { css[k] = v; }, removeProperty: (k) => { delete css[k]; } } }, createElement: () => el, body: { insertBefore: (e) => kids.push(e) } };
+        new Function('navigator', 'location', 'localStorage', 'document', 'window', TIP)({ userAgent: ua }, { search }, { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } }, document, window);
+        return { shown: () => kids.length, css, btn, store, ref: window.dgInAppRef };
+    };
+    const WX = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.54(0x18003633) NetType/WIFI Language/zh_CN';
+    const QQ = 'Mozilla/5.0 (Linux; Android 14; PJD110; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/121.0.6167.71 MQQBrowser/6.2 TBS/047601 Mobile Safari/537.36 V1_AND_SQ_9.1.0_1 QQ/9.1.0.21770 NetType/WIFI';
+    const OTHER = ['Mozilla/5.0 (Linux; U; Android 14; zh-cn; PJD110) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/109.0.5414.86 MQQBrowser/15.1 Mobile Safari/537.36',
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1'];
+    eq([WX, QQ].map(ua => { const r = openIn(ua, '/?play=x&_spa=1&s=AbCd1234'.slice(1)); return [r.shown(), r.css['--dg-sat'], r.ref]; }), [[1, '56px', 'AbCd1234'], [1, '56px', 'AbCd1234']], '微信、QQ 里:出提示,页面顶上让出条子的高度,记住朋友的分享码');
+    eq(OTHER.map(ua => { const r = openIn(ua, '?s=AbCd1234'); return [r.shown(), r.css['--dg-sat'], r.ref]; }), [[0, undefined, undefined], [0, undefined, undefined]], '手机 QQ 浏览器、Safari:什么都不变');
+    {
+        const a = openIn(WX, '?s=AbCd1234'); a.btn.onclick();
+        const b = openIn(WX, '?s=AbCd1234', a.store), c = openIn(WX, '', { donggua_inapp_tip: String(Date.now() - 8 * 86400000) });
+        eq([a.shown(), a.css['--dg-sat'], b.shown(), b.ref, c.shown(), c.ref], [0, undefined, 0, 'AbCd1234', 1, undefined], '关掉:条子收走、顶上不再让位,7 天内不再出(分享码照样留着),过了 7 天再出');
+    }
+    {
+        const run = (ref) => { const urls = []; const vm = new Function('window', 'history', 'return {\n' + cut('                syncShareUrl() {', '                // 🔓 开放访问(OPEN_ACCESS)没登录:登录才有的功能') + '\n};')({ dgInAppRef: ref }, { state: null, replaceState: (a, b, u) => urls.push(decodeURIComponent(u)) });
+            Object.assign(vm, { currentGroup: { name: '剧A' }, episodeList: [{ url: '1', name: '第1集' }, { url: '2', name: '第2集' }], currentUrl: '2' }); vm.syncShareUrl(); return urls[0]; };
+        eq([run('AbCd1234'), run(undefined)], ['/?play=剧A&ep=第2集&s=AbCd1234', '/?play=剧A&ep=第2集'], '地址栏:微信 / QQ 里一直带着朋友的分享码,别的浏览器照旧不带');
+    }
+    ok(/if \(p\) u \+= '&t=' \+ Math\.floor\(p\.t\);\n\s*if \(window\.dgInAppRef\) u \+= '&s=' \+ window\.dgInAppRef;/.test(HTML) && /location\.pathname \+ \(window\.dgInAppRef \? '\?s=' \+ window\.dgInAppRef : ''\)/.test(HTML), '…免费时间用完、关掉播放页以后也带着');
+    ok(/\['ep', 't', 'w'\]\.map\(/.test(page) && /\$\{where\}&_spa=1/.test(page), '微信 / QQ 里的分享卡片页跳回时:第几集、第几秒没丢');
     ok(/function inviteOn\(\) \{ return invite\.per > 0 && ANON_DAILY_MIN > 0 && openAccessOn\(\) && accountsExist\(\) && !!visitorLog && visitorLog\.settings\(\)\.enabled; \}/.test(SJ), '开放访问、有每天限制、访客记录开着才有');
 }
 console.log(fail ? `\nFAILED: ${pass} passed, ${fail} failed` : `\nALL PASSED: ${pass} passed, 0 failed`);
