@@ -10499,6 +10499,45 @@ try {
         @media (hover: hover) {
             html #dplayer .intro-skip-btn .dg-cd-x:hover { background: var(--pl-hover); color: var(--pl-ink-hi); }
         }
+        /* 💬 网站自己换线路 / 重新连接 / 网速跟不上倍速:画面顶上说一句为什么,几秒后自己消失(JS 见 _lineTip)。整条不挡点按,只有里面的按钮能点 */
+        html #dplayer .dg-line-tip {
+            position: absolute;
+            top: 14px;
+            left: 50%;
+            z-index: 31;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            box-sizing: border-box;
+            width: max-content;
+            max-width: calc(100% - 24px);
+            padding: 9px 16px;
+            transform: translateX(-50%);
+            background: var(--pl-tip);
+            border: 1px solid var(--pl-big-line);
+            border-radius: var(--pl-r-btn);
+            box-shadow: var(--pl-shadow);
+            clip-path: var(--pl-clip);
+            color: var(--pl-ink-hi);
+            font-size: clamp(13px, 1.2vw, 18px);
+            font-weight: 600;
+            line-height: 1.4;
+            pointer-events: none;
+            animation: dgUnmuteIn .25s ease-out;
+        }
+        html #dplayer .dg-line-tip button {
+            flex: none;
+            margin: -2px -8px -2px 0;
+            padding: 5px 14px;
+            background: var(--pl-accent);
+            border: none;
+            border-radius: var(--pl-r-chip);
+            color: var(--pl-on-accent);
+            font: inherit;
+            white-space: nowrap;
+            cursor: pointer;
+            pointer-events: auto;
+        }
         /* 🔇 浏览器拦了有声自动播放、网页先静音播时,画面顶上常驻的「点一下打开声音」(JS 见 <dg-auto-mute>);一直留到开了声音 */
         html #dplayer .dg-unmute-tip {
             position: absolute;
@@ -10528,7 +10567,7 @@ try {
         }
         /* 手机上播放器贴着屏幕顶:主屏 App 这类从状态栏画起的页面,顶上那一行的点按被 iOS 拿去「回到顶部」→ 照 .close-btn 往下让(都是 0 时还是 14px) */
         @supports (top: max(1px, 2px)) {
-            html #dplayer .dg-unmute-tip { top: max(14px, calc(var(--dg-sat, env(safe-area-inset-top, 0px)) + 8px), calc(var(--dg-sb-guard, 0px) + 8px)); }
+            html #dplayer .dg-unmute-tip, html #dplayer .dg-line-tip { top: max(14px, calc(var(--dg-sat, env(safe-area-inset-top, 0px)) + 8px), calc(var(--dg-sb-guard, 0px) + 8px)); }
         }
         html #dplayer .dg-unmute-tip svg.dgi { width: 18px; height: 18px; }
         /* 🔇 手机上音量是 0 时的「点这里打开声音」(JS 见 <dg-vol-zero>):样子同上,跟着控制栏一起出、一起收 */
@@ -10536,7 +10575,7 @@ try {
         html #dplayer.dplayer-hide-controller .dg-vol0-tip { opacity: 0; pointer-events: none; }
         @keyframes dgUnmuteIn { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translateX(-50%); } }
         @keyframes dgUnmutePulse { 0%, 100% { transform: translateX(-50%) scale(1); } 50% { transform: translateX(-50%) scale(1.06); } }
-        @media (prefers-reduced-motion: reduce) { html #dplayer .dg-unmute-tip { animation: none; } }
+        @media (prefers-reduced-motion: reduce) { html #dplayer .dg-unmute-tip, html #dplayer .dg-line-tip { animation: none; } }
         @media (hover: hover) {
             html #dplayer .dg-unmute-tip:hover { background: var(--pl-panel); border-color: var(--pl-ink-hi); }
         }
@@ -13129,7 +13168,7 @@ try {
                     <!-- ⏭️ 跳过按钮由 JS 注入进 #dplayer 容器内(而非此处兄弟节点)——否则全屏时(#dplayer 独占 top layer)按钮不可见 -->
                     <!-- ⏳ 深链/测速加载态：视频起播前在播放器区域显示加载指示，避免黑屏空等 -->
                     <!--    (autoPicking:测延迟完了、起播前还在测视频速度 / 找最快的线路,这时 isTestingSources / loadingDetail 都是 false) -->
-                    <div v-if="!previewLocked && !currentUrl && !autoRetryMessage && (deepLinkLoading || isTestingSources || loadingDetail || autoPicking)"
+                    <div v-if="!previewLocked && !currentUrl && (deepLinkLoading || isTestingSources || loadingDetail || autoPicking)"
                         class="player-loading-overlay">
                         <div class="player-loading-spinner"></div>
                         <div class="player-loading-text">正在为你加载播放线路<span class="player-loading-dots"><i>.</i><i>.</i><i>.</i></span></div>
@@ -13182,15 +13221,7 @@ try {
                             </template>
                         </div>
                     </div>
-                    <!-- 自动切换线路提示 -->
-                    <div v-if="autoRetryMessage" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); 
-                               background: rgba(0,0,0,0.9); padding: 20px 30px; border-radius: calc(10px * var(--radius-k)); 
-                               text-align: center; z-index: 100; border: 1px solid rgba(255,255,255,0.1);">
-                        <i class="fas fa-sync-alt fa-spin"
-                            style="font-size: 24px; color: var(--accent); margin-bottom: 10px;"></i>
-                        <div style="color: #fff; font-weight: bold;">{{ autoRetryMessage }}</div>
-                        <div style="color: #888; font-size: 12px; margin-top: 5px;">正在自动切换...</div>
-                    </div>
+                    <!-- 💬 自己换线路 / 重新连接的说明由 _lineTip 注入 #dplayer(放在这里全屏时看不见) -->
                 </div>
 
                 <!-- 3. 底部：控制面板(直播模式隐藏，改用下方直播面板) -->
@@ -18999,7 +19030,8 @@ try {
         // 🐢 卡顿换线的判定核心(和电视版 public/tv/play.js stallStep 同一套规则,改一处两处同步):
         //   卡 = 没暂停 / 没在拖动 / 页面在前台 / 有网,画面不走、前面缓冲不到 1 秒。一次卡满 15 秒,或 2 分钟里卡了 3 次(每次 ≥2 秒)→ 换线;
         //   起播 8 秒内、拖动 / 跳广告后 4 秒内不算。另看实际拉分片的速度(hls.js FRAG_LOADED):连续 3 片都跟不上码率 → 不等卡就换。
-        //   一次导航最多因为卡换 2 次(换了还卡多半是自己网络不好)。scripts/stall-switch-test.mjs 按这对标记抽出来在 node 里跑。
+        //   一次导航最多因为卡换 2 次(换了还卡多半是自己网络不好)。倍速放着的按倍速算(2 倍速要 2 倍的网速,见 rateOnly)。
+        //   scripts/stall-switch-test.mjs 按这对标记抽出来在 node 里跑。
         // <dg-stall-core>
         const DgStall = (() => {
             const STALL = { POLL: 500, MIN: 2000, LONG: 15000, COUNT: 3, WINDOW: 120000, WARM: 8000, AFTER_SEEK: 4000, MAX_SW: 2 };
@@ -19013,15 +19045,16 @@ try {
                 st.lastT = s.t;
                 const idle = s.paused || s.ended || !(s.rate > 0) || s.hidden || s.offline;
                 const starving = !moved && !idle && !(s.ahead >= 1);
+                const min = STALL.MIN / (s.rate > 1 ? s.rate : 1);   // 倍速时一片放得快,同样跟不上,每次卡得更短、更密:2 倍速满 1 秒就算一次
                 if (!starving || s.sinceStart < STALL.WARM || n - st.seekAt < STALL.AFTER_SEEK) {
-                    if (st.cur) { if (n - st.cur >= STALL.MIN) st.eps.push(st.cur); st.cur = 0; }
+                    if (st.cur) { if (n - st.cur >= min) st.eps.push(st.cur); st.cur = 0; }
                     return null;
                 }
                 if (!st.cur) st.cur = n;
                 const dur = n - st.cur;
                 if (dur >= STALL.LONG) return 'long';
                 st.eps = st.eps.filter(at => n - at < STALL.WINDOW);
-                return st.eps.length + (dur >= STALL.MIN ? 1 : 0) >= STALL.COUNT ? 'often' : null;
+                return st.eps.length + (dur >= min ? 1 : 0) >= STALL.COUNT ? 'often' : null;
             };
             const bufAhead = (v) => {
                 try {
@@ -19038,9 +19071,11 @@ try {
                 const span = ms >= 30 ? ms : Math.max(ld.end - ld.start, 30);   // 首字节后一下子全到:改从发请求算(含首字节等待),给真数字
                 return { kbps: Math.round(bytes / 1024 / (span / 1000)), need: Math.round(bytes / 1024 / dur) };
             };
-            const fragSlow = (list) => {
+            // 最近 3 片都跟不上码率(×0.9 余量);rate = 倍速(> 1 时要的网速跟着翻倍,不给 = 按 1 倍看)
+            const fragSlow = (list, rate) => {
                 if (!list || list.length < 3) return false;
-                for (let i = list.length - 3; i < list.length; i++) if (!(list[i].kbps < list[i].need * 0.9)) return false;
+                const k = 0.9 * (rate > 1 ? rate : 1);
+                for (let i = list.length - 3; i < list.length; i++) if (!(list[i].kbps < list[i].need * k)) return false;
                 return true;
             };
             const fragMid = (list) => {
@@ -19048,6 +19083,18 @@ try {
                 const k = list.slice(-3).map(r => r.kbps).sort((a, b) => a - b), nd = list.slice(-3).map(r => r.need).sort((a, b) => a - b);
                 return { kbps: k[Math.floor(k.length / 2)], need: nd[Math.floor(nd.length / 2)] };
             };
+            // ⚡ 倍速(rate > 1)放的时候跟不上,分两种:
+            //   连 1 倍都跟不上 = 线路慢 / 坏了 → 照旧换线、记成视频慢;
+            //   只是跟不上这个倍速 = 线路没坏(rateOnly)→ 只换到测出来够这个倍速的线路(rateFit,和「视频慢」同一个 1.3 倍余量),
+            //   没有就劝把倍速调低(rateDown),不乱换、也不记成慢。一动不动卡满 15 秒(long)/ 打不开(dead)和倍速无关,照旧。
+            //   m = fragMid(最近几片) / 当场量的 { kbps, need };null = 量不出来,按只是跟不上倍速办(劝人调低倍速总没错,乱换线不一定)
+            const RATE = { OK: 1.3, PICK: 1.1, AHEAD: 10, PROBE: 2 };
+            const rateOnly = (why, rate, m) => rate > 1 && (why === 'slowfrag' || why === 'often') && !(m && m.kbps < m.need);
+            const rateFit = (kbps, need, rate) => kbps >= (need || 250) * rate * RATE.OK;
+            // 劝调到几倍:list(播放器的倍速选项)里跟得上的最高一档(留一成余量);都不行 / 不知道网速 → 1
+            const rateDown = (m, rate, list) => list.reduce((best, r) => (r > best && r < rate && m && m.kbps >= m.need * r * RATE.PICK) ? r : best, 1);
+            // 分片连着拉得慢,现在该不该管:1 倍都跟不上 → 马上;只是跟不上倍速 → 缓冲够放不到 10 秒了再说(倍速常常只开一小会儿,缓冲够就别打断)
+            const fragBad = (list, rate, ahead) => fragSlow(list) || (rate > 1 && fragSlow(list, rate) && ahead < RATE.AHEAD * rate);
             // 视频测速提前下结论(和电视版 api.js segVerdict 同一条):首字节后收到 ≥128KB 且速度 ≥ 码率×2.5 → 快,不用拉满 512KB;
             //   首字节后过了 1.2 秒速度还不到码率×0.6 → 慢,不用等满 3 秒。got = 首字节之后收到的字节,ms = 首字节之后过了多久,need = 码率 KB/s
             const segVerdict = (got, ms, need) => {
@@ -19120,7 +19167,7 @@ try {
                 if (!r.ok) return 'switch';
                 return (r.kbps >= (r.need || 250) * 2.5 && !(tried >= STUCK.MAX)) ? 'reload' : 'wait';
             };
-            return { STALL, stallNew, stallStep, bufAhead, fragRate, fragSlow, fragMid, segVerdict, SEGBG, segBgGate, segBgKeep, segBgTrust, CLOCK, clockNew, clockStep, CAST_END, castEndOk, STUCK, stuckPlan };
+            return { STALL, stallNew, stallStep, bufAhead, fragRate, fragSlow, fragMid, RATE, rateOnly, rateFit, rateDown, fragBad, segVerdict, SEGBG, segBgGate, segBgKeep, segBgTrust, CLOCK, clockNew, clockStep, CAST_END, castEndOk, STUCK, stuckPlan };
         })();
         // </dg-stall-core>
         // ⏭️ 跳过片头的判定核心(纯函数,包络是 10Hz RMS):续接(中段掉窗)/尾部判定(静音、越界)/静音延伸/定位命中和尾部核对/标记迁移的取舍。
@@ -23910,6 +23957,13 @@ try {
             return out;
         }
 
+        // 💾 自己选的倍速(齿轮菜单 / 「网速跟不上」提示里的按钮 / TV 模式的按钮):记住,并让下面正在补的旧倍速作废 ——
+        //   正卡着的时候 canplay 几秒来一次,每次都要在 1.5 秒里反复补记住的倍速:刚调回 1 倍,又被补回 2 倍
+        function dgPickSpeed(sp) {
+            window._dgSpeedPick = (window._dgSpeedPick || 0) + 1;
+            try { localStorage.setItem('dplayer_speed', sp); } catch (e) { }
+        }
+
         // 💾 倍速恢复辅助 — 多次重试确保 HLS.js 不会重置
         function ensurePlaybackSpeed(player) {
             try {
@@ -23919,7 +23973,9 @@ try {
                 if (!savedSpeed || isNaN(savedSpeed) || savedSpeed === 1) return;
                 if (!player || !player.video) return;
 
+                const pick = window._dgSpeedPick;
                 const applySpeed = () => {
+                    if (window._dgSpeedPick !== pick) return;   // 之后自己选过倍速
                     if (player.video && Math.abs(player.video.playbackRate - savedSpeed) > 0.01) {
                         player.speed(savedSpeed);
                     }
@@ -24125,7 +24181,6 @@ try {
                     watchStatsEnabled: false, // ⏱️ 实测观看时长 + 分享统计(来自 /api/config.watch_stats:服务器 sqlite 且未设 STATS_DISABLE 才为 true;Vercel 恒 false)
                     playbackErrorCount: 0,  // 播放失败计数
                     isAutoRetrying: false,  // 是否正在自动重试
-                    autoRetryMessage: '',  // 自动切换提示信息
                     // 用户观看历史记录(登录用户挂载时就从本机读好,见 DG_HIST_PRE)
                     watchHistory: (function () {
                         DG_HIST_PRE = null;
@@ -27965,6 +28020,7 @@ try {
                     const next = this._autoPick(alts, Math.max(1, this._srcReachClass(s)));
                     if (!next) { console.log('[分辨率] 🔓 没登录播到 ' + w + '×' + h + ',没有别的 ≤1080P 线路,接着播'); return false; }
                     console.log('[分辨率] 🔓 没登录播到 ' + w + '×' + h + '(' + (s.site_name || s.site_key) + '),换到 ≤1080P 的 ' + next.site_name);
+                    this._lineTip(`「${s.site_name || s.site_key}」是 ${tag.toUpperCase()} 画面，登录后才能看，换到「${next.site_name}」`);
                     try { if (typeof dp !== 'undefined' && dp) dp.pause(); } catch (e) { }
                     if (this._hdAskNav !== _navSeq) { this._hdAskNav = _navSeq; this._dgNeedLogin('hd'); }
                     this.switchSource(next);
@@ -29174,6 +29230,39 @@ try {
                         document.body.appendChild(t);
                         setTimeout(() => { t.style.transition = 'opacity .4s'; t.style.opacity = '0'; setTimeout(() => t.remove(), 400); }, ms || 1800);
                     } catch (e) { }
+                },
+                // 💬 网站自己换线路 / 重新连接 / 网速跟不上倍速时,画面顶上说一句为什么,几秒后自己消失 —— 不说的话画面一断、线路一变,看着像网站出了毛病。
+                //   放进 #dplayer:播放器外面的东西全屏时看不见,dp.notice 全站被样式藏了(.dplayer-notice)。换线会重建播放器、把里面清空 → 没到点就放回去;
+                //   顶上已经有别的提示(免费时长 / 点一下打开声音)就排在它下面。同时只有一条,新的盖掉旧的;text 空 = 收起。
+                //   o = { ms 显示多久(默认 6 秒), btn 按钮上的字, on 点按钮做什么 }
+                _lineTip(text, o) {
+                    if (this._lineTipOff) this._lineTipOff();
+                    const box = text ? document.getElementById('dplayer') : null;
+                    if (!box) return;
+                    const nav = _navSeq, el = document.createElement('div'), s = document.createElement('span');
+                    el.className = 'dg-line-tip';
+                    el.setAttribute('role', 'status');
+                    s.textContent = text;
+                    el.appendChild(s);
+                    const put = () => {
+                        if (nav !== _navSeq) { off(); return; }   // 开了别的剧:这句话已经不相干
+                        if (el.parentNode !== box) box.appendChild(el);
+                        let y = 0;
+                        box.querySelectorAll('.dg-daily-tip, .dg-unmute-tip').forEach(x => { y = Math.max(y, x.offsetTop + x.offsetHeight); });
+                        el.style.top = y ? (y + 8) + 'px' : '';
+                    };
+                    const ob = new MutationObserver(put);
+                    const timer = setTimeout(() => off(), (o && o.ms) || 6000);
+                    const off = this._lineTipOff = () => { ob.disconnect(); clearTimeout(timer); el.remove(); this._lineTipOff = null; };
+                    if (o && o.btn) {
+                        const b = document.createElement('button');
+                        b.type = 'button';
+                        b.textContent = o.btn;
+                        b.addEventListener('click', (e) => { e.stopPropagation(); off(); o.on(); });
+                        el.appendChild(b);
+                    }
+                    put();
+                    ob.observe(box, { childList: true });
                 },
                 // 📺 解析 ?live=频道名 深链：等频道表就绪后按名匹配打开直播
                 async _resolveLiveDeepLink(want) {
@@ -33702,6 +33791,7 @@ try {
                         const alt = (this.availableSources || []).find(x => x !== source && !this.srcSiteLocked(x) && x._failNav !== _navSeq && !x._kzMismatch && this._srcReachClass(x) >= 0);
                         if (alt) { console.log('[切换资源] 没登录,「' + (source.site_name || source.site_key) + '」登录后才能看 → 换「' + (alt.site_name || alt.site_key) + '」'); return this.switchSource(alt); }
                         this.loadingDetail = false;
+                        this._lineTip('');   // 出错换线刚说「换到 X」,X 却要登录:别留着一句不对的
                         this._dgNeedLogin('line');
                         return;
                     }
@@ -33743,7 +33833,7 @@ try {
                             if (data.list && data.list.length > 0) {
                                 detail = data.list[0];
                             } else if (data.busy && mySeq === _navSeq) {   // 🍚 稀饭限流了:说清楚,不然看着像点了没反应
-                                try { if (dp) dp.notice(data.error + '，先换回别的线路', 4000); } catch (e2) { }
+                                this._lineTip(data.error + '，先换回别的线路');
                             }
                         }
 
@@ -35232,9 +35322,7 @@ try {
                     if (this.trial && this.trial.on) { try { this.showMiniToast('登录后可以自动选最快线路'); } catch (e) { } return; }
                     this.autoFastest = !this.autoFastest;
                     try { localStorage.setItem('donggua_auto_fastest', this.autoFastest ? 'true' : 'false'); } catch (e) { }
-                    const msg = this.autoFastest ? '已打开自动选最快：下次打开剧时先测速、挑最快的线路再播' : '已关闭自动选最快';
-                    this.autoRetryMessage = msg;
-                    setTimeout(() => { if (this.autoRetryMessage === msg) this.autoRetryMessage = ''; }, 3000);
+                    this.showMiniToast(this.autoFastest ? '已打开自动选最快：下次打开剧时先测速、挑最快的线路再播' : '已关闭自动选最快', 3000);
                     if (!(this.syncEnabled && this.syncToken)) return;
                     clearTimeout(this._fastPushT);
                     this._fastPushT = setTimeout(() => {
@@ -35385,9 +35473,7 @@ try {
                     console.log(fyOut ? `[腾讯4K] 今天 4K 次数快用完了,下一集换回「${s.site_name}」` : `[自动选最快] 下一集换线路:「${this.currentSource.site_name}」(${this.srcSpeedText(this.currentSource)})→「${s.site_name}」(${this.srcSpeedText(s)})`);
                     try { if (this._saveProgressOnUnload) this._saveProgressOnUnload(); } catch (e) { }
                     this._deepLinkTargetEp = ep.name;   // switchSource 按这个集名在新线路上定位(用一次就清)
-                    const msg = fyOut ? `今天 4K 次数快用完了，换到「${s.site_name}」` : `换到更快的线路「${s.site_name}」`;
-                    this.autoRetryMessage = msg;
-                    setTimeout(() => { if (this.autoRetryMessage === msg) this.autoRetryMessage = ''; }, 4000);
+                    this._lineTip(fyOut ? `今天 4K 次数快用完了，换到「${s.site_name}」` : `换到更快的线路「${s.site_name}」`);
                     this.switchSource(s);
                 },
                 // 🆕 点了选集里虚线框的新集(epExtras:当前线路还没有、别的线路有):按线路列表的顺序(= 出错换线的顺序)换到第一条有这一集、能用的线路。
@@ -35407,9 +35493,7 @@ try {
                     try { if (this._saveProgressOnUnload) this._saveProgressOnUnload(); } catch (e) { }
                     this._manualPickNav = _navSeq;   // 用户点的:还没收尾的自动选线别再把它换掉
                     this._deepLinkTargetEp = name;   // switchSource 按这个集名在新线路上定位(用一次就清)
-                    const msg = `这一集在「${s.site_name}」线路，正在换过去`;
-                    this.autoRetryMessage = msg;
-                    setTimeout(() => { if (this.autoRetryMessage === msg) this.autoRetryMessage = ''; }, 4000);
+                    this._lineTip(`这一集在「${s.site_name}」线路，正在换过去`);
                     this.switchSource(s);
                 },
                 // 🆕 从「我的收藏」/ 追剧日历点进来(openFavorite / calOpen 记下 _newestWant;10 分钟内打开同名的那部才算,用一次):
@@ -35504,8 +35588,7 @@ try {
                     this._stallResume = (v && v.currentTime > 1) ? Object.assign({ nav: _navSeq, ep: epName, one: (this.episodeList || []).length === 1 }, this._posNow(v.currentTime)) : null;
                     const msg = x.st === 'old' ? `「${cs.site_name}」只更新到${x.label}，换到有${r.latest.label}的「${next.site_name}」` : `「${cs.site_name}」没有正片，换到「${next.site_name}」`;
                     console.log('[最新一集] ' + msg);
-                    this.autoRetryMessage = msg;
-                    setTimeout(() => { if (this.autoRetryMessage === msg) this.autoRetryMessage = ''; }, 4000);
+                    this._lineTip(msg);
                     this.switchSource(next);
                 },
                 _segPlaying() {
@@ -35789,9 +35872,11 @@ try {
                     }
                     // 暂停 / 放完 / 在后台时不按分片速度换(和 stallStep 一样算闲着):暂停时 hls 还在往前拉,换过去新线路会自己开播
                     const S = this._stallS, v = dp.video;
-                    if (S && S.startedAt && v && !v.paused && !v.ended && !document.hidden && !(h.levels && h.levels.length > 1) && DgStall.fragSlow(fr)) this._stallSwitch('slowfrag');
+                    if (S && S.startedAt && v && !v.paused && !v.ended && !document.hidden && !(h.levels && h.levels.length > 1) && DgStall.fragBad(fr, v.playbackRate, DgStall.bufAhead(v))) this._stallSwitch('slowfrag');
                 },
                 //   why:'long' / 'often'(stallStep)、'slowfrag'(_stallFrag)、'dead'(_stuckCheck 查过这条此刻打不开)
+                //   ⚡ 倍速放着、只是跟不上这个倍速的(线路没坏,见 rateOnly):只换到够这个倍速的线路 —— 先看测过的,没有就当场量(_rateProbe);
+                //   都没有 → 劝把倍速调低(_rateTip),同一条线路同一个倍速只说一次、以后不再管
                 //   🔎 换之前先问备用线此刻打不打得开(_firstAlive):它们的测速可能是一两个小时前的。2026-12-21 iPad:「如意」卡住后换到的备用线正好打不开,
                 //   剪清单的占位地址等不到交付(服务器记 404),黑了二十多秒才轮到下一条;一直打不开的话要一分钟以上,还会绕回刚卡住的那条
                 async _stallSwitch(why) {
@@ -35800,53 +35885,92 @@ try {
                     S.st = DgStall.stallNew();   // 判过一次就从头数:换不成也别每 0.5 秒再判
                     const nav = _navSeq, tok = this._playToken;
                     const n = (this._stallSwNav && this._stallSwNav.nav === nav) ? this._stallSwNav.n : 0;
-                    if (n >= DgStall.STALL.MAX_SW) return;
+                    const v = (typeof dp !== 'undefined' && dp) ? dp.video : null, h = (v && dp.plugins) ? dp.plugins.hls : null;
+                    const t0 = v ? v.currentTime : 0, pos = t0 > 1 ? t0 : (S.pos || 0);   // 刚原位重装过、还没装载好:currentTime 是 0
+                    const same = () => this._stallS === S && nav === _navSeq && this._playToken === tok && this.currentSource === cur &&
+                        !this.loadingDetail && !this.isAutoRetrying && !this._proxyRetrying && !this._isCasting() && !(v && (v.paused || v.ended)) && !document.hidden;
+                    const rate = (v && v.playbackRate > 1) ? v.playbackRate : 1, told = nav + '|' + cur.site_key + '|' + rate;
+                    let m = DgStall.fragMid(h && h._dgFrags);
+                    if (this._rateTold === told && DgStall.rateOnly(why, rate, m)) return;
+                    if (!m && DgStall.rateOnly(why, rate, m)) {   // 原生通道看不到分片速度:当场量一下在播这条,才分得清是线路慢还是只跟不上倍速
+                        S.asking = true;
+                        const q = await this._lineNow(cur, { url: this._activeFinalUrl, raw: this._activeAdFilterProxyUsed ? this._activeOriginalUrl : '', t: this._cutToBase(pos), speed: true }).catch(() => null);
+                        S.asking = false;
+                        if (!same()) return;
+                        if (q && q.ok && q.kbps > 0) m = { kbps: q.kbps, need: q.need };
+                    }
+                    const only = DgStall.rateOnly(why, rate, m);
                     const epName = ((this.episodeList || []).find(e => e.url === this.currentUrl) || {}).name;
                     const ok = s => !!s && s !== cur && s.site_key !== cur.site_key && !this._isKzSource(s) && !s._kzMismatch &&
                         (s._testType === 'direct' || s._testType === 'proxy') && typeof s.latency === 'number' && s.latency < 9000 &&
                         !s._slow && s._failNav !== nav && this._sourceHasEpisode(s, epName) !== false;
-                    let cands = (this.availableSources || []).filter(ok);
-                    if (!cands.length) { console.log(`[卡顿换线] ${cur.site_name} 卡(${why}),但没有别的能换的线路`); return; }
+                    let cands = n < DgStall.STALL.MAX_SW ? (this.availableSources || []).filter(ok) : [];
                     if (this.dgAnon) { const un = cands.filter(s => !this.srcHdLocked(s)); if (un.length) cands = un; }   // 🔓 没登录:锁着的线路不问
-                    const v = (typeof dp !== 'undefined' && dp) ? dp.video : null;
-                    const t0 = v ? v.currentTime : 0, pos = t0 > 1 ? t0 : (S.pos || 0);   // 刚原位重装过、还没装载好:currentTime 是 0
-                    const order = [];   // 按自动选线的规则排好前 8 条
-                    while (cands.length && order.length < 8) { const x = this._autoPick(cands, 1) || cands[0]; order.push(x); cands = cands.filter(s => s !== x); }
-                    const same = () => this._stallS === S && nav === _navSeq && this._playToken === tok && this.currentSource === cur &&
-                        !this.loadingDetail && !this.isAutoRetrying && !this._proxyRetrying && !this._isCasting() && !(v && (v.paused || v.ended)) && !document.hidden;
+                    // 按自动选线的规则排好前 8 条;倍速放着的时候,测出来够这个倍速的排最前
+                    const rank = list => { const out = []; while (list.length && out.length < 8) { const x = this._autoPick(list, 1) || list[0]; out.push(x); list = list.filter(s => s !== x); } return out; };
+                    const fast = rate > 1 ? cands.filter(s => DgStall.rateFit(s._segKBps, s._segNeed, rate)) : [];
+                    const order = rank(fast).concat(only ? [] : rank(cands.filter(s => !fast.includes(s)))).slice(0, 8);
                     let r = null;
                     S.asking = true;
-                    try { r = await this._firstAlive(order, epName, this._cutToBase(pos), same); } catch (e) { } finally { S.asking = false; }
-                    if (!r || !same()) return;   // 问的这一两秒里:换了集 / 线路、暂停了、切到后台
-                    if (why !== 'slowfrag' && v && v.readyState >= 3 && v.currentTime > t0 + 0.3) { console.log('[卡顿换线] 自己缓过来了,不换'); return; }
+                    try {
+                        if (order.length) r = await this._firstAlive(order, epName, this._cutToBase(pos), same);
+                        if (only && !(r && r.src) && same()) r = await this._rateProbe(rank(cands.filter(s => typeof s._segKBps !== 'number')), epName, pos, rate, same);
+                    } catch (e) { } finally { S.asking = false; }
+                    if (!same() || (only && v.playbackRate !== rate)) return;   // 问的这一两秒里:换了集 / 线路、暂停了、切到后台、自己把倍速调了
+                    if (only && !(r && r.src)) { this._rateTold = told; this._rateTip(m, rate); return; }
+                    if (!only && !order.length) {
+                        console.log(`[卡顿换线] ${cur.site_name} 卡(${why}),` + (n >= DgStall.STALL.MAX_SW ? `这次打开已经换过 ${n} 次` : '没有别的能换的线路'));
+                        if (why !== 'slowfrag' && this._stallTold !== nav) {   // 真卡着又没处换:说一声,一次打开只说一次
+                            this._stallTold = nav;
+                            this._lineTip(why === 'dead' ? `「${cur.site_name}」现在连不上，也没有别的线路能换，先在原处等` : '网速有点慢，暂停缓冲一会儿再看会顺一些');
+                        }
+                        return;
+                    }
+                    if (!r) return;
+                    if (why !== 'slowfrag' && !only && v && v.readyState >= 3 && v.currentTime > t0 + 0.3) { console.log('[卡顿换线] 自己缓过来了,不换'); return; }
                     // 有几条查不了(快照里没有选集地址)、又没有一条确认打不开的 → 照旧换第一条查不了的;问到的都打不开 → 多半是自己的网络断了,换谁都一样
                     const next = r.src || (r.dead.length ? null : r.unk[0]) || null;
                     if (!next) {
                         console.log(`[卡顿换线] ${cur.site_name} 卡(${why}),问了 ${r.dead.length} 条备用线此刻都打不开 → 不换,原处等`);
                         if (Date.now() - (this._stallNetAt || 0) > 30000) {
                             this._stallNetAt = Date.now();
-                            const m1 = '别的线路也都连不上，可能是网络断了，先在原处等';
-                            this.autoRetryMessage = m1;
-                            setTimeout(() => { if (this.autoRetryMessage === m1) this.autoRetryMessage = ''; }, 5000);
+                            this._lineTip('别的线路也都连不上，可能是网络断了，先在原处等');
                         }
                         return;
                     }
                     this._stallSwNav = { nav, n: n + 1 };
-                    cur._stallNav = nav;   // 出错换线(_failoverNext)别又绕回刚卡住的这条
-                    // 这条记成视频慢(1 小时):自动选线先不挑、同组排后
-                    const h = (typeof dp !== 'undefined' && dp && dp.plugins) ? dp.plugins.hls : null;
-                    const m = DgStall.fragMid(h && h._dgFrags), need = m ? m.need : 250;
-                    if (!this._isKzSource(cur)) { const x = { kbps: Math.min(m ? m.kbps : 0, need), need }; this._segSet(cur.site_key, x); this._segApply(cur, x); }
+                    if (!only) cur._stallNav = nav;   // 出错换线(_failoverNext)别又绕回刚卡住的这条
+                    // 这条记成视频慢(1 小时):自动选线先不挑、同组排后。只是跟不上倍速的记量到的真实速度,不硬标成慢
+                    const need = m ? m.need : 250;
+                    if (!this._isKzSource(cur) && (m || !only)) { const x = { kbps: only ? m.kbps : Math.min(m ? m.kbps : 0, need), need }; this._segSet(cur.site_key, x); this._segApply(cur, x); }
                     try { if (this._saveProgressOnUnload) this._saveProgressOnUnload(); } catch (e) { }   // 历史 / 进度记忆照常更新
                     // 换过去接着这里放:进度记忆开头 1 分钟不存、最后 2 分钟清掉(算看完),靠不住 → 记下确切位置(_posNow),新线路起播时用一次(_stallResumeTake)
                     const rec = (v && v.currentTime > 1) ? this._posNow(v.currentTime) : pos > 1 ? (S.posR || this._posNow(pos)) : null;
                     this._stallResume = rec ? Object.assign({ nav, ep: epName, one: (this.episodeList || []).length === 1 }, rec) : null;
-                    const msg = why === 'dead' ? `「${cur.site_name}」此刻连不上,换到「${next.site_name}」` : `「${cur.site_name}」太卡了,换到「${next.site_name}」`;
+                    const msg = `「${cur.site_name}」${only ? `跟不上 ${rate} 倍速` : why === 'dead' ? '现在连不上' : '太卡了'}，换到「${next.site_name}」`;
                     console.log(`[卡顿换线] ${why}:${msg}`);
-                    this.autoRetryMessage = msg;
-                    setTimeout(() => { if (this.autoRetryMessage === msg) this.autoRetryMessage = ''; }, 4000);
+                    this._lineTip(msg);
                     this._viaSet(next, r.via);
                     this.switchSource(next);
+                },
+                // ⚡ 跟不上倍速、测过的线路里又没有够快的 → 当场量没测过视频速度的,最多 2 条,一条一条来。和正在放的视频抢带宽,量出来只会偏低:
+                //   够快就是真够快 → 记下来、换过去;不够快的不记(免得把好线路记成慢)
+                async _rateProbe(list, epName, pos, rate, live) {
+                    for (const s of list.slice(0, DgStall.RATE.PROBE)) {
+                        const x = await this._lineNow(s, { ep: epName, t: this._cutToBase(pos), speed: true }).catch(() => null);
+                        if (!live()) return null;
+                        if (!x || !x.ok || !DgStall.rateFit(x.kbps, x.need, rate)) continue;
+                        const y = { kbps: x.kbps, need: x.need };
+                        this._segSet(s.site_key, y); this._segApply(s, y);
+                        return { src: s, via: x.via || null, dead: [], unk: [] };
+                    }
+                    return null;
+                },
+                // ⚡ 没有哪条线路够这个倍速:说一句,给一个按钮把倍速调到跟得上的那一档(m = 在播这条的实际网速,不知道就回到 1 倍)
+                _rateTip(m, rate) {
+                    const to = DgStall.rateDown(m, rate, (dp.options && dp.options.playbackSpeed) || [1]);
+                    console.log(`[卡顿换线] 网速跟不上 ${rate} 倍速(` + (m ? `${m.kbps}KB/s,码率约 ${m.need}KB/s` : '量不出网速') + `),没有够快的线路 → 劝调到 ${to} 倍`);
+                    this._lineTip(`网速跟不上 ${rate} 倍速`, { ms: 10000, btn: to > 1 ? `调到 ${to} 倍` : '调回正常速度', on: () => { try { dgPickSpeed(to); dp.speed(to); } catch (e) { } } });
                 },
                 // 🔎 原生通道卡满 5 秒:用页面自己的请求看一眼在播这条此刻怎么样,再定原位重装 / 换线 / 照旧等(规则见 <dg-stall-core> stuckPlan)。
                 //   每次卡住只查一轮;打不开的到卡满 8 秒再确认一次(一片偶尔 5xx / 超时不算)。MP4 / 福盈官方流不查(地址不是普通清单)
@@ -35880,7 +36004,7 @@ try {
                     S.tried = (S.tried || 0) + 1; S.fixPos = pos; S.fixAt = Date.now();
                     S.fix = { at: S.fixAt, last: 0 };
                     this._stuckN = (this._stuckN || 0) + 1;   // 反馈里带上(_fbSnapshot)
-                    try { dp.notice('画面卡住了，正在原位置重新连接', 2500); } catch (e) { }
+                    this._lineTip('画面卡住了，正在重新连接');
                     return true;
                 },
                 // 原位重装之后每 0.5 秒看一眼:又走起来了 = 好了;装载好了但停着(用户暂停 / 浏览器没让自动播)→ 不管;9 秒还没走起来 → 换线
@@ -36073,7 +36197,7 @@ try {
                     if (dur > 0 && isFinite(dur)) pos = Math.min(pos, dur - 10);
                     this._stallResume = pos > 5 ? Object.assign({ nav: _navSeq, ep, one: list.length === 1 }, this._posNow(pos)) : null;
                     console.warn(`[原生时钟] 画面在走,currentTime 却一直是 ${(+clk.t || 0).toFixed(1)} 秒(${Math.round(clk.ms / 1000)} 秒里新解 ${clk.nf} 帧)→ 换一个新的 <video> 重新载入本集,接着 ${Math.round(pos)} 秒放`);
-                    try { dp.notice('播放器的进度卡住了，正在重新载入本集', 3000); } catch (e) { }
+                    this._lineTip('播放器的进度卡住了，正在重新载入本集');
                     this._stallS = null;
                     this._dpRebuildFresh();
                     this.play(url);
@@ -36230,9 +36354,8 @@ try {
                                 if (kzFy && e && (e.status === 429 || e.status === 403 || e.needLogin)) this._fyAutoR = { at: Date.now(), ok: false };   // 次数用完 / 不是会员:不再自动选腾讯4K
                                 if (kzVia && e && e.relay) { this.fy4kRelay = false; if (this._fyAutoR) this._fyAutoR.relay = false; }   // 中转满了 / 没开 / 拉不到:这一阵子归「可能无法播放」
                                 const fyMsg = kzLz && e && /^稀饭|^登录/.test(e.message) ? (e.message + '，先换别的线路') : kzFy && e ? (e.needLogin ? (((this.currentSource && this.currentSource.site_name) || '4K 线路') + ' 要登录会员才能看，正在换源') : e.status === 429 ? (e.message + '，正在换源') : (kzVia && e.relay) ? e.message : '') : '';
-                                try { if (dp) dp.notice(fyMsg || '该线路本集解析失败，正在换源', kzLz ? 4000 : 2500); } catch (e2) { }
                                 // force:播放器里还挂着上一个源/上一集的画面(暂停、可播),宽限期的"其实能播"检测会误判而取消换源
-                                this.handlePlaybackError({ force: true });
+                                this.handlePlaybackError({ force: true, note: fyMsg });
                             });
                         return;
                     }
@@ -36452,6 +36575,7 @@ try {
                                     console.log('[播放器] 🛡️ ' + reason + ':', (url || '').substring(0, 70));
                                     this._activeFinalUrl = url;   // 🧭 记录真实在播的 URL(通道可能已从过滤代理换成无过滤/直连):片头分析与投屏都要跟着它走
                                     let backAt = 0;
+                                    if (back > 1) this._lineTip('画面断了一下，正在重新连接');   // 播到一半才说;刚打开时换条路重试,观众看着就是还在加载
                                     this._dpSwitchHls(url);
                                     const onMeta = () => {
                                         dp.video.removeEventListener('loadedmetadata', onMeta);
@@ -36607,9 +36731,8 @@ try {
                                         switchTo(fb, '源站屏蔽过滤代理→直连');
                                     } else {
                                         console.log('[播放器] 🛡️ ' + failSite + ' 源站封过滤代理且非直连可达，换线路保过滤');
-                                        try { dp.notice('该线路无法过滤广告，自动换线路…', 2500); } catch (e) { }
                                         this._proxyRetrying = false;
-                                        this.handlePlaybackError();
+                                        this.handlePlaybackError({ note: `「${(this.currentSource && this.currentSource.site_name) || failSite}」去不了广告` });
                                         this._adProxyBadMark(failSite);
                                     }
                                   } catch (e) { this._proxyRetrying = false; console.warn('[播放器] 代理分诊异常,已解闸:', e && e.message); }
@@ -39102,7 +39225,7 @@ try {
                                     const item = e.target.closest('.dplayer-setting-speed-item');
                                     if (!item) return;
                                     const sp = parseFloat(item.dataset.speed);
-                                    if (!isNaN(sp)) { try { localStorage.setItem('dplayer_speed', sp); } catch (err) { } }
+                                    if (!isNaN(sp)) dgPickSpeed(sp);
                                 });
 
                                 console.log('[Settings] Fix applied - monitoring setting box state');
@@ -39537,6 +39660,8 @@ try {
                                 e.target.closest('.dplayer-comment-box') ||
                                 e.target.closest('.mobile-play-overlay') ||
                                 e.target.closest('.dplayer-mask') ||
+                                e.target.closest('.dg-line-tip') ||
+                                e.target.closest('.dg-daily-tip') ||
                                 e.target.closest('.dg-eps-panel') ||
                                 e.target.closest('.dg-lock-btn')) {
                                 return;
@@ -40208,6 +40333,7 @@ try {
                                                 currentSpeedIndex = (currentSpeedIndex + 1) % speeds.length;
                                                 const newSpeed = speeds[currentSpeedIndex];
                                                 dp.video.playbackRate = newSpeed;
+                                                dgPickSpeed(newSpeed);
                                                 speedBtn.innerHTML = newSpeed + 'x ⚡';
                                                 dp.notice('⚡ 倍速: ' + newSpeed + 'x');
                                             }
@@ -40311,9 +40437,10 @@ try {
                     }
                 },
 
-                // 处理播放错误，自动切换线路
+                // 处理播放错误，自动切换线路。opts.note = 为什么放不了(半句话,换线时说「note，换到 X」;自带的「，正在换源」这类尾巴去掉),不给就说「X 放不了」
                 handlePlaybackError(opts) {
                     const force = !!(opts && opts.force);   // 调用方已确认"本次没有新媒体可播"(如 Kazumi 解析失败),宽限期不再看旧 <video>
+                    const note = String((opts && opts.note) || '').replace(/，(?:正在|先)换[^，]*$/, '');
                     // 🛡️ 投屏接管 MSE 时本地 <video> 会报 error，这不是线路问题；投屏期间不要自动切线路
                     if (this._isCasting()) { console.log('[投屏] 投屏中忽略播放错误，不自动切线路'); return; }
                     // 🎌 番剧 / 4K 线路还在解析(新线路一个字节都没开始放):这时来的错误是上一个线路的 hls 迟到报的(实测从出错的非凡
@@ -40327,11 +40454,10 @@ try {
                         if (this.liveLineIdx < lines.length - 1) {
                             this.isAutoRetrying = true;
                             const next = this.liveLineIdx + 1;
-                            this.autoRetryMessage = `线路${this.liveLineIdx + 1} 无法播放，正在尝试 线路${next + 1}…`;
-                            setTimeout(() => { this.isAutoRetrying = false; this.autoRetryMessage = ''; this.switchLiveLine(next); }, 1200);
+                            this._lineTip(`线路${this.liveLineIdx + 1} 放不了，换到 线路${next + 1}`);
+                            setTimeout(() => { this.isAutoRetrying = false; this.switchLiveLine(next); }, 1200);
                         } else {
-                            this.autoRetryMessage = this.corsProxyUrl ? '该频道暂时无法播放，请换个频道或稍后再试' : '直播多为运营商源，需配置 CORS 代理才能播放';
-                            setTimeout(() => { this.autoRetryMessage = ''; }, 3000);
+                            this._lineTip(this.corsProxyUrl ? '该频道暂时无法播放，请换个频道或稍后再试' : '直播多为运营商源，需配置 CORS 代理才能播放', { ms: 12000 });
                         }
                         return;
                     }
@@ -40365,7 +40491,6 @@ try {
                         } else {
                             console.log('[Auto-Failover] 下一条候选线路:', nextSource.site_name);
                         }
-                        this.autoRetryMessage = `正在检测 ${failingSource?.site_name} 线路...`;
                         console.log('[Auto-Failover] 收到错误事件，进入 1.5s 宽限期检测是否真的不可播');
                         // 🔎 打开超过 3 分钟:当时的测速已经旧了 → 趁这 1.5 秒按顺序问前几条此刻打不打得开,有打得开的就换它(挑到打不开的,一条要白等十几秒);
                         //   没问出来照旧用 nextSource
@@ -40379,20 +40504,19 @@ try {
                         setTimeout(() => {
                             this.isAutoRetrying = false;
                             // 🧭 已切换到别的剧 → 放弃对旧剧的自动切源
-                            if (mySeq !== _navSeq) { this.autoRetryMessage = ''; return; }
+                            if (mySeq !== _navSeq) return;
 
                             // ✅ 关键：宽限期内若该源其实已经能播（只是没自动播放/短暂卡顿/可恢复错误），
                             //    则不要跳过它——保留为"已加载待播放"，避免把可播放的源误判为失败而跳过。
                             //    只有真正的 MediaError、或始终无法就绪（无解码帧且无缓冲）才切到下一个源。
                             // 用户在宽限期内已手动切换线路 → 放弃自动切换，尊重用户选择
                             const stillSameSource = this.currentSource && this.currentSource.site_key === failingSource?.site_key;
-                            if (!stillSameSource) { this.autoRetryMessage = ''; return; }
+                            if (!stillSameSource) return;
 
                             const v = dp && dp.video;
                             const isPlayable = !force && v && !v.error && (v.readyState >= 2 || (v.buffered && v.buffered.length > 0));
                             if (isPlayable) {
                                 console.log('[Auto-Failover] 该源实际可播放（已就绪/有缓冲），取消跳过，保留当前线路');
-                                this.autoRetryMessage = '';
                                 this.playbackErrorCount = 0;  // 允许后续若真正失败再判定
                                 return;
                             }
@@ -40400,8 +40524,9 @@ try {
                             // 确认不可播 → 标记并切换到下一个线路
                             this._offMarkBadCache();  // 当前播的若是离线缓存副本→本会话停用该集重定向(保住 failover)
                             const to = (aliveSrc && aliveSrc._failNav !== mySeq) ? aliveSrc : nextSource;
-                            this.autoRetryMessage = `${failingSource?.site_name} 播放失败，正在尝试 ${to.site_name}`;
-                            console.log(`[Auto-Failover] ${this.autoRetryMessage}`);
+                            const msg = `${note || (failingSource ? `「${failingSource.site_name}」放不了` : '这条线路放不了')}，换到「${to.site_name}」`;
+                            console.log(`[Auto-Failover] ${msg}`);
+                            this._lineTip(msg);
                             if (failingSource) {
                                 failingSource.latency = 9998;      // 标记为用户端不可用
                                 failingSource._failNav = mySeq;    // 🔁 本次导航已试过(绕圈扫描不再回到它)
@@ -40412,7 +40537,6 @@ try {
                             this._viaSet(to, to === aliveSrc ? aliveVia : null);
                             this._srcLenKeep(to);
                             this.switchSource(to);
-                            setTimeout(() => { this.autoRetryMessage = ''; }, 1500);
                         }, 1500);
                     } else {
                         // 没有更多可用线路
@@ -40424,15 +40548,11 @@ try {
                                 !(this._offRedirectBad && this._offRedirectBad[x.epKey])) : [];
                         if (_cands.length) {
                             console.log('[离线] 所有线路均无法播放,但本剧有离线缓存 → 转入离线上下文');
-                            this.autoRetryMessage = '线路不可用，已切换到离线缓存';
-                            setTimeout(() => { this.autoRetryMessage = ''; }, 3000);
                             this._openOfflineContext(this._pickOfflineStart(_cands));
+                            this._lineTip('线路都放不了，已切换到离线缓存');
                             return;
                         }
-                        this.autoRetryMessage = '所有线路均无法播放';
-                        setTimeout(() => {
-                            this.autoRetryMessage = '';
-                        }, 3000);
+                        this._lineTip('所有线路都放不了，可以过一会儿再试', { ms: 12000 });
                     }
                 },
 
@@ -40512,7 +40632,7 @@ try {
                         // ✂️ 离线副本是原时间轴(不剪):播放前剪过插播时先换算回原时间再续播
                         const t = this._cutToBase((dp && dp.video && Number.isFinite(dp.video.currentTime)) ? dp.video.currentTime : 0);
                         console.log('[离线] 播放中断但本集有离线缓存 → 切缓存副本续播 @' + t.toFixed(0) + 's');
-                        try { if (dp && dp.notice) dp.notice('网络不稳定，已切换到离线缓存续播', 3000); } catch (e) { }
+                        this._lineTip('网络不稳定，已切换到离线缓存续播');
                         cur.url = m.url;   // 钉回缓存 URL(高亮/下一集一致)
                         this.play(m.url);
                         // 切换后续在中断处(>5s 才值得续;晚于 canplay 的进度恢复执行,以这里为准)
@@ -40646,8 +40766,7 @@ try {
                         if (!v.videoWidth && (v.readyState < 2 || !(v.currentTime > 2))) return;
                         clearInterval(t);
                         if (v.videoWidth) return;
-                        try { dp.notice('这条线路是 H.265 画面，这个浏览器放不出来，先换别的线路', 4000); } catch (e) { }
-                        this.handlePlaybackError({ force: true });
+                        this.handlePlaybackError({ force: true, note: `「${(this.currentSource && this.currentSource.site_name) || '这条线路'}」是 H.265 画面，这个浏览器放不出来` });
                     }, 1000);
                 },
                 // 📺 腾讯4K(福盈解析,lib/fy4k):清单是腾讯 CDN 的 4K HEVC,每个分片都按访问者 IP 认地区(海外 418)→ 只有国内放得了,

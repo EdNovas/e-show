@@ -189,7 +189,8 @@ function makeEnv(o = {}) {
     };
     env.opts = (extra) => Object.assign({
         onStatus: t => env.status.push(t), onFail: m => env.fails.push(m), onSwitchLine: (i, m, e) => env.switches.push([i, m, e]),
-        onStarted: () => env.started++, onSkip: s => env.skips.push(s), onSource: (i, n) => env.sources.push([i, n])
+        onStarted: () => env.started++, onSkip: s => env.skips.push(s), onSource: (i, n) => env.sources.push([i, n]),
+        onTip: t => (env.tips = env.tips || []).push(t), speeds: [0.75, 1, 1.25, 1.5, 2]
     }, extra || {});
     env.lastHls = () => env.hls[env.hls.length - 1];
     // 让当前 <video> 像是真的播起来了
@@ -508,7 +509,7 @@ T('源站封 worker + 直连不通 → 换线(记账),新线路对上同一集',
     await settle();
     e.lastHls().trigger(EV.ERROR, { fatal: true, type: 'networkError', details: 'manifestLoadError' });
     await settle(20);
-    eq(e.switches, [[2, '「线路B」放不了,换到「线路C」', 0]], '换到线路C 的第2集(下标 0)');
+    eq(e.switches, [[2, '「线路B」放不了，换到「线路C」', 0]], '换到线路C 的第2集(下标 0)');
     eq([s.lineIdx(), s.epIdx()], [2, 0], '会话的线路 / 集跟着变');
     ok(!!(lsGet(e, 'donggua_adproxy_bad2') || {}).siteB, '记了 siteB');
     eq(e.lastHls().url, W1 + '/?url=' + enc('https://cdn-c.example/2.m3u8'), '新线路照常走 worker');
@@ -539,7 +540,7 @@ T('换线:候选线路的集数一起读,不一条条等', async () => {
     const calls0 = (e.epsCalls || []).slice();
     eq(calls0.slice().sort(), ['siteB', 'siteC', 'siteD', 'siteE'], '四条候选一起开始读集数');
     await e.advance(3100);
-    eq(e.switches, [[2, '「线路A」放不了,换到「线路C」', 0]], '一次读集数的时间(3s)后就换上:C 排第一、有第2集');
+    eq(e.switches, [[2, '「线路A」放不了，换到「线路C」', 0]], '一次读集数的时间(3s)后就换上:C 排第一、有第2集');
 });
 T('换线:没有这一集的候选也是一起读的(不是 3s × 条数)', async () => {
     const e = makeEnv({ api: { rankLines: () => [0, 3, 1, 2, 4] } }); const w = lazyWork();
@@ -549,7 +550,7 @@ T('换线:没有这一集的候选也是一起读的(不是 3s × 条数)', asyn
     e.lastHls().trigger(EV.MANIFEST_PARSED, { levels: [{}] });
     await e.advance(14000);
     await e.advance(3100);
-    eq(e.switches, [[1, '「线路A」放不了,换到「线路B」', 1]], 'D 没有第2集跳过,B 立刻接上(3s,不是 6s)');
+    eq(e.switches, [[1, '「线路A」放不了，换到「线路B」', 1]], 'D 没有第2集跳过,B 立刻接上(3s,不是 6s)');
 });
 T('换线:读得特别慢的候选先跳过,最后再回来看', async () => {
     const e = makeEnv({ api: { rankLines: () => [0, 1, 2, 3, 4] } }); const w = lazyWork();
@@ -561,14 +562,14 @@ T('换线:读得特别慢的候选先跳过,最后再回来看', async () => {
     await e.advance(7000);
     eq(e.switches.length, 0, 'B 还没读完,8s 内不越过它');
     await e.advance(1100);
-    eq(e.switches, [[2, '「线路A」放不了,换到「线路C」', 0]], 'B 等满 8s 没回来 → 用已经读好的 C');
+    eq(e.switches, [[2, '「线路A」放不了，换到「线路C」', 0]], 'B 等满 8s 没回来 → 用已经读好的 C');
 });
 T('继续观看:本机测速早测出连不上的线路不先等超时,直接换;别的都没这一集再回来试它', async () => {
     const e = makeEnv(); const w = mkWork();
     w.lines[0].latency = 9999;
     e.P.open(e.video, e.opts({ work: w, lineIdx: 0, ep: 0, skipDead: true }));
     await settle(20);
-    eq(e.switches, [[1, '「线路A」现在连不上,换到「线路B」', 0]], '立刻换到 B,提示「现在连不上」');
+    eq(e.switches, [[1, '「线路A」现在连不上，换到「线路B」', 0]], '立刻换到 B,提示「现在连不上」');
     eq(e.hls.length, 1, '没在 A 上白起播');
     eq(w.lines[0].latency, 9999, '没真试过,不改成 9998');
     const e2 = makeEnv(); const w2 = mkWork();
@@ -599,7 +600,7 @@ T('卡顿换线:播起来后一次卡满 15 秒 → 换到不慢、有这一集�
     await e.advance(14000);
     eq(e.switches.length, 0, '卡 14 秒:还不换');
     await e.advance(1500);
-    eq(e.switches, [[1, '「线路A」太卡了,换到「线路B」', 0]], '卡满 15 秒 → 换到 B,提示「太卡了」');
+    eq(e.switches, [[1, '「线路A」太卡了，换到「线路B」', 0]], '卡满 15 秒 → 换到 B,提示「太卡了」');
     ok(noted.length && noted[noted.length - 1][0] === 'siteA' && noted[noted.length - 1][1].kbps < noted[noted.length - 1][1].need * 1.3, '线路A 记成视频慢(1 小时)', JSON.stringify(noted));
     ok(/cdn-b\.example/.test(e.lastHls().url), '起播的是 B');
     e.video.duration = 2600; e.video.readyState = 1; e.video.fire('loadedmetadata');
@@ -619,7 +620,7 @@ T('卡顿换线:实际拉分片连续 3 片跟不上码率 → 不等卡就换;�
     eq(e.switches.length, 0, '两片慢:还不换');
     slowFrag();
     await settle(20);
-    eq(e.switches, [[1, '「线路A」太卡了,换到「线路B」', 0]], '第三片还慢 → 换');
+    eq(e.switches, [[1, '「线路A」太卡了，换到「线路B」', 0]], '第三片还慢 → 换');
     const e2 = makeEnv(); const w2 = mkWork();
     e2.P.open(e2.video, e2.opts({ work: w2, lineIdx: 0, ep: 0 }));
     await settle();
@@ -649,7 +650,7 @@ T('卡顿换线:暂停着 / 在后台时 hls.js 还在攒缓冲,慢分片照记�
     e.doc.hidden = false;
     slowFrag();
     await settle(20);
-    eq(e.switches, [[1, '「线路A」太卡了,换到「线路B」', 0]], '回到前台、在放着,下一片还慢 → 换(暂停时记下的慢分片照样算)');
+    eq(e.switches, [[1, '「线路A」太卡了，换到「线路B」', 0]], '回到前台、在放着,下一片还慢 → 换(暂停时记下的慢分片照样算)');
 });
 T('卡顿换线:没有别的本机测通、不慢、有这一集的线路 → 不换,接着放;最多换 2 次', async () => {
     const e = makeEnv(); const w = mkWork();
@@ -675,6 +676,34 @@ T('卡顿换线:没有别的本机测通、不慢、有这一集的线路 → �
         await e2.advance(16000);
     }
     eq(e2.switches.map(s => s[0]), [1, 3], '换了 2 次就不再因为卡换(多半是自己网络不好)');
+});
+T('⚡ 倍速:1 倍够、2 倍跟不上 → 只换到测出来够快的;没有就劝调低倍速,不乱换、不记成视频慢', async () => {
+    const open = async (segs) => {
+        const noted = [], e = makeEnv({ api: { noteSpeed: (l, r, src) => { if (!src) noted.push([l.key, r]); } } }), w = mkWork();
+        w.lines[2].eps = w.lines[0].eps.slice();
+        (segs || []).forEach((x, i) => { if (x) Object.assign(w.lines[i], { segKBps: 256 * x, segNeed: 256 }); });
+        e.P.open(e.video, e.opts({ work: w, lineIdx: 0, ep: 0 }));
+        await settle();
+        const h = e.lastHls();
+        h.trigger(EV.MANIFEST_PARSED, { levels: [{}] });
+        e.play(100, 2600);
+        const frag = async (n) => { for (let i = 0; i < n; i++) { h.trigger(EV.FRAG_LOADED, { frag: { type: 'main', duration: 4, stats: { loaded: 1048576, loading: { start: 0, first: 100, end: 2600 } } } }); await settle(20); } };   // 410K/s,码率 256K/s = 1.6 倍
+        return { e, w, noted, frag };
+    };
+    const a = await open([0, 2.2, 3]);
+    await a.frag(4);
+    eq([a.e.switches.length, a.e.tips], [0, undefined], '放 1 倍:1.6 倍的网速够用,不管');
+    a.e.video.playbackRate = 2;
+    await a.frag(1);
+    eq(a.e.switches.length, 0, '2 倍速、缓冲还多:先不打断');
+    a.e.video.buffered = ranges([[0, 112]]);
+    await a.frag(1);
+    eq(a.e.switches, [[2, '「线路A」跟不上 2 倍速，换到「线路C」', 0]], '缓冲快见底 → 换到够 2 倍速的 C(B 才 2.2 倍,跳过)');
+    ok(a.noted.length === 1 && a.noted[0][0] === 'siteA' && a.noted[0][1].kbps > 256 * 1.5, 'A 记真实速度,不硬标成视频慢', a.noted);
+    const b = await open([0, 2.2, 0]);
+    b.e.video.playbackRate = 2; b.e.video.buffered = ranges([[0, 112]]);
+    await b.frag(6);
+    eq([b.e.switches.length, b.noted.length, b.e.tips], [0, 0, ['网速跟不上 2 倍速 · 按 ↓ 到【倍速】调到 1.25 倍会顺一些']], '没有够快的:不换,劝调低,只说一次');
 });
 T('没播起来:看门狗 14s → 换线;没有这一集的线路跳过;都不行报全挂', async () => {
     const e = makeEnv(); const w = mkWork();
@@ -1051,7 +1080,7 @@ T('换线前先问:备用线此刻打不开 → 跳过它,换到打得开的那�
     await e.advance(400);
     eq([e.to(), e.hls.length, !!e.hls[0].destroyed, e.status.includes('正在换线路')], [[], 1, false, false], '还在问:旧线路没停,画面留着');
     await e.advance(300);
-    eq(e.switches, [[2, '「线路A」太卡了,换到「线路C」', 0]], '跳过此刻 503 的 B,换到 C');
+    eq(e.switches, [[2, '「线路A」太卡了，换到「线路C」', 0]], '跳过此刻 503 的 B,换到 C');
     eq([e.hls.length, e.hls[1].url, e.slow], [2, W1 + '/?url=' + enc('https://cdn-c.example/1/index.m3u8'), ['siteA']], 'B 没起播过;C 照常走 worker;A 记成视频慢');
     e.video.duration = 2600; e.video.readyState = 1; e.video.fire('loadedmetadata');
     eq([e.video.currentTime, s.lineIdx()], [110, 2], '接着卡住的位置放');

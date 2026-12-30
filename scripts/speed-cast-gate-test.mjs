@@ -133,6 +133,21 @@ console.log('② 主应用沙箱');
     };
     ok(runEnsure(true).length === 0, '没登录:不恢复记住的倍速(本机留着 dplayer_speed=2 也不管)');
     ok(runEnsure(false).join() === '2', '登录用户:照旧恢复 2x');
+    // 正卡着的时候 canplay 几秒来一次,每次都在 1.5 秒里反复补旧倍速:这时自己调回 1 倍,不能又被补回 2 倍(2026-12-31 实测碰到)
+    const runPick = (pick) => {
+        const ls = mkStore(), timers = [], on = {}; ls.setItem('dplayer_speed', '2');
+        const ctx = vm.createContext({ localStorage: ls, setTimeout: (f) => { timers.push(f); return 1; }, parseFloat, isNaN, Math }); ctx.window = ctx; ctx.vueApp = { dgAnon: false };
+        vm.runInContext('function dgPickSpeed(sp) ' + blockAt('function dgPickSpeed(sp) {').body + '\nfunction ensurePlaybackSpeed(player) ' + eps.body, ctx);
+        const player = { video: { playbackRate: 1, addEventListener(e, f) { on[e] = f; }, removeEventListener() { } }, speed(x) { this.video.playbackRate = x; } };
+        ctx.ensurePlaybackSpeed(player);
+        if (pick) ctx.dgPickSpeed(1);
+        player.video.playbackRate = 1;
+        timers.forEach(f => f()); on.playing();
+        return [player.video.playbackRate, ls.getItem('dplayer_speed')].join();
+    };
+    ok(runPick(true) === '1,1', '卡着的时候自己调回 1 倍:记成 1 倍,不再被补回 2 倍', runPick(true));
+    ok(runPick(false) === '2,2', '换线 / 换集把倍速重置成 1 的:照旧补回 2 倍', runPick(false));
+    ok(/if \(!isNaN\(sp\)\) dgPickSpeed\(sp\);/.test(HTML) && /dgPickSpeed\(to\); dp\.speed\(to\);/.test(HTML), '齿轮菜单、「网速跟不上」提示的按钮都走 dgPickSpeed');
 
     // ---- 播放器新建时的 ratechange 守卫 ----
     const rc = blockAt("dp.video.addEventListener('ratechange', () => {", MAIN_AT);

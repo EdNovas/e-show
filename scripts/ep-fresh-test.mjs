@@ -164,7 +164,7 @@ console.log('⑦ 页面接线');
     const mk = (o) => {
         const calls = [];
         const self = Object.assign({
-            currentSource: o.cs, availableSources: o.list, dgAnon: !!o.anon, autoRetryMessage: '',
+            currentSource: o.cs, availableSources: o.list, dgAnon: !!o.anon, _lineTip() { },
             srcHdLocked: s => !!s.lock, srcSiteLocked: s => s.lock === 'site',
             _dgNeedLogin: k => calls.push('login:' + k), showMiniToast: t => calls.push('toast:' + t), switchSource: s => calls.push('switch:' + s.k),
         }, o.extra || {});
@@ -206,7 +206,7 @@ console.log('⑧ 从收藏 / 追剧日历进来:挑有最新一集的线路(_new
         const self = Object.assign({
             currentGroup: null, currentSource: null, currentUrl: '', episodeList: [], availableSources: [], previewLocked: false, showDetail: true,
             loadingDetail: false, isTestingSources: false, autoPicking: false, srcFilling: false, refreshingEpisodes: false, isAutoRetrying: false, _proxyRetrying: false,
-            dgAnon: false, autoRetryMessage: '', _deepLinkTargetEp: '', _manualPickNav: 0, _newestWant: null, _newestNav: null, watchHistory: [],
+            dgAnon: false, tip: '', _lineTip(t) { this.tip = t; }, _deepLinkTargetEp: '', _manualPickNav: 0, _newestWant: null, _newestNav: null, watchHistory: [],
             srcHdLocked: s => !!s.lock, _isCasting: () => false, _saveProgressOnUnload() { calls.push('save'); }, _posNow: t => ({ t, c: t - 5, s: 'ffzy' }),
             _srcReachClass: s => (typeof s.latency !== 'number' || s.latency >= 9000) ? -1 : s._testType === 'direct' ? 0 : s._testType === 'proxy' ? 1 : 2,
             _autoPick: c => c.filter(s => typeof s.latency === 'number').sort((a, b) => a.latency - b.latency)[0] || null,
@@ -275,7 +275,7 @@ console.log('⑧ 从收藏 / 追剧日历进来:挑有最新一集的线路(_new
         t.self._newestCheck();
         eq(t.calls, ['save', 'switch:dyttzy'], '在播的非凡只到 12-18:换到有最新一集、也有这一集的线路里最好的那条');
         eq(t.self._stallResume, { nav: NAV, ep: '第20261218期', one: false, t: 95, c: 90, s: 'ffzy' }, '接着原位置放(和卡顿换线同一条恢复路)');
-        ok(/只更新到12-18，换到有12-19下的「DYTTZY」/.test(t.self.autoRetryMessage), '提示里说为什么换', t.self.autoRetryMessage);
+        ok(/只更新到12-18，换到有12-19下的「DYTTZY」/.test(t.self.tip), '提示里说为什么换', t.self.tip);
         t.calls.length = 0;
         t.self._newestCheck();
         ok(t.self._newestNav.done && !t.calls.length, '只换一次');

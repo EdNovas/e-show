@@ -392,8 +392,9 @@
             waitEl.style.display = ''; waitT.textContent = '正在连接';
             var skipDead = skipDeadOnce; skipDeadOnce = false;
             session = TV.play.open(v, {
-                work: work, line: line(), lineIdx: lineIdx, ep: epIdx, at: at || 0, ads: ads || 0, skipDead: skipDead,
+                work: work, line: line(), lineIdx: lineIdx, ep: epIdx, at: at || 0, ads: ads || 0, skipDead: skipDead, speeds: SPEEDS,
                 onStatus: function (t) { if (!destroyed) waitT.textContent = t; },
+                onTip: function (t) { if (!destroyed) msg(t, 8000); },   // 卡着又没处换线:说一句(网速跟不上倍速 / 网速慢)
                 onSwitchLine: function (idx, why, newEp) {
                     if (destroyed) return;
                     lineIdx = idx;

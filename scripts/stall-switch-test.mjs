@@ -38,18 +38,23 @@ const sim = (core, segs, start = 60000) => {
         for (let k = 0; k < ms; k += 500) {
             n += 500;
             if (s.jump && k === 0) t += s.jump; else if (s.moving) t += 0.5;
-            const d = core.stallStep(st, { now: n, t, paused: !!s.paused, seeking: !!(s.seeking && (k === 0 || s.stuck)), ended: false, rate: 1, hidden: !!s.hidden, offline: !!s.offline, ahead: s.ahead == null ? (s.moving ? 20 : 0) : s.ahead, sinceStart: start + n });
+            const d = core.stallStep(st, { now: n, t, paused: !!s.paused, seeking: !!(s.seeking && (k === 0 || s.stuck)), ended: false, rate: s.rate || 1, hidden: !!s.hidden, offline: !!s.offline, ahead: s.ahead == null ? (s.moving ? 20 : 0) : s.ahead, sinceStart: start + n });
             if (d && !out) out = d + '@' + n;
         }
     }
     return out;
 };
 const play = ms => [ms, { moving: true }], stall = ms => [ms, {}];
+const atRate = (rate, segs) => segs.map(([ms, s]) => [ms, Object.assign({ rate }, s)]);
+const HICCUPS = [play(5000), stall(1500), play(5000), stall(1500), play(5000), stall(1500), play(5000), stall(1500)];
 const CASES = [
     ['卡不到 15 秒:不换', [play(5000), stall(15000)], null],
     ['一次卡满 15 秒 → long', [play(5000), stall(15500)], 'long'],
     ['2 分钟里卡 3 次(每次 ≥2 秒)→ often', [play(5000), stall(2500), play(5000), stall(2500), play(5000), stall(2500)], 'often'],
-    ['每次不到 2 秒的小抖动不算', [play(5000), stall(1500), play(5000), stall(1500), play(5000), stall(1500), play(5000), stall(1500)], null],
+    ['每次不到 2 秒的小抖动不算', HICCUPS, null],
+    ['⚡ 2 倍速:同样的抖动(每次满 1 秒)就算 → often', atRate(2, HICCUPS), 'often'],
+    ['⚡ 1.25 倍速:要满 1.6 秒才算', atRate(1.25, HICCUPS), null],
+    ['慢放 0.5 倍:和 1 倍一样要满 2 秒', atRate(0.5, HICCUPS), null],
     ['隔得太开(2 分钟窗口外)不算', [play(5000), stall(2500), play(65000), stall(2500), play(60000), stall(2500)], null],
     ['拖动 / 跳广告后 4 秒内的缓冲不算', [play(5000), [500, { jump: 60, seeking: true }], stall(3500), play(5000), stall(2500), play(5000), stall(2500)], null],
     ['跳过去以后真卡了:4 秒后开始算', [play(5000), [500, { jump: 60 }], stall(20000)], 'long'],
@@ -120,6 +125,20 @@ const sl = { kbps: 100, need: 250 }, fa = { kbps: 900, need: 250 };
 ok(W.fragSlow([fa, sl, sl, sl]) && !W.fragSlow([sl, fa, sl]) && !W.fragSlow([sl, sl]), 'fragSlow:最近 3 片都跟不上码率才算');
 eq(W.fragMid([{ kbps: 50, need: 200 }, { kbps: 400, need: 260 }, { kbps: 120, need: 240 }]), { kbps: 120, need: 240 }, 'fragMid:最近 3 片取中位');
 
+console.log('②⚡ 倍速:2 倍速要 2 倍的网速');
+const f16 = { kbps: 400, need: 250 };   // 码率的 1.6 倍
+const RCASES = [
+    ['1 倍看不慢、2 倍跟不上', c => [c.fragSlow([f16, f16, f16]), c.fragSlow([f16, f16, f16], 1), c.fragSlow([f16, f16, f16], 2), c.fragSlow([f16, f16, f16], 1.5)], [false, false, true, false]],
+    ['跟不上倍速:缓冲还够放 10 秒(2 倍速 = 20 秒的片)先不管,不够了才管', c => [c.fragBad([f16, f16, f16], 2, 25), c.fragBad([f16, f16, f16], 2, 15), c.fragBad([f16, f16, f16], 1, 0)], [false, true, false]],
+    ['1 倍都跟不上:缓冲再多也马上管(照旧)', c => [c.fragBad([sl, sl, sl], 1, 60), c.fragBad([sl, sl, sl], 2, 60)], [true, true]],
+    ['只是跟不上倍速(线路没坏):1 倍跟得上 / 不知道网速;1 倍都跟不上的不算', c => [c.rateOnly('slowfrag', 2, f16), c.rateOnly('often', 2, null), c.rateOnly('often', 2, sl)], [true, true, false]],
+    ['没开倍速、卡满 15 秒不动、连不上:都和倍速无关', c => [c.rateOnly('often', 1, f16), c.rateOnly('long', 2, f16), c.rateOnly('dead', 2, null)], [false, false, false]],
+    ['够 2 倍速 = 码率的 2.6 倍;没测过的不算', c => [c.rateFit(650, 250, 2), c.rateFit(640, 250, 2), c.rateFit(null, null, 2), c.rateFit(undefined, undefined, 2)], [true, false, false, false]],
+    ['劝调到跟得上的最高一档(留一成)', c => [c.rateDown(f16, 2, [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3]), c.rateDown({ kbps: 420, need: 250 }, 2, [0.75, 1, 1.25, 1.5, 2]), c.rateDown(fa, 2, [1, 1.75, 2, 3])], [1.25, 1.5, 1.75]],
+    ['1.25 倍都勉强 / 不知道网速 → 回到 1 倍', c => [c.rateDown({ kbps: 260, need: 250 }, 1.5, [0.5, 1, 1.25, 1.5]), c.rateDown(null, 3, [0.5, 1, 2, 3])], [1, 1]],
+];
+for (const [name, f, want] of RCASES) eq(f(W), want, name);
+
 console.log('②\' 视频测速提前下结论');
 const VCASES = [
     [[200 * 1024, 100, 250], 'fast', '快线路:首字节后 0.1 秒就到 200KB(远超码率)→ 不用拉满'],
@@ -138,6 +157,8 @@ for (const [name, segs] of CASES) eq(sim(T, segs), sim(W, segs), '电视版同�
 eq(sim(T, [stall(24000)], 0), sim(W, [stall(24000)], 0), '电视版同结果:起播就卡');
 eq(T.fragRate({ loaded: 1048576, loading: { start: 0, first: 200, end: 4200 } }, 4), W.fragRate({ loaded: 1048576, loading: { start: 0, first: 200, end: 4200 } }, 4), '电视版 fragRate 同结果');
 ok(T.fragSlow([fa, sl, sl, sl]) === W.fragSlow([fa, sl, sl, sl]) && T.fragSlow([sl, fa, sl]) === W.fragSlow([sl, fa, sl]), '电视版 fragSlow 同结果');
+eq(JSON.stringify(T.RATE), JSON.stringify(W.RATE), '电视版倍速的几个数一样');
+for (const [name, f, want] of RCASES) eq(f(T), want, '电视版同结果:⚡ ' + name);
 
 {
     // 电视版 segVerdict 在 api.js(_pure):单独抽函数体跑
@@ -206,7 +227,20 @@ ok(/dp\.plugins\.hls !== h/.test(fragFn) && /levels\.length > 1/.test(fragFn) &&
 ok(/STALL\.MAX_SW/.test(swFn) && /!s\._slow/.test(swFn) && /_sourceHasEpisode\(s, epName\) !== false/.test(swFn) && /_failNav !== nav/.test(swFn) && /'direct' \|\| s\._testType === 'proxy'/.test(swFn), '_stallSwitch:最多 2 次;候选是本机测通、不慢、有这一集、这次没放失败过的');
 ok(/_saveProgressOnUnload\(\)/.test(swFn) && swFn.indexOf('_saveProgressOnUnload') < swFn.indexOf('this.switchSource(next)'), '换线前先存进度(换过去从这里接着放)');
 ok(/_segSet\(cur\.site_key/.test(swFn), '换走的线路记成视频慢(1 小时)');
-ok(/太卡了,换到/.test(swFn), '提示「太卡了,换到…」');
+ok(/'太卡了'\}，换到「/.test(swFn) && /this\._lineTip\(msg\)/.test(swFn), '提示「太卡了，换到…」');
+{
+    // 💬 网站自己换线路时的说明:放进 #dplayer(全屏也看得见);dp.notice 全站被样式藏了,换线 / 重连不能只靠它说
+    const tip = m('_lineTip'), hp = m('handlePlaybackError');
+    ok(/document\.getElementById\('dplayer'\)/.test(tip) && /new MutationObserver\(put\)/.test(tip) && /if \(el\.parentNode !== box\) box\.appendChild\(el\)/.test(tip), '_lineTip 放在 #dplayer 里,换线重建播放器以后放回去');
+    ok(/setTimeout\(\(\) => off\(\), \(o && o\.ms\) \|\| 6000\)/.test(tip), '几秒后自己消失');
+    ok(!/autoRetryMessage/.test(HTML), '播放器外面那个框(全屏时看不见)不再用');
+    for (const [name, src] of [['_stuckReload', m('_stuckReload')], ['_clockRescue', m('_clockRescue')], ['handlePlaybackError', hp], ['_hdGuardTick', m('_hdGuardTick')], ['_newestCheck', m('_newestCheck')]])
+        ok(/this\._lineTip\(/.test(src) && !/dp\.notice\(/.test(src), name + ':换线 / 重连都说一句,不走看不见的 dp.notice');
+    const strip = /replace\((\/，[^;]*\/), ''\);/.exec(hp);
+    const cut = strip ? s => s.replace(vm.runInNewContext(strip[1]), '') : s => s;
+    eq(['腾讯4K 要登录会员才能看，正在换源', '海外中转暂时拉不到腾讯，正在换别的线路', '稀饭限流了，先换别的线路', '今天的次数用完了'].map(cut), ['腾讯4K 要登录会员才能看', '海外中转暂时拉不到腾讯', '稀饭限流了', '今天的次数用完了'], '原因后面自带的「正在换源」去掉,再接「，换到 X」');
+    ok(/e\.target\.closest\('\.dg-line-tip'\)/.test(HTML) && /e\.target\.closest\('\.dg-daily-tip'\)/.test(HTML), '手机上点提示条里的按钮有反应(触摸处理的放行名单)');
+}
 {
     // 📺 投屏中放完照样接下一集(2026-12-17):ended 只拦不在片尾的;我们自己触发的 ended 都带 { dg },投屏中也照常下一集
     const endAt = HTML.indexOf("dp.on('ended', (info) => {"), endH = endAt < 0 ? '' : HTML.slice(endAt, HTML.indexOf('playNextEpisode(true)', endAt) + 30);
@@ -282,7 +316,7 @@ ok(/latEnd = fastest \? \(t0 \|\| now0\) \+ 4000 : 0;/.test(fastFn) && /const en
 ok(/fastestPicking \? '正在找最快的线路\.\.\.'/.test(HTML), '找最快线路时标题旁显示「正在找最快的线路...」');
 {
     // ⏳ 闸在等(测延迟已完、还没 switchSource):播放器照样盖「正在加载」;标志归这次打开,旧剧的闸晚收尾不清新剧的
-    ok(/v-if="!previewLocked && !currentUrl && !autoRetryMessage && \(deepLinkLoading \|\| isTestingSources \|\| loadingDetail \|\| autoPicking\)"/.test(HTML), '播放器加载遮罩:闸在等(autoPicking)也盖着,不黑屏');
+    ok(/v-if="!previewLocked && !currentUrl && \(deepLinkLoading \|\| isTestingSources \|\| loadingDetail \|\| autoPicking\)"/.test(HTML), '播放器加载遮罩:闸在等(autoPicking)也盖着,不黑屏');
     ok(/<div v-else-if="autoPicking" class="player-loading-sub">\{\{ fastestPicking \? /.test(HTML), '遮罩小字:正在测视频速度 / 正在挑最快的');
     ok(/<span v-if="isTestingSources \|\| autoPicking"/.test(HTML), '标题旁的转圈:过视频测速闸时也显示(不露「刷新线路」)');
     ok(/autoPicking: false,/.test(HTML), 'data 里有 autoPicking');
@@ -375,7 +409,7 @@ console.log('⑥ 打开剧一律自动开播');
 console.log('⑦ 卡顿换线回归(网页 _stall* 在沙箱里真跑)');
 {
     const meth = (name) => { const s = m(name); return s ? s + '\n                }' : ''; };
-    const NAMES = ['_stallEnsure', '_stallKey', '_midPos', '_stallTick', '_stallFrag', 'async _stallSwitch', '_viaSet', '_stallResumeTake', '_epMatchKey', '_posNow'];
+    const NAMES = ['_stallEnsure', '_stallKey', '_midPos', '_stallTick', '_stallFrag', 'async _stallSwitch', 'async _rateProbe', '_rateTip', '_viaSet', '_stallResumeTake', '_epMatchKey', '_posNow'];
     const idle = () => new Promise(r => setImmediate(r));   // 换线前要先问备用线(异步)
     ok(NAMES.every(n => meth(n).trim().startsWith(n + '(')), '抽得出 ' + NAMES.join(' / '));
     let nInterval = 0;
@@ -388,7 +422,8 @@ console.log('⑦ 卡顿换线回归(网页 _stall* 在沙箱里真跑)');
         currentSource: A, currentGroup: { name: 'X' }, currentUrl: 'a5', episodeList: [{ name: '第5集', url: 'a5' }, { name: '第6集', url: 'a6' }],
         availableSources: [A, B, C], segs: [], switched: [], saved: 0,
         _isKzSource: () => false, _isCasting: () => false, _decSample() { }, _sourceHasEpisode: () => true, _autoPick: c => c[0], _cutToBase: t => t, _playToMain: t => t - 20, _activeSite: 'a',   // 前面有 20 秒插播
-        _segSet(k, r) { this.segs.push(k); }, _segApply() { }, _saveProgressOnUnload() { this.saved++; }, switchSource(s) { this.switched.push(s.site_key); },
+        _segSet(k, r) { this.segs.push(k); this.segv = r; }, _segApply() { }, _saveProgressOnUnload() { this.saved++; }, switchSource(s) { this.switched.push(s.site_key); },
+        tips: [], _lineTip(t, o) { this.tips.push(o && o.btn ? [t, o.btn] : t); this.tipOn = o && o.on; },
         _firstAlive: async (list) => ({ src: list[0], dead: [], unk: [] })   // 这一段只看换线本身:备用线都当成此刻打得开(问的规则见 ⑩)
     }, o);
     const playing = () => ({ key: 'k', st: W.stallNew(), startedAt: 1 });
@@ -508,6 +543,75 @@ console.log('⑦ 卡顿换线回归(网页 _stall* 在沙箱里真跑)');
         eq([app.segs, h._dgFrags], [[], undefined], '不是离线副本、片却从本地库来:前 3 片不记成线路视频速度(不然 1 小时里一直显示 3 万多 K/s、清掉慢标记、自动选最快总挑它)');
         await feed(app, h, 3, () => ({ frag: { type: 'main', duration: 4, stats: miss } }));
         eq([app.segs, app.switched], [['a'], []], '本地库的片不占名额:接着走网络的 3 片照常记速度');
+    }
+    // #⚡ 倍速(2026-12-30 反馈「都卡」:网速够 1 倍、不够 2 倍,以前按 1 倍比,一直卡也不管)
+    {
+        // 1MB / 2.5 秒 ≈ 410K/s,4 秒一片(码率 256K/s)= 1.6 倍
+        const d16 = () => ({ frag: { type: 'main', duration: 4, stats: { loaded: 1048576, loading: { start: 0, first: 100, end: 2600 } } } });
+        const seg = (s, x) => Object.assign({}, s, x ? { _segKBps: 256 * x, _segNeed: 256 } : {});
+        const at2 = (o) => { const h = { _dgSrc: 'a' }, sp = []; setDp(h, mkVid(Object.assign({ playbackRate: 2 }, o))); box.dp.options = { playbackSpeed: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3] }; box.dp.speed = r => sp.push(r); return { h, sp }; };
+        {
+            delete A._stallNav;
+            const { h } = at2(), app = mkApp({ _stallS: playing(), availableSources: [A, seg(B, 2.2), seg(C, 3)] });
+            await feed(app, h, 3, d16); await idle();
+            eq([app.switched, app.tips], [['c'], ['「A」跟不上 2 倍速，换到「C」']], '2 倍速、网速只有 1.6 倍 → 只换到测出来够 2 倍速的(B 才 2.2 倍,不换过去)');
+            ok(app.segs.pop() === 'a' && app.segv.kbps > 256 * 1.5, '原来那条记真实速度(1.6 倍),不硬标成视频慢', app.segv);
+            ok(A._stallNav !== 1, '…也不记成「刚卡住的线路」');
+        }
+        {
+            const { h, sp } = at2(), asked = [], app = mkApp({ _stallS: playing(), availableSources: [A, seg(B, 2.2), seg(C, 1.8)], _lineNow: async s => { asked.push(s.site_key); return { ok: true, kbps: 9999, need: 256 }; } });
+            await feed(app, h, 3, d16); await idle();
+            eq([app.switched, app.tips, asked], [[], [['网速跟不上 2 倍速', '调到 1.25 倍']], []], '没有够快的 → 不乱换,说一句、给按钮调到跟得上的那一档');
+            for (let i = 0; i < 4; i++) { await feed(app, h, 1, d16); await idle(); }
+            eq(app.tips.length, 1, '同一条线路同一个倍速只说一次');
+            const picked = []; box.dgPickSpeed = x => picked.push(x);
+            app.tipOn(); eq([sp, picked], [[1.25], [1.25]], '点按钮 → 倍速调到 1.25,并记成自己选的');
+            box.dp.video.playbackRate = 3; await feed(app, h, 1, d16); await idle();
+            eq(app.tips.length, 2, '换了个倍速还是跟不上:再说一次');
+        }
+        {
+            const { h } = at2(), asked = [], app = mkApp({ _stallS: playing(), _lineNow: async (s, q) => { asked.push([s.site_key, q.ep, !!q.speed]); return { ok: true, need: 256, kbps: s === B ? 256 * 2 : 256 * 4 }; } });
+            await feed(app, h, 3, d16); for (let i = 0; i < 6; i++) await idle();
+            eq([asked, app.switched, app.tips], [[['b', '第5集', true], ['c', '第5集', true]], ['c'], ['「A」跟不上 2 倍速，换到「C」']], '别的线路都没测过速度 → 当场一条一条量,够 2 倍速的才换');
+            ok(!app.segs.includes('b') && app.segs.includes('c'), '…量出来不够快的不记(和正在放的视频抢着带宽,偏低)', app.segs);
+        }
+        {
+            const { h } = at2({ buffered: { length: 1, start: () => 0, end: () => 160 } }), app = mkApp({ _stallS: playing(), availableSources: [A, seg(C, 3)] });
+            await feed(app, h, 5, d16); await idle();
+            eq([app.switched, app.tips], [[], []], '缓冲还有 60 秒:先不打断(倍速常常只开一小会儿)');
+            const x = at2({ playbackRate: 1 }), app1 = mkApp({ _stallS: playing(), availableSources: [A, seg(C, 3)] });
+            await feed(app1, x.h, 5, d16); await idle();
+            eq([app1.switched, app1.tips], [[], []], '同样的网速放 1 倍:够用,不管');
+        }
+        {
+            const { h } = at2(), app = mkApp({ _stallS: playing() });
+            await feed(app, h, 3); await idle();
+            eq([app.switched, app.tips], [['b'], ['「A」太卡了，换到「B」']], '2 倍速、但 1 倍都跟不上 → 是线路慢,照旧换');
+            ok(app.segv.kbps < app.segv.need * 1.3, '…记成视频慢', app.segv);
+            const y = at2(), app2 = mkApp({ _stallS: playing(), availableSources: [A, seg(B, 1.5), seg(C, 3)] });
+            await app2._stallSwitch('long');
+            eq([app2.switched, app2.tips], [['c'], ['「A」太卡了，换到「C」']], '倍速放着卡满 15 秒:照旧换,够这个倍速的排前面');
+        }
+        {   // 原生通道(iPad / iPhone)看不到分片速度:当场量一下在播这条
+            const nat = (o) => { box.dp = { plugins: {}, video: mkVid({ playbackRate: 1.5 }), options: { playbackSpeed: [1, 1.25, 1.5, 2] } }; return mkApp(Object.assign({ _stallS: playing(), _activeFinalUrl: 'https://w/?url=x', availableSources: [A, seg(B, 1.4)] }, o)); };
+            const a1 = nat({ _lineNow: async () => ({ ok: true, kbps: 256 * 1.45, need: 256 }) }); await a1._stallSwitch('often');
+            eq([a1.switched, a1.tips], [[], [['网速跟不上 1.5 倍速', '调到 1.25 倍']]], '原生通道:量出来 1 倍够、1.5 倍不够 → 劝调低');
+            const a2 = nat({ _lineNow: async () => ({ ok: true, kbps: 100, need: 256 }) }); await a2._stallSwitch('often');
+            eq([a2.switched, a2.tips], [['b'], ['「A」太卡了，换到「B」']], '原生通道:量出来 1 倍都不够 → 照旧换线');
+            const a3 = nat({ _lineNow: async () => null }); await a3._stallSwitch('often');
+            eq([a3.switched, a3.tips], [[], [['网速跟不上 1.5 倍速', '调回正常速度']]], '原生通道:量不出来 → 不乱换,劝回正常速度');
+            const a4 = nat({ _lineNow: async () => { box.dp.video.playbackRate = 1; return { ok: true, kbps: 256 * 1.45, need: 256 }; } }); await a4._stallSwitch('often');
+            eq([a4.switched, a4.tips], [[], []], '量的时候自己把倍速调回去了:什么都不说');
+        }
+        {   // 已经换过 2 次 / 没有别的线路:不换,真卡着才说一声,只说一次
+            const { h } = at2(), app = mkApp({ _stallS: playing(), _stallSwNav: { nav: 1, n: 2 }, availableSources: [A, seg(C, 3)] });
+            await feed(app, h, 3, d16); await idle();
+            eq([app.switched, app.tips.length], [[], 1], '换过 2 次了:倍速跟不上也不再换,只劝调低');
+            at2({ playbackRate: 1 }); const app2 = mkApp({ _stallS: playing(), availableSources: [A] });
+            await app2._stallSwitch('slowfrag'); eq(app2.tips, [], '分片慢、还没真卡住:没处换也不吵');
+            await app2._stallSwitch('often'); await app2._stallSwitch('long');
+            eq(app2.tips, ['网速有点慢，暂停缓冲一会儿再看会顺一些'], '真卡着又没处换:说一声,一次打开只说一次');
+        }
     }
     // #⏱️ 原生通道时钟冻住:_stallTick 认得出 → 不换线,换一个新 <video> 重载本集、接着估计的位置放;每集只救一次
     {

@@ -628,7 +628,7 @@
     //   卡 = 没暂停 / 没在拖动 / 页面在前台 / 有网,画面不走、前面缓冲不到 1 秒。
     //   一次卡满 15 秒,或 2 分钟里卡了 3 次(每次 ≥2 秒)→ 换线;起播 8 秒内、拖动 / 跳广告后 4 秒内不算。
     //   另外看实际拉分片的速度(hls.js FRAG_LOADED):连续 3 片都跟不上码率(只有一档画质、没暂停、在前台时)→ 不等卡就换。
-    //   一个会话最多因为卡换 2 次(换了还卡多半是自己网络不好,再换没用)
+    //   一个会话最多因为卡换 2 次(换了还卡多半是自己网络不好,再换没用)。倍速放着的按倍速算(2 倍速要 2 倍的网速,见 rateOnly)
     var STALL = { POLL: 500, MIN: 2000, LONG: 15000, COUNT: 3, WINDOW: 120000, WARM: 8000, AFTER_SEEK: 4000, MAX_SW: 2 };
     function stallNew() { return { lastT: NaN, seekAt: 0, wasSeeking: false, cur: 0, eps: [] }; }
     // s = { now, t, paused, seeking, ended, rate, hidden, offline, ahead, sinceStart } → 'long' | 'often' | null
@@ -640,15 +640,16 @@
         st.lastT = s.t;
         var idle = s.paused || s.ended || !(s.rate > 0) || s.hidden || s.offline;
         var starving = !moved && !idle && !(s.ahead >= 1);
+        var min = STALL.MIN / (s.rate > 1 ? s.rate : 1);   // 倍速时一片放得快,同样跟不上,每次卡得更短、更密:2 倍速满 1 秒就算一次
         if (!starving || s.sinceStart < STALL.WARM || n - st.seekAt < STALL.AFTER_SEEK) {
-            if (st.cur) { if (n - st.cur >= STALL.MIN) st.eps.push(st.cur); st.cur = 0; }
+            if (st.cur) { if (n - st.cur >= min) st.eps.push(st.cur); st.cur = 0; }
             return null;
         }
         if (!st.cur) st.cur = n;
         var dur = n - st.cur;
         if (dur >= STALL.LONG) return 'long';
         st.eps = st.eps.filter(function (at) { return n - at < STALL.WINDOW; });
-        return st.eps.length + (dur >= STALL.MIN ? 1 : 0) >= STALL.COUNT ? 'often' : null;
+        return st.eps.length + (dur >= min ? 1 : 0) >= STALL.COUNT ? 'often' : null;
     }
     function bufAhead(v) {
         try {
@@ -665,10 +666,11 @@
         var span = ms >= 30 ? ms : Math.max(ld.end - ld.start, 30);   // 首字节后一下子全到:改从发请求算(含首字节等待),给真数字
         return { kbps: Math.round(bytes / 1024 / (span / 1000)), need: Math.round(bytes / 1024 / dur) };
     }
-    // 最近 3 片都跟不上码率(×0.9 余量)
-    function fragSlow(list) {
+    // 最近 3 片都跟不上码率(×0.9 余量);rate = 倍速(> 1 时要的网速跟着翻倍,不给 = 按 1 倍看)
+    function fragSlow(list, rate) {
         if (!list || list.length < 3) return false;
-        for (var i = list.length - 3; i < list.length; i++) if (!(list[i].kbps < list[i].need * 0.9)) return false;
+        var k = 0.9 * (rate > 1 ? rate : 1);
+        for (var i = list.length - 3; i < list.length; i++) if (!(list[i].kbps < list[i].need * k)) return false;
         return true;
     }
     function fragMid(list) {
@@ -677,6 +679,21 @@
         var nd = list.slice(-3).map(function (r) { return r.need; }).sort(function (a, b) { return a - b; });
         return { kbps: k[Math.floor(k.length / 2)], need: nd[Math.floor(nd.length / 2)] };
     }
+    // ⚡ 倍速(rate > 1)放的时候跟不上,分两种(和网页版 <dg-stall-core> 同一套):
+    //   连 1 倍都跟不上 = 线路慢 / 坏了 → 照旧换线、记成视频慢;
+    //   只是跟不上这个倍速 = 线路没坏(rateOnly)→ 只换到测出来够这个倍速的线路(rateFit,和「视频慢」同一个 1.3 倍余量),
+    //   没有就劝把倍速调低(rateDown),不乱换、也不记成慢。一动不动卡满 15 秒(long)和倍速无关,照旧。
+    //   m = fragMid(最近几片);null = 量不出来,按只是跟不上倍速办(劝人调低倍速总没错,乱换线不一定)。
+    //   网页版还会当场量没测过的线路(PROBE 条),电视版只看测过的
+    var RATE = { OK: 1.3, PICK: 1.1, AHEAD: 10, PROBE: 2 };
+    function rateOnly(why, rate, m) { return rate > 1 && (why === 'slowfrag' || why === 'often') && !(m && m.kbps < m.need); }
+    function rateFit(kbps, need, rate) { return kbps >= (need || 250) * rate * RATE.OK; }
+    // 劝调到几倍:list(播放器的倍速选项)里跟得上的最高一档(留一成余量);都不行 / 不知道网速 → 1
+    function rateDown(m, rate, list) {
+        return list.reduce(function (best, r) { return (r > best && r < rate && m && m.kbps >= m.need * r * RATE.PICK) ? r : best; }, 1);
+    }
+    // 分片连着拉得慢,现在该不该管:1 倍都跟不上 → 马上;只是跟不上倍速 → 缓冲够放不到 10 秒了再说(倍速常常只开一小会儿,缓冲够就别打断)
+    function fragBad(list, rate, ahead) { return fragSlow(list) || (rate > 1 && fragSlow(list, rate) && ahead < RATE.AHEAD * rate); }
     // 播放时在后台给其余线路测视频速度(和网页版 DgStall.segBgGate / segBgKeep / segBgTrust 同一条):不能抢正在放的视频的带宽。
     //   开始拉 = 正在放(没暂停、没在拖、画面够)、页面在前台、有网;前面缓冲 ≥ 20 秒(或已经缓冲到片尾、还有 ≥ 2 秒);
     //   播放器这会儿没在拉分片,上一片拉完已经停了 ≥ 0.4 秒(缓冲攒够了,在等下一片;连着攒缓冲时两片之间只隔几十毫秒)。
@@ -729,6 +746,11 @@
     P._pure.bufAhead = bufAhead;
     P._pure.fragRate = fragRate;
     P._pure.fragSlow = fragSlow;
+    P._pure.RATE = RATE;
+    P._pure.rateOnly = rateOnly;
+    P._pure.rateFit = rateFit;
+    P._pure.rateDown = rateDown;
+    P._pure.fragBad = fragBad;
 
     // ---------- 缓冲小洞跳过器(hls.js 通道) ----------
     function holeWatch(hls, video, o) {
@@ -1130,7 +1152,7 @@
             video: video, opts: opts, work: work, lines: lines, lineIdx: lineIdx, epIdx: Math.max(0, opts.ep | 0),
             tok: 0, hls: null, cur: null, wd: 0, wdHidden: false, dead: false, halted: false, triage: 0, failed: {},
             epStarted: false, epName: '', single: false, unbind: [], ic: null, endedFired: false, rate: 0, autoMuted: false, at: +opts.at || 0,
-            stall: stallNew(), stallSw: 0, stallT: 0, ask: 0, deadAt: {}, left: {},
+            stall: stallNew(), stallSw: 0, stallT: 0, ask: 0, deadAt: {}, left: {}, rateTold: '', stallTold: false,
             ads: +opts.ads || 0, ads0: +opts.ads > 0 ? { p: +opts.at || 0, a: +opts.ads } : null, lineAds: {}   // 位置前面已知的插播(见 adsNow)
         };
         S.ident = function () {
@@ -1378,7 +1400,7 @@
                 if (cc.frags.length > 12) cc.frags.shift();
                 if (cc.frags.length === 3 && !cc.kz) { try { var a = api(); if (has(a, 'noteSpeed')) a.noteSpeed(cc.line, fragMid(cc.frags), 'play'); } catch (x) { } }
                 // 暂停 / 在后台时 hls.js 还在攒缓冲:慢分片照记,但不换线(换过去会替用户开播);接着放了下一片还慢再换
-                if (cc.started && !v.paused && !v.ended && !docHidden() && !(hls.levels && hls.levels.length > 1) && fragSlow(cc.frags)) stallSwitch(S, 'slowfrag');
+                if (cc.started && !v.paused && !v.ended && !docHidden() && !(hls.levels && hls.levels.length > 1) && fragBad(cc.frags, v.playbackRate, bufAhead(v))) stallSwitch(S, 'slowfrag');
             });
             // 播放器什么时候在拉分片(后台视频测速要让着它,见 bgSnap / bgBusy):开始拉记 _tvLoadT,拉完 / 出错 / 中止记 _tvDoneT,一共拉了多少毫秒累计进 _tvBusyMs
             var fragDone = function () {
@@ -1687,9 +1709,26 @@
         var c = S.cur, v = S.video, tok = S.tok, t0 = v.currentTime;
         if (!c || S.dead || S.halted || S.triage || S.ask === tok) return;
         S.stall = stallNew();   // 判过一次就从头数:换不成也别每 0.5 秒再判
-        if (S.stallSw >= STALL.MAX_SW) return;
-        var order = stallOrder(S);
-        if (!order.length) { log('卡顿(' + why + '),但没有别的能换的线路'); return; }
+        // ⚡ 倍速放着、只是跟不上这个倍速的(见 rateOnly):只换到测出来够快的,没有就劝把倍速调低;同一条线路同一个倍速只说一次、以后不再管
+        var rate = v.playbackRate > 1 ? v.playbackRate : 1, m = fragMid(c.frags), only = rateOnly(why, rate, m), told = S.lineIdx + '|' + rate;
+        if (only && S.rateTold === told) return;
+        var order = S.stallSw < STALL.MAX_SW ? stallOrder(S) : [];
+        if (rate > 1) {   // 测出来够这个倍速的排最前
+            var fast = order.filter(function (i) { return rateFit(S.lines[i].segKBps, S.lines[i].segNeed, rate); });
+            order = only ? fast : fast.concat(order.filter(function (i) { return fast.indexOf(i) < 0; }));
+        }
+        function slower() {
+            var to = rateDown(m, rate, S.opts.speeds || [1]);
+            S.rateTold = told;
+            log('网速跟不上 ' + rate + ' 倍速(' + (m ? m.kbps + 'KB/s,码率约 ' + m.need + 'KB/s' : '量不出网速') + '),没有够快的线路 → 劝调到 ' + to + ' 倍');
+            call(S.opts.onTip, '网速跟不上 ' + rate + ' 倍速 · 按 ↓ 到【倍速】' + (to > 1 ? '调到 ' + to + ' 倍' : '调回正常') + '会顺一些');
+        }
+        if (!order.length) {
+            if (only) { slower(); return; }
+            log('卡顿(' + why + '),' + (S.stallSw >= STALL.MAX_SW ? '已经换过 ' + S.stallSw + ' 次' : '没有别的能换的线路'));
+            if (why !== 'slowfrag' && !S.stallTold) { S.stallTold = true; call(S.opts.onTip, '网速有点慢，暂停缓冲一会儿再看会顺一些'); }   // 真卡着又没处换:说一声,只说一次
+            return;
+        }
         function pos() { return v.currentTime > 1 ? toList(S.hls, v.currentTime) : (S.pos || c.resumeAt || 0); }   // 清单时间
         function same() { return tok === S.tok && !S.dead && !S.halted && !S.triage && !v.paused && !v.ended && !docHidden(); }
         S.ask = tok;
@@ -1697,7 +1736,10 @@
             if (S.ask === tok) S.ask = 0;
             if (!same()) return;   // 问的这一两秒里:换了集 / 线路、退出了、出错重连了、暂停了、切到后台
             S.stall = stallNew();
-            if (why !== 'slowfrag' && v.readyState >= 3 && Math.abs(v.currentTime - t0) > 0.3) { log('卡顿(' + why + '),问备用线时自己缓过来了,不换'); return; }
+            if (only) {
+                if (v.playbackRate !== rate) return;   // 自己把倍速调了
+                if (r.i < 0) { slower(); return; }
+            } else if (why !== 'slowfrag' && v.readyState >= 3 && Math.abs(v.currentTime - t0) > 0.3) { log('卡顿(' + why + '),问备用线时自己缓过来了,不换'); return; }
             // 问到的都打不开 = 多半是自己的网络断了,换谁都一样;一条都没确认打不开、只是查不了 → 照旧按原来的顺序换
             if (r.i < 0 && (r.dead || !r.unk)) {
                 log('卡顿(' + why + '),没有此刻打得开的线路(打不开 ' + r.dead + ' 条,读不到选集 ' + r.unread + ' 条)→ 不换,原处等');
@@ -1706,18 +1748,19 @@
                 return;
             }
             S.stallSw++;
-            var m = fragMid(c.frags), need = m ? m.need : 250;
-            if (!c.kz) { try { var a = api(); if (has(a, 'noteSpeed')) a.noteSpeed(c.line, { kbps: Math.min(m ? m.kbps : 0, need), need: need }); } catch (e) { } }
+            m = fragMid(c.frags);
+            var need = m ? m.need : 250;   // 记成视频慢(1 小时);只是跟不上倍速的记量到的真实速度,不硬标成慢
+            if (!c.kz && (m || !only)) { try { var a = api(); if (has(a, 'noteSpeed')) a.noteSpeed(c.line, { kbps: only ? m.kbps : Math.min(m ? m.kbps : 0, need), need: need }); } catch (e) { } }
             log('卡顿(' + why + ') ' + (c.line.key || '') + ' → 换线');
-            lineFailed(S, pos(), 'stall', r.i >= 0 ? r : null);
+            lineFailed(S, pos(), 'stall', r.i >= 0 ? r : null, only ? '跟不上 ' + rate + ' 倍速' : '');
         }, function () { if (S.ask === tok) S.ask = 0; });
     }
 
     // 这条线路放不了:没播起来过 → 换下一条有这一集的线路;播起来过 → 交给播放页(不悄悄换线)
     //   why = 'dead':继续观看接着上次的线路,但本机测速早就测出它连不上 —— 没真试过,不记失败,放到最后兜底
     //   why = 'stall':播起来了但一直卡(stallSwitch)—— 只换到卡顿候选(stallOk),不记失败,自己放到最后兜底;
-    //     pick = 刚问过此刻打得开的那条({ i, direct }),先换它
-    function lineFailed(S, at, why, pick) {
+    //     pick = 刚问过此刻打得开的那条({ i, direct }),先换它;note = 提示里说的原因(不给就按 why 说)
+    function lineFailed(S, at, why, pick, note) {
         if (S.dead || S.halted) return;
         var stall = why === 'stall', ads = adsNow(S);
         if (!stall && (S.epStarted || (S.cur && S.cur.started))) { halt(S, '播放中断了,网络可能不太好'); return; }
@@ -1751,7 +1794,7 @@
                 var ei = pickEp(S, ln);
                 if (ei < 0) { tryNext(k + 1); return; }   // 这条线路没有这一集
                 S.lineIdx = i; S.epIdx = ei;
-                if (i !== cur) call(S.opts.onSwitchLine, i, '「' + ((from && from.name) || '这条线路') + '」' + (stall ? '太卡了' : skipped ? '现在连不上' : '放不了') + ',换到「' + (ln.name || '下一条') + '」', ei);
+                if (i !== cur) call(S.opts.onSwitchLine, i, '「' + ((from && from.name) || '这条线路') + '」' + (note || (stall ? '太卡了' : skipped ? '现在连不上' : '放不了')) + '，换到「' + (ln.name || '下一条') + '」', ei);
                 var la = S.lineAds[i], a = la && main >= la.m - 1 ? la.a : 0;   // 又绕回放过的线路:它前面有多少插播是知道的
                 S.ads = a; S.ads0 = a ? { p: main + a, a: a } : null;
                 startEp(S, { seekTo: main + a, route: pick && pick.i === i && pick.direct ? 'direct' : '' });

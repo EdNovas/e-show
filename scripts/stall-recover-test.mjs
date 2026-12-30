@@ -201,7 +201,7 @@ const mkWorld = (o = {}) => {
     box.dp = { plugins: o.hls ? { hls: {} } : {}, video: v, notice: s => notices.push(s) };
     const A = { site_key: 'rycj', site_name: '如意资源', _testType: 'proxy', latency: 100 }, B = { site_key: 'suonizy', site_name: '索尼资源', _testType: 'direct', latency: 200 }, C = { site_key: 'zuid', site_name: '最大资源', _testType: 'direct', latency: 300 };
     const app = Object.assign(Object.create(vm.runInNewContext('({' + CHAIN.map(meth).join(',\n') + '})', box)), {
-        _activePlaySeq: 1, _playToken: 1, loadingDetail: false, _activeOffCached: false, isAutoRetrying: false, _proxyRetrying: false, _liveActive: false, _activeKz: null, _activeFinalUrl: 'https://w/?url=x', autoRetryMessage: '',
+        _activePlaySeq: 1, _playToken: 1, loadingDetail: false, _activeOffCached: false, isAutoRetrying: false, _proxyRetrying: false, _liveActive: false, _activeKz: null, _activeFinalUrl: 'https://w/?url=x', _lineTip: s => notices.push(s),
         currentSource: A, currentGroup: { name: 'X' }, currentUrl: 'a4', episodeList: [{ name: '第04集', url: 'a4' }, { name: '第05集', url: 'a5' }], availableSources: [A, B, C], switched: [], saved: 0,
         _isKzSource: () => false, _isCasting: () => false, _decSample() { }, _sourceHasEpisode: () => true, _autoPick: c => c[0], _cutToBase: t => t + 20, _playToMain: t => t, _activeSite: 'rycj', _segSet() { }, _segApply() { }, _saveProgressOnUnload() { this.saved++; },
         switchSource(s) { this.switched.push([s.site_key, at()]); this.currentSource = s; this._playToken++; v.currentTime = 200; v.readyState = 4; playing = true; },
@@ -345,10 +345,10 @@ console.log('⑥ 出错换线(handlePlaybackError)');
             playbackErrorCount: 0, isAutoRetrying: false, availableSources: list, currentSource: list[0], currentGroup: { name: 'X' }, currentUrl: 'u', episodeList: [{ name: '第4集', url: 'u' }], dgAnon: false, _detailOpenAt: o.fresh ? 1e6 - 60000 : 0, switched: [],
             _isCasting: () => false, _sourceHasEpisode: () => true, _isFyLine: () => false, srcLazy: () => false, srcHdLocked: () => false, _offMarkBadCache() { }, _srcLenKeep() { }, _midPos: () => 2040, _midRec: () => ({ t: 2040, c: 2020, s: 'a' }),
             _firstAlive: async (q) => { asked.push(q.map(s => s.site_key)); return o.alive === undefined ? new Promise(() => { }) : { src: list.find(s => s.site_key === o.alive) || null, via: o.via || null, dead: [], unk: [] }; },
-            switchSource(s) { this.switched.push(s.site_key); }
+            switchSource(s) { this.switched.push(s.site_key); }, tips: [], _lineTip(t) { this.tips.push(t); }
         });
         if (o.before) o.before(list, app);
-        app.handlePlaybackError(); await idle();
+        app.handlePlaybackError(o.opts); await idle();
         for (const [ms, f] of timers.splice(0)) if (ms === 1500) f();
         return { app, asked, list };
     };
@@ -359,6 +359,13 @@ console.log('⑥ 出错换线(handlePlaybackError)');
     eq(x.app._directOnce && x.app._directOnce.site, 'c', '…c 只有直连通 → 这一次直连');
     x = await mk({});
     eq(x.app.switched, ['b'], '1.5 秒里没问出来 → 照旧按顺序换下一条,不多等');
+    eq(x.app.tips, ['「a」放不了，换到「b」'], '换线时说一句:哪条放不了、换到哪条');
+    x = await mk({ opts: { force: true, note: '「a」是 H.265 画面，这个浏览器放不出来' } });
+    eq(x.app.tips, ['「a」是 H.265 画面，这个浏览器放不出来，换到「b」'], '知道原因的说原因');
+    x = await mk({ opts: { force: true, note: '腾讯4K 要登录会员才能看，正在换源' } });
+    eq(x.app.tips, ['腾讯4K 要登录会员才能看，换到「b」'], '原因后面自带的「正在换源」去掉');
+    x = await mk({ before: (l) => { l.length = 1; } });
+    eq([x.app.switched, x.app.tips], [[], ['所有线路都放不了，可以过一会儿再试']], '没有别的线路:说清楚');
     x = await mk({ alive: 'zzz' });
     eq(x.app.switched, ['b'], '问到的都打不开 → 照旧按顺序');
     x = await mk({ fresh: true, alive: 'c' });
