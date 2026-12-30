@@ -14,6 +14,7 @@
 //  ⑪ 学过一次片尾以后,同一会话后面的集照样定位片尾(以前要刷新页面)
 //  ⑫ 片尾来不及找的补救(新聊斋第 4 集中途换线路,片尾曲整段照放):预定位下一集时片尾也先找好;已经过了片头先找片尾;没找成(让路 / 网络)本集放着时再试,最多 3 次、换集作废;
 //     片尾离结尾多远各集各线路几乎一样(实测差 1 秒内):先只抓那附近 70 秒,猜错退回整段尾部,通道不同不猜,连错两次不再猜
+//  ⑬ 短片头中段掉窗与片尾 2s 边界越界(生活大爆炸第一季 wsyzy):22s 摇滚片头副歌平坦把 5s 窗劈成 14s+11s 两截,经 levelWalk 桥接 + IntroCore.locate 复核后学出并第 3 集命中;片尾 2s 边界精修不再跨空隙抓 st-30 对白;倒序与无关间隙不误报
 // 改片头精修、定位阈值、包络格式后必跑。阈值变动要再回放真实 m3u8(见 memory 的 skip-intro 笔记),这里只防回退。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1686,6 +1687,57 @@ console.log('⑫ 片尾来不及找的补救');
     const l1 = await learnO(1510), l2 = await learnO(1400);
     ok(l1 && l1.oend === 90 && l1.oech === 'f', '两集片尾离结尾只差 1 秒:记下 90s(去广告通道)', l1 && { oend: l1.oend, oech: l1.oech });
     ok(l2 && !(l2.oend > 0) && l2.oenv && l2.oenv.length === 600, '两集离结尾差 10 秒(尾巴长短不一):不记距离,片尾照样学出来', l2 && l2.oend);
+}
+
+console.log('⑬ 短片头中段掉窗与片尾 2s 边界精修');
+{
+    const { A: Ax, C: Cx } = makeEnv();
+    const envOf = (arr) => {
+        const ch = chunks(arr);
+        const maxT = ch.reduce((m, c) => Math.max(m, c.st + c.rms.length / 10), 0);
+        const env = new Float32Array(Math.ceil(maxT * 10) + 20);
+        let n = 0;
+        for (const c of ch) {
+            let idx = Math.round(c.st * 10), last = 0;
+            for (let k = 0; k < c.rms.length && idx < env.length; k++, idx++) { if (idx >= 0) last = env[idx] = c.rms[k]; }
+            if (idx >= 0 && idx < env.length && !env[idx]) env[idx] = last;
+            if (idx > n) n = idx;
+        }
+        return { env, n, chunks: ch };
+    };
+    const rev = (e, n) => { const out = new Float32Array(n); for (let i = 0; i < n; i++) out[i] = e[n - 1 - i]; return out; };
+
+    // 真实生活大爆炸 S1 第 3/4 集:22s 摇滚片头副歌响度平坦,旧 _xcorrLearn 把 5s 窗劈成 14s+11s 双双 <15s 返回 null
+    const th = FX.tbbt_head, h3 = envOf(th.ep3), h4 = envOf(th.ep4), h2 = envOf(th.ep2);
+    const rh = await Ax._xcorrLearn(h3.env, h3.n, h4.env, h4.n);
+    ok(rh && near(rh.aStart / 10, 103.8, 1.5) && near(rh.bStart / 10, 169.8, 1.5) && rh.len >= 200 && rh.conf >= 0.8, '生活大爆炸 S1 第3/4集片头:中段平稳副歌桥接学出(旧算法 14s+11s 返回 null)', rh);
+    const fh = rh && Ax._refineRegion({ chunks: h3.chunks }, { chunks: h4.chunks }, rh.aStart / 10, rh.bStart / 10, rh.len / 10);
+    ok(fh && near(fh.osA, 105.6, 0.5) && near(fh.oeA, 128.7, 0.5) && near(fh.osB, 171.6, 0.5) && near(fh.oeB, 194.7, 0.5), '生活大爆炸 S1 第3/4集精修:落到真实片头首尾(105.6→128.7 / 171.6→194.7)', fh && { osA: fh.osA, oeA: fh.oeA, osB: fh.osB, oeB: fh.oeB });
+    const loc2 = fh && Cx.locate(fh.headEnv, h2.env, h2.n, null);
+    ok(loc2 && near(loc2.at / 10, 225.1, 0.5) && loc2.conf >= 0.85, '生活大爆炸 S1 第2集(第三集确认):定位命中 225.1s', loc2);
+    const rhNeg = await Ax._xcorrLearn(h3.env, h3.n, rev(h4.env, h4.n), h4.n);
+    ok(!rhNeg || rhNeg.len < 150, '生活大爆炸 S1 片头倒序负样本:不误学', rhNeg);
+
+    // 真实生活大爆炸 S1 第 1/2 集尾部:旧 st-30 2s 精修跨空隙抓进 3s 对白把 0.79 打成 0.48 返回 null
+    const tt = FX.tbbt_tail, t1 = envOf(tt.ep1), t2 = envOf(tt.ep2), t3 = envOf(tt.ep3);
+    const rt = await Ax._xcorrLearn(t1.env, t1.n, t2.env, t2.n);
+    ok(rt && rt.len >= 150 && near(rt.aStart / 10, 98.2, 2.0) && near(rt.bStart / 10, 98.5, 2.0) && rt.conf >= 0.75, '生活大爆炸 S1 第1/2集片尾:2s 边界精修不抓对白,稳定学出 31s 片尾(旧算法 0.79→0.48 返回 null)', rt);
+    const oenv = rt && t1.env.slice(rt.aStart, rt.aStart + rt.len);
+    const dt3 = oenv && Ax._xcorrDetect(oenv, t3.env, t3.n);
+    ok(dt3 && near(dt3.at / 10, 98.4, 2.0) && dt3.conf >= 0.75, '生活大爆炸 S1 第3集片尾:用学出包络定位命中', dt3);
+    const rtNeg = await Ax._xcorrLearn(t1.env, t1.n, rev(t2.env, t2.n), t2.n);
+    ok(!rtNeg || rtNeg.len < 150, '生活大爆炸 S1 片尾倒序负样本:不误学', rtNeg);
+
+    // 合成负样本:两段 8s 相同音频中间夹 6s 响度完全不同的音频(levelWalk 过不去),不能桥接
+    const rng = seed => () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+    const rA = rng(101), rB = rng(202), rS = rng(303);
+    const a = Float32Array.from({ length: 1200 }, () => 0.04 + 0.08 * rA());
+    const b = Float32Array.from({ length: 1200 }, () => 0.04 + 0.08 * rB());
+    for (let i = 0; i < 80; i++) { const v = 0.05 + 0.08 * rS(); a[700 + i] = b[720 + i] = v; }
+    for (let i = 0; i < 60; i++) { a[780 + i] = 0.25; b[800 + i] = 0.02; }   // 6s 响度差 12 倍:levelWalk 必断
+    for (let i = 0; i < 80; i++) { const v = 0.05 + 0.08 * rS(); a[840 + i] = b[860 + i] = v; }
+    const synNeg = await Ax._xcorrLearn(a, a.length, b, b.length);
+    ok(!synNeg || synNeg.len < 150, '合成负样本:两段 8s 夹 6s 无关音频(响度差大),不桥接成假片头', synNeg);
 }
 
 console.log(`\n${fail ? '✗' : '✓'} ${pass} 通过, ${fail} 失败`);
