@@ -72,6 +72,10 @@ const robotsOf = (html) => ((/<meta name="robots" content="([^"]*)">/.exec(html)
 const h1Of = (html) => unesc(((/<h1>([\s\S]*?)<\/h1>/.exec(html) || [])[1] || '').replace(/<[^>]+>/g, ''));
 const qaOf = (html) => [...html.matchAll(/<dt>([^<]*)<\/dt><dd>([^<]*)<\/dd>/g)].map((x) => [unesc(x[1]), unesc(x[2])]);
 const enc = encodeURIComponent;
+// 播放按钮是表单、不是链接(搜索引擎不会顺着去抓 /?play=);后面接 '样式名">按钮上的字</button></form>'
+const pf = (name, ep) => '<form class="pf" action="/" method="get" rel="nofollow"><input type="hidden" name="play" value="' + name + '">'
+    + (ep ? '<input type="hidden" name="ep" value="' + ep + '">' : '') + '<button type="submit" class="';
+const playLinks = (html) => (html.match(/<a\b[^>]*href="[^"]*[?;&]play=/g) || []).length;   // 指向 /?play= 的链接数(应该一个都没有)
 // 本机临时端口:fetch 不让连的端口(6000 / 6665~6669 / 10080 这些,Windows 的临时端口偶尔会分到)换一个
 const BAD_PORTS = new Set([1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080]);
 async function listen(a) {
@@ -193,6 +197,8 @@ console.log('①½ 渲染(纯):标题字数预算 / 各类写法');
     ok(titleOf(vr) === '奔跑吧（2014）在线观看 - 最新一期 | E视界' && titleOf(vr0) === '奔跑吧（2014）在线观看 | E视界' && !/第\d+期|全集/.test(titleOf(vr)), '综艺:「名（年）在线观看 - 最新一期」,不写期数 / 全集', [titleOf(vr), titleOf(vr0)]);
     const sp = R.seasonPage({ site: SITE, canonical: SITE + '/tv/2/season/2', path: '/tv/2/season/2', seriesPath: '/tv/2', cat: 'tv', name: '庆余年', year: 2024, season: 2, count: 36, st: { text: '全36集', done: true }, play: '庆余年第二季', eps: [], seasons: [] });
     ok(titleOf(sp) === '庆余年 第二季（2024）全集在线观看 - 全36集 | E视界' && h1Of(sp) === '庆余年 第二季（2024）全集在线观看', '季页标题用中文季号', titleOf(sp));
+    ok(R.seasonPage({ site: SITE, canonical: SITE + '/tv/2/season/2', path: '/tv/2/season/2', seriesPath: '/tv/2', cat: 'tv', name: 'x', season: 2, st: { text: '' }, play: 'a"b<c>&d', eps: [], seasons: [] })
+        .includes(pf('a&quot;b&lt;c&gt;&amp;d') + 'play">▶ 立即播放</button></form>'), '播放按钮:片名里的引号 / 尖括号转义');
     const ep = R.episode({ site: SITE, canonical: SITE + '/tv/2/2/3', path: '/tv/2/2/3', seriesPath: '/tv/2', seasonPath: '/tv/2/season/2', cat: 'tv', name: '庆余年', season: 2, ep: 3, overview: '范闲回京。', play: 'x' });
     ok(titleOf(ep) === '庆余年 第二季 第3集剧情 在线观看 | E视界' && h1Of(ep) === '庆余年 第二季 第3集剧情', '分集页标题:「名 第二季 第N集剧情 在线观看」', titleOf(ep));
     const epT = (x) => titleOf(R.episode(Object.assign({ site: SITE, canonical: SITE + '/tv/2/1/3', path: '/tv/2/1/3', seriesPath: '/tv/2', cat: 'tv', name: '繁花', season: 1, ep: 3, overview: '阿宝回来了。', play: 'x', countryCodes: ['CN'], genres: [] }, x)));
@@ -249,7 +255,7 @@ const DETAIL = {
     },
     '/tv/103': {
         id: 103, name: '奔跑吧', original_name: '奔跑吧', overview: '大型户外竞技真人秀节目。', first_air_date: '2014-10-10', poster_path: '/benpao.jpg',
-        genres: [{ id: 10764, name: '真人秀' }], number_of_seasons: 10, number_of_episodes: 120, seasons: [{ season_number: 10, episode_count: 12 }], origin_country: ['CN'],
+        genres: [{ id: 10764, name: '真人秀' }], number_of_seasons: 10, number_of_episodes: 120, seasons: [{ season_number: 9, episode_count: 12 }, { season_number: 10, episode_count: 12 }], origin_country: ['CN'],
     },
     '/tv/301': { id: 301, name: '红楼梦', original_name: '红楼梦', overview: '新版红楼梦。', first_air_date: '2010-09-05', poster_path: '/hlm.jpg', number_of_seasons: 1, number_of_episodes: 50, seasons: [{ season_number: 1, episode_count: 50 }] },
     '/tv/601': {
@@ -339,7 +345,7 @@ try {
     {
         const r = await get('/tv/101');
         ok(r.status === 200 && titleOf(r.body).startsWith('繁花（2023）全集在线观看'), '片库空:/tv/101 照样出页', [r.status, titleOf(r.body)]);
-        ok(r.body.includes('href="/?play=' + enc('繁花') + '"'), '片库空:播放按钮用 TMDB 片名');
+        ok(r.body.includes(pf('繁花') + 'play">'), '片库空:播放按钮用 TMDB 片名');
         ok(seo.canonicalForPlaySync('繁花') === null, '片库空:canonicalForPlaySync → null');
         ok(seo.homeHtml(SITE) === '', '片库空:homeHtml → ""');
     }
@@ -538,7 +544,7 @@ try {
         ok(!/aggregateRating|AggregateRating|VideoObject|ratingValue/.test(h), '没有 aggregateRating / VideoObject');
         ok(!h.includes('</script><script>alert(1)') && h.includes('&lt;/script&gt;&lt;script&gt;alert(1)'), '简介里的 </script> 闭合不了标签,正文已转义');
         ok(h.includes('src="/api/tmdb-image/w342/fanhua.jpg"'), '海报走 /api/tmdb-image/w342');
-        ok(h.includes('href="/?play=' + enc('繁花') + '">▶ 立即播放'), '立即播放 → /?play=片名(不加 nofollow)');
+        ok(h.includes(pf('繁花') + 'play">▶ 立即播放</button></form>'), '立即播放 → 表单打开 /?play=片名');
         ok(h.includes('<p class="lead">《繁花》是2023年国产剧，共30集，胡歌、马伊琍主演。E视界目前有 2 条线路可以播放，更新至第12集，最近一次更新在2026年11月28日。下一集（第13集）预计11月30日播出。</p>'),
             '开头一段:我们这里的线路数 / 更新到哪 / 更新日 / 排期(资源站已经有的第 12 集不算「下一集」)', (/<p class="lead">[^<]*<\/p>/.exec(h) || [])[0]);
         ok(h.includes('<h2>《繁花》剧情简介</h2>') && h.includes('<h2>《繁花》演员表</h2>') && h.includes('<h2>《繁花》分集</h2>') && h.includes('<h2>和《繁花》类似的电视剧</h2>'), 'H2 带片名');
@@ -553,7 +559,7 @@ try {
         ok(!qaOf((await get('/tv/601')).body).some(([q]) => /什么时候更新/.test(q)), '问答:没有排期就不问「什么时候更新」');
         ok(h.includes('href="/tv/101/1/1"') && h.includes('href="/tv/101/1/3"') && !h.includes('href="/tv/101/1/2"'), '分集:有中文简介的集链到分集页,没简介的不链');
         ok(h.includes('<li><span>第2集</span></li>') && !h.includes('&amp;ep=') && (h.match(/rel="nofollow"/g) || []).length === 1, '没分集页的集只写字:不再放 nofollow 的 /?play=&ep= 链接');
-        ok(h.includes('<a class="play" rel="nofollow" href="/?play='), '播放按钮带 nofollow(/?play= 是播放器,不用让搜索引擎每部多抓一个网址)');
+        ok(playLinks(h) === 0, '页面上没有指向 /?play= 的链接(写成链接时带 nofollow 谷歌照样去抓)', playLinks(h));
         ok(h.includes('<span>第12集</span>') && !h.includes('<span>第13集</span>'), '集数列到资源站更新到的那一集');
         ok(h.includes('href="/tv/102"') && !h.includes('/tv/999'), '相关推荐只留片库里有的');
         ok(h.includes('登录 VPN 账号后自动跳过插播广告、换设备接着看') && h.split('登录 VPN 账号').length === 2, '登录提示只出现一次(页脚不再重复)');
@@ -574,13 +580,15 @@ try {
         const h = r.body;
         ok(titleOf(h) === '庆余年（2019）全集在线观看 - 第二季全36集 | E视界', '完结的剧:全N集;集数是第二季的 → 标出「第二季」(中文季号)', titleOf(h));
         ok(h.includes('<p class="upd">第二季全36集 · 已完结</p>'), '副标题也标第几季');
-        ok(h.includes('href="/?play=' + enc('庆余年第二季') + '">▶ 立即播放'), '主播放 = 最新一季的资源站片名');
+        ok(h.includes(pf('庆余年第二季') + 'play">▶ 立即播放'), '主播放 = 最新一季的资源站片名');
         ok(h.includes('href="/tv/102/1/1"') && h.includes('href="/tv/102/2/1"') && h.includes('href="/tv/102/2/2"'), '两季都有分集页');
-        ok(h.includes('<h3><a href="/tv/102/season/1">第一季（46集）</a></h3>') && h.includes('<h3><a href="/tv/102/season/2">第二季（36集）</a></h3>'), '每季的标题链到季页');
+        ok(h.includes('<h3><a href="/tv/102/season/2">第二季（36集）</a></h3>') && !h.includes(pf('庆余年第二季') + 'sp">'), '能收录的季:标题链到季页');
+        ok(h.includes('<h3>第一季（46集）</h3>' + pf('庆余年') + 'sp">▶ 播放第一季</button></form>') && !h.includes('href="/tv/102/season/1"') && playLinks(h) === 0,
+            '季页是 noindex 的季(没简介):不链过去,直接给这一季的播放键', (/<h3>第一季[\s\S]{0,260}/.exec(h) || [])[0]);
         const g = ldOf(h)[0]['@graph'][0];
         ok(JSON.stringify(g.containsSeason) === JSON.stringify([
-            { '@type': 'TVSeason', seasonNumber: 1, name: '第一季', numberOfEpisodes: 46, url: SITE + '/tv/102/season/1' },
-            { '@type': 'TVSeason', seasonNumber: 2, name: '第二季', numberOfEpisodes: 36, url: SITE + '/tv/102/season/2' }]), 'JSON-LD containsSeason(带季页地址)', g.containsSeason);
+            { '@type': 'TVSeason', seasonNumber: 1, name: '第一季', numberOfEpisodes: 46 },
+            { '@type': 'TVSeason', seasonNumber: 2, name: '第二季', numberOfEpisodes: 36, url: SITE + '/tv/102/season/2' }]), 'JSON-LD containsSeason(能收录的季页才带地址)', g.containsSeason);
         ok(qaOf(h).some(([q, a]) => q === '《庆余年》一共多少集？' && a === '第二季全36集，已完结。全剧共2季82集。'), '问答:多季剧的总集数', qaOf(h));
     }
     {
@@ -597,6 +605,13 @@ try {
         ok(r.status === 200 && titleOf(r.body) === '奔跑吧（2014）在线观看 - 国产综艺最新一期 | E视界' && r.body.includes('最近更新：2026年11月28日') && !r.body.includes('id="eps"'), '综艺:标题「最新一期」、期号写成日期、不列分集', titleOf(r.body));
         ok(qaOf(r.body).some(([q, a]) => q === '《奔跑吧》最新一期是哪天？' && a === '最近一期是2026年11月28日更新的；下一期预计11月29日播出。'), '综艺问答:最新一期 + TMDB 排期', qaOf(r.body));
         ok(r.body.includes('下一期预计11月29日播出'), '开头一段带排期');
+        // 资源站片名写明了第几季(「奔跑吧第十季」)的综艺:以前结构化数据里照样写季页地址,谷歌抓到的全是 404
+        db.prepare("INSERT INTO seo_cand (nk, name, cat, year, t, n, src, play, st, mtype, mid, season) VALUES (?, ?, 'variety', 2026, ?, 1, 'cal', 1, 'ok', 'tv', 103, 10)").run(tiNorm('奔跑吧第十季'), '奔跑吧第十季', NOW - 86400e3);
+        seo._clearCaches();
+        const vb = (await get('/tv/103')).body, cs = ldOf(vb)[0]['@graph'][0].containsSeason;
+        ok(Array.isArray(cs) && cs.length === 2 && cs.every((x) => !x.url) && !vb.includes('/season/'), '综艺没有季页:结构化数据里只列有哪几季,不写季页地址', cs);
+        db.prepare('DELETE FROM seo_cand WHERE nk = ?').run(tiNorm('奔跑吧第十季'));
+        seo._clearCaches();
     }
     {
         const r = await get('/tv/601');
@@ -679,7 +694,7 @@ try {
         const r = await get('/tv/301');
         T.fail = false;
         ok(r.status === 200 && r.headers.get('cache-control') === 'public, max-age=300' && !r.headers.get('retry-after'), 'TMDB 连不上:片库里的片子 → 200 轻量页(短缓存),不是 503', [r.status, r.headers.get('cache-control')]);
-        ok(titleOf(r.body) === '红楼梦（2010）全集在线观看 - 全50集 | E视界' && r.body.includes('href="/?play=' + enc('红楼梦') + '">▶ 立即播放') && !r.body.includes('剧情简介') && robotsOf(r.body).startsWith('index'),
+        ok(titleOf(r.body) === '红楼梦（2010）全集在线观看 - 全50集 | E视界' && r.body.includes(pf('红楼梦') + 'play">▶ 立即播放') && !r.body.includes('剧情简介') && robotsOf(r.body).startsWith('index'),
             '轻量页:标题 / 播放按钮照有,没有简介那一节', titleOf(r.body));
         const x = await (async () => { const s = createSeo({ db: () => db, tmdbGet, getSiteUrl: () => SITE, escapeHtml, updateCalendar: cal, titleIndex: ti, now: () => now, opts: Object.assign({}, OPTS, { fgDaily: 0 }) });
             const a = express(); s.install(a);
@@ -709,15 +724,17 @@ try {
         const g = ldOf(r.body)[0]['@graph'];
         ok(r.status === 200 && titleOf(r.body) === '庆余年 第二季（2024）全集在线观看 - 全36集 | E视界' && canonOf(r.body) === SITE + '/tv/102/season/2', '季页 title / canonical', titleOf(r.body));
         ok(h1Of(r.body) === '庆余年 第二季（2024）全集在线观看' && r.body.includes('<p class="upd">全36集 · 已完结</p>') && robotsOf(r.body).startsWith('index'), '季页 H1 + 副标题;有自己的简介 → 收录');
-        ok(r.body.includes('href="/?play=' + enc('庆余年第二季') + '">▶ 立即播放') && r.body.includes('href="/tv/102/2/1"') && r.body.includes('<span>第36集</span>'), '季页:用这一季的资源站片名播、列这一季的集');
+        ok(r.body.includes(pf('庆余年第二季') + 'play">▶ 立即播放') && playLinks(r.body) === 0 && r.body.includes('href="/tv/102/2/1"') && r.body.includes('<span>第36集</span>'), '季页:用这一季的资源站片名播、列这一季的集');
         ok(g[0]['@type'] === 'TVSeason' && g[0].seasonNumber === 2 && g[0].numberOfEpisodes === 36 && g[0].partOfSeries.url === SITE + '/tv/102' && g[0].episode.length === 2 && g[0].episode[0].url === SITE + '/tv/102/2/1', 'JSON-LD TVSeason + partOfSeries + 分集', g[0]);
         ok(g[1].itemListElement.map((x) => x.name).join('›') === '首页›电视剧›庆余年›第二季', '面包屑 首页›电视剧›名›第二季', g[1]);
-        ok(r.body.includes('<h2>《庆余年》第二季剧情简介</h2>') && r.body.includes('href="/tv/102/season/1"') && descOf(r.body).startsWith('免费在线观看《庆余年》第二季全集，全36集。范闲假死'), '季页:简介 / 别的季的链接 / description', descOf(r.body));
+        ok(r.body.includes('<h2>《庆余年》第二季剧情简介</h2>') && !r.body.includes('href="/tv/102/season/1"') && descOf(r.body).startsWith('免费在线观看《庆余年》第二季全集，全36集。范闲假死'), '季页:简介 / 不链 noindex 的第一季 / description', descOf(r.body));
         const s1 = await get('/tv/102/season/1');
-        ok(s1.status === 200 && titleOf(s1.body) === '庆余年 第一季（2019）全集在线观看 - 全46集 | E视界' && robotsOf(s1.body) === 'noindex,follow' && s1.body.includes('href="/?play=' + enc('庆余年') + '"'),
+        ok(s1.status === 200 && titleOf(s1.body) === '庆余年 第一季（2019）全集在线观看 - 全46集 | E视界' && robotsOf(s1.body) === 'noindex,follow' && s1.body.includes(pf('庆余年') + 'play">') && s1.body.includes('<a href="/tv/102/season/2">第二季</a>'),
             '没有自己简介的季页:noindex(不进站点地图);第一季用没写季号的片名播', [titleOf(s1.body), robotsOf(s1.body)]);
         const a = await get('/tv/101/season/1'), b = await get('/tv/102/season/3'), c = await get('/tv/103/season/10'), d = await get('/tv/102/season/0');
-        ok(a.status === 404 && b.status === 404 && c.status === 404 && d.status === 404, '只有一季 / 没这季 / 综艺 / 第 0 季 → 404', [a.status, b.status, c.status, d.status]);
+        ok(a.status === 404 && b.status === 404 && d.status === 404, '只有一季 / 没这季 / 第 0 季 → 404', [a.status, b.status, d.status]);
+        const c9 = await get('/tv/103/season/99');
+        ok(c.status === 301 && c.headers.get('location') === '/tv/103' && c9.status === 404, '综艺:真有这一季 → 301 到这档综艺的页面;没有的季 → 404', [c.status, c.headers.get('location'), c9.status]);
     }
 
     console.log('③ 分集页');
@@ -727,13 +744,16 @@ try {
         ok(r.status === 200 && titleOf(r.body) === '繁花 第1集剧情 在线观看 - 国产剧 | E视界', '分集页 title', titleOf(r.body));
         ok(canonOf(r.body) === SITE + '/tv/101/1/1' && descOf(r.body).startsWith('免费在线观看《繁花》第1集。九十年代初的上海') && descOf(r.body).includes('播出，片长45分钟。《繁花》是2023年国产剧，胡歌、马伊琍主演。'), '分集页 canonical / description(简介后面补播出日期、是什么剧、谁演的)', descOf(r.body));
         ok(g[0]['@type'] === 'TVEpisode' && g[0].episodeNumber === 1 && g[0].partOfSeries['@type'] === 'TVSeries' && g[0].partOfSeries.url === SITE + '/tv/101' && g[0].partOfSeason.seasonNumber === 1 && g[0].duration === 'PT45M', 'JSON-LD TVEpisode + partOfSeries + 片长', g[0]);
-        ok(r.body.includes('href="/tv/101/1/3"') && r.body.includes('href="/tv/101#eps"') && r.body.includes('href="/?play=' + enc('繁花') + '&amp;ep=' + enc('第1集') + '"'), '下一集(跳过没简介的第 2 集)/ 回落地页 / 播放这一集');
+        ok(r.body.includes('href="/tv/101/1/3"') && r.body.includes('href="/tv/101#eps"') && r.body.includes(pf('繁花', '第1集') + 'play">▶ 播放第1集</button></form>') && playLinks(r.body) === 0, '下一集(跳过没简介的第 2 集)/ 回落地页 / 播放这一集');
         ok(r.body.includes('片长 45 分钟') && r.body.includes('src="/api/tmdb-image/w300/still1.jpg"') && g[0].image === SITE + '/api/tmdb-image/w300/still1.jpg' && g[1].itemListElement.length === 4, '分集页:片长、剧照;单季剧面包屑没有季那一级');
         ok(r.body.includes('第3集 黄河路 ›'), '下一集带集名');
         const s2 = await get('/tv/102/2/2');
         const g2 = ldOf(s2.body)[0]['@graph'];
-        ok(s2.status === 200 && titleOf(s2.body) === '庆余年 第二季 第2集剧情 在线观看 - 国产剧 | E视界' && s2.body.includes(enc('庆余年第二季')) && s2.body.includes('href="/tv/102/2/1"'), '第二季分集页:标题带「第二季」、用第二季片名播、有上一集', titleOf(s2.body));
+        ok(s2.status === 200 && titleOf(s2.body) === '庆余年 第二季 第2集剧情 在线观看 - 国产剧 | E视界' && s2.body.includes(pf('庆余年第二季', '第2集')) && s2.body.includes('href="/tv/102/2/1"'), '第二季分集页:标题带「第二季」、用第二季片名播、有上一集', titleOf(s2.body));
         ok(g2[1].itemListElement.map((x) => x.name).join('›') === '首页›电视剧›庆余年›第二季›第2集' && g2[1].itemListElement[3].item === SITE + '/tv/102/season/2' && g2[0].partOfSeason.url === SITE + '/tv/102/season/2', '面包屑带季那一级(链到季页)', g2[1]);
+        const s3 = await get('/tv/102/1/1'), g3 = ldOf(s3.body)[0]['@graph'];
+        ok(s3.status === 200 && !s3.body.includes('/tv/102/season/1') && s3.body.includes('href="/tv/102#eps"') && !g3[0].partOfSeason.url && g3[1].itemListElement.map((x) => x.name).join('›') === '首页›电视剧›庆余年›第1集',
+            '这一季的季页是 noindex:分集页的面包屑 / 全部分集 / 结构化数据都不链它', g3[1].itemListElement.map((x) => x.name));
         const x = await get('/tv/101/1/2'), y = await get('/tv/101/1/99'), z = await get('/tv/103/10/1'), w = await get('/tv/101/0/1');
         ok(x.status === 404 && y.status === 404 && z.status === 404 && w.status === 404, '没简介 / 没这集 / 综艺 / 第 0 季 → 404', [x.status, y.status, z.status, w.status]);
         const t3 = await get('/tv/101/1/3');
@@ -769,7 +789,7 @@ try {
     {
         const r = await get('/today');
         ok(r.status === 200 && /^今日更新 - 11月28日/.test(titleOf(r.body)) && canonOf(r.body) === SITE + '/today', '/today', titleOf(r.body));
-        ok(r.body.includes('href="/tv/101">繁花</a>') && r.body.includes('href="/?play=' + enc('某新剧') + '" rel="nofollow">某新剧</a>') && !r.body.includes('某短剧'), '/today:认出来的链落地页,没认出来的 /?play=(nofollow),短剧不列');
+        ok(r.body.includes('href="/tv/101">繁花</a>') && r.body.includes('<li>' + pf('某新剧') + 'plk">某新剧</button></form>') && playLinks(r.body) === 0 && !r.body.includes('某短剧'), '/today:认出来的链落地页,没认出来的给播放按钮(不是链接),短剧不列');
         ok(r.body.includes('<small>2026年11月28日</small>') && ldOf(r.body)[0]['@graph'][0].mainEntity.itemListElement.some((x) => x.url === SITE + '/tv/101'), '/today:期号写成日期、ItemList 只列落地页');
         const c = await get('/category/tv');
         ok(c.status === 200 && titleOf(c.body) === '最新电视剧在线观看 - 2026电视剧大全、每日更新 | E视界' && canonOf(c.body) === SITE + '/category/tv', '/category/tv(标题不再和今日更新撞)', titleOf(c.body));
@@ -829,7 +849,7 @@ try {
         T.calls = [];
         const r = await get('/tv/90761', GOOGLEBOT);
         ok(r.status === 200 && titleOf(r.body) === '陈情令（2019）全集在线观看 - 全50集 | E视界' && canonOf(r.body) === SITE + '/tv/90761', '能播、没认过的 id → 200 落地页', [r.status, titleOf(r.body)]);
-        ok(r.body.includes('href="/?play=' + enc('陈情令') + '">▶ 立即播放'), '播放按钮用资源站片名');
+        ok(r.body.includes(pf('陈情令') + 'play">▶ 立即播放'), '播放按钮用资源站片名');
         ok(T.calls.join() === '/tv/90761,/search/multi 陈情令', '现查:详情 1 次 + 没搜过的同名搜 1 次', T.calls);
         const t1 = title('tv', 90761);
         ok(t1 && t1.name === '陈情令' && t1.year === 2019 && t1.cat === 'tv' && t1.play === '陈情令' && t1.gone === 0 && t1.t === Date.UTC(2023, 8, 22), '写进 seo_title(资源站最近更新)', t1);

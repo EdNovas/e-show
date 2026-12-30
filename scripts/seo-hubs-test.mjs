@@ -4,7 +4,8 @@
 //  ① 纯函数:地区(合拍片按原语言挑)/ 类型(英文组合类型 → 中文)/ 热播分 / 备注整理
 //  ② seo_meta 派生:地区 / 类型 / 演员 / 热度(详情或搜索缓存)/ 片源数;gone / 下架 / 分类不认得的不要;没变的下一轮不重算
 //  ③ 每种入口页:title / canonical / robots / H1 / 简介 60~120 字 / ItemList / 面包屑 / 翻页(48 一页、rel prev / next、超出 404)
-//     不足 12 部 → 200 + noindex 且不进 sitemapEntries;不认得的地址 404;第一次整理完之前 503
+//     不足 12 部 → 200 + noindex 且不进 sitemapEntries;不认得的地址 404;第一次整理完之前 503;
+//     重启后(库里有上一轮的 seo_meta)入口页 / 演员页马上能用,不再 503
 //  ④ 热播榜按公式排、简介写明口径和日期;⑤ 演员页门槛(≥ 3 部)、自己的 TMDB 额度(每天 / 间隔)、TMDB 404 → 演员页 404
 //  ⑥ linksForTitle / navLinks 只给能被收录的;⑦ Googlebot 与浏览器同一份;title 里没有「免费 / 无广告」,哪儿都没有「无广告」
 //  ⑧ 下架马上生效;没有 sqlite / TMDB、老库没有 lines 列 / seo_block 表时退化
@@ -509,6 +510,53 @@ try {
         ok(db4.prepare('SELECT count(*) AS n FROM seo_person WHERE pid BETWEEN 80001 AND 80007').get().n === 0, '7 个过期 n=0 演员跨 3 批(writeChunk=3)全部清理完毕');
         h4.stop();
         db4.close();
+    }
+
+    console.log('⑩ 重启:整理完之前入口页 / 演员页就能用(以前每次部署都 503 一分多钟)');
+    {
+        const db5 = makeDb(true);
+        seed(db5, true);
+        const mk = async (o2) => {
+            const h = createHubs({ db: () => db5, tmdbGet: null, getSiteUrl: () => SITE, escapeHtml, log: (...a) => logs.push(a.join(' ')), now: () => NOW, opts: Object.assign({}, OPTS, o2) });
+            const a = express(); h.install(a);
+            const sv = await new Promise((r) => { const s = a.listen(0, '127.0.0.1', () => r(s)); });
+            return { h, get: async (p) => { const x = await fetch('http://127.0.0.1:' + sv.address().port + p, { redirect: 'manual' }); return { status: x.status, headers: x.headers, body: await x.text() }; }, close: () => { sv.close(); h.stop(); } };
+        };
+        const A = await mk();
+        ok((await A.get('/person/9001')).status === 503 && (await A.get('/list/cn-tv')).status === 503, '从来没整理过:还是 503(不知道有没有,别回 404)');
+        await A.h.rebuild();
+        const URLS = ['/list/cn-tv', '/list/cn-tv?page=2', '/list/2025-cn-tv', '/genre/xuanyi-tv', '/top', '/top/tv', '/person/9001'];
+        const want = {};
+        for (const u of URLS) want[u] = await A.get(u);
+        ok(URLS.every((u) => want[u].status === 200), '整理完:都是 200', URLS.map((u) => want[u].status));
+        const la = A.h.linksForTitle({ type: 'tv', id: 1000 }), na = A.h.navLinks(), ca = A.h.coreTitles();
+        A.close();
+
+        // 「重启」:同一个库、新的实例,没叫过 rebuild。几个请求同时来
+        const B = await mk();
+        const raw = db5.prepare.bind(db5); let builds = 0;
+        db5.prepare = (sql) => { const st = raw(sql); if (/FROM seo_meta m LEFT JOIN seo_title s/.test(sql) && /m\.pop, m\.sites/.test(sql)) { const all = st.all.bind(st); st.all = (...x) => { if (x[0] === '') builds++; return all(...x); }; } return st; };
+        const got = await Promise.all(URLS.map((u) => B.get(u)));
+        const same = (r, u) => r.status === 200 && r.body === want[u].body, hubsUrls = URLS.filter((u) => !u.startsWith('/person/'));
+        ok(got.every((r) => r.status === 200) && hubsUrls.every((u, i) => same(got[i], u)), '重启后第一批请求就是 200,列表页和整理完的一模一样', got.map((r, i) => [URLS[i], r.status, r.body === want[URLS[i]].body]));
+        ok(h1Of(got[6].body) === '肖战' && cardHrefs(got[6].body).join() === cardHrefs(want['/person/9001'].body).join() && same(await B.get('/person/9001'), '/person/9001'), '演员页:作品一部不少;入口页排好以后连「热播榜」那一行也有(先出的那份没留着)');
+        ok(builds === 1 && B.h.status().ready === false && B.h.status().warm === true, '几个请求同时来只排一遍;这时还不算整理好(站点地图照旧等整理完)', [builds, B.h.status().ready, B.h.status().warm]);
+        ok((await B.get('/person/9999999')).status === 404 && (await B.get('/list/xx-tv')).status === 404 && (await B.get('/list/cn-tv?page=99')).status === 404, '没有的演员 / 地址 / 页码:404,不是 503');
+        ok(JSON.stringify(B.h.linksForTitle({ type: 'tv', id: 1000 })) === JSON.stringify(la) && JSON.stringify(B.h.navLinks()) === JSON.stringify(na) && JSON.stringify(B.h.coreTitles()) === JSON.stringify(ca) && la.cast.length > 0,
+            '落地页要的链接(地区 / 类型 / 演员)、导航、精选名单也马上有', la);
+        ok(B.h.sitemapEntries().length === 0 && B.h.takeNewPersons(10).length === 0, '站点地图 / 通知用的名单等整理完才给');
+        ok(await B.h.rebuild() === true && B.h.status().ready === true && B.h.status().warm === false && (await B.get('/list/cn-tv')).body === want['/list/cn-tv'].body, '整理完换成正式的那一份');
+        db5.prepare = raw;
+        B.close();
+
+        // 磁盘很慢、等不到:到点回 503,不把请求一直挂着;排好以后就正常
+        const C = await mk({ chunk: 1, gapMs: 1, warmWaitMs: 60 });
+        const t0 = Date.now(), c1 = await C.get('/top'), dt = Date.now() - t0;
+        ok(c1.status === 503 && c1.headers.get('retry-after') === '120' && dt < 1500, '先排的那份迟迟没好:等 warmWaitMs 就回 503', [c1.status, dt]);
+        await C.h.warmUp();
+        ok((await C.get('/top')).status === 200, '排好了就 200');
+        C.close();
+        db5.close();
     }
 } finally {
     hubs.stop();

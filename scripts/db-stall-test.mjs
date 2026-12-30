@@ -7,6 +7,8 @@
 //   ③ lib/shorts-feed 分类页数数 / 搜片名:扫几百 MB 的表 → 现在全在 shorts_items_f 小索引里做
 //   ④ lib/seo 按片名找落地页:SQLite 挑了 (gone, t) 索引,找不到就翻完 6 万多部 → 现在走片名索引
 //   ⑤ lib/seo 的站点地图:一口气读完 20 万条 → 现在按主键一段一段读、段间让路
+//   ⑥ lib/seo 清 30 天没刷新的 TMDB 缓存(重启后 3 分多钟一次、每天一次):一句 DELETE 把几百 MB 的表从头读到尾
+//      (2026-12-28 重启后停了 5 分多钟,谷歌正好抓到 5xx)→ 现在只翻 (k, at) 小索引、20 条一批删
 //   查询计划只看表结构,不看数据量,所以小库上看到的计划就是线上的计划。改这几处的 SQL 后必跑。
 import fs from 'node:fs';
 import os from 'node:os';
@@ -179,6 +181,40 @@ console.log('⑤ 站点地图:一段一段算、段间让路');
         const bad = plans.filter(([, x]) => /SCAN|TEMP B-TREE/.test(x));
         ok(plans.length >= 8 && bad.length === 0, '每一段都顺着主键 / 索引读,没有整表扫、没有先排序', bad.length ? bad : plans.length);
     } finally { sv.close(); seo.stop(); }
+}
+
+console.log('⑥ 清放太久的 TMDB 缓存:只翻小索引、一小批一小批删');
+{
+    const { createSeo } = require(path.join(ROOT, 'lib/seo'));
+    const { createHubs } = require(path.join(ROOT, 'lib/seo/hubs'));
+    const db = new Database(':memory:'), s = spy(db);
+    const NOW = Date.UTC(2026, 11, 30, 4), DAY = 86400e3;
+    const seo = createSeo({ db: () => db, tmdbGet: null, getSiteUrl: () => 'https://e.show', now: () => NOW, opts: { trimScan: 100, trimBatch: 20, trimGapMs: 1 } });
+    seo.status();
+    const ins = db.prepare('INSERT INTO seo_tmdb (k, v, at) VALUES (?, ?, ?)');
+    db.transaction(() => { for (let i = 0; i < 1000; i++) ins.run('movie:' + i, 'x'.repeat(5000), NOW - (i % 3 ? 5 : 31) * DAY); })();
+    s.seen.clear();
+    // 每一批最多删几条、批与批之间别的请求插不插得进来
+    let ticks = 0, maxPer = 0, last = 1000;
+    const cnt = db.prepare('SELECT count(*) c FROM seo_tmdb');
+    const iv = setInterval(() => { ticks++; const c = cnt.get().c; maxPer = Math.max(maxPer, last - c); last = c; }, 0);
+    const n = await seo._trimTmdb();
+    clearInterval(iv);
+    ok(n === 334 && cnt.get().c === 666 && db.prepare('SELECT count(*) c FROM seo_tmdb WHERE at < ?').get(NOW - 30 * DAY).c === 0, '放了 30 天以上的删干净,别的一条不少', [n, cnt.get().c]);
+    ok(ticks >= 10 && maxPer <= 80, '分很多小批,中间一直让得出来', [ticks, maxPer]);
+    const mine = [...s.seen].filter((q) => /seo_tmdb/.test(q) && !/count\(\*\)/.test(q)).map((q) => [q, s.plan(q)]);
+    const bad = mine.filter(([, p]) => /SCAN/.test(p));
+    ok(mine.length === 2 && bad.length === 0 && mine.some(([, p]) => /USING COVERING INDEX seo_tmdb_ka/.test(p)), '找哪些太久没刷新:只翻 (k, at) 小索引,不读详情本体', mine);
+    const src = fs.readFileSync(path.join(ROOT, 'lib/seo/index.js'), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+    ok(!/DELETE FROM seo_tmdb WHERE at </.test(src), '没有「一句删光」');
+    // 入口页每天对一遍片库:只要详情的缓存时刻,也走小索引
+    db.prepare("INSERT INTO seo_title (type, id, nk, name, year, cat, play, poster, t, gone) VALUES ('movie', 1, 'a', 'a', 2026, 'movie', 'a', '', ?, 0)").run(NOW);
+    s.seen.clear();
+    const hubs = createHubs({ db: () => db, tmdbGet: null, getSiteUrl: () => 'https://e.show', now: () => NOW, opts: { gapMs: 0 } });
+    ok(await hubs.rebuild() === true, '入口页照常整理');
+    const jn = [...s.seen].filter((q) => /LEFT JOIN seo_tmdb/.test(q)).map((q) => s.plan(q));
+    ok(jn.length === 1 && /COVERING INDEX seo_tmdb_ka/.test(jn[0]), '对片库那条:详情缓存的时刻从小索引拿', jn);
+    hubs.stop(); seo.stop();
 }
 
 console.log('\n' + (fail ? '❌' : '✅') + ' db-stall-test: ' + pass + ' 通过, ' + fail + ' 失败');
