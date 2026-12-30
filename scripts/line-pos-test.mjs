@@ -79,7 +79,7 @@ console.log('③ 接线');
     const n = (re) => (HTML.match(re) || []).length;
     const play = HTML.indexOf('this._activeSite = (_offCacheRec && _offCacheRec.siteKey) || (this.currentSource && this.currentSource.site_key)');
     ok(play > 0 && play < HTML.indexOf('this._dpSwitchHls(finalUrl,'), 'play() 换地址之前先记下在播的是哪条线路(离线副本按它下载时的线路)');
-    eq([n(/const pos = \{ t: savedTime, c: savedData\.c, s: savedData\.s \}, playTime = this\._posToPlay\(pos\);/g), n(/safeSeek\(this\._posToPlay\(_sr\)\)/g), n(/safeSeek\(this\._cutToPlay\(/g)], [2, 2, 0], '起播接位置的两处(新建 / 复用播放器)都按线路换算');
+    eq([n(/const pos = \{ t: savedTime, c: savedData\.c, s: savedData\.s \}, playTime = this\._posToPlay\(pos\);/g), n(/safeSeek\(this\._posToPlay\(_sr\)\)|const t = this\._posToPlay\(_sr\);/g), n(/safeSeek\(this\._cutToPlay\(/g)], [2, 2, 0], '起播接位置的两处(新建 / 复用播放器)都按线路换算');
     ok(/time: Math\.floor\(currentTime\),\n\s*date: new Date\(\)\.toISOString\(\),\n\s*c: Math\.floor\(pos\.c\), s: pos\.s\n/.test(HTML), '存进度:原时间、正片时间、哪条线路');
     ok(/episodeName, currentTime, duration, this\.currentGroup, null, pos\.c\);/.test(HTML) && /\{ c: item\.progressMain, s: item\.lastSourceKey \}/.test(HTML), '观看历史带正片时间;别的设备拉下来写回进度记忆');
     // 换到别的线路的几条路:卡顿 / 出错 / 换到有最新一集的 / 时钟冻住重载

@@ -443,6 +443,31 @@ console.log('⑤\' 线路断了快点换(hls.js 拉不到分片)');
         X = await mk({ line: DEAD }); Object.assign(X.app, { availableSources: [X.A], _failoverNext: () => null }); X.drag(1500); X.err(7, true); await X.step(30000);
         eq([X.app.switched, X.notices], [[], ['「如意资源」现在连不上，也没有别的线路能换，先在原处等']], '就这一条线路:说一次,原处等');
     }
+    {   // 换线过来、直接从 900 秒起播的(<dg-start-core>),第一片就拉不下来:<video> 还停着、currentTime 还是 0(2026-12-31:以前要等起播看门狗 14 秒,黑 16 秒)
+        const born = async (o = {}, from = 900) => {
+            const Y = await mk(o);
+            Y.app._playToken++; Object.assign(Y.cut, W.cutNew()); Y.h._dgStartAt = from;
+            Y.stall(); Object.assign(Y.v, { paused: true, readyState: 0, currentTime: 0, buffered: { length: 0 } }); Y.t0 = Y.now();
+            return Y;
+        };
+        X = await born({ line: DEAD }); X.err(2); await X.step(2500);
+        eq([X.app.switched.map(s => s[0]), X.asks[0][2], X.notices], [['suonizy'], 920.5, ['「如意资源」现在连不上，换到「索尼资源」']], '刚换过来第一片就报错 → 2 秒左右就换;问的是该接着放的那一片');
+        eq([X.app._stallResume.t, X.app._stallResume.c, X.app._stallResume.ep], [920, 900, '第04集'], '…位置不丢:下一条还是从那儿接');
+        X = await born({ line: DEAD }); X.hang(); await X.step(3500); eq(X.asks.length, 0, '第一片没动静:3.5 秒还不问'); await X.step(1500);
+        eq(X.app.switched.map(s => s[0]), ['suonizy'], '…满 4 秒就查,打不开就换');
+        X = await born({ line: GOOD }); X.err(2); await X.step(2500);
+        eq([X.starts.map(s => s[1]), X.app.switched], [[900], []], '线路是通的 → 让它从 900 秒接着拉,不是从头');
+        X = await born({ line: DEAD }); const f5 = X.hang(); for (let i = 0; i < 12; i++) { f5.stats.loaded += 9000; await X.step(500); }
+        eq([X.asks.length, X.app.switched], [0, []], '慢但一直有数据 → 接着等');
+        X = await born({ line: DEAD, alt: () => false }); X.err(2); await X.step(6000);
+        eq([X.app.switched, X.notices], [[], ['别的线路也都连不上，可能是网络断了，先在原处等']], '都打不开(自己断网)→ 不乱换');
+        X = await born({ line: DEAD }); X.doc.hidden = true; X.err(2); await X.step(6000); eq([X.asks.length, X.app.switched], [0, []], '在后台 → 不查不换');
+        X = await born({ line: DEAD }); Object.assign(X.v, { readyState: 2, currentTime: 900 }); X.err(2); await X.step(6000); eq([X.asks.length, X.app.switched], [0, []], '画面出来了、用户按了暂停 → 不查不换');
+        X = await born({ line: DEAD }); Object.assign(X.v, { readyState: 2, currentTime: 900, paused: false }); X.hang(); await X.step(5000); eq([X.asks[0][2], X.app.switched.length], [920.5, 1], '只出了一帧就没下文 → 照样查、照样换');
+        X = await born({ line: DEAD }); Object.assign(X.v, { paused: false, currentTime: 900, buffered: { length: 1, start: () => 0, end: () => X.end } }); X.end = 1e9; X.go(); await X.step(3000);
+        X.drag(0.4); X.err(7, true); await X.step(2000); eq(X.asks[0][2], 20.9, '放起来以后拖回开头断了 → 看的是开头那一片,不是当初起播的位置');
+        X = await born({ line: DEAD }, 0); X.err(2); await X.step(6000); eq([X.asks.length, X.app.switched], [0, []], '从头放的照旧:交给起播看门狗');
+    }
 }
 
 console.log('⑥ 出错换线(handlePlaybackError)');

@@ -70,8 +70,8 @@ function mk(o) {
         dgAnon: o.anon !== false,
         anonSites: o.anonSites || null,
         srcRev: 0, currentSource: o.cur || null, currentUrl: o.url || '', episodeList: o.eps || [],
-        isAutoRetrying: false, loadingDetail: false, _liveActive: false, _isCasting: () => false,
-        _dgNeedLogin(k) { calls.login.push(k); return true; },
+        isAutoRetrying: false, loadingDetail: false, _liveActive: false, _isCasting: () => false, daily: { on: false, blocked: false },
+        _dgNeedLogin(k) { calls.login.push(k); return true; }, _lineTip() { },
         switchSource(s) { calls.sw.push(s.site_key); this.currentSource = s; },
     }, { AdFilter: { isEnabled: () => true }, Hls: { isSupported: () => true }, AdClipCore: { probeTs() { } }, adClipSkip: {} },
         { getItem: k => (k in ls ? ls[k] : null), setItem(k, v) { ls[k] = v; }, removeItem(k) { delete ls[k]; } }, { hostname: 'localhost' }, dp, quiet);

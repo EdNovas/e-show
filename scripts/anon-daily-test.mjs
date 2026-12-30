@@ -144,7 +144,8 @@ ok(/this\._libWaitTok = \(this\._libWaitTok \|\| 0\) \+ 1;[^\n]*\n[^\n]*\n\s*if 
 ok(/if \(this\.dgAnon && !this\._dailyEnded\(\)\) this\._dgNeedLogin\('ended'\);/.test(HTML), '网页:看完一集时用完了 → 盖登录卡,不出「看完一集」那条');
 ok((HTML.match(/if \(window\.dgOpenAccess === true\) \{ dgReloadAfterLogin\(\); return/g) || []).length === 3, '网页:三处登录成功刷新前都记下位置(?play=&ep=&t=)');
 ok(/daily: '[^']+'/.test(HTML), '网页:登录提示有 daily 这一条');
-ok((HTML.match(/this\._stallResumeTake\((?:this\.currentUrl|url)\);[\s\S]{0,900}?if \(this\.dgAnon\) \{[\s\S]{0,200}?const at = this\._dailySpot\(\);[\s\S]{0,260}?return;/g) || []).length === 2, '网页:新建 / 复用播放器两处,没登录的先看换线的位置,再看停在半路的那一集');
+ok(/this\._stallResumeTake\(this\.currentUrl\);[\s\S]{0,900}?if \(this\.dgAnon\) \{[\s\S]{0,200}?const at = this\._dailySpot\(\);[\s\S]{0,260}?return;/.test(HTML) &&
+    /this\._stallResumeTake\(url, true\);\n[^\n]*\n\s*if \(this\.dgAnon\) return this\._dailySpot\(true\);/.test(HTML) && /if \(this\.dgAnon\) this\._dailySpot\(\);/.test(HTML), '网页:新建 / 复用播放器两处,没登录的先看换线的位置,再看停在半路的那一集(放起来了才用掉)');
 {
     // 弹窗:写明原因 + 两个办法(邀请朋友 / 注册送会员),登录缩成最下面一行
     const box = (/<div v-if="showDetail && daily\.blocked && daily\.ask && !\(daily\.left > 0\)" class="daily-mask"[\s\S]*?<\/teleport>/.exec(HTML) || [''])[0];

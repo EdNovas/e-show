@@ -113,7 +113,7 @@ console.log('① 开关与两个判断');
 
 console.log('② 接线');
 {
-    ok(SJ.split('authRequired: () => wallOn(),').length - 1 === 4, '大家都在看 / 收藏 / 片单 / 评论 四处 authRequired 都走 wallOn()');
+    ok(SJ.split('authRequired: () => wallOn(),').length - 1 === 5, '大家都在看 / 收藏 / 片单 / 热门片单 / 评论 五处 authRequired 都走 wallOn()');
     ok(!/authRequired: \(\) => ACCESS_PASSWORDS/.test(SJ), '没有还按 ACCESS_PASSWORDS 判的 authRequired');
     ok(/createQrLogin\(\{\s*enabled: \(\) => accountsExist\(\),\s*checkAuth: qrLoginAuth,/.test(SJ), '扫码登录:有账号可登就开(开放访问下 VPN 账号也能扫)');
     const i0 = SJ.indexOf('// ========== ⏭️ 跳过片头 API'), i1 = SJ.indexOf('// ========== 求片 API');

@@ -18041,6 +18041,32 @@ try {
         const dgHlsListTotal = (hls) => { const c = hls ? dgHlsCur(hls) : null; return c && c.total > 0 ? c.total : 0; };
         // </dg-hls-clock-core>
 
+        // ⏩ 换线 / 换集接着放:让 hls.js 直接从要放的那一秒开始拉。以前从 0 秒拉起、放半秒片头再跳过去 —— 换线时闪一下片头,还多黑 0.5~1 秒(2026-12-31 正式站实测)。
+        //    hls.js 要等分片表到手(LEVEL_LOADED)才拉第一片 → 抢在它自己处理之前问一次 pick(这一集的总长):给几秒就把它的起点改成几秒,null = 从头。
+        //    拉到那一片以后它自己把 currentTime 放过去(seekToStartPos)。要抢在前面,所以包一层 trigger(同 dgHlsClockWatch)。只问第一份分片表;
+        //    直播、声音单独一路的(两路的起点要一起改)不动,由起播后的补跳兜底。从哪儿开始的记在 hls._dgStartAt。
+        //    改了必跑 scripts/start-pos-test.mjs(拿仓库里那份 hls.js 真跑)
+        // <dg-start-core>
+        const dgStartHook = (hls, evLoaded, pick) => {
+            const sc = hls && hls.streamController;
+            if (!sc || !evLoaded || typeof hls.trigger !== 'function') return false;
+            const trig = hls.trigger;
+            let done = false;
+            hls.trigger = function (ev, d) {
+                if (!done && ev === evLoaded) {
+                    done = true;
+                    try {
+                        const det = d.details, skip = det.live || !det.fragments.length || sc.startFragRequested || (hls.audioTracks || []).some(a => a && a.url);
+                        const t = skip ? null : pick(det.totalduration);
+                        if (Number.isFinite(t) && t > 0) hls._dgStartAt = sc.startPosition = sc.nextLoadPosition = sc.lastCurrentTime = t;
+                    } catch (e) { }
+                }
+                return trig.apply(this, arguments);
+            };
+            return true;
+        };
+        // </dg-start-core>
+
         // <dg-seam-core>
         // 🧵 假断点就地接上。很多资源站把一集切成几十上百段再拼回一条流(纯净系按镜头切,如意 / 西瓜每 5~7 片一段),段与段之间都打着 DISCONTINUITY,
         //   时间戳其实原样接着(2026-12-22 抽如意 / 纯净:假断点前后误差是 0,最大 0.018 秒;真广告的边界差几百秒,分辨率也变)。hls.js 见到断点就把
@@ -20660,6 +20686,9 @@ try {
                 try { dgHlsClockWatch(hls, Hls.Events.LEVEL_LOADED); } catch (e) { }   // ⏱️ 记下各片在清单里的起点(必须在 loadSource 前)
                 try { dgSeamWatch(hls, window.AdClipCore && AdClipCore.probeTs); } catch (e) { }   // 🧵 假断点就地接上(<dg-seam-core>)
                 try { if (cutSess) window.adCut.hook(hls, cutSess); } catch (e) { }
+                try {   // ⏩ 直接从要接着放的位置开始拉(<dg-start-core>)。剪过插播的先把剪段交给 vue,位置才换算得对
+                    dgStartHook(hls, Hls.Events.LEVEL_LOADED, (d) => { if (cutSess && cutSess.put) cutSess.put(); const v = window.vueApp; return v ? v._startAsk(d) : null; });
+                } catch (e) { }
                 try { if (window.adClipSkip) window.adClipSkip.attach(hls, video); } catch (e) { }   // 🛡️ 去插播:必须在 loadSource 前挂(要收 MANIFEST_PARSED)
                 try { hls.on(Hls.Events.MANIFEST_PARSED, (ev, d) => { try { if (window.vueApp && window.vueApp._srcNoteLevels) window.vueApp._srcNoteLevels(hls.url, d && d.levels); } catch (e) { } }); } catch (e) { }   // 📐 真实分辨率
                 try { if (window.dgHdCap) window.dgHdCap(hls); } catch (e) { }   // 🔓 没登录:多码率封到 ≤1080P(要收 MANIFEST_PARSED,必须在 loadSource 前)
@@ -21629,12 +21658,13 @@ try {
                 const late = new Promise(res => { timer = setTimeout(() => { sess.late = true; console.warn('[去插播] 播放前扫描超时 → 先按原清单播放(静默跳过兜底)'); res(null); }, hard); });
                 return this._hold(Promise.race([work, late]).finally(() => clearTimeout(timer)));
             },
-            // 在 hls 实例上挂:剪后的清单一到(LEVEL_LOADED)就把剪段交给 vue 做时间轴换算
+            // 在 hls 实例上挂:剪后的清单一到(LEVEL_LOADED)就把剪段交给 vue 做时间轴换算。sess.put = 算起播位置时要早一步交(<dg-start-core>),只交一次
             hook(hls, sess) {
                 if (!sess) return;
-                hls.on(Hls.Events.LEVEL_LOADED, () => {
+                sess.put = () => {
                     try { if (sess.result && !sess.late && !sess.applied) { sess.applied = true; const v = this.vue(); if (v) v._setActiveCut({ owner: hls, cuts: sess.result.cuts }); } } catch (e) { }
-                });
+                };
+                hls.on(Hls.Events.LEVEL_LOADED, sess.put);
                 hls.on(Hls.Events.DESTROYING, () => { sess.dead = true; });
             },
             // ---- 原生 HLS(Safari/iOS):占位地址 + 扫描 + 交付(见 lib/hls-cut)。返回 true = 已接管 src ----
@@ -29732,11 +29762,11 @@ try {
                     Object.assign(this._dailySt, o);
                     try { localStorage.setItem(DgDaily.KEY, JSON.stringify(this._dailySt)); } catch (e) { }
                 },
-                // 开播时问:这一集是停在半路 / 可以看完的 → 从那里接着放(返回播放器时间;不是 = null)。停在半路的用一次就清
-                _dailySpot() {
+                // 开播时问:这一集是停在半路 / 可以看完的 → 从那里接着放(返回播放器时间;不是 = null)。停在半路的用一次就清(keep = 先看看,不清)
+                _dailySpot(keep) {
                     const st = this.daily.on ? this._dailySt : null, p = st && DgDaily.spot(st, this._dailyEpKey(this.currentUrl));
                     if (!p) return null;
-                    if (st.stop) this._dailyPut({ stop: '', at: null });
+                    if (st.stop && !keep) this._dailyPut({ stop: '', at: null });
                     return this._posToPlay(p);
                 },
                 // 播放器里的提示条(注入 #dplayer,全屏时也看得见),几秒后自己消失;点「登录不限时」= 登录框。gift = 邀请到账说的话(没有按钮;不在播放页就用普通提示);
@@ -33836,6 +33866,7 @@ try {
                     }
                     this._stallEnsure();   // 🐢 卡顿换线的看门狗(一个定时器管全场)
                     if (this.srcLazy(source) && this.currentSource && !this.srcLazy(this.currentSource)) this._lazyFrom = { nav: _navSeq, src: this.currentSource };
+                    this._resumeMark();   // 📍 谁换的线路都接着现在放到的位置(手点的 / 电视模式按钮 / 自动换的)
                     this.currentSource = source;
                     this.loadingDetail = true;
                     this.playbackErrorCount = 0;  // 🔄 每次换源重置错误计数：否则换源链(handlePlaybackError>1 即拦截)会在第二个源就卡死
@@ -34840,7 +34871,11 @@ try {
                 //   原时间轴是 15:00,直接拿到没有插播的线路上放就多跳 20 秒(反过来,干净的线路换到如意会倒回 20 秒)。所以位置记三样:
                 //     t 原时间轴秒,c 正片时间(去掉前面已知的插播),s 是哪条线路。同一条线路按 t 放(这次没剪成也对得上),别的线路按 c 放;
                 //     没有 c 的旧记录照旧按 t。进度记忆({ time, date, c, s })、观看历史(progressMain)、卡顿 / 出错换线(_stallResume)都是这一套
-                _posNow(t) { return { t: this._cutToBase(t), c: this._playToMain(t), s: this._activeSite || (this.currentSource && this.currentSource.site_key) || '' }; },
+                //     left = 在播这条离结尾还有几秒(换到更短的线路时用:本来就快放完了,还是两条不是同一个版本)
+                _posNow(t) {
+                    const v = (typeof dp !== 'undefined' && dp) ? dp.video : null;
+                    return { t: this._cutToBase(t), c: this._playToMain(t), s: this._activeSite || (this.currentSource && this.currentSource.site_key) || '', left: v ? v.duration - t : NaN };
+                },
                 _posOther(p) { return typeof p.c === 'number' && !!p.s && p.s !== (this._activeSite || (this.currentSource && this.currentSource.site_key) || ''); },
                 _posToPlay(p) { return this._posOther(p) ? dgHlsToPlay(this._hlsNow(), p.c) : this._cutToPlay(p.t); },
                 // 这个位置离结尾还有多少秒(d = video.duration)
@@ -35883,7 +35918,14 @@ try {
                             return;
                         }
                     }
-                    if (!S.startedAt) { if (!v.paused && v.readyState >= 3) S.startedAt = Date.now(); return; }
+                    if (!S.startedAt) {
+                        const from = (pl && pl.hls && pl.hls._dgStartAt) || 0;
+                        if (!v.paused && v.readyState >= 3) { S.startedAt = Date.now(); S.from = 0; }
+                        // ⏩ 直接从半路起播的(换线 / 接着看),第一片就拉不下来:也按断线那套来,别干等起播看门狗 14 秒。S.from = 该从哪儿放(这时 currentTime 还是 0);
+                        //   <video> 有了元数据才 play(),在那之前停着(readyState 0)不算用户暂停
+                        else if (from) { S.from = from; this._cutTick(S, v, pl.hls); }
+                        return;
+                    }
                     if (v.readyState >= 3 && !v.seeking && v.currentTime > 1) { S.pos = v.currentTime; S.posR = this._posNow(S.pos); }   // 最后一次正常放到的位置(播放器时间 / _posNow 那三样;重新装载时 currentTime 会归零)
                     if (pl && pl.hls) this._cutTick(S, v, pl.hls);
                     const d = DgStall.stallStep(S.st, {
@@ -35928,10 +35970,10 @@ try {
                     const nav = _navSeq, tok = this._playToken;
                     const n = (this._stallSwNav && this._stallSwNav.nav === nav) ? this._stallSwNav.n : 0;
                     const v = (typeof dp !== 'undefined' && dp) ? dp.video : null, h = (v && dp.plugins) ? dp.plugins.hls : null;
-                    const t0 = v ? v.currentTime : 0, pos = t0 > 1 ? t0 : (S.pos || 0);   // 刚原位重装过、还没装载好:currentTime 是 0
+                    const t0 = v ? v.currentTime : 0, pos = t0 > 1 ? t0 : (S.pos || S.from || 0);   // 刚原位重装过 / 直接从半路起播、还没装载好:currentTime 是 0
                     const C = cut && h ? h._dgCut : null, ok0 = C ? C.ok : 0;
                     const same = () => this._stallS === S && nav === _navSeq && this._playToken === tok && this.currentSource === cur &&
-                        !this.loadingDetail && !this.isAutoRetrying && !this._proxyRetrying && !this._isCasting() && !(v && (v.paused || v.ended)) && !document.hidden;
+                        !this.loadingDetail && !this.isAutoRetrying && !this._proxyRetrying && !this._isCasting() && !(v && (v.ended || (v.paused && !(S.from && v.readyState < 1)))) && !document.hidden;
                     const rate = (v && v.playbackRate > 1) ? v.playbackRate : 1, told = nav + '|' + cur.site_key + '|' + rate;
                     let m = DgStall.fragMid(h && h._dgFrags);
                     if (this._rateTold === told && DgStall.rateOnly(why, rate, m)) return;
@@ -36030,12 +36072,12 @@ try {
                     if (DgStall.cutIdle(C, document.hidden || navigator.onLine === false, now)) return;
                     const quiet = DgStall.cutQuiet(C, now, h.streamController);
                     if (S.asking || now < C.next || !DgStall.cutStep({
-                        idle: v.paused || v.ended, fatal: C.fatal, errs: C.n, since: now - C.at, quiet, ahead: DgStall.bufAhead(v), rate: v.playbackRate
+                        idle: v.ended || (v.paused && !(S.from && v.readyState < 1)), fatal: C.fatal, errs: C.n, since: now - C.at, quiet, ahead: DgStall.bufAhead(v), rate: v.playbackRate
                     })) return;
                     this._cutCheck(S, v, h, C);
                 },
                 async _cutCheck(S, v, h, C) {
-                    const cur = this.currentSource, ok0 = C.ok, at = v.currentTime + DgStall.bufAhead(v);   // 缓冲到哪了:接下来要的就是那一片
+                    const cur = this.currentSource, ok0 = C.ok, now0 = () => v.currentTime > 1 ? v.currentTime : (S.from || v.currentTime), at = now0() + DgStall.bufAhead(v);   // 缓冲到哪了:接下来要的就是那一片
                     const mine = () => this._stallS === S && typeof dp !== 'undefined' && !!dp && !!dp.plugins && dp.plugins.hls === h;
                     S.asking = true;
                     const r = await this._lineNow(cur, { url: this._activeFinalUrl, t: this._cutToBase(at + 0.5) }).catch(() => null);
@@ -36047,7 +36089,7 @@ try {
                     if (r && r.ok) {
                         if (C.kick < DgStall.CUT.KICK) {
                             C.kick++; C.n = 0; C.fatal = false; C.f = null;
-                            DgStall.cutRestart(h, v.currentTime);
+                            DgStall.cutRestart(h, now0());
                             return;
                         }
                         // 页面拉得到、播放器接了还是不行:多半是手里那份清单的分片地址过期了 → 走去广告代理的重新取一次清单,别的换线
@@ -36295,9 +36337,22 @@ try {
                     this._dpRebuildFresh();
                     this.play(url);
                 },
-                // 🐢 卡顿换线换过来的这次起播:换线前的确切位置(_posNow 那三样,放之前过 _posToPlay),用一次就清;换了剧 / 不是同一集 → null(照常按进度记忆恢复)
-                _stallResumeTake(url) {
-                    const r = this._stallResume; this._stallResume = null;
+                // 📍 换线路前记下正在放到哪(_posNow 那三样 + 哪一集),新线路起播时用一次(_stallResumeTake)。手点换线路以前靠进度记忆:15 秒才记一次、
+                //   开头 1 分钟不记、没登录的不记 → 倒回几秒,甚至从头放(2026-12-31)。这条还没放起来过 → 不动上一条留下的记录;已经放完了 → 不记(换过去从头放)
+                _resumeMark() {
+                    const at = this._midRec(), list = this.episodeList || [];
+                    if (at && !(at.left < 5)) this._stallResume = Object.assign({ nav: _navSeq, ep: (list.find(e => e.url === this.currentUrl) || {}).name, one: list.length === 1 }, at);
+                },
+                // ⏩ 新线路这一集的总长刚知道(d):这次从哪儿开始放(播放器时间);从头放 / 太靠后(换的这条短,放不到那儿)→ null。每次起播要接着放的位置在 _startPlan(见 play)
+                _startAsk(d) {
+                    const p = this._startPlan;
+                    if (!p || p.tok !== this._playToken) return null;
+                    const t = p.at(d);
+                    return (t > 1 && t < d - 1) ? t : null;
+                },
+                // 🐢 换线过来的这次起播:换线前的确切位置(_posNow 那三样,放之前过 _posToPlay),用一次就清(keep = 先看看,不清);换了剧 / 不是同一集 → null(照常按进度记忆恢复)
+                _stallResumeTake(url, keep) {
+                    const r = this._stallResume; if (!keep) this._stallResume = null;
                     if (!r || r.nav !== _navSeq) return null;
                     const list = this.episodeList || [], ep = (list.find(e => e.url === url) || {}).name;
                     const same = (r.one && list.length === 1) || (!!ep && !!r.ep && (ep === r.ep || this._epMatchKey(ep) === this._epMatchKey(r.ep)));
@@ -40107,6 +40162,24 @@ try {
                         const progressKey = getProgressKey();
                         let progressRestored = false;
 
+                        // ⏩ 这次接着哪儿放(播放器时间;null = 从头)。d = 新线路这一集的总长
+                        const resumeAt = (d) => {
+                            // 🐢 换线过来的:换线前的确切位置(进度记忆开头 1 分钟不存、最后 2 分钟清掉,靠不住)。
+                            //   这条比那个位置还短:原来那条本来就只剩 2 分钟以内 → 照接(= 放完了,接下一集);还在半路 = 两条不是同一个版本 → 从头放,别跳到下一集去
+                            const _sr = this._stallResumeTake(url, true);
+                            if (_sr != null) { const t = this._posToPlay(_sr); return (d > 0 && t >= d - 1 && !(_sr.left <= 120)) ? null : t; }
+                            if (this.dgAnon) return this._dailySpot(true);   // 👑 没登录:不接着上次看到的位置(登录后的功能),每天免费时间到时的那一集例外
+                            try {
+                                const savedData = JSON.parse(localStorage.getItem(progressKey) || 'null');
+                                if (!savedData) return null;
+                                const savedTime = Number(savedData.time);   // 存的那条线路的原时间轴
+                                const daysDiff = (new Date() - new Date(savedData.date)) / (1000 * 60 * 60 * 24);
+                                const pos = { t: savedTime, c: savedData.c, s: savedData.s }, playTime = this._posToPlay(pos);   // 别的线路存的按正片时间放(见 _posNow)
+                                return (daysDiff < 7 && savedTime > 10 && d && this._posLeft(pos, d) > 30) ? playTime : null;
+                            } catch (e) { console.log('[进度记忆-切换] 恢复失败:', e); return null; }
+                        };
+                        this._startPlan = { tok: playToken, at: resumeAt };   // 新线路的清单一到手就问(_startAsk)
+
                         // 🧹 修复 Hls 实例泄漏：DPlayer.switchVideo 会新建 Hls 但不销毁旧的。
                         //    安全时序——先捕获旧实例，switchVideo 创建新实例后，等"新流真正 playing"
                         //    再销毁旧的：此时 <video> 已挂上可用的新源，detach 旧实例不会触发"无源"报错，
@@ -40114,6 +40187,17 @@ try {
                         // 🗨️ 仅"换集"(danmakuReload)时重载弹幕；同集换源/代理回退不传第二参(DPlayer 保留当前弹幕，不闪烁/不重拉)
                         // 🧹 旧 hls 实例在 switchVideo 后【立即】销毁(见 _dpSwitchHls)——绝不允许两个 hls 实例同时挂在一个 <video> 上
                         this._dpSwitchHls(finalUrl, danmakuReload ? danmakuOpt : undefined, this._kzDpType());
+
+                        // ⏩ 不是 hls.js 直接从那里拉的(iPhone / iPad 原生播放、MP4、官方 4K):一知道总长就跳过去,不等片头放出来。要排在下面的 playAfterSwitch 前面
+                        let jumped = null;
+                        const jumpAtMeta = () => {
+                            dp.video.removeEventListener('loadedmetadata', jumpAtMeta);
+                            const h = this._hlsNow();
+                            if (this._playToken !== playToken || progressRestored || (h && h._dgStartAt)) return;
+                            jumped = this._startAsk(dp.video.duration);
+                            if (jumped != null) { try { dp.video.currentTime = jumped; } catch (e) { } }
+                        };
+                        if (dp.video) dp.video.addEventListener('loadedmetadata', jumpAtMeta);
 
                         // ▶ 修复"切换资源/集数后不自动播放 + 中央大按钮图标反向"：
                         //   switchVideo 会复用同一个 <video> 元素但重置 src，HLS 尚未就绪时立刻 dp.play()
@@ -40136,49 +40220,23 @@ try {
 
                         // 🛡️ 广告过滤已在 CF Worker 完成（M3U8 URL 已通过 corsProxyUrl 路由）
 
-                        // 恢复新视频的进度
+                        // 新视频能放了:多半已经在该接着的位置上(hls.js 直接从那里拉的 / 一知道总长就跳过去的),没有才现在跳
                         const restoreHandler = () => {
                             // 💾 恢复倍速设置 (每次切换视频都检查)
                             ensurePlaybackSpeed(dp);
 
                             if (progressRestored) return;
                             progressRestored = true;
-                            // 🐢 卡顿换线换过来的:接着换线前的确切位置(进度记忆开头 1 分钟不存、最后 2 分钟清掉,靠不住)
-                            const _sr = this._stallResumeTake(url);
-                            if (_sr != null) {
-                                setTimeout(() => { if (this._playToken !== playToken) return; safeSeek(this._posToPlay(_sr)); dp.notice('▶ 已接着原位置播放', 2000); }, 500);
-                                return;
-                            }
-                            if (this.dgAnon) {   // 👑 没登录:不接着上次看到的位置(登录后的功能),每天免费时间到时的那一集例外(同上)
-                                const at = this._dailySpot();
-                                if (at != null) setTimeout(() => { if (this._playToken !== playToken) return; safeSeek(at); dp.notice('▶ 已接着原位置播放', 2000); }, 500);
-                                return;
-                            }
-
-                            try {
-                                const saved = localStorage.getItem(progressKey);
-
-                                if (saved) {
-                                    const savedData = JSON.parse(saved);
-                                    const savedTime = Number(savedData.time);   // 存的那条线路的原时间轴
-                                    const savedDate = new Date(savedData.date);
-                                    const daysDiff = (new Date() - savedDate) / (1000 * 60 * 60 * 24);
-                                    const pos = { t: savedTime, c: savedData.c, s: savedData.s }, playTime = this._posToPlay(pos);   // 别的线路存的按正片时间放(见 _posNow)
-
-                                    const isTimeOK = daysDiff < 7;
-                                    const isMinOK = savedTime > 10;
-                                    const isMaxOK = dp.video.duration && this._posLeft(pos, dp.video.duration) > 30;
-
-                                    if (isTimeOK && isMinOK && isMaxOK) {
-                                        setTimeout(() => {
-                                            safeSeek(this._posToPlay(pos));
-                                            dp.notice(`▶ 已恢复上次观看位置`, 2000);
-                                        }, 500);
-                                    }
-                                }
-                            } catch (e) {
-                                console.log('[进度记忆-切换] 恢复失败:', e);
-                            }
+                            const h = this._hlsNow(), at = (h && h._dgStartAt) || jumped || resumeAt(dp.video.duration);
+                            this._startPlan = null;
+                            const line = this._stallResumeTake(url) != null;   // 记下的位置用一次就清
+                            if (this.dgAnon) this._dailySpot();                // 同上
+                            if (at == null) return;
+                            // 还停在开头才跳(观众自己已经拖走的不管)。原生播放器偶尔不理开头的跳转、跳完又从 0 放起 → 过 0.8 秒再看一次
+                            const late = () => { if (this._playToken === playToken && dp.video.currentTime < Math.min(3, at - 2)) safeSeek(at); };
+                            late();
+                            setTimeout(late, 800);
+                            dp.notice(line || this.dgAnon ? '▶ 已接着原位置播放' : '▶ 已恢复上次观看位置', 2000);
                         };
 
                         // 🧹 先移除旧的 canplay 监听器，防止每次切集累积
