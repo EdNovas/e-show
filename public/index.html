@@ -19117,6 +19117,37 @@ try {
                 }
                 return { end: en, why: '' };
             };
+            // 公共段头部:2s 窗只要包着片头起音台阶就会提前 2~2.5s 高相关(美剧冷开场笑声/对白后接响亮片头曲,如生活大爆炸第 5/6 集早 2.5s),
+            //   把冷开场最后两秒一起跳掉,还会把这 2s 杂音存进包络头部导致后面每集都早 2s。
+            //   按主体响度比从头部往后逐 0.5s 裁掉响度不贴合的越界(最多 2.5s),遇解码洞或单边静音就停(保护弱起淡入与单边黑场),末块内按帧退回到首个贴合帧。
+            const headCut = (c, lag, st, en) => {
+                if (st < 0 || st - lag < 0 || en > c.eA.length || en - lag > c.eB.length || en - st < 120) return { start: st, why: '' };
+                const g0 = Math.min(en - 40, st + 30), gW = Math.min(120, en - 10 - g0);
+                if (gW < 30) return { start: st, why: '' };
+                const g = lvGain(c.eA, g0, c.eB, g0 - lag, gW);
+                if (!g) return { start: st, why: '' };
+                const maxS = Math.min(st + 25, en - 100);
+                let cur = st;
+                for (let i = st; i + 5 <= maxS; i += 5) {
+                    let hole = false, silA = 0, silB = 0;
+                    for (let k = 0; k < 5; k++) {
+                        if (!c.covA[i + k] || !c.covB[i + k - lag]) hole = true;
+                        if (c.eA[i + k] < SIL) silA++;
+                        if (c.eB[i + k - lag] < SIL) silB++;
+                    }
+                    if (hole || (silA >= 4) !== (silB >= 4)) break;
+                    if (lvFrac(c.eA, i, c.eB, i - lag, 5, g) >= LV_GOOD) break;
+                    cur = i + 5;
+                }
+                if (cur > st) {
+                    let fine = cur;
+                    for (let i = cur - 1; i >= cur - 5 && i >= st; i--) {
+                        if (lvSame(c.eA[i] / g, c.eB[i - lag])) fine = i; else break;
+                    }
+                    return { start: fine, why: 'head' };
+                }
+                return { start: st, why: '' };
+            };
             // 慢淡出:一路走低、3s 内落进真静音(长相思第12集 0.003→0.0009 持续约 2s);回升就不是淡出,多半是正片开头的弱音,不跨
             const fadeLen = (e, cov, i0) => {
                 if (!(e[i0] < FADE_TOP)) return 0;
@@ -19372,7 +19403,7 @@ try {
                 }
                 return n;
             };
-            return { EHZ, SIL, HIT_CONF, MARK_V, BUMP_V, BUMP_HEAD, BUMP_MIN, ENV_DV, MAX_OP, MISS_TTL, LEARN_BLOCK, OUTRO_AUTO, OUTRO_CD, VAR_WORDS, pearson, coverage, levelWalk, locate, bumpLocate, bumpLearn, tailCut, silenceExt, introNeed, learnMissCount, parseEpName, epInfos, epInfoOf, pickPair, opAuto, bumpAuto, bumpShow, outroAuto, curOf, newPid, epScheme, pairWitness };
+            return { EHZ, SIL, HIT_CONF, MARK_V, BUMP_V, BUMP_HEAD, BUMP_MIN, ENV_DV, MAX_OP, MISS_TTL, LEARN_BLOCK, OUTRO_AUTO, OUTRO_CD, VAR_WORDS, pearson, coverage, hasBothSil, levelWalk, locate, bumpLocate, bumpLearn, headCut, tailCut, silenceExt, introNeed, learnMissCount, parseEpName, epInfos, epInfoOf, pickPair, opAuto, bumpAuto, bumpShow, outroAuto, curOf, newPid, epScheme, pairWitness };
         })();
         // </dg-intro-core>
 
@@ -37399,10 +37430,16 @@ try {
                                             if (conf < minP) { st2 = st; en2 = en; conf = pWhole; }
                                             if (conf < minP) return null;
                                             if (isBridged) {
-                                                // 桥接段必过 IntroCore.locate 原位复核(响度比 + 10s 子窗 + HIT_CONF),防无关音频借桥接造假
+                                                // 桥接段必过 IntroCore.locate 原位复核(响度比 + 10s 子窗 + HIT_CONF),防无关音频借桥接造假;尾部对不上时同步收回
                                                 const b0 = Math.max(0, st2 - rl - 20), b1 = Math.min(nB, en2 - rl + 20);
                                                 const loc = IntroCore.locate(eA.subarray(st2, en2), eB.subarray(b0, b1), b1 - b0, null);
                                                 if (!loc || Math.abs((b0 + loc.at) - (st2 - rl)) > 10) return null;
+                                                if (loc.len < en2 - st2) {
+                                                    en2 = st2 + loc.len;
+                                                    if (en2 - st2 < minl) return null;
+                                                    conf = this._p(eA, st2, eB, st2 - rl, en2 - st2);
+                                                    if (conf < minP) return null;
+                                                }
                                             }
                                             return { aStart: st2, bStart: st2 - rl, len: en2 - st2, conf };
                                         };
@@ -37449,8 +37486,10 @@ try {
                                                     }
                                                 };
                                                 for (let k = 1; k < runs.length; k++) {
-                                                    const nx = runs[k], prevEn = grp[grp.length - 1].en;
-                                                    if (nx.st <= prevEn || (nx.st <= prevEn + 150 && IntroCore.levelWalk(cL, rl, prevEn, Math.min(i1, nx.st + 20), 0) >= nx.st)) {
+                                                    const nx = runs[k], prev = grp[grp.length - 1], prevEn = prev.en;
+                                                    // 绝不跨 ≥1s 公共静音桥接(与 levelWalk 同口径:片头后黑场静音之后的巧合段不能粘进片头,生活大爆炸去广告通道第 5/6 集曾因此越界进正片 5.8s)
+                                                    const silGap = IntroCore.hasBothSil(cL, rl, Math.max(prev.st, prevEn - 60), Math.min(i1, nx.st + 20), 10);
+                                                    if (!silGap && (nx.st <= prevEn || (nx.st <= prevEn + 150 && IntroCore.levelWalk(cL, rl, prevEn, Math.min(i1, nx.st + 20), 0) >= nx.st))) {
                                                         grp.push(nx); continue;
                                                     }
                                                     finish(grp); grp = [nx];
@@ -37556,14 +37595,25 @@ try {
                                             if (bp > rp) { rp = bp; rl = lag; }
                                         }
                                         const head = this._run2s(eA, eB, rl, 0, eA.length);
-                                        if (!head || head.en - head.st < 100) return null;   // 头部区段至少 10s,否则退回粗结果
-                                        if (this._p(eA, head.st, eB, head.st - rl, head.en - head.st) < 0.6) return null;
+                                        if (!head || head.en - head.st < 60) return null;   // 头部区段至少 6s(短于 10s 的短种子须经 levelWalk 走到 ≥12s 并过 locate 复核,修短摇滚片头副歌劈断 2s 窗导致退回粗对齐)
+                                        const shortSeed = head.en - head.st < 100;
                                         // 循环续接:断点后 ≤12s 内、lag 移 ±15s 里找 ≥8s 的后续区段(脏流空洞可能不止一个),每跳独立过 0.6 复核防伪链
                                         const ctx = { eA, eB, covA: IntroCore.coverage(sessA.chunks, baseA, eA.length), covB: IntroCore.coverage(sessB.chunks, baseB, eB.length) };
                                         const ce = Math.round((aStartSec - baseA + lenSec) * EHZ);
                                         // 🧵 中段掉窗:2s 窗只看形状,平稳的音乐段会随机掉到 0.5 以下,最长连续段可能只有片头的一小截(云之羽 zy360 26s,真实 94s)。同 lag 接着走到真正对不上为止,见 IntroCore.levelWalk;往后走不看粗对齐多长(粗对齐的 5s 窗同样会掉,长风渡 1080zyk 只到 69s,真实 106s),有 MAX_OP 兜着。走完不再做整段 Pearson 复核:走路要解决的正是平稳段 Pearson 低,复核只会把它退回去(权力的游戏 zy360 走到 91.4s 被退回 72.4s,老友记 1080zyk 83.1s,真实片头约到 97/103s)
-                                        const winTo = ce - head.en > 100 ? ce + 30 : 0;
+                                        const winTo = !shortSeed && ce - head.en > 100 ? ce + 30 : 0;
                                         const chainEnd = IntroCore.levelWalk(ctx, rl, head.en, head.st + IntroCore.MAX_OP * EHZ, winTo);
+                                        // 裁掉片头起点处 2s 窗因起音台阶提前抓取的冷开场越界(≤2.5s),再校验头部区段相关性
+                                        const st = IntroCore.headCut(ctx, rl, head.st, chainEnd).start;
+                                        if (shortSeed) {
+                                            if (chainEnd - st < 120 || head.en - st < 50) return null;
+                                            if (this._p(eA, st, eB, st - rl, head.en - st) < 0.6) return null;
+                                        } else {
+                                            if (head.en - st < 70) return null;
+                                            const pRaw = this._p(eA, head.st, eB, head.st - rl, head.en - head.st);
+                                            const pTrim = st > head.st ? this._p(eA, st, eB, st - rl, head.en - st) : pRaw;
+                                            if (pRaw < 0.6 && pTrim < 0.6) return null;
+                                        }
                                         let curEnA = chainEnd, curLag = rl, hops = 0;
                                         while (hops < 4) {
                                             let cont = null, bestLen = 0;
@@ -37575,16 +37625,22 @@ try {
                                                 }
                                             }
                                             if (!cont) break;
-                                            curLag = cont.lag; curEnA = IntroCore.levelWalk(ctx, curLag, cont.r.en, head.st + IntroCore.MAX_OP * EHZ, winTo); hops++;
+                                            curLag = cont.lag; curEnA = IntroCore.levelWalk(ctx, curLag, cont.r.en, st + IntroCore.MAX_OP * EHZ, winTo); hops++;
                                         }
-                                        const tail = IntroCore.tailCut(ctx, curLag, head.st, curEnA);
+                                        const tail = IntroCore.tailCut(ctx, curLag, st, curEnA);
+                                        if (shortSeed) {
+                                            if (tail.end - st < 120) return null;
+                                            const b0 = Math.max(0, st - rl - 20), b1 = Math.min(eB.length, tail.end - curLag + 20);
+                                            const loc = IntroCore.locate(eA.subarray(st, tail.end), eB.subarray(b0, b1), b1 - b0, null);
+                                            if (!loc || Math.abs((b0 + loc.at) - (st - rl)) > 10) return null;
+                                        }
                                         const extA = IntroCore.silenceExt(eA, ctx.covA, tail.end), extB = IntroCore.silenceExt(eB, ctx.covB, tail.end - curLag);
                                         // 包络随公共段一起变长:一次误命中才不至于跳掉更多正片,定位时尾部也才核对得到(跨空洞续接的部分也进包络,否则别的集没有这段尾巴时会盲跳过去)
                                         const envEnd = tail.end;
                                         return {
-                                            osA: baseA + head.st / EHZ, comA: baseA + tail.end / EHZ, oeA: baseA + (tail.end + extA) / EHZ,
-                                            osB: baseB + (head.st - rl) / EHZ, comB: baseB + (tail.end - curLag) / EHZ, oeB: baseB + (tail.end - curLag + extB) / EHZ,
-                                            headEnv: eA.slice(head.st, envEnd), headSec: (envEnd - head.st) / EHZ,
+                                            osA: baseA + st / EHZ, comA: baseA + tail.end / EHZ, oeA: baseA + (tail.end + extA) / EHZ,
+                                            osB: baseB + (st - rl) / EHZ, comB: baseB + (tail.end - curLag) / EHZ, oeB: baseB + (tail.end - curLag + extB) / EHZ,
+                                            headEnv: eA.slice(st, envEnd), headSec: (envEnd - st) / EHZ,
                                             conf: rp, bridged: hops > 0
                                         };
                                     },
@@ -37848,10 +37904,10 @@ try {
                                         // 片尾学习只给 1 次机会(不像片头 2 次):失败大概率是"这剧结尾本来就没有跨集重复的固定音频"
                                         // (花絮/彩蛋/下集预告每集都不同),换一对集重试大概率还是学不出,为小概率省流量而不值得。
                                         if (!sib || st.outroTries >= 1) return false;
-                                        st.outroTries++;
                                         const sA = this._mkTailSess(curUrl), sB = this._mkTailSess(sib.url);
                                         const okA = await this._fetchTailEnv(sA, F), okB = await this._fetchTailEnv(sB, F);
                                         if (!okA || !okB) return false;
+                                        st.outroTries++;   // 两集尾部都抓全进入比对才算试过一次;中途让路(如点「跳过片头」拖动清空缓冲)或断网不耗掉唯一机会,交由 _outroLater / 下一集重试
                                         const r = await this._xcorrLearn(sA.env, sA.n, sB.env, sB.n);
                                         if (!r || r.len < 150) { console.log('[AFP离线] 两集尾部未见稳定公共片尾'); return false; }
                                         const edA = sA.baseStart + r.aStart / this.EHZ, edB = sB.baseStart + r.bStart / this.EHZ;
@@ -38219,15 +38275,17 @@ try {
                                             // 云端来的已验证片尾包络别丢:借用片头失配回退学习的场景里,片尾可能已实测命中转正,新记录要带着它
                                             const keepO = saved && saved.oenv && !saved.oB ? { oenv: saved.oenv, odur: saved.odur, oend: saved.oend || 0, oech: saved.oech || '' } : { oenv: null, odur: 0, oend: 0, oech: '' };
                                             const learned = { env: headEnv, sec: headSec, dur, maxStart: Math.max(os1, os2), pid, peps, psite: o.site, pk, benv, bdur: bp ? bp.len / this.EHZ : 0, bdv: bp ? IntroCore.BUMP_V : 0, oenv: keepO.oenv, odur: keepO.odur, oend: keepO.oend, oech: keepO.oech };
-                                            st.phase = 'learned'; done = true;
+                                            st.phase = 'learned'; done = true; st.intro = learned;
                                             this._epDone[epK] = 1; this._epDone[this._doneKey(o, sib.ep)] = 1;
-                                            const outroLearned = needOutro ? await this._learnOutro(o, F, curUrl, sib, st, learned) : false;
-                                            if (!outroLearned) { this._envSave(o, headEnv, headSec, Math.max(os1, os2), dur, benv, bp ? bp.len / this.EHZ : 0, keepO.oenv, keepO.odur, learned); st.intro = learned; }
+                                            // 片头学完立刻落盘并上传云端,别等 _learnOutro:后者抓取 4 分钟×2 尾部期间用户一点「跳过片头」或缓冲抖动让路就会抛异常,
+                                            // 曾导致 79 部剧上传了 mv:2 片头标记却丢失包络(后续集无法确认转正),且提前扣掉 outroTries 把整会话片尾锁死
+                                            this._envSave(o, headEnv, headSec, Math.max(os1, os2), dur, benv, bp ? bp.len / this.EHZ : 0, keepO.oenv, keepO.odur, learned);
                                             try { if (typeof dp !== 'undefined' && dp && this._isCurEp(o, o.ep)) dp.notice('✓ 已智能识别片头', 2500); } catch (e) { }
                                             console.log('[AFP离线] ✅ 学习成功: 片头 ' + dur.toFixed(0) + 's @本集 ' + os1.toFixed(1) + '→' + oe1.toFixed(1) + 's / 第' + sib.ep + '集 ' + os2.toFixed(1) + '→' + oe2.toFixed(1) + 's' + (bumpA ? ' + 开头贴片 ' + bumpA.bs + '→' + bumpA.be + 's' : '') + ' (' + (fine ? '已局部精修' + (fine.bridged ? '+跨空洞续接' : '') : '粗对齐') + ',会话流量 ' + this._mb.toFixed(0) + 'MB;后续集将自动定位)');
+                                            if (needOutro) await this._learnOutro(o, F, curUrl, sib, st, learned);
                                         } catch (e) {
                                             if (e && /解不了/.test(e.message)) st.noDecode = 1;
-                                            console.warn('[AFP离线] 失败(最多再自动试' + Math.max(0, 2 - st.tries) + '次),本次回退边看边学:', e && e.message);
+                                            console.warn(done ? '[AFP离线] 片尾分析让路/失败,稍后自动重试:' : '[AFP离线] 失败(最多再自动试' + Math.max(0, 2 - st.tries) + '次),本次回退边看边学:', e && e.message);
                                             if (wantOutro) this._outroLater(o, epK, myToken);   // 片尾还没找成(让路 / 网络断):本集放着的时候再试
                                         } finally {
                                             if (!done && st.phase === 'pending') st.phase = back === 'learned' ? 'learned' : 'idle';

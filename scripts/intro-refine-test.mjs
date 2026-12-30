@@ -14,7 +14,7 @@
 //  ⑪ 学过一次片尾以后,同一会话后面的集照样定位片尾(以前要刷新页面)
 //  ⑫ 片尾来不及找的补救(新聊斋第 4 集中途换线路,片尾曲整段照放):预定位下一集时片尾也先找好;已经过了片头先找片尾;没找成(让路 / 网络)本集放着时再试,最多 3 次、换集作废;
 //     片尾离结尾多远各集各线路几乎一样(实测差 1 秒内):先只抓那附近 70 秒,猜错退回整段尾部,通道不同不猜,连错两次不再猜
-//  ⑬ 短片头中段掉窗与片尾 2s 边界越界(生活大爆炸第一季 wsyzy):22s 摇滚片头副歌平坦把 5s 窗劈成 14s+11s 两截,经 levelWalk 桥接 + IntroCore.locate 复核后学出并第 3 集命中;片尾 2s 边界精修不再跨空隙抓 st-30 对白;倒序与无关间隙不误报
+//  ⑬ 短片头中段掉窗与首尾边界精修(生活大爆炸第一季 wsyzy):22s 摇滚片头副歌平坦把 5s 窗劈成 14s+11s 两截,经 levelWalk 桥接 + IntroCore.locate 复核后学出并第 3 集命中;去广告第 5/6 集绝不跨 3.5s 公共静音桥接进正片(旧 309.3s),短 2s 种子(8.2s)走 levelWalk+locate 精修,headCut 裁掉 2s 窗提前抓取的冷开场越界(277.9→279.8 / 223.1→225.1);片尾 2s 边界精修不再跨空隙抓 st-30 对白;倒序、无关间隙与静音后巧合不误报
 // 改片头精修、定位阈值、包络格式后必跑。阈值变动要再回放真实 m3u8(见 memory 的 skip-intro 笔记),这里只防回退。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1687,6 +1687,35 @@ console.log('⑫ 片尾来不及找的补救');
     const l1 = await learnO(1510), l2 = await learnO(1400);
     ok(l1 && l1.oend === 90 && l1.oech === 'f', '两集片尾离结尾只差 1 秒:记下 90s(去广告通道)', l1 && { oend: l1.oend, oech: l1.oech });
     ok(l2 && !(l2.oend > 0) && l2.oenv && l2.oenv.length === 600, '两集离结尾差 10 秒(尾巴长短不一):不记距离,片尾照样学出来', l2 && l2.oend);
+
+    // ⑤ 冷启动学出片头后紧接着学片尾时触发让路(如点「跳过片头」拖动清空缓冲):
+    //    片头包络不能丢(须已落盘+上传云端),且 outroTries 不被让路耗掉,_outroLater 稍后自动重试学出片尾
+    {
+        const fl = makeFlow({ a: J.A, b: J.B }, { needOutro: true });
+        let tailAttempt = 0;
+        const origLearn = fl.A._xcorrLearn.bind(fl.A);
+        fl.A._fetchTailEnv = async (sess) => {
+            tailAttempt++;
+            if (tailAttempt === 1) throw new Error('播放缓冲不足,分析让路');
+            sess.duration = 2700; sess.baseStart = 2460;
+            sess.env = Float32Array.from(TAIL); sess.n = 2400; sess.filled = 240;
+            return true;
+        };
+        fl.A._xcorrLearn = async (eA, nA, eB, nB) => {
+            if (nA === 2400 && nB === 2400) return { aStart: 1500, bStart: 1500, len: 300, conf: 0.95 };
+            return origLearn(eA, nA, eB, nB);
+        };
+        await fl.run(21, 'a', 22, 'b');
+        // 首次片尾让路瞬间:片头包络已经落盘并上传云端,outroTries 未被提前扣掉
+        const savedBeforeRetry = JSON.parse(fl.localStorage.getItem('donggua_afpenv|T|S') || 'null');
+        ok(savedBeforeRetry && savedBeforeRetry.d && savedBeforeRetry.dv === 2 && fl.posts.some(p => p.body && p.body.env && p.body.env.d), '片尾学习中途让路:已学出的片头包络不丢(立刻落盘+上传云端)', savedBeforeRetry && Object.keys(savedBeforeRetry));
+        ok(fl.A._st['T|S'].outroTries === 0 && !!fl.A._st['T|S'].intro && !!fl.A._st['T|S'].intro.env, '片尾学习中途让路:不耗掉 outroTries(以前提前 ++ 把 _outroLater 和整会话片尾全锁死)', fl.A._st['T|S']);
+        for (let i = 0; i < 4000 && (fl.A._outroWait['T|S|21'] || fl.A._busy); i++) await new Promise(r => setImmediate(r));
+        for (let i = 0; i < 200; i++) await new Promise(r => setImmediate(r));
+        const savedAfterRetry = JSON.parse(fl.localStorage.getItem('donggua_afpenv|T|S') || 'null');
+        ok(fl.marks['21|r'] && near(fl.marks['21|r'].ed, 2610, 0.1) && fl.marks['21|r'].emv === 2 && fl.marks['22|r'] && near(fl.marks['22|r'].ed, 2610, 0.1), '片尾学习让路后 _outroLater 自动重试学出两集片尾(2610s,emv:2)', { m21: fl.marks['21|r'], m22: fl.marks['22|r'], tailAttempt });
+        ok(savedAfterRetry && savedAfterRetry.d && savedAfterRetry.od && fl.A._st['T|S'].outroTries === 1, '重试学出片尾后包络同时保留片头+片尾组件并记 outroTries=1', savedAfterRetry && Object.keys(savedAfterRetry));
+    }
 }
 
 console.log('⑬ 短片头中段掉窗与片尾 2s 边界精修');
@@ -1738,6 +1767,59 @@ console.log('⑬ 短片头中段掉窗与片尾 2s 边界精修');
     for (let i = 0; i < 80; i++) { const v = 0.05 + 0.08 * rS(); a[840 + i] = b[860 + i] = v; }
     const synNeg = await Ax._xcorrLearn(a, a.length, b, b.length);
     ok(!synNeg || synNeg.len < 150, '合成负样本:两段 8s 夹 6s 无关音频(响度差大),不桥接成假片头', synNeg);
+
+    // 真实生活大爆炸 S1 去广告第 5/6 集(生产复现):
+    //   ① 粗对齐绝不跨 3.5s 公共静音把正片巧合(304.3~310.3s)桥接进片头(旧算法算出 277.9→309.3,跳进正片 5.8s);
+    //   ② 精修短 2s 种子(8.2s < 10s)经 levelWalk + locate 复核不再退回粗对齐;
+    //   ③ headCut 裁掉 2s 窗因起音台阶提前 2s 抓取的冷开场笑声(277.9→279.8 / 144.6→146.5),学出的包络定位第 2/3/4 集全部对齐真实片头起音
+    const h5f = envOf(th.ep5f), h6 = envOf(th.ep6);
+    const r56 = await Ax._xcorrLearn(h5f.env, h5f.n, h6.env, h6.n);
+    ok(r56 && (r56.aStart + r56.len) / 10 < 306 && (r56.bStart + r56.len) / 10 < 172.5, '生活大爆炸 S1 第5/6集(去广告)粗对齐:绝不跨 3.5s 公共静音粘进正片(旧 309.3/176.0)', r56 && { aEnd: (r56.aStart + r56.len) / 10, bEnd: (r56.bStart + r56.len) / 10 });
+    const f56 = r56 && Ax._refineRegion({ chunks: h5f.chunks }, { chunks: h6.chunks }, r56.aStart / 10, r56.bStart / 10, r56.len / 10);
+    ok(f56 && near(f56.osA, 279.8, 0.3) && near(f56.oeA, 303.5, 0.3) && near(f56.osB, 146.5, 0.3) && near(f56.oeB, 170.4, 0.3), '生活大爆炸 S1 第5/6集精修:短种子走完并裁掉冷开场早跳(279.8→303.5 / 146.5→170.4)', f56 && { osA: f56.osA, oeA: f56.oeA, osB: f56.osB, oeB: f56.oeB });
+    for (const [label, h, truthOs] of [['第2集', h2, 224.7], ['第3集', h3, 105.2], ['第4集', h4, 171.2]]) {
+        const loc = f56 && Cx.locate(f56.headEnv, h.env, h.n, null);
+        ok(loc && near(loc.at / 10, truthOs, 0.3) && loc.conf >= 0.85, '生活大爆炸 第5/6集包络定位' + label + ':起点贴合真实起音(不带冷开场早跳)', loc && { at: loc.at / 10, conf: +loc.conf.toFixed(3) });
+    }
+    const r56Neg = await Ax._xcorrLearn(h5f.env, h5f.n, rev(h6.env, h6.n), h6.n);
+    ok(!r56Neg || r56Neg.len < 150, '生活大爆炸 S1 第5/6集倒序负样本:不误学', r56Neg);
+
+    // 真实生活大爆炸 S1 第 2/3 集:headCut 同步裁掉 2s 冷开场早跳(223.1→225.1 / 103.6→105.6)
+    const f23 = Ax._refineRegion({ chunks: h2.chunks }, { chunks: h3.chunks }, 223.1, 103.6, 25.4);
+    ok(f23 && near(f23.osA, 225.1, 0.3) && near(f23.oeA, 248.1, 0.3) && near(f23.osB, 105.6, 0.3) && near(f23.oeB, 128.7, 0.3), '生活大爆炸 S1 第2/3集精修:headCut 裁掉 2s 冷开场早跳(225.1→248.1 / 105.6→128.7)', f23 && { osA: f23.osA, oeA: f23.oeA, osB: f23.osB, oeB: f23.oeB });
+
+    // IntroCore.headCut 单元测试:头部响度失配裁到真实起音;头部已贴合不动;单边静音(弱起/黑场)保护不误裁;越界/解码洞安全返回
+    {
+        const mkCtx = (arrA, arrB, holeAt = -1) => {
+            const covA = new Uint8Array(arrA.length).fill(1), covB = new Uint8Array(arrB.length).fill(1);
+            if (holeAt >= 0) covB.fill(0, holeAt, holeAt + 5);
+            return { eA: Float32Array.from(arrA), eB: Float32Array.from(arrB), covA, covB };
+        };
+        const body = Array.from({ length: 180 }, (_, i) => 0.1 + 0.03 * Math.sin(i / 4));
+        const hc1 = Cx.headCut(mkCtx([...Array(20).fill(0.04), ...body], [...Array(20).fill(0.12), ...body]), 0, 0, 200);
+        ok(hc1.start === 20 && hc1.why === 'head', 'headCut:前 2s 冷开场响度失配,精确裁到 2.0s 起音', hc1);
+        const hc2 = Cx.headCut(mkCtx(body, body), 0, 0, 180);
+        ok(hc2.start === 0 && hc2.why === '', 'headCut:头部已贴合,起点不动', hc2);
+        const hc3 = Cx.headCut(mkCtx([...Array(15).fill(0.04), ...body], [...Array(15).fill(0.0001), ...body]), 0, 0, 195);
+        ok(hc3.start === 0 && hc3.why === '', 'headCut:单边静音保护,不裁', hc3);
+        const hc4 = Cx.headCut(mkCtx([...Array(20).fill(0.04), ...body], [...Array(20).fill(0.12), ...body], 0), 0, 0, 200);
+        ok(hc4.start === 0 && hc4.why === '', 'headCut:遇解码洞停住不裁', hc4);
+        const hc5 = Cx.headCut(mkCtx(body, body), 10, 0, 180);
+        ok(hc5.start === 0 && hc5.why === '', 'headCut:lag 越界安全返回原起点', hc5);
+    }
+
+    // 合成公共静音桥接负样本:16s 相同 + 2s 公共静音 + 1.5s 无关音频(打断 5s 窗) + 7s 相同巧合 → 不能跨静音桥接
+    {
+        const r1 = rng(401), r2 = rng(502), r3 = rng(603), r4 = rng(704);
+        const sa = Float32Array.from({ length: 1600 }, () => 0.04 + 0.08 * r1());
+        const sb = Float32Array.from({ length: 1600 }, () => 0.04 + 0.08 * r2());
+        for (let i = 0; i < 160; i++) { const v = 0.06 + 0.06 * r3(); sa[650 + i] = sb[700 + i] = v; }
+        for (let i = 0; i < 20; i++) { sa[810 + i] = sb[860 + i] = 0.0001; }   // 2s 公共静音
+        for (let i = 0; i < 15; i++) { sa[830 + i] = 0.12; sb[880 + i] = 0.02; } // 1.5s 正片开头无关音频
+        for (let i = 0; i < 70; i++) { const v = 0.06 + 0.06 * r4(); sa[845 + i] = sb[895 + i] = v; } // 7s 正片巧合段
+        const sr = await Ax._xcorrLearn(sa, sa.length, sb, sb.length);
+        ok(sr && (sr.aStart + sr.len) / 10 <= 85.0, '合成静音桥接负样本:片头后 2s 公共静音挡住后续巧合段,不越界桥接', sr && { aStart: sr.aStart / 10, aEnd: (sr.aStart + sr.len) / 10 });
+    }
 }
 
 console.log(`\n${fail ? '✗' : '✓'} ${pass} 通过, ${fail} 失败`);
