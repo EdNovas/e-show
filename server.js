@@ -896,7 +896,7 @@ class CacheManager {
                 // WAL 文件会无限增长(已观测到 4MB)占满磁盘。这里显式开启并限制 WAL 大小。
                 try {
                     this.db.pragma('journal_mode = WAL');
-                    this.db.pragma('wal_autocheckpoint = 1000'); // 约累计 4MB 自动 checkpoint
+                    this.db.pragma('wal_autocheckpoint = 1000'); // 约累计 4MB 自动 checkpoint(后台落盘线程接手后关掉,见下面的 dbCheckpoint)
                     this.db.pragma('synchronous = NORMAL');
                 } catch (e) { console.warn('[Cache] 设置 WAL pragma 失败:', e.message); }
 
@@ -1139,6 +1139,16 @@ const SWEEP_SLICE_MS = 25, SWEEP_GAP_MS = 100;
 
 const cacheManager = new CacheManager(CACHE_TYPE);
 cacheManager.cleanup();   // json 模式:启动时先把上次留在文件里的过期条目清掉
+
+// 💾 数据库落盘(把 -wal 搬进主文件)交给后台线程(见 lib/db-checkpoint):机械盘上一次要一两秒,以前在主线程做,整个网站跟着停。
+//    线程起不来 / 出错会自己改回主线程落盘。片库 title-index.db 的两个连接也交给它(下面建 titleIndex / titleAlias 时的 onOpen)
+let dbCheckpoint = null;
+if (cacheManager.db && !process.env.VERCEL) {
+    try {
+        dbCheckpoint = require('./lib/db-checkpoint').createCheckpointer({ log: (...a) => console.log('[DB]', ...a) });
+        dbCheckpoint.attach(cacheManager.db, CACHE_DB_FILE);
+    } catch (e) { console.warn('[DB] 后台落盘没开,照旧由主线程落盘:', e.message); dbCheckpoint = null; }
+}
 
 // 定期清理过期缓存 (每小时执行一次)
 setInterval(() => {
@@ -1588,6 +1598,7 @@ if (!process.env.VERCEL) {
     try {
         titleIndex = require('./lib/title-index').createTitleIndex({
             dbFile: TITLE_INDEX_DB_FILE,
+            onOpen: (db) => { if (dbCheckpoint) dbCheckpoint.attach(db, TITLE_INDEX_DB_FILE); },
             sites: () => allSites().filter(s => s && s.active !== false && !(kazumi && kazumi.isKzSite(s))),
             prepare: async () => !(REMOTE_DB_URL && !remoteDbCache && !(await loadRemoteDb())),
             // 只直连、不走 CORS 代理:全量要翻几万页,不能烧 Worker 额度;拿原文,模块自己判断是不是「暂不支持搜索」
@@ -1622,6 +1633,7 @@ if (titleFix) {
     try {
         titleAlias = require('./lib/title-alias').createTitleAlias({
             dbFile: TITLE_INDEX_DB_FILE,
+            onOpen: (db) => { if (dbCheckpoint) dbCheckpoint.attach(db, TITLE_INDEX_DB_FILE); },
             sites: () => allSites().filter(s => s && s.active !== false && !(kazumi && kazumi.isKzSite(s))),
             prepare: async () => !(REMOTE_DB_URL && !remoteDbCache && !(await loadRemoteDb())),
             httpGet: async (url, timeout) => (await axios.get(url, { timeout, responseType: 'text', transformResponse: [(x) => x], maxContentLength: 16 * 1024 * 1024 })).data,
@@ -7604,7 +7616,8 @@ if (!process.env.VERCEL) {
     srv.headersTimeout = 66000;
     // 退出前把数据库收好:最近的写入还在 cache.db-wal 里,容器只挂了 cache.db 一个文件时,不收就重建 = 刚存的设置 / 历史没了。
     //   docker 里 node 是 1 号进程,没人接信号就一直等到被强杀 → 自己接。放在 exit 里、最后才登记:别的模块退出时还要写库
-    process.on('exit', () => { try { if (cacheManager.db) cacheManager.db.close(); } catch (e) { } });
+    //   先 flush 再 close:后台落盘线程还开着一个连接时,close() 自己不会把 -wal 搬进主文件
+    process.on('exit', () => { try { if (cacheManager.db) { if (dbCheckpoint) dbCheckpoint.flush(cacheManager.db); cacheManager.db.close(); } } catch (e) { } });
     for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => process.exit(0));
 }
 
