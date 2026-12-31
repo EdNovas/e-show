@@ -21,6 +21,7 @@ const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HTML = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8').split('\r\n').join('\n');
 const C = require(path.join(ROOT, 'public/libs/js/ad-clip-core.js'));
+const STORE_VER = /DANMAKU_STORE_VER = '([^']+)'/.exec(fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8'))[1];
 const dep = (m) => { try { return require(path.join(ROOT, 'node_modules', m)); } catch (e) { return require(m); } };
 let pass = 0, fail = 0;
 const ok = (c, msg, extra) => { if (c) pass++; else { fail++; console.log('  ✗ ' + msg + (extra === undefined ? '' : '  ->  ' + JSON.stringify(extra))); } };
@@ -33,7 +34,7 @@ const grab = (name) => {
     if (!m) { console.log('✗ index.html 里找不到 <' + name + '> 段'); process.exit(1); }
     return m[1];
 };
-const X = vm.runInNewContext(grab('dg-dm-resync-core') + '\n' + grab('dg-dm-time-core') + '\n' + grab('dg-dm-auto-core') + `
+const X = vm.runInNewContext(grab('dg-dm-resync-core') + '\n' + grab('dg-dm-cut-core') + '\n' + grab('dg-dm-time-core') + '\n' + grab('dg-dm-auto-core') + `
 ;({ DM_AUTO, dmOffSlot, dmStripAds, dmTimeCreate, dmAutoSrcOf, dmAutoCluster, dmAutoJudge, dmAutoWindow, dmAutoRefRange, dmAutoLag, dmAutoHintOk, dmAutoConfirm, dmAutoRefs, dmAutoGet, dmAutoPut, dmAutoCreate });`, { setTimeout, clearTimeout, console });
 const { DM_AUTO, dmStripAds, dmTimeCreate, dmAutoSrcOf, dmAutoCluster, dmAutoJudge, dmAutoWindow, dmAutoRefRange, dmAutoLag, dmAutoHintOk, dmAutoConfirm, dmAutoRefs, dmAutoGet, dmAutoPut, dmAutoCreate } = X;
 
@@ -213,7 +214,7 @@ const mkWorld = (cfg) => {
         seek() { this.seeks++; this.clear(); for (let e = 0; e < this.dan.length; e++) { if (this.dan[e].time >= this.options.time()) { this.danIndex = e; break; } this.danIndex = this.dan.length; } },
     };
     w.player = { video, danmaku: dm };
-    const ctx = vm.createContext({ fetch: fetchStub, URL, console: { log() { }, warn() { } }, setTimeout, clearTimeout, MessageChannel, dp: w.player, crypto: {}, window: {}, navigator: { onLine: true } });
+    const ctx = vm.createContext({ fetch: fetchStub, URL, AbortController, performance, console: { log() { }, warn() { } }, setTimeout, clearTimeout, MessageChannel, dp: w.player, crypto: {}, window: {}, navigator: { onLine: true } });
     const A = w.A = vm.runInContext('(' + afpSrc + ')', ctx);
     A._tsToAdts = (u8) => ({ type: 'aac', data: u8, pts: -1, vpts: -1 });
     A._ac = {
@@ -742,7 +743,7 @@ console.log('③ 接线');
     const beginAt = HTML.indexOf('_dmTimeBegin() {');
     ok(beginAt > 0 && /dmAuto\.begin\(tok\)/.test(HTML.slice(beginAt, beginAt + 800)), '_dmTimeBegin 里 begin(两处令牌递增都走它)');
     const swAt = HTML.indexOf('_dpSwitchHls(url, danmakuOpt, type) {');
-    ok(swAt > 0 && (HTML.slice(swAt, swAt + 1500).match(/dmAuto\.onSwitch\(\)/g) || []).length === 2, '_dpSwitchHls 两个出口都通知换通道');
+    ok(swAt > 0 && (HTML.slice(swAt, swAt + 2600).match(/dmAuto\.onSwitch\(\)/g) || []).length === 2, '_dpSwitchHls 两个出口都通知换通道');
     ok(/dp\.on\('danmaku_hide', \(\) => \{ try \{ dmAuto\.halt\(\); \} catch \(e\) \{ \} \}\)/.test(HTML), '关弹幕立刻停');
     ok(/closeDetail\(\) \{[\s\S]{0,800}?this\.closeFrameShare\(\); return; \}\n\s*try \{ dmAuto\.halt\(\); \} catch \(e\) \{ \}/.test(HTML), '关播放页立刻停');
     ok(/dp\.on\('danmaku_show', \(\) => \{ try \{ dmAuto\.wake\(\); \} catch \(e\) \{ \} \}\)/.test(HTML), '开弹幕接着算');
@@ -902,7 +903,7 @@ console.log('④ 两个后端的来源字段');
         await stop();
         const putLegacy = (key) => {
             const db = new Database(dbPath);
-            db.prepare('INSERT OR REPLACE INTO danmaku_store (k, gz, n, bytes, fetched_at, accessed_at) VALUES (?, ?, ?, ?, ?, ?)').run('m1|' + key, zlib.gzipSync(Buffer.from(legacyJson)), 1, 10, Date.now(), Date.now());
+            db.prepare('INSERT OR REPLACE INTO danmaku_store (k, gz, n, bytes, fetched_at, accessed_at) VALUES (?, ?, ?, ?, ?, ?)').run(STORE_VER + '|' + key, zlib.gzipSync(Buffer.from(legacyJson)), 1, 10, Date.now(), Date.now());
             db.close();
         };
         putLegacy('老条目剧|第1集|k:tv|y:2024');
@@ -933,7 +934,7 @@ console.log('④ 两个后端的来源字段');
         // 限速:一分钟最多提前重抓 30 集
         const db2 = new Database(dbPath);
         const ins = db2.prepare('INSERT OR REPLACE INTO danmaku_store (k, gz, n, bytes, fetched_at, accessed_at) VALUES (?, ?, ?, ?, ?, ?)');
-        for (let i = 0; i < 40; i++) ins.run('m1|限速剧' + i + '|第1集|k:tv|y:2024', zlib.gzipSync(Buffer.from(legacyJson)), 1, 10, Date.now(), Date.now());
+        for (let i = 0; i < 40; i++) ins.run(STORE_VER + '|限速剧' + i + '|第1集|k:tv|y:2024', zlib.gzipSync(Buffer.from(legacyJson)), 1, 10, Date.now(), Date.now());
         db2.close();
         await start(SERVER, null, '/api/debug');
         const s2 = mock.search;

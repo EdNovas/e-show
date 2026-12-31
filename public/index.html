@@ -16221,6 +16221,102 @@
         //    · 状态是模块级普通对象(不进 Vue 响应式),绑定本次播放:play() 递增 _playToken 时 begin() 立刻清零并换成这一集的手动值;
         //      switchVideo 复用实例靠这个,new DPlayer / 后来才有弹幕模块靠 install()。直播不启用,弹幕时间就是 currentTime。
         //    · map() 每帧调用:不读 Vue 数据、不分配、不解析,只走插播段。插播段由 timeupdate 里的 refresh() 按状态变化重算,差值超过 2 秒才重新对齐(同 dmResync 的容差),别的时候不清屏。
+        //    · 按片段对齐(cut):平台的剪辑和线路的不是同一个时用,见下面 <dg-dm-cut-core>。有它时手动值是在它上面再加减(rel);以前按整集调过的手动值照旧整个盖住它。
+        //
+        // 🗨️ 弹幕按片段对齐:平台和线路的剪辑常不是同一个 —— 爱奇艺的《生活大爆炸》是删减版,资源站多是完整版 → 开头弹幕快 2 秒,后面平台每删一段再多快几秒,
+        //    第 1 季第 1 集到结尾快 26 秒(实测)。一个固定的偏移修不了,要一段一段对。
+        //    · 参考线路:服务器给平台这一集的官方时长(/api/danmaku/cut,见 lib/dm-cut),同集线路里总长和它一样的那条就是平台那个剪辑;再拿相邻一集核一次,免得碰巧一样长。
+        //    · 边看边量(dmAuto.follow):在看的位置前面每隔 STEP 秒(电影按片长的 1/12)取 WIN 秒声音,和参考线路比响度,得出这里平台时间差几秒;前后两处差超过 1 秒 = 中间有剪口,再二分几次。
+        //      量到哪用到哪,也交给服务器存着:后面看同一个剪辑(总长一样)的人直接用,不再下载。
+        //    · 线路和平台一样长(国产剧基本都是)→ 只问服务器一次,别的什么都不做。
+        //    · 比的是响度的对数(各线路音量、动态压缩不一样,直接比响度会漏)。门槛按真实声音定的:3 集 4 条线路 837 处,对的 835 处过、错的一处没过;
+        //      平均差不到 0.3 秒。22 分钟一集量 6~14 处,参考线路下 3~6 分钟的量。
+        //    pts = [[x, h]…],x 从小到大:线路时间(扣掉插播、换回清单时间)x ~ x+WIN 这一段,平台时间 = 线路时间 + h
+        // <dg-dm-cut-core>
+        const DM_CUT = {
+            SRC: { qiyi: 1 },                    // 服务器查得到官方时长的平台(server.js DM_CUT_SRC 同一份)
+            SAME: [-0.6, 1.6], RATIO: 0.35,      // 线路总长 − 官方时长(平台给的是舍掉零头的整秒)落在 SAME 里 = 同一个剪辑;差超过 35% 不像同一集
+            HZ: 10, WIN: 16, STEP: 200, FIRST: 20, TAIL: 8, NEAR: 1, HOP: 13, R_MIN: 0.65, MARGIN: 0.2,
+            TRIES: 18, BATCH: 3, MISSES: 3, REF_WAIT: 45e3, CALM: 2, PLAY_MIN: 5, AHEAD_MIN: 10, AHEAD_SHARE: 30, YIELD_WAIT: 20e3, YIELDS: 8, FAILS: 3, HOUR_BYTES: 160 * 1048576
+        };
+        const dmCutSame = (over) => over >= DM_CUT.SAME[0] && over <= DM_CUT.SAME[1];
+        // 线路时间 → 平台时间。map() 每帧都调:只扫几十个数,不分配
+        const dmCutAt = (x, pts) => {
+            let i = 0;
+            while (i < pts.length && pts[i][0] <= x) i++;
+            const a = pts[i - 1], b = pts[i];
+            if (!a) return b ? x + b[1] : x;
+            const from = a[0] + DM_CUT.WIN;
+            if (!b || x <= from) return x + a[1];
+            const d = b[1] - a[1], c = (from + b[0]) / 2;
+            if (d >= 0) return x + (x < c ? a[1] : b[1]);     // 线路比平台少一段:跳过去
+            const s = Math.max(from, c + d / 2);              // 线路比平台多一段(-d 秒):弹幕停在剪口,等这一段放完
+            return x <= s ? x + a[1] : (x >= s - d ? x + b[1] : s + a[1]);
+        };
+        // 下一处量哪里:{ x, near:前后两处的 h, k:这一带第几次试 };null = 眼下够用。p = 在看的位置,len = 线路总长,bad = 量不出来的位置
+        const dmCutNext = (pts, bad, p, len) => {
+            const W = DM_CUT.WIN, end = len - W - DM_CUT.TAIL, step = Math.max(DM_CUT.STEP, len / 12), ahead = step + 40;
+            // 量不出来的(没声音、音乐太平、正好压着剪口)往后(back:往前)挪一点再试
+            const at = (x, a, b, back) => {
+                for (let k = 0; k < 4; k++, x += back ? -DM_CUT.HOP : DM_CUT.HOP) {
+                    if (x > end || (b && x + W > b[0]) || (a && x < a[0] + W)) return null;
+                    if (bad.some(y => Math.abs(y - x) < DM_CUT.HOP - 1)) continue;
+                    const near = a ? [a[1]] : [];
+                    if (b && (!a || Math.abs(b[1] - a[1]) > 0.3)) near.push(b[1]);
+                    return { x, near, k };
+                }
+                return null;
+            };
+            // 一处都还没有:从眼前开始,量不出来就越跳越远(资源站片头多出一两分钟的,开头那段平台上根本没有)
+            if (!pts.length) {
+                const n = bad.length, x = Math.max(DM_CUT.FIRST, p + 8, n ? bad[n - 1] + DM_CUT.HOP * 3 * n : 0);
+                return x > end ? null : { x, near: [], k: n };
+            }
+            let i = pts.length - 1, q = null;
+            while (i >= 0 && pts[i][0] > p + 5) i--;
+            if (i < 0 || p - pts[i][0] > step + W) q = at(Math.max(DM_CUT.FIRST, p + 8), pts[i], pts[i + 1]);   // 眼前这一段还没有
+            for (let k = Math.max(0, i); !q && k + 1 < pts.length && pts[k][0] <= p + ahead; k++) {
+                const a = pts[k], b = pts[k + 1], gap = b[0] - a[0] - W;
+                if (Math.abs(b[1] - a[1]) > DM_CUT.NEAR) { if (gap >= W) q = at(a[0] + W + (gap - W) / 2, a, b); }      // 中间有剪口:二分
+                else if (gap > step * 1.5) q = at(a[0] + step, a, b);
+            }
+            // 接着往后走;最后不到一个 STEP 也要量(片尾前常还有剪口),从结尾往回找
+            const z = pts[pts.length - 1];
+            if (!q && z) {
+                const last = z[0] + step > end, x = last ? end : z[0] + step;
+                if (x - z[0] > 60 && x + W > p && x <= p + ahead) q = at(x, z, null, last);
+            }
+            return q;
+        };
+        // 差几秒要在多大范围里找(前后两处的值先试过、对不上才用)。over = 线路比平台多几秒,负数 = 少
+        const dmCutRings = (near, over, k) => {
+            if (near.length === 2) { const lo = Math.min(near[0], near[1]), hi = Math.max(near[0], near[1]); return [[lo - 1, hi + 1], [lo - 16, hi + 16]]; }
+            const b = near.length ? near[0] : 0, out = [[b - 14, b + 3], [b - 14, b + 16]];
+            if (k) out.push([Math.min(b - 14, -over - 30), Math.max(b + 16, -over + 30)]);     // 范围大、下得多:这一带已经有一处没找到才用
+            if (!near.length && over < -16) out.unshift([-over - 15, -over + 15]);     // 线路少一大截:多半缺在开头(如意)
+            return out;
+        };
+        // 模板(线路 x 处的 WIN 秒)在参考响度里滑动找最像的;ref 从平台时间 from 开始。r2 = 离最好处 1 秒以外的次好(两处都像 = 认不准)
+        const dmCutScan = (tpl, ref, from, x, lo, hi, corr) => {
+            const all = [];
+            let best = null, r2 = -1;
+            for (let o = 0; o + tpl.length <= ref.length; o++) {
+                const h = from + o / DM_CUT.HZ - x;
+                if (h < lo - 0.06 || h > hi + 0.06) continue;
+                const q = [h, corr(tpl, 0, ref, o, tpl.length)];
+                all.push(q);
+                if (!best || q[1] > best[1]) best = q;
+            }
+            if (!best) return null;
+            for (const q of all) if (Math.abs(q[0] - best[0]) > 1 && q[1] > r2) r2 = q[1];
+            return { h: Math.round(best[0] * 10) / 10, r: best[1], r2 };
+        };
+        // 放进新量到的一处;平台时间倒着走 = 量错了 → null
+        const dmCutAdd = (pts, x, h) => {
+            const out = pts.concat([[Math.round(x * 10) / 10, h]]).sort((a, b) => a[0] - b[0]);
+            return out.every((q, i) => !i || q[0] + q[1] >= out[i - 1][0] + out[i - 1][1] - 0.5) ? out : null;
+        };
+        // </dg-dm-cut-core>
         // <dg-dm-time-core>
         const DM_OFF_MAX = 600, DM_OFF_STORE = 'donggua_dm_offset', DM_OFF_CAP = 300, DM_ALIGN_GAP = 2, DM_NO_RUNS = [];
         // runs = [起,止,起,止…]:按时间排序、互不重叠
@@ -16285,11 +16381,13 @@
                 return Number.isFinite(v) ? dmOffClamp(v) : null;
             } catch (e) { return null; }
         };
+        // 这个手动值是不是在「按片段对齐」上面加减的(见 <dg-dm-cut-core>);不是的整个盖住自动值
+        const dmOffRel = (store, key) => { try { const r = dmOffRead(store)[dmOffSlot(key)]; return !!(r && r.c); } catch (e) { return false; } };
         // v = null 删除;超过上限淘汰最久没改的
-        const dmOffPut = (store, key, v, now) => {
+        const dmOffPut = (store, key, v, now, rel) => {
             try {
                 const m = dmOffRead(store), k = dmOffSlot(key);
-                if (v == null) delete m[k]; else m[k] = { v, at: now };
+                if (v == null) delete m[k]; else m[k] = rel ? { v, at: now, c: 1 } : { v, at: now };
                 const ks = Object.keys(m), at = x => (m[x] && m[x].at) || 0;
                 if (ks.length > DM_OFF_CAP) ks.sort((a, b) => at(a) - at(b)).slice(0, ks.length - DM_OFF_CAP).forEach(x => delete m[x]);
                 store().setItem(DM_OFF_STORE, JSON.stringify(m));
@@ -16310,18 +16408,25 @@
         const dmTimeCreate = (env) => {
             const s = {
                 active: false, tok: null, key: '', runs: DM_NO_RUNS, h: 0, manual: null, offset: 0, st: null, sig: '', align: false, onManual: null,
+                cut: null, rel: false, seen: [NaN, NaN],     // cut = 按片段对齐的结果;rel = 手动值加在它上面;seen = 上一次读到的 [播放时间, 弹幕时间]
+                cutOn() { return !!(s.cut && (s.manual == null || s.rel)); },
                 // hls = 在播的 hls.js 实例(可选):播放时间被 hls.js 拉长的部分换回清单时间(<dg-hls-clock-core>);插播段在播放时间轴上,照常先扣
                 map(t, hls) {
                     if (!s.active || !Number.isFinite(t)) return t;
-                    const x = dmStripAds(t, s.runs) + (hls ? dgHlsToList(hls, t) - t : 0) + s.offset;
+                    let x = dmStripAds(t, s.runs) + (hls ? dgHlsToList(hls, t) - t : 0);
+                    if (s.cut && s.cutOn()) x = dmCutAt(x, s.cut);
+                    x += s.offset;
                     return Number.isFinite(x) ? Math.max(0, x) : t;
                 },
                 // 新的一次播放(play() 递增 _playToken 时调):上一集的插播段、h、手动值全部作废,换成这一集的
                 begin(tok, key, live) {
                     const prevOffset = s.offset;
                     s.tok = tok; s.key = key || ''; s.active = !live;
-                    s.runs = DM_NO_RUNS; s.st = null; s.sig = ''; s.h = 0;
+                    s.runs = DM_NO_RUNS; s.st = null; s.sig = ''; s.h = 0; s.seen[0] = s.seen[1] = NaN;
+                    const hadCut = !!s.cut;
+                    s.cut = null;
                     s.manual = (s.active && s.key) ? dmOffGet(env.store, s.key) : null;
+                    s.rel = s.manual != null && dmOffRel(env.store, s.key);
                     s.offset = s.manual != null ? s.manual : 0;
                     s.align = true;   // 同集换线不重载弹幕,读指针还在上一条线路的位置:拿到新视频后看一眼
                     s.install(env.player());
@@ -16329,7 +16434,7 @@
                     //    dp.play() 之后的下一帧比它早,已经按新偏移比较:读指针在新偏移之前 → 一帧画出整段(线路 B 存过 +120,t=30 换过去,每秒 4 条就是一帧 360 条)。
                     //    偏移变了就当场对齐:读指针落到 旧 currentTime+新偏移,不小于新视频 t=0 的弹幕时间,这一帧不画;s.align 留着,第一个 timeupdate 再拉回准确位置。
                     //    偏移没变不动,同集换线不多清一次屏(读指针本来就不小于 0+偏移;恢复进度走 dp.seek,弹幕同步对齐)。
-                    if (s.offset !== prevOffset) s.realign();
+                    if (s.offset !== prevOffset || hadCut) s.realign();
                     s.render();
                 },
                 install(player) {
@@ -16338,7 +16443,17 @@
                     dm._dgTime = true;
                     const raw = dm.options.time;
                     dm.options.time = () => {
-                        try { return s.map(player.video.currentTime, player.plugins && player.plugins.hls); } catch (e) { return raw(); }
+                        try {
+                            const t = player.video.currentTime, x = s.map(t, player.plugins && player.plugins.hls), was = s.seen;
+                            // 按片段对齐、线路比平台少一段:播到剪口弹幕时间往前跳。DPlayer 每帧从读指针一条条往后画,不挪指针会把跳过的那一段一帧全画出来
+                            //    (挪到前一条:frame 画完手上这条会自己 +1)
+                            if (s.cut && t >= was[0] && t - was[0] < 1 && x - was[1] > DM_ALIGN_GAP) {
+                                const k = dm.dan.findIndex(d => parseFloat(d.time) >= x);
+                                dm.danIndex = Math.max(dm.danIndex, (k < 0 ? dm.dan.length : k) - 1);
+                            }
+                            was[0] = t; was[1] = x;
+                            return x;
+                        } catch (e) { return raw(); }
                     };
                     const video = player.video;
                     if (video && typeof video.addEventListener === 'function') {
@@ -16371,8 +16486,9 @@
                 },
                 setManual(v) {
                     if (!s.active) return null;
+                    s.rel = s.cutOn();
                     s.manual = s.offset = dmOffClamp(v);
-                    if (s.key) dmOffPut(env.store, s.key, s.manual, Date.now());
+                    if (s.key) dmOffPut(env.store, s.key, s.manual, Date.now(), s.rel);
                     s.realign(); s.render();
                     try { if (s.onManual) s.onManual('set'); } catch (e) { }   // 手动设过的集不再为自动校正下载
                     return s.manual;
@@ -16380,7 +16496,7 @@
                 step(d) { return s.setManual((s.manual != null ? s.manual : s.h) + d); },
                 resetManual() {
                     if (!s.active) return;
-                    s.manual = null; s.offset = s.h;
+                    s.manual = null; s.rel = false; s.offset = s.h;
                     if (s.key) dmOffPut(env.store, s.key, null, Date.now());
                     s.realign(); s.render();
                     try { if (s.onManual) s.onManual('reset'); } catch (e) { }
@@ -16392,10 +16508,19 @@
                     if (s.manual == null && s.offset !== s.h) { s.offset = s.h; s.realign(); s.render(); }
                     return true;
                 },
+                // 按片段对齐的结果(dmAuto.follow 调,每多量到一处调一次):眼前差超过 2 秒才重新对齐,差得少不清屏
+                setCut(pts, tok) {
+                    if (!s.active || tok !== s.tok) return false;
+                    const p = env.player(), hls = p && p.plugins && p.plugins.hls, t = p && p.video ? p.video.currentTime : NaN, before = s.map(t, hls);
+                    s.cut = pts && pts.length ? pts : null;
+                    if (Math.abs(s.map(t, hls) - before) > DM_ALIGN_GAP) s.realign();
+                    s.render();
+                    return true;
+                },
                 render() {
                     try {
                         const p = env.player();
-                        env.render({ visible: !!(s.active && p && p.danmaku), text: dmOffText(s.offset), canReset: s.manual != null });
+                        env.render({ visible: !!(s.active && p && p.danmaku), text: s.cutOn() && !s.offset ? '已自动对齐' : dmOffText(s.offset), canReset: s.manual != null });
                     } catch (e) { }
                 }
             };
@@ -16496,7 +16621,8 @@
         const dmAutoHintOk = (m) => !!(m && m.r >= DM_AUTO.R_MIN && m.lag > 0);
         const dmAutoConfirm = (m, h) => !!(m && m.r >= DM_AUTO.R_MIN && Math.abs(m.lag - h) <= DM_AUTO.LAG_TOL);
         // 同集其它线路。只要 m3u8;keyOf = _epMatchKey,集名写法不同也能对上(上/下半这种"部分"不能混);rank 小的在前
-        const dmAutoRefs = (sources, curSite, curUrl, epName, keyOf, rank) => {
+        //    loose(按片段对齐用,拿到清单还会核时长):电影各站写法不一样(HD中字 / 正片),只有一条的就是它
+        const dmAutoRefs = (sources, curSite, curUrl, epName, keyOf, rank, loose) => {
             const want = epName ? keyOf(epName) : '';
             if (!want) return [];
             const out = [];
@@ -16504,7 +16630,8 @@
                 if (!s || s.site_key === curSite) return;
                 let pu = String((s._cachedDetail && s._cachedDetail.vod_play_url) || s.vod_play_url || '');
                 if (pu.includes('$$$')) { const sets = pu.split('$$$'); pu = sets.find(x => x.toLowerCase().includes('m3u8')) || sets[0]; }
-                const ep = pu.split('#').map(e => e.split('$')).find(p => p.length > 1 && keyOf(p[0]) === want);
+                const all = pu.split('#').map(e => e.split('$')).filter(p => p.length > 1);
+                const ep = all.find(p => keyOf(p[0]) === want) || (loose && want[0] === 'T' && all.length === 1 ? all[0] : null);
                 if (!ep || ep[1] === curUrl || !/^https?:\/\/\S+\.m3u8(?:[?#]\S*)?$/i.test(ep[1])) return;
                 out.push({ site: s.site_key, url: ep[1], o: rank(s), i });
             });
@@ -16564,11 +16691,11 @@
         const dmAutoCreate = (env) => {
             const T = env.time;
             const s = {
-                tok: null, run: 0, state: 'idle', why: '', last: null, hls: null, work: null, looping: false, kill: null, holding: false, halted: false, memo: Object.create(null),
+                tok: null, run: 0, state: 'idle', why: '', last: null, hls: null, work: null, cut: null, looping: false, kill: null, holding: false, halted: false, memo: Object.create(null),
                 // 新的一次播放(_dmTimeBegin 调):上一轮立刻作废,dmTime 已经把 h 清零了
                 begin(tok) {
                     s.halt();
-                    s.tok = tok; s.why = ''; s.last = null; s.hls = null; s.work = null;
+                    s.tok = tok; s.why = ''; s.last = null; s.hls = null; s.work = null; s.cut = null;
                     s.start();
                 },
                 start() {
@@ -16592,8 +16719,8 @@
                 onSwitch() {
                     if (!s.hls || env.token() !== s.tok || env.view().hls === s.hls) return false;
                     s.halt();
-                    s.hls = null; s.work = null; s.last = null; s.why = '';
-                    T.setAuto(0, s.tok);
+                    s.hls = null; s.work = null; s.last = null; s.why = ''; s.cut = null;
+                    T.setAuto(0, s.tok); T.setCut(null, s.tok);
                     s.start();
                     return true;
                 },
@@ -16638,6 +16765,7 @@
                             if (waited > DM_AUTO.SRC_WAIT) return s.end('弹幕一直没到');
                             continue;
                         }
+                        if (DM_CUT.SRC[src] === 1) return s.follow(alive, src);     // 平台的剪辑可能和线路的不一样:按片段对齐
                         if (src !== DM_AUTO.SRC) return s.end('弹幕来源 ' + (src || '未知'));
                         if (!g.hls) {
                             if (g.readyState >= 1) return s.end('不是 hls.js 通道');
@@ -16670,9 +16798,8 @@
                         calm = 0;
                     }
                 },
-                async measure(alive, g, A) {
-                    const tok = s.tok, key = g.key, total = g.total;
-                    const W = s.work || (s.work = { bytes: 0, yields: 0, lists: null, own: null, order: null, c: null, d: 0, a: null });
+                // 取片工具(measure 和 follow 共用)。W.bytes 记流量,到 cap 就停;raw = 站上没配 Worker,参考线路的清单也直连拿
+                tools(alive, A, W, cap, raw) {
                     let rejKill = null;
                     const killed = new Promise((_, rej) => { rejKill = rej; });
                     killed.catch(() => { });
@@ -16688,7 +16815,7 @@
                         text: () => guard(r.text(), DM_AUTO.LIST_MS).then(t => { W.bytes += t.length; return t; }),
                         arrayBuffer: () => guard(r.arrayBuffer(), DM_AUTO.SEG_MS).then(b => {
                             W.bytes += b.byteLength;
-                            if (W.bytes > DM_AUTO.MAX_BYTES) throw new Error('超流量上限');
+                            if (W.bytes > cap) throw new Error('超流量上限');
                             return b;
                         })
                     });
@@ -16703,25 +16830,35 @@
                     const mkSess = (url, base, text) => {
                         const x = A._mkTailSess(url);
                         x.env = new Float32Array(1);   // 累计轴不用:_localEnv 按 EXTINF 局部重建,零累计误差
-                        x.base = base; x.text = text;
+                        x.base = base; x.text = text; x.got = new Set();
                         return x;
                     };
-                    // 取 [from, to) 的包络。_segList 只收起点落在区间内的分片,要把盖住 from 的那一片也带上
+                    // 取 [from, to) 的包络。_segList 只收起点落在区间内的分片,要把盖住 from 的那一片也带上;下过的分片不重下
                     const grab = async (x, F, from, to) => {
                         const segs = A._segList(x.text, x.base, 0, to);
-                        let start = -1;
-                        for (const f of segs) { if (f.st <= from + 1e-3) start = f.st; else break; }
-                        if (start < 0 || !(await A._fetchEnvRange(x, F, start, to))) throw new Error('清单里没有这一段');
-                        chk();
+                        let i0 = -1;
+                        while (i0 + 1 < segs.length && segs[i0 + 1].st <= from + 1e-3) i0++;
+                        if (i0 < 0) throw new Error('清单里没有这一段');
+                        for (const f of segs.slice(i0)) {
+                            if (x.got.has(f.st)) continue;
+                            if (!(await A._fetchEnvRange(x, F, f.st, f.st + 0.005))) throw new Error('清单里没有这一段');
+                            x.got.add(f.st);
+                            chk();
+                        }
                         return A._localEnv(x, from, to).subarray(0, Math.round((to - from) * DM_AUTO.HZ));
                     };
+                    const vue = env.vue(), RF0 = A._mkFetch(vue);
+                    if (raw) RF0.channel = 'r'; else RF0.channel = 'f';   // 参考线路的清单只认 Worker:F.playlist 跟的是当前线路的通道,当前线路直连时会拿到没过滤的
+                    return { RF: wrap(RF0), OF: wrap(A._mkFetch(vue)), chk, giveUp, mkSess, grab };
+                },
+                async measure(alive, g, A) {
+                    const tok = s.tok, key = g.key, total = g.total;
+                    const W = s.work || (s.work = { bytes: 0, yields: 0, lists: null, own: null, order: null, c: null, d: 0, a: null });
                     const rec = (st, extra) => Object.assign({ st, h: 0, d: W.d, mode: W.c ? W.c.mode : 0, votes: W.c ? W.c.votes : 0 }, extra || {});
                     s.state = 'measure'; s.holding = true;
                     A._busy = true; A._abort = false;
                     try {
-                        const vue = env.vue(), RF0 = A._mkFetch(vue);
-                        RF0.channel = 'f';   // 参考线路的清单只认 Worker:F.playlist 跟的是当前线路的通道,当前线路直连时会拿到没过滤的
-                        const RF = wrap(RF0), OF = wrap(A._mkFetch(vue));
+                        const { RF, OF, chk, giveUp, mkSess, grab } = s.tools(alive, A, W, DM_AUTO.MAX_BYTES);
                         if (!W.lists) {
                             const cands = env.refs(), lists = [];
                             let i = 0, flying = 0;
@@ -16806,8 +16943,145 @@
                         if (s.state === 'measure') s.state = 'wait';
                     }
                 },
+                // 🗨️ 平台和线路的剪辑可能不一样(见 <dg-dm-cut-core>):先问服务器,有人量过就直接用,没有就边看边量。整集都在这里转,一秒看一眼
+                async follow(alive, src) {
+                    const C = DM_CUT;
+                    const K = s.cut = { src, len: 0, dur: 0, over: 0, alt: null, hint: '', pts: [], bad: [], tried: new Set(), spare: [], own: null, ref: null, bytes: 0, miss: 0, fails: 0, yields: 0, waitTo: 0, err: '' };
+                    let calm = 0, played = 0;
+                    while (alive()) {
+                        await env.sleep(DM_AUTO.TICK);
+                        if (!alive()) return;
+                        const g = env.view(), now = env.source();
+                        if (!T.active || g.off) return s.end(g.off || '直播');
+                        if (now !== src) {     // 弹幕重载过(换了候选):还没到就等,换了来源就从头来
+                            if (now === undefined) continue;
+                            T.setCut(null, s.tok);
+                            return s.start();
+                        }
+                        if (!g.paused && !g.seeking && g.readyState >= 3) played++;
+                        const total = g.hls ? g.total : g.dur;
+                        if (!g.showing || !g.listN || !(total > 0)) { calm = 0; continue; }
+                        if (T.manual != null && !T.rel) return s.end('手动调过这一集');
+                        if (T.runs.length) { T.setCut(null, s.tok); return s.end('这条线路里有插播'); }     // 插播要播到才知道,时间轴一直在变
+                        s.hls = g.hls;
+                        const len = Math.round(env.strip(total) * 10) / 10;
+                        if (len < DM_AUTO.MIN_TOTAL) return s.end('片子太短');
+                        if (K.len && Math.abs(len - K.len) > 1) { T.setCut(null, s.tok); return s.start(); }      // 清单换过
+                        if (!K.len) {
+                            const r = await env.cutGet(src, len);
+                            if (!alive()) return;
+                            if (!r || !(r.dur > 0)) return s.end('不知道平台这一集多长');
+                            K.len = len; K.dur = r.dur; K.over = len - r.dur; K.alt = r.alt || null; K.hint = r.ref || '';
+                            const say = '线路 ' + len + ' 秒,平台 ' + r.dur + ' 秒';
+                            if (dmCutSame(K.over)) { s.state = 'done'; env.log('[弹幕对齐] 和平台一样长,不用对:' + say); return; }
+                            if (Math.abs(K.over) > r.dur * C.RATIO) return s.end('不像同一集:' + say);
+                            if (r.none) return s.end('没有能用的参考线路(有人试过):' + say);
+                            if (r.pts && r.pts.length) { K.pts = r.pts; K.bad = r.bad || []; T.setCut(K.pts, s.tok); }
+                            env.log('[弹幕对齐] ' + say + (K.pts.length ? ',用别人量好的 ' + K.pts.length + ' 处' : ',还没人量过'));
+                        }
+                        // 省流量:只用别人量好的。没配 Worker 照样量:参考线路的清单直连拿,里头还带着插播的总长对不上,不会被当成参考
+                        K.raw = !g.proxy;
+                        if (g.saving) { if (!K.pts.length) return s.end('这里不量'); s.state = 'cache'; return; }
+                        const A = env.afp();
+                        const stable = !g.paused && !g.seeking && g.readyState >= 3 && played > C.PLAY_MIN && g.ahead >= C.AHEAD_MIN && !g.cutBusy;
+                        // 不占 afpOffline._busy(片头分析看到它占着就不做这一集了);片头分析在下的时候,缓冲够厚(30 秒)才一起下,一处只下几片
+                        if (!A || !stable || (A._busy && g.ahead < C.AHEAD_SHARE) || env.now() < K.waitTo) { calm = 0; continue; }
+                        if (++calm < C.CALM) continue;
+                        if (!K.pts.length && K.bad.length >= C.FAILS) { env.cutPut(src, { len: K.len, none: 2 }); return s.end('声音和参考线路对不上(多半是别的配音)'); }
+                        const q = dmCutNext(K.pts, K.bad, env.strip(g.currentTime), K.len);
+                        if (!q) continue;
+                        if (A._mb > DM_AUTO.SESSION_MB) return s.end('本次会话分析流量已到上限');
+                        const why = await s.cutStep(alive, g.currentTime, total, A, K, q);
+                        if (!alive()) return;
+                        if (why) return s.end(why);
+                    }
+                },
+                // 量一处,成了就用上、交给服务器。返回 '' = 接着来,别的 = 这一集不再量的原因(已经量到的照用)
+                async cutStep(alive, t, total, A, K, q) {
+                    const C = DM_CUT, tok = s.tok;
+                    let onRef = false;
+                    s.state = 'measure';
+                    if (!A._busy) A._abort = false;     // 上一轮片头分析留下的叫停;它正在跑就不动
+                    try {
+                        const L = s.tools(alive, A, K, C.HOUR_BYTES * Math.max(1, K.len / 3600), K.raw);
+                        if (!K.own) {
+                            const r = await A._resolveMedia(env.curUrl(), L.OF);
+                            L.chk();
+                            if (Math.abs(A._playlistDuration(r.text) - env.baseTotal(total)) >= 1.5) return '本线路清单和在播的对不上';
+                            K.own = L.mkSess(env.curUrl(), r.origBase, r.text);
+                        }
+                        if (!K.ref && !(await s.cutRef(A, K, L))) {     // 线路列表可能还在搜:过会儿再看两次
+                            K.waitTo = env.now() + C.REF_WAIT;
+                            if (++K.miss < C.MISSES) return '';
+                            env.cutPut(K.src, { len: K.len, none: 1 });
+                            return '同集没有和平台一样长的线路';
+                        }
+                        // 量不出来的位置也交上去:后面的人不用在同一处再试一遍
+                        const put = () => { if (K.pts.length) env.cutPut(K.src, { len: K.len, ref: K.ref.site, pts: K.pts, bad: K.bad }); };
+                        const giveSpot = () => { K.bad.push(Math.round(q.x * 10) / 10); put(); return ''; };
+                        const w = dmAutoWindow(t + q.x - env.strip(t), C.WIN, total, env.toBase, env.strip);
+                        if (!w || Math.abs(w.s0 - q.x) > C.HOP) return giveSpot();
+                        const lg = (e) => e.map(v => Math.log10(v + 1e-3)), tpl = lg(await L.grab(K.own, L.OF, w.b0, w.b1)), corr = A._p.bind(A);
+                        onRef = true;
+                        const scan = async (lo, hi) => {
+                            const from = Math.max(0, w.s0 + lo), to = Math.min(K.dur + 1, w.s0 + hi + C.WIN);
+                            return to - from < C.WIN ? null : dmCutScan(tpl, lg(await L.grab(K.ref, L.RF, from, to)), from, w.s0, lo, hi, corr);
+                        };
+                        let m = null;
+                        for (const h of q.near) { const r = await scan(h - 1, h + 1); if (r && r.r >= C.R_MIN && (!m || r.r > m.r)) m = r; }
+                        for (const ring of (m ? [] : dmCutRings(q.near, K.over, q.k))) {
+                            const r = await scan(ring[0], ring[1]);
+                            if (r && r.r >= C.R_MIN && r.r - r.r2 >= C.MARGIN) { m = r; break; }
+                        }
+                        L.chk();
+                        const pts = m && dmCutAdd(K.pts, w.s0, m.h);
+                        if (!pts) return giveSpot();
+                        K.pts = pts; K.fails = 0;
+                        T.setCut(pts, tok);
+                        put();
+                        env.log('[弹幕对齐] ' + Math.round(w.s0) + ' 秒处 ' + (m.h > 0 ? '+' : '') + m.h + ' 秒(r=' + Math.round(m.r * 100) / 100 + ',参考 ' + K.ref.site + ',共 ' + Math.round(K.bytes / 1048576) + 'MB)');
+                        return '';
+                    } catch (e) {
+                        if (!alive() || s.halted) return '';
+                        K.err = (e && e.message) || '';
+                        if (/超流量/.test(K.err)) return '这一集的流量到上限';
+                        if (/让路/.test(K.err)) { K.waitTo = env.now() + C.YIELD_WAIT; return ++K.yields > C.YIELDS ? '网速不够,不量了' : ''; }
+                        if (onRef) K.ref = null;     // 参考线路取不到片:下次换一条
+                        return ++K.fails >= C.FAILS ? '取不到声音:' + K.err : '';
+                    } finally {
+                        s.kill = null;
+                        if (s.state === 'measure') s.state = 'wait';
+                    }
+                },
+                // 参考线路:同集里和平台一样长的。先看上次好用的站、页面量过时长对得上的;平台给了相邻一集的时长就再核一次
+                async cutRef(A, K, L) {
+                    if (K.spare.length) { K.ref = K.spare.shift(); return true; }     // 上一批里还有对得上的
+                    const C = DM_CUT, known = env.lens();
+                    const rank = (c) => (c.site === K.hint ? 0 : known[c.site] == null ? 2 : Math.abs(known[c.site] - K.dur) <= 5 ? 1 : 9);
+                    const list = env.refs(true).filter(c => !K.tried.has(c.url)).map((c, i) => ({ c, i, k: rank(c) })).filter(x => x.k < 9).sort((a, b) => a.k - b.k || a.i - b.i).slice(0, C.TRIES);
+                    const look = async (c) => {
+                        K.tried.add(c.url);
+                        try {
+                            const r = await A._resolveMedia(c.url, L.RF);
+                            if (!dmCutSame(A._playlistDuration(r.text) - K.dur)) return null;
+                            const u = K.alt ? env.epUrl(c.site, K.alt.n) : '';
+                            if (u && !dmCutSame(A._playlistDuration((await A._resolveMedia(u, L.RF)).text) - K.alt.dur)) return null;
+                            return Object.assign(L.mkSess(c.url, r.origBase, r.text), { site: c.site });
+                        } catch (e) { if (L.giveUp(e)) throw e; return null; }
+                    };
+                    for (let i = 0; i < list.length; i += C.BATCH) {
+                        const hit = (await Promise.all(list.slice(i, i + C.BATCH).map(x => look(x.c)))).filter(Boolean);
+                        L.chk();
+                        if (hit.length) { K.ref = hit.shift(); K.spare = hit; return true; }
+                    }
+                    return false;
+                },
                 status() {
-                    return { state: s.state, why: s.why, source: env.source(), last: s.last, h: T.h, manual: T.manual, offset: T.offset };
+                    const K = s.cut;
+                    return {
+                        state: s.state, why: s.why, source: env.source(), last: s.last, h: T.h, manual: T.manual, offset: T.offset,
+                        cut: K && { len: K.len, dur: K.dur, pts: K.pts, bad: K.bad, ref: K.ref ? K.ref.site : '', mb: Math.round(K.bytes / 1048576), err: K.err }
+                    };
                 }
             };
             T.onManual = (kind) => { if (kind === 'set') s.halt(); else s.wake(); };
@@ -16829,18 +17103,43 @@
             baseTotal: (d) => window.vueApp._cutBaseDur(d),
             // 与 dmTime.map 同一口径(不含偏移):扣插播 + hls.js 拉长的部分换回清单时间
             strip: (t) => { const h = (typeof dp !== 'undefined' && dp && dp.plugins) ? dp.plugins.hls : null; return dmStripAds(t, dmTime.runs) + (h ? dgHlsToList(h, t) - t : 0); },
-            refs: () => {
+            refs: (loose) => {
                 const q = window.vueApp, g = q.currentGroup, cs = q.currentSource, cur = (q.episodeList || []).find(e => e.url === q.currentUrl);
                 // 档案 clip 的线路(如意、非凡、电影天堂)插播 Worker 删不掉,Worker 清单的总长不代表干净的片子,不投票
                 const sources = ((g && g.sources) || []).filter(x => x && !q._isKzSource(x) && !x._kzMismatch && !q.srcProfile(x).clip);
                 // 本机直连 / 经 Worker 测通的在前(只有服务器测通的,Worker 多半也被封:非凡、电影天堂),同档里无广告的在前
                 const rank = (x) => ((typeof x.latency === 'number' && x.latency < 9000) ? ((x._testType === 'direct' || x._testType === 'proxy') ? 0 : 50) : 100) + q.srcTierRank(x);
-                return dmAutoRefs(sources, cs && cs.site_key, q.currentUrl, cur && cur.name, (n) => q._epMatchKey(n), rank);
+                return dmAutoRefs(sources, cs && cs.site_key, q.currentUrl, cur && cur.name, (n) => q._epMatchKey(n), rank, loose);
+            },
+            // 🗨️ 按片段对齐(<dg-dm-cut-core>)用:页面量过的各线路净时长、某线路第 n 集的地址、问服务器 / 交结果(lib/dm-cut)
+            lens: () => {
+                const q = window.vueApp, L = q._srcLen, cur = (q.episodeList || []).find(e => e.url === q.currentUrl), o = Object.create(null);
+                if (L && cur && L.ep === q._epMatchKey(cur.name)) for (const r of L.rows) o[String(r.id).split('|')[0]] = r.d;
+                return o;
+            },
+            epUrl: (site, n) => {
+                const q = window.vueApp, src = ((q.currentGroup && q.currentGroup.sources) || []).find(x => x && x.site_key === site);
+                return src ? q._srcLenEpUrl(src, 'N' + n + '|') : '';
+            },
+            cutGet: async (src, len) => {
+                const id = _dmBackend.want;
+                if (!id) return null;
+                const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 30000);
+                try {
+                    const r = await fetch('/api/danmaku/cut?id=' + id + '&src=' + src + '&len=' + len, { credentials: 'same-origin', signal: ctl.signal });
+                    return r.ok ? await r.json() : null;
+                } catch (e) { return null; } finally { clearTimeout(timer); }
+            },
+            cutPut: (src, b) => {
+                try {
+                    const body = JSON.stringify(Object.assign({ id: decodeURIComponent(_dmBackend.want || ''), src, token: localStorage.getItem('emax_auth_hash') || '' }, b));
+                    fetch('/api/danmaku/cut', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body }).catch(() => { });
+                } catch (e) { }
             },
             // 每秒读一次门控要看的状态(只读,不写 Vue;p.dan 只取长度)
             view: () => {
                 const p = typeof dp !== 'undefined' ? dp : null, v = p && p.video, dm = p && p.danmaku, h = (p && p.plugins && p.plugins.hls) || null, q = window.vueApp;
-                const o = { off: '', want: !!_dmBackend.want, hls: h, showing: !!(dm && dm.showing), listN: (dm && dm.dan && dm.dan.length) || 0, total: 0, key: '', proxy: false, saving: false, cutBusy: false, paused: true, seeking: false, readyState: 0, currentTime: 0, ahead: 0 };
+                const o = { off: '', want: !!_dmBackend.want, hls: h, showing: !!(dm && dm.showing), listN: (dm && dm.dan && dm.dan.length) || 0, total: 0, dur: 0, key: '', proxy: false, saving: false, cutBusy: false, paused: true, seeking: false, readyState: 0, currentTime: 0, ahead: 0 };
                 if (!q) { o.off = '页面还没就绪'; return o; }
                 if (q._liveActive) o.off = '直播';
                 else if (q._activeOffCached) o.off = '离线副本';
@@ -16848,6 +17147,7 @@
                 else if (q._isCasting && q._isCasting()) o.off = '投屏中';
                 if (v) {
                     o.paused = v.paused; o.seeking = v.seeking; o.readyState = v.readyState; o.currentTime = v.currentTime || 0;
+                    o.dur = isFinite(v.duration) ? v.duration : 0;
                     try {
                         for (let i = 0; i < v.buffered.length; i++) {
                             if (o.currentTime >= v.buffered.start(i) - 0.5 && o.currentTime <= v.buffered.end(i) + 0.5) { o.ahead = v.buffered.end(i) - o.currentTime; break; }
@@ -31529,9 +31829,9 @@
                         const v = (typeof dp !== 'undefined' && dp && dp.video) || null;
                         if (v && v.readyState >= 1 && isFinite(v.duration) && v.duration > 0) {
                             if (target == null) {
-                                let diff = 0;
-                                try { if (dp.danmaku && dp.danmaku.options) diff = dp.danmaku.options.time() - v.currentTime; } catch (e) { }
-                                target = Math.max(0, Math.min(v.duration - 1, t - (isFinite(diff) ? diff : 0)));
+                                let x = v.currentTime;
+                                try { if (dp.danmaku) for (let k = 0; k < 3; k++) x = t - (dmTime.map(x, dp.plugins && dp.plugins.hls) - x); else x = t; } catch (e) { x = t; }     // 按片段对齐时各处差的秒数不一样,倒推几次
+                                target = Math.max(0, Math.min(v.duration - 1, isFinite(x) ? x : t));
                             }
                             if (Math.abs(v.currentTime - target) > 3 && tries < 3) { tries++; at = Date.now(); try { dp.seek(target); if (v.paused) dp.play(); } catch (e) { } }
                             else if (!at) at = Date.now();

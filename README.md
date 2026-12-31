@@ -483,7 +483,7 @@ DPlayer + hls.js（打过补丁，修正 Chrome 长时间播放后声音变低�
 
 **设置**
 - 显示 / 海量、行数 1–20、速度 1–10、字号 12–44、6 种字体、不透明度 10–100%。
-- 手动时间偏移；芒果弹幕按集自动校正。
+- 手动时间偏移；芒果弹幕按集自动校正；爱奇艺放的是删减版、线路是完整版时，弹幕按片段自动对齐（同集要有一条和爱奇艺一样长的线路）。
 - 开关和样式跨设备同步。
 
 **匹配**：按「剧名 + 集名」匹配，宁可没有也不配错。
@@ -698,7 +698,7 @@ cp /opt/dongguaTV/db.json /root/backup/
 | 线路与搜索 | `source-list-test`、`site-profiles-test`、`src-len-test`、`title-index-test`、`kazumi-test`、`xifan-test` |
 | 播放器 | `hole-skip-test`、`seek-preview-test`、`watch-meter-test`、`check-hls-lc-patch`（升级 hls.js 必跑） |
 | 片头片尾 | `intro-refine-test`、`intro-mark-migrate-test` |
-| 弹幕 | `danmaku-match-test`、`danmaku-cache-test`、`danmaku-sync-test`、`danmaku-offset-test`、`danmaku-auto-test`、`danmaku-load-test`、`danmaku-flash-test`、`danmaku-pick-test` |
+| 弹幕 | `danmaku-match-test`、`danmaku-cache-test`、`danmaku-sync-test`、`danmaku-offset-test`、`danmaku-auto-test`、`danmaku-load-test`、`danmaku-flash-test`、`danmaku-pick-test`、`danmaku-cut-test` |
 | 账号与同步 | `history-sync-test`、`qr-login-test`、`share-trial-test`、`user-stats-test` |
 | 收藏与推送 | `favorites-test`、`favorites-client-test`、`push-test`、`frame-share-test` |
 | 新功能 | `shorts-feed-test`、`playlists-test`、`comments-test`、`calendar-test`、`catalog-test`、`voice-test`、`ai-models-test` |
