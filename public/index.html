@@ -12590,11 +12590,11 @@
             </div>
             <div class="wmeta-syn" :style="hasCardHeader ? '' : 'margin-top:0;padding-top:0;border-top:0'">
                 <div class="wmeta-syn-hd">{{ synLabel }}</div>
-                <p class="wmeta-syn-txt" :class="{ clamped: !expanded && isLong }">
+                <p ref="syn" class="wmeta-syn-txt" :class="{ clamped: !expanded }">
                     <span v-if="loading && !overview"><i class="fas fa-spinner fa-spin"></i> 加载中...</span>
                     <span v-else>{{ overview || (previewLocked ? '登录后查看完整简介' : '暂无简介信息') }}</span>
                 </p>
-                <button v-if="isLong" type="button" class="wmeta-toggle" @click="expanded = !expanded">
+                <button v-if="synCut" type="button" class="wmeta-toggle" @click="expanded = !expanded">
                     {{ expanded ? '收起简介' : '展开全部' }} <i :class="['fas', expanded ? 'fa-chevron-up' : 'fa-chevron-down']" aria-hidden="true"></i>
                 </button>
             </div>
@@ -12902,13 +12902,18 @@
         window.DgWorkMeta = {
             template: '#tpl-dg-work-meta',
             props: { title: String, sourceKey: String, loading: Boolean, previewLocked: Boolean },
-            data() { return { remote: null, expanded: false, castAll: false, posterErr: false, posterAlt: '' }; },
+            data() { return { remote: null, expanded: false, synCut: false, castAll: false, posterErr: false, posterAlt: '' }; },
             beforeCreate() { this.seq = 0; },
             watch: {
                 title: { immediate: true, handler() { this.start(); } },
-                sourceKey() { this.posterErr = false; this.posterAlt = ''; }
+                sourceKey() { this.posterErr = false; this.posterAlt = ''; },
+                overview() { this.$nextTick(this.fitSyn); }
             },
-            beforeUnmount() { this.seq++; clearTimeout(this._t); },
+            mounted() {
+                this.fitSyn();
+                try { this._ro = new ResizeObserver(this.fitSyn); this._ro.observe(this.$refs.syn); } catch (e) { window.addEventListener('resize', this.fitSyn); }
+            },
+            beforeUnmount() { this.seq++; clearTimeout(this._t); if (this._ro) this._ro.disconnect(); window.removeEventListener('resize', this.fitSyn); },
             computed: {
                 local() {
                     void this.sourceKey;
@@ -12993,7 +12998,6 @@
                     if (hb >= 12 && ha < 12) return b;
                     return (ha + 20) >= hb ? a : b;
                 },
-                isLong() { return this.overview.length > 130 || (this.overview.match(/\n/g) || []).length >= 3; },
                 synLabel() {
                     const h = this.$root._danmakuHints ? this.$root._danmakuHints() : '';
                     const k = (/\|k:([a-z]+)/.exec(h) || [])[1] || '';
@@ -13022,6 +13026,12 @@
                     if (!this.title) return;
                     // 延迟 250ms 发起,让视频起播 m3u8 占先
                     this._t = setTimeout(() => this.load(my, false), 250);
+                },
+                // 「展开全部」只在简介真的放不下时才给,要量:以前按字数猜(超过 130 字),宽屏上两行就放完了也挂着按钮。
+                //   收着、展开着 scrollHeight 都是全文的高度;4 行 = CSS .clamped。没显示出来量不到,显示时 ResizeObserver 会再叫一次
+                fitSyn() {
+                    const el = this.$refs.syn;
+                    if (el && el.clientHeight) this.synCut = el.scrollHeight > parseFloat(getComputedStyle(el).lineHeight) * 4.5;
                 },
                 srcs() {
                     const r = this.$root, out = [], seen = {};
