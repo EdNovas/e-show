@@ -16229,6 +16229,10 @@
         //    · 边看边量(dmAuto.follow):在看的位置前面每隔 STEP 秒(电影按片长的 1/12)取 WIN 秒声音,和参考线路比响度,得出这里平台时间差几秒;前后两处差超过 1 秒 = 中间有剪口,再二分几次。
         //      量到哪用到哪,也交给服务器存着:后面看同一个剪辑(总长一样)的人直接用,不再下载。
         //    · 线路和平台一样长(国产剧基本都是)→ 只问服务器一次,别的什么都不做。
+        //    · 没有哪条线路和平台一样长、又都多出几秒到几十秒(dmAuto.cutAd):多半是片头后面的冠名广告录进了片源(《小城良方》每集 30~42 秒、《问心2》15 秒),
+        //      平台的时长和弹幕时间都不算它 → 广告之后弹幕一直快这么多。平台自己标了片头到几秒结束,广告就插在那里;
+        //      核法:广告后面紧跟「第 X 集」画面,各集声音一样 —— 拿本线路相邻一集对得上才算。没有片头的集(第 1 集)拿相邻那集的广告在开头几分钟里找。
+        //      实测 14 集认出 13 集;拿没有广告的集去试 360 次,一次没误认。
         //    · 比的是响度的对数(各线路音量、动态压缩不一样,直接比响度会漏)。门槛按真实声音定的:3 集 4 条线路 837 处,对的 835 处过、错的一处没过;
         //      平均差不到 0.3 秒。22 分钟一集量 6~14 处,参考线路下 3~6 分钟的量。
         //    pts = [[x, h]…],x 从小到大:线路时间(扣掉插播、换回清单时间)x ~ x+WIN 这一段,平台时间 = 线路时间 + h
@@ -16237,7 +16241,8 @@
             SRC: { qiyi: 1 },                    // 服务器查得到官方时长的平台(server.js DM_CUT_SRC 同一份)
             SAME: [-0.6, 1.6], RATIO: 0.35,      // 线路总长 − 官方时长(平台给的是舍掉零头的整秒)落在 SAME 里 = 同一个剪辑;差超过 35% 不像同一集
             HZ: 10, WIN: 16, STEP: 200, FIRST: 20, TAIL: 8, NEAR: 1, HOP: 13, R_MIN: 0.65, MARGIN: 0.2,
-            TRIES: 18, BATCH: 3, MISSES: 3, REF_WAIT: 45e3, CALM: 2, PLAY_MIN: 5, AHEAD_MIN: 10, AHEAD_SHARE: 30, YIELD_WAIT: 20e3, YIELDS: 8, FAILS: 3, HOUR_BYTES: 160 * 1048576
+            TRIES: 18, BATCH: 3, MISSES: 3, REF_WAIT: 45e3, CALM: 2, PLAY_MIN: 5, AHEAD_MIN: 10, AHEAD_SHARE: 30, YIELD_WAIT: 20e3, YIELDS: 8, FAILS: 3, HOUR_BYTES: 160 * 1048576,
+            AD: [4, 90], AD_WIN: 8, AD_R: 0.8, AD_SOFT: 0.7, AD_LEN: 12, AD_HEAD: 240     // 录进片源的广告:多出几秒到几秒才算;对「第 X 集」画面用 8 秒,一集 ≥0.8 或前后两集都 ≥0.7;在没有片头的集里找广告:取 12 秒,找开头 4 分钟
         };
         const dmCutSame = (over) => over >= DM_CUT.SAME[0] && over <= DM_CUT.SAME[1];
         // 线路时间 → 平台时间。map() 每帧都调:只扫几十个数,不分配
@@ -16316,6 +16321,21 @@
             const out = pts.concat([[Math.round(x * 10) / 10, h]]).sort((a, b) => a[0] - b[0]);
             return out.every((q, i) => !i || q[0] + q[1] >= out[i - 1][0] + out[i - 1][1] - 0.5) ? out : null;
         };
+        // 两段声音里最像的地方(a 里取 W 帧,起点只在前 slack 帧里挪;b 整段找)。太平的声音(静音、长音)不拿来比。返回 { r, r2, at }:at = 在 b 里的第几帧,r2 = 离它 1 秒以外的次好
+        const dmCutSame2 = (a, slack, b, W, corr) => {
+            let best = null;
+            for (let s = 0; s <= slack && s + W <= a.length; s++) {
+                const x = a.subarray(s, s + W), m = x.reduce((p, v) => p + v, 0) / W;
+                if (Math.sqrt(x.reduce((p, v) => p + (v - m) * (v - m), 0) / W) < 0.12) continue;
+                const rs = [];
+                for (let y = 0; y + W <= b.length; y++) rs.push(corr(x, 0, b, y, W));
+                const r = Math.max(...rs), at = rs.indexOf(r);
+                if (!best || r > best.r) best = { r, at: at - s, r2: Math.max(-1, ...rs.filter((v, y) => Math.abs(y - at) > DM_CUT.HZ)) };
+            }
+            return best;
+        };
+        // 广告从线路时间 a 起、长 over 秒 → 对齐结果:到 a 为止不动,广告里停住,之后整段差 over。官方时长舍掉了零头,多出来的平均要少算半秒
+        const dmCutAdPts = (a, over) => [[Math.max(0, Math.round((a - DM_CUT.WIN) * 10) / 10), 0], [Math.round((a + over) * 10) / 10, -Math.round((over - 0.5) * 10) / 10]];
         // </dg-dm-cut-core>
         // <dg-dm-time-core>
         const DM_OFF_MAX = 600, DM_OFF_STORE = 'donggua_dm_offset', DM_OFF_CAP = 300, DM_ALIGN_GAP = 2, DM_NO_RUNS = [];
@@ -16946,7 +16966,7 @@
                 // 🗨️ 平台和线路的剪辑可能不一样(见 <dg-dm-cut-core>):先问服务器,有人量过就直接用,没有就边看边量。整集都在这里转,一秒看一眼
                 async follow(alive, src) {
                     const C = DM_CUT;
-                    const K = s.cut = { src, len: 0, dur: 0, over: 0, alt: null, hint: '', pts: [], bad: [], tried: new Set(), spare: [], own: null, ref: null, bytes: 0, miss: 0, fails: 0, yields: 0, waitTo: 0, err: '' };
+                    const K = s.cut = { src, len: 0, dur: 0, over: 0, alt: null, hint: '', pts: [], bad: [], tried: new Set(), spare: [], own: null, ref: null, raw: false, noRef: false, adTried: false, adN: 0, unsure: false, bytes: 0, miss: 0, fails: 0, yields: 0, waitTo: 0, err: '' };
                     let calm = 0, played = 0;
                     while (alive()) {
                         await env.sleep(DM_AUTO.TICK);
@@ -16975,9 +16995,11 @@
                             const say = '线路 ' + len + ' 秒,平台 ' + r.dur + ' 秒';
                             if (dmCutSame(K.over)) { s.state = 'done'; env.log('[弹幕对齐] 和平台一样长,不用对:' + say); return; }
                             if (Math.abs(K.over) > r.dur * C.RATIO) return s.end('不像同一集:' + say);
-                            if (r.none) return s.end('没有能用的参考线路(有人试过):' + say);
+                            if (r.none === 2) return s.end('怎么都对不上(有人试过):' + say);
+                            K.noRef = !!r.none;
                             if (r.pts && r.pts.length) { K.pts = r.pts; K.bad = r.bad || []; T.setCut(K.pts, s.tok); }
                             env.log('[弹幕对齐] ' + say + (K.pts.length ? ',用别人量好的 ' + K.pts.length + ' 处' : ',还没人量过'));
+                            if (r.ad) { s.state = 'cache'; return; }      // 片头后面录进了广告:两处就是全部
                         }
                         // 省流量:只用别人量好的。没配 Worker 照样量:参考线路的清单直连拿,里头还带着插播的总长对不上,不会被当成参考
                         K.raw = !g.proxy;
@@ -16988,6 +17010,20 @@
                         if (!A || !stable || (A._busy && g.ahead < C.AHEAD_SHARE) || env.now() < K.waitTo) { calm = 0; continue; }
                         if (++calm < C.CALM) continue;
                         if (!K.pts.length && K.bad.length >= C.FAILS) { env.cutPut(src, { len: K.len, none: 2 }); return s.end('声音和参考线路对不上(多半是别的配音)'); }
+                        // 找过一轮没有参考线路:先看是不是片头后面录进了广告;不是再接着找
+                        if (!K.pts.length && !K.adTried && (K.noRef || K.miss)) {
+                            K.adTried = true;
+                            const got = await s.cutAd(alive, g.currentTime, total, A, K);
+                            if (!alive()) return;
+                            if (got) { s.state = 'done'; return; }
+                            if (K.unsure && ++K.adN < C.MISSES) { K.adTried = K.unsure = false; K.waitTo = env.now() + C.YIELD_WAIT; }      // 没问到 / 没下到:过会儿再查
+                            else if (!K.noRef && K.adTried) K.waitTo = env.now() + C.REF_WAIT;
+                            continue;
+                        }
+                        if (K.noRef) {
+                            if (!K.unsure) env.cutPut(src, { len: K.len, none: 2 });      // 这次没问到 / 没下到的不算数,下一个人再试
+                            return s.end('没有和平台一样长的线路,' + (K.unsure ? '是不是录进了广告没查成' : '片头后面也不是录进去的广告'));
+                        }
                         const q = dmCutNext(K.pts, K.bad, env.strip(g.currentTime), K.len);
                         if (!q) continue;
                         if (A._mb > DM_AUTO.SESSION_MB) return s.end('本次会话分析流量已到上限');
@@ -17011,10 +17047,9 @@
                             K.own = L.mkSess(env.curUrl(), r.origBase, r.text);
                         }
                         if (!K.ref && !(await s.cutRef(A, K, L))) {     // 线路列表可能还在搜:过会儿再看两次
-                            K.waitTo = env.now() + C.REF_WAIT;
-                            if (++K.miss < C.MISSES) return '';
-                            env.cutPut(K.src, { len: K.len, none: 1 });
-                            return '同集没有和平台一样长的线路';
+                            if (K.adTried) K.waitTo = env.now() + C.REF_WAIT;      // 头一轮没找到:马上去看是不是录进了广告
+                            if (++K.miss >= C.MISSES) { env.cutPut(K.src, { len: K.len, none: 1 }); K.noRef = true; }
+                            return '';
                         }
                         // 量不出来的位置也交上去:后面的人不用在同一处再试一遍
                         const put = () => { if (K.pts.length) env.cutPut(K.src, { len: K.len, ref: K.ref.site, pts: K.pts, bad: K.bad }); };
@@ -17076,6 +17111,63 @@
                     }
                     return false;
                 },
+                // 片头后面录进了广告(见 <dg-dm-cut-core> 上面的说明)。认出来就用上、交给服务器,返回 true;没认出来 / 半路停了返回 false
+                async cutAd(alive, t, total, A, K) {
+                    const C = DM_CUT, over = K.over, HZ = C.HZ, W = C.AD_WIN * HZ;
+                    if (!(over >= C.AD[0] && over <= C.AD[1])) return false;
+                    s.state = 'measure';
+                    if (!A._busy) A._abort = false;
+                    try {
+                        const L = s.tools(alive, A, K, C.HOUR_BYTES, K.raw), corr = A._p.bind(A), lg = (e) => e.map(v => Math.log10(v + 1e-3));
+                        const r = await env.cutGet(K.src, K.len, true);
+                        L.chk();
+                        const eps = (r && r.eps) || [], me = eps.find(e => e.n === r.n);
+                        if (!me) { K.unsure = !(r && r.eps); return false; }
+                        if (!K.own) { const m = await A._resolveMedia(env.curUrl(), L.OF); L.chk(); K.own = L.mkSess(env.curUrl(), m.origBase, m.text); }
+                        let at = -1, why = '', soft = 0;
+                        for (const nb of eps.filter(e => e.n !== me.n && e.op > 0).sort((a, b) => b.n - a.n)) {
+                            const u = env.epOwn(nb.n);
+                            if (!u) continue;
+                            const m = await A._resolveMedia(u, L.OF), x = L.mkSess(u, m.origBase, m.text), more = Math.max(0, A._playlistDuration(m.text) - nb.dur);     // 相邻那集多几秒
+                            L.chk();
+                            if (me.op > 0) {
+                                // 广告放完紧跟「第 X 集」:两集在这里声音一样。相邻那集里还有别的插播没去掉时,按这一集多的秒数再试一次
+                                const w = dmAutoWindow(t + me.op + over - 0.5 - env.strip(t), C.AD_WIN + 1.7, total, env.toBase, env.strip);
+                                if (!w || Math.abs(w.s0 - (me.op + over - 0.5)) > 1) return false;
+                                const mine = lg(await L.grab(K.own, L.OF, w.b0, w.b1));
+                                let r = -1;
+                                for (const d of [more, over, 0].filter((v, i, l) => l.findIndex(q => Math.abs(q - v) < 2) === i)) {
+                                    const from = Math.max(0, nb.op + d - 2.5), b = dmCutSame2(mine, 17, lg(await L.grab(x, L.OF, from, from + 5 + C.AD_WIN)), W, corr);
+                                    if (b && b.r > r) r = b.r;
+                                    if (r >= C.AD_R) break;
+                                }
+                                if (r >= C.AD_SOFT) why += (why ? '、' : '') + '第 ' + nb.n + ' 集同一个画面 r=' + Math.round(r * 100) / 100;
+                                if (r >= C.AD_R || (r >= C.AD_SOFT && ++soft >= 2)) at = me.op;
+                            } else if (more >= C.AD[0] && Math.abs(env.toBase(C.AD_HEAD) - C.AD_HEAD) < 0.1 && Math.abs(env.strip(C.AD_HEAD) - C.AD_HEAD) < 0.5) {
+                                // 这一集没有片头(多半是第 1 集):相邻那集的广告,在开头几分钟里找
+                                const ad = lg(await L.grab(x, L.OF, nb.op + 1, nb.op + 1 + C.AD_LEN)), b = dmCutSame2(ad, 0, lg(await L.grab(K.own, L.OF, 0, C.AD_HEAD)), C.AD_LEN * HZ, corr);
+                                if (b && b.r >= C.AD_R && b.r - b.r2 >= C.MARGIN) { at = Math.max(0, b.at / HZ - 1); why = '第 ' + nb.n + ' 集的广告在这里 r=' + Math.round(b.r * 100) / 100; }
+                            }
+                            if (at >= 0) break;
+                        }
+                        L.chk();
+                        if (at < 0) return false;
+                        K.pts = dmCutAdPts(at, over);
+                        T.setCut(K.pts, s.tok);
+                        env.cutPut(K.src, { len: K.len, ref: '', pts: K.pts, ad: 1 });
+                        env.log('[弹幕对齐] ' + Math.round(at) + ' 秒起录进了 ' + Math.round(over) + ' 秒广告(' + why + ',共 ' + Math.round(K.bytes / 1048576) + 'MB)');
+                        return true;
+                    } catch (e) {
+                        K.err = (e && e.message) || '';
+                        if (alive() && !s.halted && /让路/.test(K.err) && ++K.yields <= C.YIELDS) { K.adTried = false; K.waitTo = env.now() + C.YIELD_WAIT; }     // 播放要带宽:过会儿再来
+                        else if (s.halted) K.adTried = false;
+                        else K.unsure = true;
+                        return false;
+                    } finally {
+                        s.kill = null;
+                        if (s.state === 'measure') s.state = 'wait';
+                    }
+                },
                 status() {
                     const K = s.cut;
                     return {
@@ -17121,12 +17213,13 @@
                 const q = window.vueApp, src = ((q.currentGroup && q.currentGroup.sources) || []).find(x => x && x.site_key === site);
                 return src ? q._srcLenEpUrl(src, 'N' + n + '|') : '';
             },
-            cutGet: async (src, len) => {
+            epOwn: (n) => { const q = window.vueApp; return q.currentSource ? q._srcLenEpUrl(q.currentSource, 'N' + n + '|') : ''; },     // 在播线路的第 n 集
+            cutGet: async (src, len, op) => {     // op = 还要片头结束点
                 const id = _dmBackend.want;
                 if (!id) return null;
                 const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 30000);
                 try {
-                    const r = await fetch('/api/danmaku/cut?id=' + id + '&src=' + src + '&len=' + len, { credentials: 'same-origin', signal: ctl.signal });
+                    const r = await fetch('/api/danmaku/cut?id=' + id + '&src=' + src + '&len=' + len + (op ? '&op=1' : ''), { credentials: 'same-origin', signal: ctl.signal });
                     return r.ok ? await r.json() : null;
                 } catch (e) { return null; } finally { clearTimeout(timer); }
             },

@@ -88,7 +88,7 @@ console.log('① 纯函数');
 }
 
 console.log('② 整条流程');
-const noise = (seed) => { let x = seed >>> 0; const a = new Float32Array(30000); for (let i = 0; i < a.length; i++) { x = (x * 1664525 + 1013904223) >>> 0; a[i] = x / 4294967296; } const o = new Float32Array(a.length); for (let i = 2; i + 2 < a.length; i++) o[i] = (a[i - 2] + a[i - 1] + a[i] + a[i + 1] + a[i + 2]) / 5; return o; };
+const noise = (seed) => { let x = seed >>> 0; const a = new Float32Array(30000); for (let i = 0; i < a.length; i++) { x = (x * 1664525 + 1013904223) >>> 0; a[i] = x / 4294967296; } const o = new Float32Array(a.length); for (let i = 2; i + 2 < a.length; i++) o[i] = ((a[i - 2] + a[i - 1] + a[i] + a[i + 1] + a[i + 2]) / 5) ** 3; return o; };     // 三次方:起伏和真的声音差不多大
 const TRACK = noise(7), OTHER = noise(99);
 const amp = (t, table) => { const f = Math.max(0, t) * 10, i = Math.floor(f), w = f - i; return (table[i] || 0) + ((table[i + 1] || 0) - (table[i] || 0)) * w; };
 const WORKER = 'https://w.test';
@@ -101,7 +101,8 @@ const afpSrc = (() => {
 // 一条线路这一集 = 完整内容(0~1400 秒)里的几段
 const line = (site, pieces, opt) => {
     const segs = [], url = 'https://' + site + '.test/9/index.m3u8';
-    for (const [a, b] of pieces) for (let t = a; t < b - 1e-6;) { const d = Math.min(6, b - t); segs.push({ d, t, url: 'https://' + site + '.test/9/' + segs.length + '.ts', table: (opt && opt.table) || TRACK }); t += d; }
+    const ep = (opt && opt.ep) || 9;
+    for (const [a, b, table] of pieces) for (let t = a; t < b - 1e-6;) { const d = Math.min(6, b - t); segs.push({ d, t, url: 'https://' + site + '.test/' + ep + '/' + segs.length + '.ts', table: table || (opt && opt.table) || TRACK }); t += d; }
     const total = segs.reduce((x, s) => x + s.d, 0);
     return { site, url, segs, total, next: (opt && opt.next) || 0, text: '#EXTM3U\n#EXT-X-TARGETDURATION:6\n' + segs.map(s => '#EXTINF:' + s.d.toFixed(3) + ',\n' + s.url).join('\n') + '\n#EXT-X-ENDLIST\n' };
 };
@@ -112,13 +113,15 @@ const p2c = (pieces, p) => { for (const [a, b] of pieces) { if (p < b - a) retur
 const OFFICIAL = 1366, NEXT = 1290;
 
 const mkWorld = (cfg) => {
-    const w = { clock: 1e12, reqs: [], puts: [], gets: 0, logs: [], token: 1, src: 'qiyi', ls: cfg.ls || mkStore(), drawn: [], burst: 0, segFail: new Set() };
-    const lines = new Map([cfg.own, ...cfg.refs].map(l => [l.site, l])), segMap = new Map(), reg = [];
-    lines.forEach(l => l.segs.forEach(s => segMap.set(s.url, { l, s })));
+    const w = { cfg, clock: 1e12, reqs: [], puts: [], gets: 0, logs: [], token: 1, src: 'qiyi', ls: cfg.ls || mkStore(), drawn: [], burst: 0, segFail: new Set() };
+    const lines = new Map([cfg.own, ...cfg.refs].map(l => [l.site, l])), segMap = new Map(), reg = [], nb = cfg.near || {};
+    [...lines.values(), ...Object.values(nb)].forEach(l => l.segs.forEach(s => segMap.set(s.url, { l, s })));
     const resp = (status, body, url) => ({ ok: status < 300, status, url, text: async () => String(body), arrayBuffer: async () => body });
     const fetchStub = async (u) => {
         w.reqs.push(u); await tick();
         const uo = new URL(u), via = uo.origin === WORKER, target = via ? uo.searchParams.get('url') : u;
+        const own = /\/\/own\.test\/(8|10)\/index\.m3u8/.exec(target);
+        if (own && nb[own[1]]) return resp(200, nb[own[1]].text, u);
         if (/\/10\/index\.m3u8/.test(target)) { const l = lines.get(new URL(target).hostname.split('.')[0]); return resp(200, '#EXTM3U\n#EXTINF:' + (l.next || NEXT + 0.4) + ',\nx.ts\n', u); }
         if (/\.m3u8/.test(target)) { const l = lines.get(new URL(target).hostname.split('.')[0]); return l ? resp(200, l.text, u) : resp(404, '', u); }
         const hit = segMap.get(target);
@@ -155,8 +158,8 @@ const mkWorld = (cfg) => {
             await tick();
         },
         refs: () => cfg.refs.map((l, i) => ({ site: l.site, url: l.url, o: i, i })),
-        lens: () => cfg.lens || {}, epUrl: (site, n) => (n === 10 ? 'https://' + site + '.test/10/index.m3u8' : ''),
-        cutGet: async (src, len) => { w.gets++; w.asked = { src, len }; return cfg.get === undefined ? { code: 0, dur: OFFICIAL, alt: { n: 10, dur: NEXT }, ref: '', pts: null } : cfg.get; },
+        lens: () => cfg.lens || {}, epUrl: (site, n) => (n === 10 ? 'https://' + site + '.test/10/index.m3u8' : ''), epOwn: (n) => (nb[n] ? 'https://own.test/' + n + '/index.m3u8' : ''),
+        cutGet: async (src, len, op) => { w.gets++; w.asked = { src, len }; if (op) { w.ops = (w.ops || 0) + 1; return cfg.op === undefined ? null : cfg.op; } return cfg.get === undefined ? { code: 0, dur: OFFICIAL, alt: { n: 10, dur: NEXT }, ref: '', pts: null } : cfg.get; },
         cutPut: (src, b) => w.puts.push(arr(Object.assign({ src }, b))),
         view: () => ({ off: w.g.off, want: true, hls: w.g.hls, showing: dm.showing, listN: dan.length, total: w.g.hls ? cfg.own.total : 0, dur: video.duration, key: 'T|' + cfg.own.site + '|9|f', proxy: w.g.proxy, saving: w.g.saving, cutBusy: false, paused: video.paused, seeking: false, readyState: 4, currentTime: video.currentTime, ahead: w.ahead }),
     });
@@ -216,8 +219,12 @@ const OWN = line('own', FULL), REF = () => line('plat', CUT, { next: NEXT + 0.4 
     }
 }
 {
+    // 有人试过、这个剪辑怎么都对不上:不再试
+    let w = mkWorld({ own: OWN, refs: [REF()], get: { code: 0, dur: OFFICIAL, none: 2, pts: null } });
+    await w.run();
+    ok(w.auto.state === 'off' && w.reqs.length === 0 && !w.ops, '有人试过、怎么都对不上:不动', w.auto.why);
     // 和平台一样长
-    let w = mkWorld({ own: line('own', CUT), ownPieces: CUT, refs: [REF()] });
+    w = mkWorld({ own: line('own', CUT), ownPieces: CUT, refs: [REF()] });
     await w.run();
     ok(w.auto.state === 'done' && w.reqs.length === 0 && w.gets === 1 && w.T.cut === null, '线路和平台一样长:只问一次服务器,别的不做', [w.auto.state, w.reqs.length]);
     // 平台时长不知道 / 差太多 / 有人找过没有参考
@@ -262,6 +269,51 @@ const OWN = line('own', FULL), REF = () => line('plat', CUT, { next: NEXT + 0.4 
     await w.run();
     const bad = w.errs(CUT).filter(x => x.t > 160 && Math.abs(x.e) > 1.05 && ![465, 1055.75, 1404].some(c => Math.abs(x.t - c) < 20));
     ok(w.T.cut && w.T.cut[0][1] === -102 && !bad.length, '开头多出一大段:照样找得到', { pts: w.T.cut, bad: bad.slice(0, 4), why: w.auto.why });
+}
+{
+    // 录进片源的广告:每条线路片头后面都多一段,平台的时长不算它;广告后面是「第 X 集」画面(各集声音一样)
+    const OP = noise(11), AD = noise(12), AD2 = noise(13), CARD = noise(14), C10 = noise(15), C8 = noise(16);
+    const ep9 = (ad) => [[0, 100, OP], ...(ad ? [[0, ad, AD]] : []), [0, 7, CARD], [107, 1300]], ep10 = (ad, t) => [[0, 100, OP], ...(ad ? [[0, ad, t || AD2]] : []), [0, 7, CARD], [107, 1250, C10]];
+    // 画面在线路上的时刻 → 平台时间:广告里停住,之后差一整段
+    const plat = (t, at, ad) => (t <= at ? t : t < at + ad ? at : t - ad);
+    const errs = (w, at, ad) => w.drawn.map(([t, p]) => ({ t, p, e: plat(t, at, ad) - p })).filter(x => Math.abs(x.e) > 1.05);
+    const mk = (ad, more) => mkWorld(Object.assign({ own: line('own', ep9(ad)), refs: [line('a', ep9(ad), { next: 1290 }), line('b', ep9(ad), { next: 1290 })], get: { code: 0, dur: 1300, alt: { n: 10, dur: 1250 }, pts: null, none: 0 }, op: { n: 9, eps: [{ n: 8, dur: 1200, op: 100 }, { n: 9, dur: 1300, op: 100 }, { n: 10, dur: 1250, op: 100 }] } }, more));
+    let w = mk(37.4, { near: { 10: line('own', ep10(42), { ep: 10 }) } });
+    await w.run();
+    const last = w.puts[w.puts.length - 1];
+    ok(w.auto.state === 'done' && last && last.ad === 1 && last.pts.length === 2 && near(last.pts[1][0], 137.4, 0.2) && near(last.pts[1][1], -36.9, 0.2), '片头后面录进 37 秒广告(相邻集的广告不一样):认得出', [w.auto.state, w.auto.why, last]);
+    ok(!errs(w, 100, 37.4).filter(x => x.t > 60).length, '…广告里弹幕停住,放完接着出,都落在说的那一刻', errs(w, 100, 37.4).filter(x => x.t > 60).slice(0, 4));
+    ok(w.segs('own') < 12 && w.segs('a') === 0 && w.view.text === '已自动对齐', '…只下几片', w.segs('own'));
+    ok(LIB._internal.cleanPts(last.pts, last.len, 1300) !== null, '…服务器认这份结果');
+    // 相邻集没有广告 / 只有前一集
+    w = mk(15.3, { near: { 10: line('own', ep10(0), { ep: 10 }) } }); await w.run();
+    ok(w.auto.state === 'done' && near(w.T.cut[1][0], 115.3, 0.2), '相邻那集没录进广告:一样认得出', w.T.cut);
+    w = mk(15.3, { near: { 8: line('own', [[0, 100, OP], [0, 30, AD2], [0, 7, CARD], [107, 1200, C8]], { ep: 8 }) } }); await w.run();
+    ok(w.auto.state === 'done' && near(w.T.cut[1][0], 115.3, 0.2), '最后一集:拿前一集对', w.T.cut);
+    // 相邻那集还带着没去掉的插播,多出来的秒数不准
+    w = mk(15.3, { near: { 10: line('own', [[0, 100, OP], [0, 15, AD], [0, 7, CARD], [107, 700, C10], [0, 20, AD2], [700, 1250, C10]], { ep: 10 }) } }); await w.run();
+    ok(w.auto.state === 'done' && near(w.T.cut[1][0], 115.3, 0.2), '相邻那集另有插播:按这一集多的秒数再试一次', w.T.cut);
+    // 多出来的不在片头后面 → 不动,告诉服务器这个剪辑不用再试
+    w = mk(0, { own: line('own', [[0, 100, OP], [0, 7, CARD], [107, 700], [0, 20, AD], [700, 1300]]), near: { 10: line('own', ep10(0), { ep: 10 }) } }); await w.run();
+    ok(w.auto.state === 'off' && w.T.cut === null && w.puts.map(b => b.none).join() === '1,2', '多出来的在中间:不动', [w.auto.why, w.puts]);
+    // 平台没问到 / 相邻那集拿不到 → 不动,也不记成"对不上"
+    w = mk(37.4, { op: null }); await w.run();
+    ok(w.auto.state === 'off' && w.T.cut === null && w.puts.every(b => b.none !== 2), '没问到片头结束点:不动,下次再试', [w.auto.why, w.puts]);
+    // 头一次没问到(网络抖了一下):过会儿再问,一样认得出
+    w = mk(37.4, { near: { 10: line('own', ep10(42), { ep: 10 }) } }); { const good = w.cfg.op; w.cfg.op = null; w.onSecond = (t) => { if (t > 30) w.cfg.op = good; }; } await w.run();
+    ok(w.auto.state === 'done' && w.T.cut && w.ops >= 2 && w.ops <= 3, '头一次没问到:过会儿再问', [w.auto.state, w.ops]);
+    // 第 1 集没有片头:拿相邻那集的广告在开头找
+    const first = [[107, 124], [0, 15.3, AD], [124, 1300]], own1 = line('own', first);
+    const op1 = { n: 9, eps: [{ n: 9, dur: 1193, op: 0 }, { n: 10, dur: 1250, op: 100 }] };
+    w = mk(0, { own: own1, refs: [], get: { code: 0, dur: 1193, alt: { n: 10, dur: 1250 }, pts: null, none: 1 }, op: op1, near: { 10: line('own', ep10(15.3, AD), { ep: 10 }) } }); await w.run();
+    ok(w.auto.state === 'done' && near(w.T.cut[1][0], 17 + 15.3, 0.4) && !errs(w, 17, 15.3).filter(x => x.t > 60).length, '没有片头的集:广告在 17 秒处,找得到', [w.auto.why, w.T.cut]);
+    w = mk(0, { own: own1, refs: [], get: { code: 0, dur: 1193, pts: null, none: 1 }, op: op1, near: { 10: line('own', [[0, 100, OP], [0, 15.3, AD], [0, 7, CARD], [107, 700, C10], [0, 20, AD2], [700, 1250, C10]], { ep: 10 }) } }); await w.run();
+    ok(w.auto.state === 'done' && near(w.T.cut[1][0], 17 + 15.3, 0.4), '…相邻那集另有插播没去掉,也找得到', w.T.cut);
+    w = mk(0, { own: own1, refs: [], get: { code: 0, dur: 1193, pts: null, none: 1 }, op: op1, near: { 10: line('own', ep10(15.3, AD2), { ep: 10 }) } }); await w.run();
+    ok(w.auto.state === 'off' && w.T.cut === null, '没有片头、相邻那集又是别的广告:不动', w.auto.why);
+    // 后面的人:现成的,不下载、不再量
+    w = mk(37.4, { get: { code: 0, dur: 1300, pts: last.pts, ad: 1, none: 0 } }); await w.run();
+    ok(w.auto.state === 'cache' && w.reqs.length === 0 && w.puts.length === 0 && !errs(w, 100, 37.4).filter(x => x.t > 5).length, '别人认出来过:直接用', w.reqs.length);
 }
 {
     // 从中间续看
@@ -310,14 +362,14 @@ const OWN = line('own', FULL), REF = () => line('plat', CUT, { next: NEXT + 0.4 
 console.log('③ lib/dm-cut');
 {
     let calls = [];
-    const eps = Array.from({ length: 3 }, (_, i) => ({ playUrl: 'http://www.iqiyi.com/v_ep' + (i + 1) + 'abc.html', duration: '2' + i + ':10', order: i + 1, contentType: 1 }));
+    const eps = Array.from({ length: 3 }, (_, i) => ({ playUrl: 'http://www.iqiyi.com/v_ep' + (i + 1) + 'abc.html', duration: '2' + i + ':10', order: i + 1, contentType: 1, tvId: 100001 + i }));
     const get = async (u) => {
         calls.push(u);
         if (/decode\/ep/.test(u)) return { code: '0', data: 100000 + +u.match(/ep(\d)/)[1] };
         if (/decode\/movie/.test(u)) return { code: '0', data: 555555 };
         if (/decode\//.test(u)) return { code: '1' };
         if (/baseinfo\/555555/.test(u)) return { data: { durationSec: 6000, albumId: 555555 } };
-        if (/baseinfo/.test(u)) return { data: { durationSec: 1210, albumId: 9 } };
+        if (/baseinfo/.test(u)) { const k = +u.match(/10000(\d)/)[1]; return { data: { durationSec: 1210, albumId: 9, startTime: k === 3 ? -1 : 100 + k } }; }
         return { data: { epsodelist: eps.concat({ playUrl: 'http://www.iqiyi.com/v_trailer1.html', duration: '0:30', order: 4, contentType: 3 }) } };
     };
     const mem = new Map(), kv = { get: k => (mem.has(k) ? JSON.parse(mem.get(k)) : null), set: (k, v) => mem.set(k, JSON.stringify(v)) };
@@ -331,6 +383,12 @@ console.log('③ lib/dm-cut');
     calls = [];
     const two = await Promise.all([L.official('https://www.iqiyi.com/v_movie1.html'), L.official('https://www.iqiyi.com/v_movie1.html')]);
     ok(two[0].dur === 6000 && two[0].alt === null && calls.length === 2, '电影;同时问合并成一次', [two[0], calls.length]);
+    // 片头结束点:这一集和前后各一集,问过的不再问
+    calls = [];
+    let op = await L.openings('https://www.iqiyi.com/v_ep2abc.html');
+    ok(op.map(e => e.n + ':' + e.dur + ':' + e.op).join() === '1:1210:101,2:1270:102,3:1330:0' && calls.length === 3, '片头结束点:前后各一集;没标的是 0', [op, calls.length]);
+    calls = []; op = await L.openings('https://www.iqiyi.com/v_ep1abc.html');
+    ok(op.length === 2 && calls.length === 0 && (await L.openings('https://www.iqiyi.com/v_movie1.html')).length === 0, '…问过的不再问;电影没有');
     ok(await L.official('https://v.qq.com/x/cover/a/b.html') === null && await L.official('https://www.iqiyi.com/v_nosuch.html') === null, '别的平台 / 查不到 → null');
     const T0 = LIB._internal.toSec; ok(T0('19:21') === 1161 && T0('1:02:03') === 3723 && T0(90.4) === 90 && T0('x') === 0, '时长写法');
 
@@ -346,6 +404,10 @@ console.log('③ lib/dm-cut');
     ok(got.length === 5 && got[0][1] === -2, '合并:量过的地方不被盖掉,只补新的', got);
     L.save(K, { len: 1400, pts: [[300, 400]] });
     ok(L.read(K, 1400).pts.length === 5, '合起来时间会倒着走的不要');
+    ok(L.save(K, { len: 1380, pts: good, ad: 1 }).error === 'bad points' && L.save(K, { len: 1390, pts: [[84, 0], [116, -15.5]], ad: 1 }).ok && L.read(K, 1390).ad === 1, '录进了广告的:只收两处,记下标记');
+    L.save(K, { len: 1390, ref: 'plat', pts: [[20, -1], [300, -2]] });
+    ok(!L.read(K, 1390).ad && L.read(K, 1390).pts[0][1] === -1 && L.save(K, { len: 1390, pts: [[84, 0], [116, -15.5]], ad: 1 }).ok && L.read(K, 1390).pts.length === 2 && !L.read(K, 1390).ad, '…后来有人对着参考线路量过:用量的,不再被盖回去');
+    ok(L.setEps(K, [{ n: 1, dur: 1374, op: 99 }]).eps[0].op === 99 && L.known(K).eps.length === 1 && L.setEps('没问过', []) === null, '片头结束点跟着这一集存');
     L.save(K, { len: 1138, ref: '<b>', pts: [[20, 0]] });
     ok(L.read(K, 1138).ref === '' && L.read(K, 1400).pts.length === 5, '不同剪辑分开存;奇怪的线路名不收');
     for (let i = 0; i < 15; i++) { clock += 1000; L.save(K, { len: 1200 + i * 5, pts: [[20, 0]] }); }
@@ -378,8 +440,8 @@ console.log('④ 真跑 server.js');
     fs.writeFileSync(path.join(tmp, 'pre.cjs'), `const axios = require('axios'), g = axios.get.bind(axios);
 axios.get = (u, o) => { if (!/pcw-api/.test(u)) return g(u, o); console.log('[假爱奇艺] ' + u);
   if (/decode/.test(u)) return Promise.resolve({ data: { data: 100001 } });
-  if (/baseinfo/.test(u)) return Promise.resolve({ data: { data: { durationSec: 1210, albumId: 9 } } });
-  return Promise.resolve({ data: { data: { epsodelist: [1, 2, 3].map(i => ({ playUrl: 'http://www.iqiyi.com/v_ep' + i + 'abc.html', duration: '2' + i + ':10', order: i, contentType: 1 })) } } }); };`);
+  if (/baseinfo/.test(u)) return Promise.resolve({ data: { data: { durationSec: 1210, albumId: 9, startTime: 99 } } });
+  return Promise.resolve({ data: { data: { epsodelist: [1, 2, 3].map(i => ({ playUrl: 'http://www.iqiyi.com/v_ep' + i + 'abc.html', duration: '2' + i + ':10', order: i, contentType: 1, tvId: 100000 + i })) } } }); };`);
     const port = 20000 + Math.floor(Math.random() * 20000), base = 'http://127.0.0.1:' + port;
     const NODE_PATH = [path.join(ROOT, 'node_modules'), process.env.NODE_PATH || ''].filter(Boolean).join(path.delimiter);
     let log = '', srv = null;
@@ -396,10 +458,13 @@ axios.get = (u, o) => { if (!/pcw-api/.test(u)) return g(u, o); console.log('[�
     try {
         await boot({});
         let r = await get(ID, 1295.5);
-        ok(r.dur === 1330 && r.alt && r.alt.n === 3 && r.pts === null && r.none === false, '问得到平台这一集多长(挑的是爱奇艺那条,不是腾讯)', r);
+        ok(r.dur === 1330 && r.alt && r.alt.n === 3 && r.pts === null && r.none === 0 && r.eps === null, '问得到平台这一集多长(挑的是爱奇艺那条,不是腾讯)', r);
         const n1 = calls.search, a1 = (log.match(/假爱奇艺/g) || []).length;
         await get('美剧第一季|第03集|v8|k:tv|y:2007|n:3', 1295);
         ok(calls.search === n1 && (log.match(/假爱奇艺/g) || []).length === a1, '同一部剧的下一集:不再搜、不再问爱奇艺');
+        r = await (await fetch(base + '/api/danmaku/cut?id=' + encodeURIComponent(ID) + '&src=qiyi&len=1295&op=1')).json();
+        ok(r.n === 2 && r.eps && r.eps.map(e => e.n + ':' + e.op).join() === '1:99,2:99,3:99', '要片头结束点:带上前后各一集', r);
+        ok((await post({ id: ID, src: 'qiyi', len: 1345, pts: [[83, 0], [114, -14.5]], ad: 1 })).j.ok && (await get(ID, 1345)).ad === 1, '交「录进了广告」的结果,后面的人看得到标记');
         r = await post({ id: ID, src: 'qiyi', len: 1360, ref: 'plat', pts: P });
         ok(r.s === 200 && r.j.ok, '交结果', r);
         r = await get(ID, 1360.2);
@@ -424,7 +489,7 @@ console.log('⑤ 接线');
     ok(Object.keys(DM_CUT.SRC).sort().join() === srv, '前后端认的平台一样', [Object.keys(DM_CUT.SRC), srv]);
     ok(LIB._internal.WIN === DM_CUT.WIN, '一处量多少秒,前后端一样');
     ok(/if \(DM_CUT\.SRC\[src\] === 1\) return s\.follow\(alive, src\);/.test(HTML), '来源是这些平台时走按片段对齐');
-    ok(/cutGet: async \(src, len\) => \{[\s\S]{0,400}\/api\/danmaku\/cut\?id=/.test(HTML) && /cutPut: \(src, b\) => \{[\s\S]{0,300}\/api\/danmaku\/cut/.test(HTML), '问 / 交都走 /api/danmaku/cut');
+    ok(/cutGet: async \(src, len, op\) => \{[\s\S]{0,500}\/api\/danmaku\/cut\?id=/.test(HTML) && /cutPut: \(src, b\) => \{[\s\S]{0,300}\/api\/danmaku\/cut/.test(HTML), '问 / 交都走 /api/danmaku/cut');
     ok(/x = t - \(dmTime\.map\(x, dp\.plugins && dp\.plugins\.hls\) - x\)/.test(HTML), '评论里点一条跳过去:按那一处的差倒推');
 }
 

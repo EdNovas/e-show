@@ -5278,8 +5278,10 @@ app.get('/api/danmaku/cands', async (req, res) => {
 
 // 🗨️ 弹幕按片段对齐(见 lib/dm-cut;前端见 index.html <dg-dm-cut-core>):平台的剪辑和线路的不是同一个时,弹幕越往后错得越多。
 //   GET  /api/danmaku/cut?id=<和弹幕请求同一个 id>&src=<弹幕来源>&len=<线路这一集多少秒>
-//        → { code:0, dur:平台这一集的官方时长(0 = 不知道), alt:{ n, dur } 相邻一集, ref:上次好用的参考线路, pts:有人量过的结果或 null, bad:量不出来的位置, none:有人试过、没有能用的参考线路 }
-//   POST /api/danmaku/cut { id, src, len, ref, pts, bad, token } 交量好的结果(校验见 lib/dm-cut cleanPts);{ …, none:1 } = 没有参考线路,none:2 = 这个剪辑的声音对不上
+//        → { code:0, dur:平台这一集的官方时长(0 = 不知道), alt:{ n, dur } 相邻一集, ref:上次好用的参考线路, pts:有人量过的结果或 null, bad:量不出来的位置,
+//             ad:1 = 这份是「片头后面录进了广告」、不用再量, none:1 有人找过没有参考线路 / 2 这个剪辑怎么都对不上 }
+//        &op=1 再带 n(平台第几集)和 eps:[{ n, dur, op }] 这一集和前后各一集的片头结束点
+//   POST /api/danmaku/cut { id, src, len, ref, pts, bad, ad, token } 交量好的结果(校验见 lib/dm-cut cleanPts);{ …, none:1 | 2 } 含义同上
 //   只记数字,服务器不碰视频
 const dmCut = process.env.VERCEL ? null : require('./lib/dm-cut').createDmCut({
     get: async (url) => (await axios.get(url, { timeout: 8000, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36', Referer: 'https://www.iqiyi.com/' } })).data,
@@ -5337,8 +5339,14 @@ app.get('/api/danmaku/cut', dmCutLimiter, async (req, res) => {
                 return dmCut.note(key, url ? await dmCut.official(url) : null);
             });
         }
+        if (req.query.op === '1' && rec.dur && !rec.eps && danmakuBudgetOk()) {
+            rec = await danmakuStore.once('cutop|' + key, async () => {
+                const url = await danmakuEpUrl(title, ep, hints, src);
+                return dmCut.setEps(key, url ? await dmCut.openings(url) : []) || rec;
+            });
+        }
         const had = rec.dur && len > 0 ? dmCut.read(key, len) : null;
-        res.json({ code: 0, dur: rec.dur, alt: rec.alt || null, ref: (had && had.ref) || dmCut.hint(title), pts: had ? had.pts : null, bad: had ? had.bad : [], none: !had && dmCut.noRef(rec, len) });
+        res.json({ code: 0, dur: rec.dur, alt: rec.alt || null, ref: (had && had.ref) || dmCut.hint(title), pts: had ? had.pts : null, bad: had ? had.bad : [], ad: had && had.ad ? 1 : 0, none: had ? 0 : dmCut.noRef(rec, len), n: rec.n || 0, eps: rec.eps || null });
     } catch (e) {
         console.warn(`[弹幕对齐] 查平台时长失败 ${title}|${ep}: ${e.code || ''} ${e.response ? 'HTTP' + e.response.status : e.message}`);
         res.json(Object.assign({ why: 'fail' }, none));
