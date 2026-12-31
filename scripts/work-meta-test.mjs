@@ -178,6 +178,15 @@ console.log('④ 服务端路由与前端接线检查');
     ok(/<teleport to="body">\s*<dg-app-page/.test(html), '站内 App 下载页挂载在 <teleport to="body"> 中');
     ok(/data-sec="intro"[\s\S]{0,200}<dg-work-meta/.test(html), '播放页 [data-sec="intro"] 已接入 <dg-work-meta>');
     ok(/\.component\('dg-work-meta',\s*window\.DgWorkMeta\)/.test(html) && /\.component\('dg-app-page',\s*window\.DgAppPage\)/.test(html), '两个新子组件均已注册到根 Vue 应用');
+
+    // 「展开全部」只在简介真被截断(超过 4 行)时才给,不按字数猜
+    const tpl = html.slice(html.indexOf('id="tpl-dg-work-meta"'), html.indexOf('id="tpl-dg-app-page"'));
+    ok(/<p ref="syn" class="wmeta-syn-txt" :class="\{ clamped: !expanded \}">/.test(tpl) && /<button v-if="synCut"[^>]*class="wmeta-toggle"/.test(tpl), '简介的「展开全部」看实际量出来的 synCut');
+    const src = /fitSyn\(\) \{([\s\S]*?)\n {16}\},/.exec(html), fit = src && new Function('getComputedStyle', src[1]);
+    const cut = (px, h, was) => { const o = { synCut: was, $refs: { syn: { clientHeight: h, scrollHeight: px } } }; fit.call(o, () => ({ lineHeight: '23.625px' })); return o.synCut; };
+    ok(fit && cut(47, 47, true) === false && cut(95, 95, true) === false, '两行、正好四行:不给按钮');
+    ok(fit && cut(118, 95, false) === true && cut(236, 236, false) === true, '五行以上:给按钮,展开后「收起简介」还在');
+    ok(fit && cut(0, 0, true) === true && cut(0, 0, false) === false, '没显示出来量不到:保持原样');
 }
 
 console.log(fail ? `\nFAILED: ${pass} passed, ${fail} failed` : `\nALL PASSED: ${pass} passed, 0 failed`);
