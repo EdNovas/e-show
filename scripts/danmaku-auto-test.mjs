@@ -34,7 +34,7 @@ const grab = (name) => {
     if (!m) { console.log('✗ index.html 里找不到 <' + name + '> 段'); process.exit(1); }
     return m[1];
 };
-const X = vm.runInNewContext(grab('dg-dm-resync-core') + '\n' + grab('dg-dm-time-core') + '\n' + grab('dg-dm-auto-core') + `
+const X = vm.runInNewContext(grab('dg-dm-resync-core') + '\n' + grab('dg-dm-cut-core') + '\n' + grab('dg-dm-time-core') + '\n' + grab('dg-dm-auto-core') + `
 ;({ DM_AUTO, dmOffSlot, dmStripAds, dmTimeCreate, dmAutoSrcOf, dmAutoCluster, dmAutoJudge, dmAutoWindow, dmAutoRefRange, dmAutoLag, dmAutoHintOk, dmAutoConfirm, dmAutoRefs, dmAutoGet, dmAutoPut, dmAutoCreate });`, { setTimeout, clearTimeout, console });
 const { DM_AUTO, dmStripAds, dmTimeCreate, dmAutoSrcOf, dmAutoCluster, dmAutoJudge, dmAutoWindow, dmAutoRefRange, dmAutoLag, dmAutoHintOk, dmAutoConfirm, dmAutoRefs, dmAutoGet, dmAutoPut, dmAutoCreate } = X;
 

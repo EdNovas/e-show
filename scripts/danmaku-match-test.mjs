@@ -39,8 +39,9 @@ console.log('① 两个后端一致');
 ok(srvCode === apiCode, 'server.js 与 api/index.js 的弹幕匹配函数群不一致(改一处必须两处同步)');
 ok(fullRegion('server.js') === fullRegion('api/index.js'), 'server.js 与 api/index.js 的 fetchDanmakuFromInstance 不一致');
 {
-    const ep = s => (norm(fs.readFileSync(path.join(ROOT, s), 'utf8')).match(/const \{ title, ep, hints, cacheKey \} = danmakuParseId\(req\.query\.id\);/g) || []).length;
-    ok(ep('server.js') === 1 && ep('api/index.js') === 1, '两个后端的弹幕端点都用共用的 danmakuParseId');
+    // 只看弹幕端点自己那一段(server.js 里别的接口也会用它,如 /api/danmaku/cut)
+    const ep = s => { const x = norm(fs.readFileSync(path.join(ROOT, s), 'utf8')), i = x.indexOf("app.get('/api/danmaku/v3/'"); return i > 0 && /const \{ title, ep, hints, cacheKey \} = danmakuParseId\(req\.query\.id\);/.test(x.slice(i, x.indexOf('\n});', i))); };
+    ok(ep('server.js') && ep('api/index.js'), '两个后端的弹幕端点都用共用的 danmakuParseId');
 }
 const M = new Function(srvCode + '\nreturn { danmakuRankCandidates, pickDanmakuEpisode, danmakuKindOfOurs, danmakuKindOfCand, danmakuParseId, danmakuMarkers, danmakuQqPart, danmakuRaceVerdict, danmakuAirDated, danmakuQqParseList, danmakuQqVid, danmakuDurOk, danmakuTitleVariants, danmakuBaseSeasonTitle, danmakuAirDateTarget, danmakuAirDateCompatible, danmakuAirDatePick, danmakuPoolQqCid, danmakuIsTruncated, danmakuIqiyiVid, danmakuPoolIqiyiVid, danmakuParseDur, danmakuIqiyiParseList, danmakuIqiyiSubKey, danmakuIqiyiGroup, danmakuIqiyiPick, danmakuIqiyiSubParts, danmakuStitchParts };')();
 {

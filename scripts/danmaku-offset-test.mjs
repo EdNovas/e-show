@@ -945,7 +945,7 @@ console.log('⑭ hls.js 时钟:拉长的播放时间换回清单时间');
 console.log('⑮ 接线:hls.js 时钟');
 {
     ok(/player\.plugins\.hls = hls;[^\n]*\n\s*try \{ dgHlsClockWatch\(hls, Hls\.Events\.LEVEL_LOADED\); \} catch \(e\) \{ \}[\s\S]{0,1600}hls\.loadSource\(video\.src\)/.test(HTML), '新建 hls 后、loadSource 前包好 trigger');
-    ok(/s\.map\(player\.video\.currentTime, player\.plugins && player\.plugins\.hls\)/.test(HTML), '弹幕 options.time 把在播的 hls 传进 map');
+    ok(/t = player\.video\.currentTime, x = s\.map\(t, player\.plugins && player\.plugins\.hls\)/.test(HTML), '弹幕 options.time 把在播的 hls 传进 map');
     ok(/strip: \(t\) => \{[^\n]*dmStripAds\(t, dmTime\.runs\) \+ \(h \? dgHlsToList\(h, t\) - t : 0\)/.test(HTML), '自动校正的 strip 与 map 同口径');
     ok(/_cutToBase\(t\) \{ t = dgHlsToList\(this\._hlsNow\(\), t\);/.test(HTML), '_cutToBase 先换回清单时间(进度 / 续看 / 片头片尾 / 分享)');
     ok(/_cutToPlay\(t\) \{[^\n]*return dgHlsToPlay\(this\._hlsNow\(\), x\); \}/.test(HTML), '_cutToPlay 最后换成播放时间(seek)');
