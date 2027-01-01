@@ -18936,6 +18936,7 @@
                 // 新一集 canplay:skipManager.load(先挂的,先跑)已经按新一集重置 / 保留了 _introCur,这里认领给当前这一集
                 on('canplay', () => { S.markCur = vue._introCur; S.markUrl = vue.currentUrl; S.markSig = null; S.infoAt = 0; tick(S); });
                 on('loadedmetadata', () => { S.infoAt = 0; tick(S); });
+                on('emptied', () => paintInfo(S));   // 旧视频卸掉了、新的还没来:这时没有 timeupdate,不重画的话一直写着上一部的清晰度 / 码率
                 ['fullscreen', 'fullscreen_cancel', 'webfullscreen', 'webfullscreen_cancel'].forEach(ev => on(ev, () => { fsSync(S); setTimeout(() => fsSync(S), 120); }));
                 fsSync(S); syncEps(S); paintInfo(S); paintMarks(S);
                 return true;
@@ -38148,6 +38149,8 @@
                     try { dp.bar.set('played', 0, 'width'); dp.bar.set('loaded', 0, 'width'); } catch (e) { }
                     [T.ptime, T.dtime].forEach(e => { if (e) e.innerHTML = '00:00'; });
                     try { dp.container.querySelectorAll('.dg-bar-mark').forEach(e => e.remove()); } catch (e) { }   // 片头 / 片尾的小竖线
+                    const b = this.introBtn;   // 「跳过片头」「下一集 8s」也是上一集的:以前要等新的一集能播才收,黑着屏时点下去会多跳一集
+                    if (b && b.show) { b.show = false; b.cd = null; this._outroCd = null; this._introRenderBtn(); }
                 },
                 // 播放器里放的是哪一集(剧 / 频道 | 集;只有一集的只看剧)。各线路的集名写法不同,按 _epMatchKey 认
                 _dpWhat(url) {
