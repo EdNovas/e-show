@@ -705,6 +705,7 @@ try {
             .spinner-border,
             .loader-spinner,
             .player-loading-spinner,
+            .diplayer-loading-dot,
             .fa-spin {
                 animation-duration: 0.8s !important;
                 animation-iteration-count: infinite !important;
@@ -1042,6 +1043,13 @@ try {
             font-size: var(--dm-fontsize, 22px) !important;
             font-family: var(--dm-fontfamily, inherit) !important;
         }
+        /* ⏳ 刚换了集 / 线路、新画面还没到(_dpBusy):转圈。DPlayer 自带的转圈要等开始播放才有,在那之前只是黑屏。
+           中间的播放键这时按了没用,先收起来;还没选好线路 / 全都不可用(dg-nourl)也是 —— 不收会压在「正在加载」的字上 */
+        #dplayer.dg-busy .dplayer-bezel .diplayer-loading-icon { display: block; }
+        #dplayer.dg-busy .desktop-play-overlay,
+        #dplayer.dg-busy .mobile-play-overlay,
+        .player-box.dg-nourl .desktop-play-overlay,
+        .player-box.dg-nourl .mobile-play-overlay { display: none !important; }
         /* 🗨️ 不显示 DPlayer 的"弹幕加载中":它在画面正中间、带 5 秒一抖的动画,慢平台(优酷)一等几十秒,一直挡着画面(用户反馈)。
            弹幕在后台抓,到了直接飘;最后是空的会在左上角提示一句原因(见 dmEmptyNotice)。 */
         #dplayer .dplayer-danloading {
@@ -13162,13 +13170,13 @@ try {
                 </div>
 
                 <!-- 2. 中部：超大播放器 -->
-                <div class="player-box" style="position: relative;" :class="{ 'dg-no-frame': previewLocked || trial.on || currentGroup._isLive, 'trial-ended': (trial.on && trial.ended) || daily.blocked }"
+                <div class="player-box" style="position: relative;" :class="{ 'dg-no-frame': previewLocked || trial.on || currentGroup._isLive, 'trial-ended': (trial.on && trial.ended) || daily.blocked, 'dg-nourl': !currentUrl }"
                     :style="previewLocked && currentGroup && currentGroup.pic ? { backgroundImage: 'url(' + currentGroup.pic + ')', backgroundSize: 'cover', backgroundPosition: 'center' } : {}">
                     <div id="dplayer" style="width: 100%; height: 100%;"></div>
                     <!-- ⏭️ 跳过按钮由 JS 注入进 #dplayer 容器内(而非此处兄弟节点)——否则全屏时(#dplayer 独占 top layer)按钮不可见 -->
                     <!-- ⏳ 深链/测速加载态：视频起播前在播放器区域显示加载指示，避免黑屏空等 -->
                     <!--    (autoPicking:测延迟完了、起播前还在测视频速度 / 找最快的线路,这时 isTestingSources / loadingDetail 都是 false) -->
-                    <div v-if="!previewLocked && !currentUrl && (deepLinkLoading || isTestingSources || loadingDetail || autoPicking)"
+                    <div v-if="!previewLocked && !currentUrl && (deepLinkLoading || isTestingSources || loadingDetail || autoPicking || liveTesting)"
                         class="player-loading-overlay">
                         <div class="player-loading-spinner"></div>
                         <div class="player-loading-text">正在为你加载播放线路<span class="player-loading-dots"><i>.</i><i>.</i><i>.</i></span></div>
@@ -17318,6 +17326,9 @@ try {
                 // 换线路 / 换集:MSE 的 blob 地址每次都变,原生 / MP4 是新地址 → 跨域被拒的标记按地址判断,这里重新检查一遍
                 s.onSrc = () => { setTimeout(() => this.sync(), 0); };
                 v.addEventListener('loadstart', s.onSrc);
+                // <video> 换了地址就没有画面了,画布上却还留着上一集的最后一帧(要等新的一帧才盖掉,好几秒)→ 先藏起来,新的一帧画好 _draw 再露出来
+                s.onGone = () => { cv.style.display = 'none'; s.shown = false; };
+                v.addEventListener('emptied', s.onGone);
                 try { s.ro = new ResizeObserver(s.onKick); s.ro.observe(wrap); } catch (e) { window.addEventListener('resize', s.onKick); s.winResize = true; }
                 s.onVis = () => { if (!document.hidden) this._kick(); };
                 document.addEventListener('visibilitychange', s.onVis);
@@ -17338,7 +17349,7 @@ try {
                     if (s.kickRaf) cancelAnimationFrame(s.kickRaf);
                 } catch (e) { }
                 clearInterval(s.qTimer);
-                try { this.EV.forEach(ev => v.removeEventListener(ev, s.onKick)); v.removeEventListener('loadstart', s.onSrc); } catch (e) { }
+                try { this.EV.forEach(ev => v.removeEventListener(ev, s.onKick)); v.removeEventListener('loadstart', s.onSrc); v.removeEventListener('emptied', s.onGone); } catch (e) { }
                 try { if (s.ro) s.ro.disconnect(); if (s.winResize) window.removeEventListener('resize', s.onKick); } catch (e) { }
                 try { document.removeEventListener('visibilitychange', s.onVis); } catch (e) { }
                 try { s.cv.removeEventListener('webglcontextlost', s.onLost); } catch (e) { }
@@ -25883,6 +25894,7 @@ try {
 
                     // 防 ABA 并发：单调令牌；每次打开/换台自增，跨 await 用它(配合 _liveActive)判定是否已被取代
                     const seq = ++this._liveOpenSeq;
+                    this._dpClear(true);   // 🧹 刚才看的剧 / 上一个台:画面、进度条先清掉(下面要挨个试线路,以前这几秒一直露着)
                     this._liveActive = true;
                     this.liveChannelId = ch.id;
                     // 注意：不再自动改 grid 的语言/分类筛选——否则在 grid 里点频道会把筛选弹回该频道的语言(总跳回中文)，用户没法浏览别的语言
@@ -29848,6 +29860,7 @@ try {
                 _openWorkByName(playName, o) {
                     try {
                         o = o || {};
+                        this._dpClear(true);   // 🧹 上一部的画面、进度条先清掉:搜索 + 测速要好几秒,「正在加载」是半透明的
                         this._cancelDeepLink(false);   // 上一个还没落地的深链作废(它的定时器别打到这一个身上)
                         this._deepLink = { name: playName, ep: o.ep || '', t: o.t || 0, w: o.w || '', done: false, es: null };
                         this._deepLinkTargetEp = '';  // 每次深链重置目标集数(真正定位在 tryOpenDeepLink→switchSource 完成)
@@ -33745,6 +33758,7 @@ try {
                     }
                     // 📈 访客记录(没登录的访客才记,dgVisit 见 <head> 的 dg-visit 段):打开了哪部剧的详情页。直播频道 / 离线缓存不算
                     try { if (window.dgVisit && group && group.name && !group._isLive && !group._offlineCtx && window.dgVisit.active()) window.dgVisit.open(String(group.name)); } catch (e) { }
+                    this._dpClear(true);   // 🧹 同上
                     this._liveActive = false;  // 📺 进入 VOD：确保清掉直播模式(否则进度保存会被直播守卫跳过)
                     // 🧭 进入新剧详情：自增导航令牌并记录，用于作废本次测速期间被切换走的残留回调
                     _navSeq++;
@@ -34192,6 +34206,9 @@ try {
                     if (this.frameShare && this.frameShare.show) { this.closeFrameShare(); return; }
                     try { dmAuto.halt(); } catch (e) { }   // 🗨️ 关播放页只暂停、令牌不变:弹幕校正要自己停,否则接着下完这次测量
                     try { if (window.dgSeekPreview) window.dgSeekPreview.reset('close'); } catch (e) { }   // 🖼️ 关播放页:进度条预览实例连同在路上的分片一起销毁
+                    // 💾 当场记下这部看到哪:「暂停」事件晚一拍才到,点「相关推荐」时剧名已经换成下一部 —— 以前记成「下一部看到 38%」,这一部反而没记上
+                    try { if (this._saveProgressOnUnload) this._saveProgressOnUnload(); } catch (e) { }
+                    this._lineTip('');
                     this.showDetail = false;
                     this._liveActive = false;       // 📺 退出直播模式(否则下一部 VOD 会被当直播、丢进度)
                     this._liveOpenSeq++;            // 作废在飞的直播测速循环
@@ -34281,6 +34298,8 @@ try {
                     // 🔗 深链首播：优先定位到分享指定的集数(标准化匹配)；用过即清，之后切源回到"保留当前集"的常规逻辑
                     const epName = this._deepLinkTargetEp || previousEpName;
                     this._deepLinkTargetEp = '';
+                    // 🧹 集也换了(下一集改到别的线路放):新线路的选集可能还要现拉 → 先清掉上一集。同一集只换线路不清,旧画面接着放到新的来
+                    if (epName && previousEpName && this._epMatchKey(epName) !== this._epMatchKey(previousEpName)) this._dpClear(true);
 
                     this.episodeList = [];
 
@@ -36853,6 +36872,8 @@ try {
                             window._offActiveEp = null;
                         }
                     } catch (e) { }
+                    // 🧹 要放的和播放器里现在的不是同一集 → 上一个的画面 / 进度条当场清掉(见 _dpClear);同一集换线路、重试不清,接着走
+                    const what = this._dpWhat(url), other = typeof dp !== 'undefined' && !!dp && this._dpIs !== what;
                     // 🎌 Kazumi 规则源(七色番/动漫巴士):集数地址是 /api/kz/ep/… 解析端点——先问服务器这一集解析成什么
                     //   (hls 清单 / mp4 直链)再起播。页面→解析器→真实地址这条链只能服务器走(动漫巴士的解析器只认它自己的
                     //   Origin,浏览器发不出;七色番走站内 art.php),签名直链过期也由服务器重解析。
@@ -36865,6 +36886,10 @@ try {
                     const kzTok = (this._kzPlayTok = (this._kzPlayTok || 0) + 1);   // 任何一次 play() 都作废在飞的解析
                     if (!_kzRes && !_offCacheRec && this._isKzUrl(url)) {
                         const kzSeq = _navSeq;
+                        if (other) {
+                            try { if (this._saveProgressOnUnload) this._saveProgressOnUnload(); } catch (e) { }   // 上一集看到哪先记好,下面就卸掉了
+                            this._dpClear(true);
+                        }
                         this._kzResolving = kzTok;   // 解析期间:上一个线路的 hls 迟到的错误不能算到这条线路头上(见 handlePlaybackError)
                         // 解析要 0.5~数十秒:先把上一个源的播放【作废】——令牌递增让它的起播看门狗/分诊/重试回调全部失效、
                         //   停掉旧 hls 的加载、高亮切到新集。否则上一个源迟到的错误/看门狗会算到这个 kz 源头上。
@@ -36878,6 +36903,7 @@ try {
                         this.currentUrl = url;
                         this._dmTimeBegin();   // 🗨️ 解析期间令牌已变:上一集的弹幕时间映射先作废
                         try { if (dp) { dp.pause(); if (dp.plugins && dp.plugins.hls) dp.plugins.hls.stopLoad(); dp.notice('正在解析视频地址…', 3000); } } catch (e) { }
+                        this._dpBusy(true);
                         // 45s > 服务器最坏解析耗时(多线路回退预算 25s + 在途请求),免得服务器刚解出来客户端已放弃
                         const kzFy = /\/api\/kz\/ep\/kz_fy/.test(url);   // 📺 福盈 4K 线路:只给会员解析,要带登录令牌;fyv=2 = 这个页面认得 DASH(B站4K)
                         // 腾讯4K:先等探完本机在不在国内(记 30 分钟,通常早探完了);海外 → ?via=cn 经服务器的国内中转
@@ -37399,6 +37425,8 @@ try {
                     // 📅 同键(不重载)但可能是另一条剪辑:日期式集名的弹幕是按视频时长认的,拿到新视频时长后跟上次请求用的比,差得多就重载
                     else if (dp && dp.danmaku) this._dmRecheckDuration(danmakuOpt, danmakuKey);
 
+                    if (other) this._dpClear();
+                    this._dpIs = what; this._dpUrl = url;
                     if (!dp) {
                         console.log('[播放器] 创建新的 DPlayer 实例');
                         dp = new DPlayer({
@@ -37420,6 +37448,7 @@ try {
                             ]
                         });
 
+                        ['loadedmetadata', 'playing'].forEach(ev => dp.video.addEventListener(ev, () => this._dpBusy(false)));   // ⏳ 新画面要来了(之后的缓冲由 DPlayer 自己转圈)
                         // 🛡️ 广告过滤通过服务端 M3U8 代理工作（/api/m3u8-proxy）
                         // M3U8 URL 已在 play() 中路由到代理，DISCONTINUITY 标签在服务端被移除
 
@@ -40396,7 +40425,8 @@ try {
                         // - 允许进度倒退（用户可能重新开始看）
                         // - 距离结尾 < 2分钟 视为完播，清除进度
                         const saveProgress = (currentTime) => {
-                            if (this._liveActive) return;  // 📺 直播无进度：不写进度键、不进 VOD 历史(改记最近频道)
+                            if (this._liveActive || (this.currentGroup && this.currentGroup._isLive)) return;  // 📺 直播无进度：不写进度键、不进 VOD 历史(改记最近频道)。关直播页时 _liveActive 先变,「暂停」后到 → 再看一眼是不是频道
+                            if (this._dpUrl !== this.currentUrl) return;   // 页面已经换到别的剧 / 集、播放器里还是上一个(等测速 / 等解析)→ 这个时间不是它的
                             if (this.dgAnon) return;       // 👑 没登录:不记每集看到哪(登录后的功能)
                             // ✂️ 进度/历史存原时间轴(播放前剪过插播时换算回去),另记正片时间和线路:换到别的线路接着放按正片时间(见 _posNow)
                             const pos = this._posNow(currentTime);
@@ -41010,6 +41040,7 @@ try {
                             this._lineTip(`线路${this.liveLineIdx + 1} 放不了，换到 线路${next + 1}`);
                             setTimeout(() => { this.isAutoRetrying = false; this.switchLiveLine(next); }, 1200);
                         } else {
+                            this._dpBusy(false);
                             this._lineTip(this.corsProxyUrl ? '该频道暂时无法播放，请换个频道或稍后再试' : '直播多为运营商源，需配置 CORS 代理才能播放', { ms: 12000 });
                         }
                         return;
@@ -41107,6 +41138,7 @@ try {
                             this._lineTip('线路都放不了，已切换到离线缓存');
                             return;
                         }
+                        this._dpBusy(false);
                         this._lineTip('所有线路都放不了，可以过一会儿再试', { ms: 12000 });
                     }
                 },
@@ -41438,6 +41470,38 @@ try {
                 },
                 // DPlayer 通道:Kazumi / 福盈 MP4 直链走原生 'normal',B站4K 走 'dash'(dash.js),其余 'hls'
                 _kzDpType() { const k = this._activeKz; return (k && k.type === 'mp4') ? 'normal' : (k && k.type === 'dash') ? 'dash' : 'hls'; },
+                // 🧹 播放器马上要放别的内容(别的剧 / 别的集 / 直播台)→ 上一个的进度条、时间当场归零,不等新的放出来。
+                //   DPlayer 换视频时带了弹幕参数才清进度条,没登录的、直播都不带 → 黑着屏还挂着上一集的 63%、02:31;总时长从来不清(2026-12-31 用户报)。
+                //   drop = 新地址还要等一阵才有(打开别的剧要搜索测速、直播要试线路、番剧 / 4K 要先解析)→ 连旧视频一起卸掉。不卸的话:上一部的画面透过「正在加载」
+                //   露好几秒、在直播页上整个露着;新剧的线路全打不开就一直挂着。
+                //   画中画 / 系统全屏 / 投屏中不卸:没有视频会被踢出来,等真换了地址旧画面自然就没了
+                _dpClear(drop) {
+                    if (typeof dp === 'undefined' || !dp || !dp.video) return;
+                    const v = dp.video, P = dp.plugins || {}, T = dp.template || {};
+                    this._dpIs = '';
+                    this._dpBusy(false);
+                    if (drop) {
+                        try { dp.pause(); } catch (e) { }
+                        this._danmakuDrop();
+                        if (!(document.pictureInPictureElement === v || v.webkitDisplayingFullscreen || v.webkitPresentationMode === 'picture-in-picture' || this._isCasting())) {
+                            if (v._adCutNative) { v._adCutNative.dead = true; v._adCutNative.body = null; }   // 原生通道的剪清单任务:别从后台回来又把旧地址装回去
+                            v._adCutLost = null;
+                            if (P.dash) { try { P.dash.reset(); } catch (e) { } delete P.dash; }
+                            if (P.hls) { const h = P.hls; delete P.hls; try { h.destroy(); } catch (e) { } }
+                            if (v.hasAttribute('src')) { v.removeAttribute('src'); try { v.load(); } catch (e) { } }
+                        }
+                    }
+                    try { dp.bar.set('played', 0, 'width'); dp.bar.set('loaded', 0, 'width'); } catch (e) { }
+                    [T.ptime, T.dtime].forEach(e => { if (e) e.innerHTML = '00:00'; });
+                    try { dp.container.querySelectorAll('.dg-bar-mark').forEach(e => e.remove()); } catch (e) { }   // 片头 / 片尾的小竖线
+                },
+                // 播放器里放的是哪一集(剧 / 频道 | 集;只有一集的只看剧)。各线路的集名写法不同,按 _epMatchKey 认
+                _dpWhat(url) {
+                    const list = this.episodeList || [], ep = list.length > 1 ? list.find(e => e.url === url) : null;
+                    return ((this.currentGroup && this.currentGroup.name) || '') + '|' + (ep ? this._epMatchKey(ep.name) : '');
+                },
+                // ⏳ 换了地址、新画面还没到:转圈(样式见 #dplayer.dg-busy)。拿到元数据 / 放起来 / 全部线路都放不了就收
+                _dpBusy(on) { try { dp.container.classList.toggle('dg-busy', !!on); } catch (e) { } },
                 _dpSwitchHls(url, danmakuOpt, type) {
                     const t = type || 'hls';
                     const oldHls = (typeof dp !== 'undefined' && dp && dp.plugins && dp.plugins.hls) || null;
@@ -41447,6 +41511,8 @@ try {
                     if (danmakuOpt) dp.switchVideo({ url, type: t }, danmakuOpt);
                     else dp.switchVideo({ url, type: t });
                     videoFx.apply();   // 🎨 画质增强:换集 / 换线路后再套一次(元素没换时是空操作)
+                    try { dp.bar.set('loaded', 0, 'width'); } catch (e) { }   // 缓冲条是上一条线路的
+                    this._dpBusy(true);
                     if (t !== 'hls') {
                         // 🎌 原生 <video> 通道(Kazumi MP4 直链):DPlayer 的 'normal' 不碰 hls,旧 hls 实例还挂着 → switchVideo 【之后】
                         //    手动销毁并摘掉(此刻 video.src 已是新直链,hls.js detach 只在 src 仍是自己的 blob 时才清空,与 hls→hls 同理)
