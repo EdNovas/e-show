@@ -46,6 +46,10 @@ const world = (o = {}) => {
         w = world(o); w.app._dpClear(true);
         ok(!w.calls.includes('销毁 hls') && !w.calls.includes('load') && w.calls.includes('暂停') && w.ui()[0] === 0, name + '中:不卸视频(会被踢出来),进度条照样归零', w.calls);
     }
+    for (const drop of [false, true]) {
+        w = world(); let drawn = 0; Object.assign(w.app, { introBtn: { show: true, label: '下一集', kind: 'outro', cd: 8 }, _outroCd: { at: 1, last: 2 }, _introRenderBtn() { drawn++; } }); w.app._dpClear(drop);
+        eq([w.app.introBtn.show, w.app.introBtn.cd, w.app._outroCd, drawn], [false, null, null, 1], '「下一集 8s」「跳过片头」按钮跟着收(' + (drop ? '换剧' : '换集') + '):留着的话黑屏上点一下会多跳一集');
+    }
     w = world({ none: 1 }); w.app._dpClear(true); w.app._dpClear(); w.app._dpBusy(true); ok(true, '还没有播放器:什么都不做、不报错');
 
     w = world(); const same = (a, b, n) => { const k = ([name, list, u]) => { w.app.currentGroup = { name }; w.app.episodeList = list; return w.app._dpWhat(u); }; ok((k(a) === k(b)) === n, `${a[0]} ${a[1].map(e => e.name).join('/')} ${n ? '=' : '≠'} ${b[0]} ${b[1].map(e => e.name).join('/')}`, [k(a), k(b)]); };
@@ -111,6 +115,7 @@ console.log('④ 接线');
     ok(/\['loadedmetadata', 'playing'\]\.forEach\(ev => dp\.video\.addEventListener\(ev, \(\) => this\._dpBusy\(false\)\)\);/.test(PL), '新画面来了收起转圈');
     ok((HE.match(/this\._dpBusy\(false\);/g) || []).length === 2 && before(HE, 'this._dpBusy(false);', "'该频道暂时无法播放"), '全部线路都放不了(剧 / 直播):转圈也收');
     ok(/autoPicking \|\| liveTesting\)"\s*class="player-loading-overlay"/.test(HTML) && /'dg-nourl': !currentUrl \}/.test(HTML), '直播试线路时盖「正在加载」;没地址可放时收起中间的播放键');
+    ok(/on\('loadedmetadata', \(\) => \{ S\.infoAt = 0; tick\(S\); \}\);\n\s*on\('emptied', \(\) => paintInfo\(S\)\);/.test(HTML), '旧视频卸掉时重画线路信息(清晰度 / 编码 / 码率):不留着上一部的');
     const n = (HTML.match(/this\.currentUrl = /g) || []).length;
     ok(n === 6, '改 currentUrl 的只有这 6 处(4 处清空、play() 里 2 处)—— 新加一处要想清楚进度记到谁名下(_dpUrl)', n);
 }
