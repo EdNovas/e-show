@@ -68,6 +68,7 @@
         // ads = at 前面已知的插播秒数(这条线路自己加的;会话换到别的线路时要扣掉,见 play.js adsNow)
         function start(at, ads) {
             if (session) { session.destroy(); session = null; }
+            if (epIdx !== barEp) { barEp = epIdx; bufEl.style.width = '0%'; tick(); }   // 换了集:进度条、时间还是上一集的,先归零(只换线路不动)
             started = false; halted = false;
             closeNext();
             ttlEl.textContent = title();
@@ -102,6 +103,7 @@
                 else switchLine(it.line);
             }, { wide: true });
         }
+        var barEp = -1;   // 进度条上是第几集的
         function adsNow() { return (session && session.ads && session.ads()) || 0; }
         function switchLine(i) {
             manualLine = true;   // 这一部手动选过线路:换集时不再自动换到更快的(gotoEp)

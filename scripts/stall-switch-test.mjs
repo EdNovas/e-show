@@ -282,7 +282,7 @@ ok(/latEnd = fastest \? \(t0 \|\| now0\) \+ 4000 : 0;/.test(fastFn) && /const en
 ok(/fastestPicking \? '正在找最快的线路\.\.\.'/.test(HTML), '找最快线路时标题旁显示「正在找最快的线路...」');
 {
     // ⏳ 闸在等(测延迟已完、还没 switchSource):播放器照样盖「正在加载」;标志归这次打开,旧剧的闸晚收尾不清新剧的
-    ok(/v-if="!previewLocked && !currentUrl && !autoRetryMessage && \(deepLinkLoading \|\| isTestingSources \|\| loadingDetail \|\| autoPicking\)"/.test(HTML), '播放器加载遮罩:闸在等(autoPicking)也盖着,不黑屏');
+    ok(/v-if="!previewLocked && !currentUrl && !autoRetryMessage && \(deepLinkLoading \|\| isTestingSources \|\| loadingDetail \|\| autoPicking \|\| liveTesting\)"/.test(HTML), '播放器加载遮罩:闸在等(autoPicking)、直播在试线路(liveTesting)也盖着,不黑屏');
     ok(/<div v-else-if="autoPicking" class="player-loading-sub">\{\{ fastestPicking \? /.test(HTML), '遮罩小字:正在测视频速度 / 正在挑最快的');
     ok(/<span v-if="isTestingSources \|\| autoPicking"/.test(HTML), '标题旁的转圈:过视频测速闸时也显示(不露「刷新线路」)');
     ok(/autoPicking: false,/.test(HTML), 'data 里有 autoPicking');

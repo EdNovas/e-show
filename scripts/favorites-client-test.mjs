@@ -1017,7 +1017,7 @@ await T(async () => {
             watchHistory: [], searched: false, keyword: '', rawList: [], loading: false, isTVMode: false, refreshingEpisodes: false, showOfflinePanel: false,
             liveChannelId: null, liveTesting: false, _liveActive: false, browse: { open: false }, plPage: { open: false }, hotSq: { open: false },
             $nextTick(f) { if (f) f(); return Promise.resolve(); },
-            handleImgError() { }, _introRenderBtn() { }, _openOfflineContext() { }, releaseWakeLock() { }, syncShareUrl() { },
+            handleImgError() { }, _introRenderBtn() { }, _openOfflineContext() { }, releaseWakeLock() { }, syncShareUrl() { }, _dpClear() { }, _lineTip() { },
         };
         for (const k of ['openFavorite', '_openWorkByName', 'closeDetail', 'tryOpenDeepLink', '_clearDeepLinkTimers', '_cancelDeepLink', 'doSearch', 'autoSearch', 'clearSearch', 'playFromHistory', '_swReloadIfPending']) self[k] = M[k];   // closeDetail/goHome 收尾调 _swReloadIfPending
         // 真的 openDetail 跑一遍(它第一句就是作废深链),其余依赖整个 App 的部分不管;再把"已打开"状态补上
