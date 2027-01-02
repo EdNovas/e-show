@@ -42,6 +42,7 @@
 **首页**
 - 趋势轮播、20 个榜单（TMDB 或豆瓣，后台一键切换）、继续观看、我的收藏、为你推荐、大家都在看
 - 追剧日历（一周更新表）、自选分类行、片单
+- 在更的剧写明更新到第几集、最新一集什么时候更的、下一集大概什么时候更，按看的人当地时间
 
 **短剧**
 - 竖屏刷：上下滑换部，按住两侧倍速，长按中间进播放器页
@@ -363,6 +364,7 @@ docker run -d --name danmu-api --restart unless-stopped -p 127.0.0.1:9321:9321 \
 - **榜单用 TMDB 还是豆瓣**：后台「概览」页一键切换（要 SQLite），或在 `.env` 写 `HOME_SOURCE=douban`。换的是轮播、榜单、海报和评分；分类浏览、自选分类、为你推荐、追剧日历的「待播」仍靠 TMDB。豆瓣没有对外开放的接口，用的是它手机网页的数据，而且限速：由服务器每 6 小时慢慢拉一轮（一天 100 次左右）存起来给所有访客用，海报也由服务器转发；豆瓣不给拿时接着用上次的，超过 7 天都拿不到就先换回 TMDB（配了 key 的话）。第一次切过去要 4 分钟左右才全部拿齐，这期间先用总榜里挑出来的顶着。Vercel 不支持。
 - 板块可调顺序和开关；常用的分类筛选可以存成首页一行（自选分类）。
 - **追剧日历**：服务器每 30 分钟拉各大站的更新，按天、按分类整理成一周的更新表；今天以后的日子显示「待播」：每 6 小时从 TMDB 同步排期（需要 TMDB_API_KEY），TMDB 没有的按前两周的更新规律预计。需要 SQLite。
+- **更新时间**：播放页片名下面（电视版在详情页）写「更新到 第 35 集 · 昨天 19:35 更新｜下一集 今天 19:40 左右 · 每天更新」。用的是追剧日历攒下来的更新记录 + TMDB 排期，所以也要 SQLite；记录从开追剧日历那天开始攒，要过一两周才看得出每周哪几天更。没有排期、按规律估的写「预计」。
 - **杂志风**主题下，首页排成电子杂志（封面、专题、短评、播出表）。
 
 ### 短剧
@@ -704,7 +706,7 @@ cp /opt/dongguaTV/db.json /root/backup/
 | 弹幕 | `danmaku-match-test`、`danmaku-cache-test`、`danmaku-sync-test`、`danmaku-offset-test`、`danmaku-auto-test`、`danmaku-load-test`、`danmaku-flash-test`、`danmaku-pick-test`、`danmaku-cut-test` |
 | 账号与同步 | `history-sync-test`、`qr-login-test`、`share-trial-test`、`user-stats-test` |
 | 收藏与推送 | `favorites-test`、`favorites-client-test`、`push-test`、`frame-share-test` |
-| 新功能 | `shorts-feed-test`、`playlists-test`、`comments-test`、`calendar-test`、`catalog-test`、`voice-test`、`ai-models-test` |
+| 新功能 | `shorts-feed-test`、`playlists-test`、`comments-test`、`calendar-test`、`ep-update-test`、`catalog-test`、`voice-test`、`ai-models-test` |
 | 页面结构 | `page-syntax-test`、`index-methods-test`、`home-layout-test`、`resume-layout-test` |
 
 **改动须知**

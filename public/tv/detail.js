@@ -23,7 +23,7 @@
             '  <div class="dt-top">' +
             '    <div class="dt-poster"><img alt=""><div class="ph"></div></div>' +
             '    <div class="dt-info">' +
-            '      <div class="dt-title"></div><div class="dt-meta"></div><div class="dt-desc"></div>' +
+            '      <div class="dt-title"></div><div class="dt-meta"></div><div class="dt-upd"></div><div class="dt-desc"></div>' +
             '      <div class="dt-btns" data-fg="btns"></div>' +
             '      <div class="dt-state"></div>' +
             '    </div>' +
@@ -32,7 +32,7 @@
             '  <div class="dt-rel"></div>' +
             '</div></div>');
         var titleEl = TV.$('.dt-title', el), metaEl = TV.$('.dt-meta', el), descEl = TV.$('.dt-desc', el);
-        var btnsEl = TV.$('.dt-btns', el), stateEl = TV.$('.dt-state', el), epsEl = TV.$('.dt-eps', el), relEl = TV.$('.dt-rel', el);
+        var updEl = TV.$('.dt-upd', el), btnsEl = TV.$('.dt-btns', el), stateEl = TV.$('.dt-state', el), epsEl = TV.$('.dt-eps', el), relEl = TV.$('.dt-rel', el);
         var posterImg = TV.$('.dt-poster img', el), posterPh = TV.$('.dt-poster .ph', el), bgEl = TV.$('.dt-bg', el);
 
         var work = null, lineIdx = 0, epIdx = 0, eps = [], tester = null, dead = false, lineChosenByUser = false;
@@ -132,6 +132,7 @@
                 if (epIdx >= eps.length) epIdx = 0;
                 drawEps();
                 paintBtns();
+                paintUpd();
             }, function () {
                 if (my !== epsSeq || dead) return;
                 eps = [];
@@ -219,6 +220,7 @@
             function drawn() {
                 drawEps();
                 paintBtns();
+                paintUpd();
                 if (inEps) refocusEps(line, fName, fR);
                 if (then) then();
             }
@@ -322,6 +324,7 @@
             stateEl.innerHTML = '';
             paintBtns();
             paintEps();
+            loadUpd();
             loadRelated();
             if (!TV.focused() || !el.contains(TV.focused())) TV.focusFirst(btnsEl);
             // 测速(和网页版共用测速缓存);没用过的片子测完换到最好的线路
@@ -352,6 +355,22 @@
                     setTimeout(waitPick, 200);
                 })();
             }
+        }
+        // ---------- 在更的剧:更新到哪、下一集大概什么时候(年份下面一行;几点按电视所在的时区;不在更的不显示) ----------
+        var updInfo = null;
+        function loadUpd(again) {
+            if (!TV.api.updInfo) return;
+            TV.api.updInfo(work).then(function (d) {
+                if (dead || !d) return;
+                updInfo = d;
+                paintUpd();
+                if (d.pending && !again) setTimeout(function () { if (!dead) loadUpd(true); }, 4000);   // 服务器还在问 TMDB 排期
+            }, function () { });
+        }
+        function paintUpd() {
+            var v = updInfo && work ? TV.api.DgUpd.view({ info: updInfo, names: eps.map(function (e) { return e.name; }), year: parseInt(work.year, 10) || 0, now: Date.now() }) : null;
+            function part(p) { return '<span>' + TV.esc(p[0]) + '<b>' + TV.esc(p[1]) + '</b>' + TV.esc(p[2]) + '</span>'; }
+            updEl.innerHTML = !v ? '' : part(v.a) + (v.b ? part(v.b) : '') + (v.local ? '<em>当地时间</em>' : '');
         }
         // ---------- 相关推荐(服务器 /api/related):选集下面一排,点了打开那一部;返回键回到这一部 ----------
         //   遥控器:选集最后一行(最后一块)/ 电影的按钮行按 ↓ 进来,← → 在卡片间走,↑ 回到刚才那一集,返回键回到播放键
@@ -453,7 +472,7 @@
                     var lw = TV.api.lastWatch(work), li = -1;
                     if (lw && lw.lineKey && curLine() && curLine().key !== lw.lineKey) TV.each(work.lines, function (l, i) { if (l.key === lw.lineKey) li = i; });
                     if (li >= 0) { lineChosenByUser = true; switchLine(li, lw.epName); }
-                    else { paintBtns(); if (eps.length > 1) drawRange(); }
+                    else { paintBtns(); paintUpd(); if (eps.length > 1) drawRange(); }
                     var b = TV.$('[data-act="play"]', btnsEl);
                     if (b) TV.focus(b, { noScroll: true });
                 }

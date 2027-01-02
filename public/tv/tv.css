@@ -241,6 +241,10 @@ img { border: 0; }
 .dt-info { -webkit-flex: 1; flex: 1; margin-left: 3.6rem; min-width: 0; }
 .dt-title { font-size: 3.4rem; font-weight: 700; line-height: 1.25; margin-top: .4rem; }
 .dt-meta { font-size: 1.6rem; color: #a5a5ae; margin-top: 1rem; }
+.dt-upd { font-size: 1.6rem; line-height: 1.5; color: #a5a5ae; margin-top: .6rem; }
+.dt-upd span { display: inline-block; margin-right: 2.6rem; }
+.dt-upd b { color: #fff; font-weight: 600; }
+.dt-upd em { font-size: 1.3rem; font-style: normal; color: #7d7d88; }
 .dt-desc { font-size: 1.5rem; line-height: 1.65; color: #b9b9c2; margin-top: 1.2rem; max-width: 70rem; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .dt-btns { margin-top: 2.4rem; white-space: nowrap; }
 .dt-btns .btn { max-width: 34rem; overflow: hidden; text-overflow: ellipsis; }
