@@ -44,7 +44,9 @@ const eq = (a, b, name) => ok(JSON.stringify(a) === JSON.stringify(b), name, { g
     for (const [k, v] of Object.entries(Object.assign({}, DATA.hosts, DATA.keys))) ok(v.c === undefined || v.c === 'hevc', 'json: 合法编码 ' + k, v.c);
     // clean 档只给真正抽帧验过的(审计:当前只有 3 个番剧规则站)
     const cleanHosts = Object.entries(DATA.hosts).filter(([, v]) => v.t === 'clean').map(([k]) => k);
-    eq(cleanHosts, [], 'json: maccms 站目前没有 clean 档');
+    eq(cleanHosts, ['caiji.mgzyapi.com'], 'json: maccms 站里 clean 档只有芒果资源(2027-01-01 看了 8 部 98 帧:画面干净、清单没有插播)');
+    // 自带的站都看过画面了:没评测过的不该混在表里(会单独成一组「未评测」)
+    eq(Object.entries(DATA.hosts).filter(([, v]) => v.t === 'unknown').map(([k]) => k), [], 'json: 自带的站没有未评测的');
     // 审计判死的源不该有档案(它们应从 db.json 删掉,不是贴标签)
     for (const dead of ['wolongzyw.com', 'mozhuazy.com', 'wwzy.tv', 'api.wwzy.tv', 'p2100.net', 'cj.huohua.vip', 'zy.sh0o.cn', 'api.jmzy.com', 'taopianapi.com'])
         ok(!(dead in DATA.hosts), 'json: 死源无档案 ' + dead);
@@ -77,12 +79,12 @@ const eq = (a, b, name) => ok(JSON.stringify(a) === JSON.stringify(b), name, { g
     eq(P.profileFor(S('bfzy', 'https://bfzyapi.com/api.php/provide/vod')).clip, false, 'profile: 暴风 不 clip(worker 够得着,清单层就删干净了)');
     eq(P.profileFor(S('dyttzy', 'http://caiji.dyttzyapi.com/api.php/provide/vod')).clip, true, 'profile: 电影天堂 clip');
     eq(P.profileFor(S('myzy', 'https://api.maoyanapi.top/api.php/provide/vod')).res, 'sd', 'profile: 猫眼 标清');
-    eq(P.profileFor(S('xgzy', 'https://caiji.xgzyapi.com/api.php/provide/vod')), { tier: 'unknown', res: '1080p', geo: false, note: '', codec: '', clip: false, resLie: true }, 'profile: 西瓜 清单写的分辨率不可信(档位照旧未评测)');
+    eq(P.profileFor(S('xgzy', 'https://caiji.xgzyapi.com/api.php/provide/vod')), { tier: 'noburn', res: '1080p', geo: false, note: '', codec: '', clip: false, resLie: true }, 'profile: 西瓜 画面干净、插播在清单里能删;清单写的分辨率不可信');
     ok(!('resLie' in P.profileFor(S('ffzy', 'http://api.ffzyapi.com/api.php/provide/vod'))), 'profile: 没标 rl 的站不带 resLie 字段');
     ok(!('resLie' in P.profileFor({ key: 'r', api: 'https://cj.rycjapi.com/api.php/provide/vod', profile: { rl: 0 } })), 'override: db.json 写 rl:0 能关掉');
     eq(P.profileFor(S('lovedan', 'https://www.lovedan.net/api.php/provide/vod')).tier, 'ads', 'profile: www. 前缀也能命中');
     eq(P.profileFor(S('lzi', 'https://cj.lziapi.com/api.php/provide/vod/')),
-        { tier: 'unknown', res: '', geo: true, note: '', codec: '', clip: false }, 'profile: 量子 未评测 + 海外受限');
+        { tier: 'noburn', res: '1080p', geo: true, note: '插播广告会被自动去除(播放前剪掉,或播放中自动跳过)', codec: '', clip: true }, 'profile: 量子 画面干净 + 只放国内 IP(worker 够不着 → 靠播放器剪)');
     // key 不参与 maccms 站查找:同一站在不同部署 key 不同,换 key 仍按域名命中
     eq(P.profileFor(S('whatever', 'https://cj.rycjapi.com/x')).tier, 'noburn', 'profile: maccms 只认域名');
     eq(P.profileFor(S('new', 'https://unknown-site.example/api')), { tier: 'unknown', res: '', geo: false, note: '', codec: '', clip: false }, 'profile: 未知域名 → 未评测');

@@ -43,9 +43,9 @@ const cEnd = html.indexOf('const EARLY_SETTLE_MS = 1200;');
 if (cStart < 0 || cEnd < 0) throw new Error('SRC_* consts not found');
 const consts = html.slice(cStart, cEnd + 'const EARLY_SETTLE_MS = 1200;'.length);
 
-const methods = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_clipNativeSet', '_srcUnreach', '_kzWorkerOk', 'srcGroupOf', '_srcAdBad', 'srcTierRank', '_srcResRankOf', 'srcResRank', 'srcResLabel', 'srcTierLabel', 'srcTitle', 'srcSpeedText', '_resTagOf', '_srcResLieLow', '_srcResMemo', '_srcRealRes', '_srcResOf', '_srcSetRes', '_srcNoteRes',
+const methods = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_clipNativeSet', '_srcUnreach', 'srcDown', '_srcRegion', '_srcGeoOut', '_netCN', '_netSet', '_netAsk', '_kzWorkerOk', 'srcGroupOf', '_srcAdBad', 'srcTierRank', '_srcResRankOf', 'srcResRank', 'srcResLabel', 'srcTierLabel', 'srcTitle', 'srcSpeedText', '_resTagOf', '_srcResLieLow', '_srcResMemo', '_srcRealRes', '_srcResOf', '_srcSetRes', '_srcNoteRes',
     '_srcReachClass', 'srcLazy', '_pickPreferred', '_segSp', '_segRaw', '_segFull', '_srcBetter', '_autoPick', '_autoPickIn', '_segPlan', '_earlyPick', '_srcLogTag', '_failoverNext', '_isKzSource', '_isFy4k', '_isFyLine', '_fyLineShown', '_srcLenId', '_srcLenPub', '_srcLenDem', 'srcLongSec', 'srcLenNote', 'autoFastOn', '_epFasterLine', '_prefSiteGet', '_prefSiteSet'];
-const computed = ['playableSources', 'sourceGroups', 'availableSources', 'fastSources', 'slowSources'];
+const computed = ['playableSources', 'sourceGroups', 'availableSources', 'fastSources', 'slowSources', 'regionBlock'];
 let objSrc = '{\n';
 methods.forEach(n => { const m = extractMember(n); objSrc += '  ' + n + '(' + m.params + ') ' + m.body + ',\n'; });
 computed.forEach(n => { const m = extractMember(n); objSrc += '  get ' + n + '() ' + m.body + ',\n'; });
@@ -64,6 +64,7 @@ function mk(opts) {
         _adProxyBad: k => !!bad[k],
         _sourceHasEpisode: (s, ep) => ((ep && noEp[s.site_key]) ? false : null),
         _srcHevcOk: () => opts.hevc !== false,
+        _netCn: opts.cn,   // 国内 true / 海外 false / 不知道 undefined
     }, { AdFilter: { isEnabled: () => opts.adFilter !== false }, Hls: { isSupported: () => true }, AdClipCore: opts.oldCore ? {} : { probeTs() { } }, adClipSkip: {}, _dgPreferNativeHls: !!opts.nativeHls, fetch: opts.noFetch ? undefined : () => null, Uint8Array }, { getItem: k => (opts.ls && opts.ls[k]) || null, setItem(k, v) { if (opts.ls) opts.ls[k] = v; }, removeItem() { } }, { hostname: opts.host || 'localhost' });
 }
 
@@ -249,11 +250,17 @@ console.log('[4b] _srcFilterOn:noburn 只有 worker 真在链路里才算插播�
     ['kz_fyrr', 'kz_fymg', 'kz_fybl'].forEach(k => eq(vf.vm._srcReachClass({ site_key: k, _kz: 1, _fy: 1, _testType: 'kz', latency: 800 }), -1, k + ':福盈线路同样永不自动选'));
     const q4 = { site_key: 'kz_fy4k', _kz: 1, _fy4k: 1, _testType: 'kz', latency: 800 };
     vf.vm.fy4kOk = null;
-    ok(vf.vm._fyLineShown(q4) && vf.vm._srcUnreach(q4), '腾讯4K 还没探完:照样显示,先归「可能无法播放」');
+    ok(vf.vm._fyLineShown(q4) && vf.vm._srcUnreach(q4), '腾讯4K 还没探完:照样显示,先算放不了');
     vf.vm.fy4kOk = false;
-    ok(vf.vm._fyLineShown(q4) && vf.vm._srcUnreach(q4), '腾讯4K 在海外:照样显示,归「可能无法播放」');
+    ok(vf.vm._fyLineShown(q4) && vf.vm._srcRegion(q4) === 'cnonly', '腾讯4K 在海外:照样显示,归「仅国内可用」');
+    vf.vm._netCn = true;
+    ok(vf.vm._srcUnreach(q4) && vf.vm._srcRegion(q4) === '', '腾讯4K 在国内但解不了 HEVC:不说是地区原因(归「可能无法播放」)');
+    vf.vm._netCn = false; vf.vm.fy4kRelay = true; vf.vm._fyNeedRelay = () => true;
+    ok(!vf.vm._srcUnreach(q4) && vf.vm._srcRegion(q4) === '', '腾讯4K 在海外、国内中转有空位:算能放(按档案进无广告)');
+    vf.vm.fy4kRelay = false; vf.vm._netCn = undefined;
+    ['kz_fyrr', 'kz_fymg', 'kz_fybl'].forEach(k => ok(vf.vm._srcRegion({ site_key: k, _kz: 1, _fy: 1, _testType: 'kz', latency: 800 }) === '', k + ':海外也能放,不进「仅国内可用」'));
     vf.vm.fy4kOk = true;
-    ok(vf.vm._fyLineShown(q4) && !vf.vm._srcUnreach(q4), '腾讯4K 在国内能解 HEVC:不算「可能无法播放」(按档案进无广告)');
+    ok(vf.vm._fyLineShown(q4) && !vf.vm._srcUnreach(q4), '腾讯4K 在国内能解 HEVC:能放(按档案进无广告)');
 }
 console.log('[5] srcProfile 数据来源与标签');
 {
@@ -275,9 +282,10 @@ console.log('[5] srcProfile 数据来源与标签');
     eq(vm.srcTierLabel(S('a', 'direct', 1, 'insert')), '有插播', 'insert → 有插播');
     eq(vm.srcTierLabel(S('kz_dm84', 'kz', 700, 'noburn')), '有插播', 'kz 的 noburn → 有插播(kz HLS 不过 worker)');
     ok(/片尾偶有12秒插播/.test(vm.srcTitle(S('rycj', 'proxy', 1, null))), 'title 带 note');
-    ok(/海外受限/.test(vm.srcTitle(S('ffzy', 'proxy', 1, null))), 'title 带 海外受限');
-    ok(/测速未通过/.test(vm.srcTitle(S('ffzy', 'server', 2600, null, '', { _srvOnly: true }))), '用户端真测过只有服务器能通 → title 说明可能无法播放');
-    ok(!/测速未通过/.test(vm.srcTitle(S('ffzy', 'server', 2600, null))), '没在用户端测过的服务器档(详情兜底/历史快照)→ 不说测速未通过');
+    ok(/只对国内 IP 开放：换成海外网络就放不了/.test(vm.srcTitle(S('ffzy', 'proxy', 1, null))), 'title:只放国内 IP 的站,现在能放也提醒一句');
+    ok(/只对国内 IP 开放，你现在的网络在海外/.test(vm.srcTitle(S('ffzy', 'server', 2600, null, '', { _srvOnly: true }))), '用户端真测过放不了 + 只放国内的站 → title 说是地区原因');
+    ok(/刚才没连上/.test(vm.srcTitle(S('rycj', 'server', 2600, null, '', { _srvOnly: true }))), '用户端真测过放不了、不是地区原因 → title 说刚才没连上');
+    ok(!/刚才没连上|你现在的网络在海外/.test(vm.srcTitle(S('ffzy', 'server', 2600, null))), '没在用户端测过的服务器档(详情兜底/历史快照)→ 不说放不了');
 }
 
 // ===== 6. sourceGroups / availableSources =====
@@ -299,14 +307,13 @@ console.log('[6] sourceGroups 分组排序');
     ];
     const { vm } = mk({ sources });
     const g = vm.sourceGroups;
-    eq(g.map(x => x.tier).join(','), 'clean,ads,unreach', '组顺序:无广告 > 有插播 > 有水印 > 可能无法播放(没有单独的"未评测"组;空组不出现)');
+    eq(g.map(x => x.tier).join(','), 'clean,ads,unknown,unreach', '组顺序:无广告 > 有插播 > 有水印 > 未评测 > 可能无法播放(空组不出现)');
     eq(keys(g[0].items), 'nb_fast,kz_moonci,nb_slow,kz_mis', '无广告组(clean+插播已去除合并):快线在前 → 档位 → 分辨率;年份不符 kz 垫底');
     eq(keys(g[1].items), 'ads_fast1080,ads_fast720,ads_slow1080', '组内:快线 → 分辨率高 → 延迟低');
-    eq(keys(g[2].items), 'hist,unk', '可能无法播放组 = 未评测(用户端测得通/没测过的在前)+ 用户端只有服务器能通的');
-    eq(g.map(x => x.offset).join(','), '0,4,7', 'offset 累加(tabindex 用)');
+    eq(keys(g[2].items) + '|' + keys(g[3].items), 'hist|unk', '没评测过、但没说放不了的 → 未评测;用户端真测过只有服务器能通的 → 可能无法播放');
+    eq(g.map(x => x.offset).join(','), '0,4,7,8', 'offset 累加(tabindex 用)');
     eq(keys(vm.availableSources), 'nb_fast,kz_moonci,nb_slow,kz_mis,ads_fast1080,ads_fast720,ads_slow1080,hist,unk', 'availableSources = 分组展开顺序(未评测与不可达的在最后 → 自动换源也最后试)');
-    ok(!vm.sourceGroups.some(x => x.tier === 'unknown'), '不再有单独的"未评测"分组');
-    eq(vm.srcTierLabel(S('u', 'direct', 300, null)), '未评测', '未评测线路的徽章文字照旧(在"可能无法播放"组里也能看出是未评测)');
+    eq(vm.srcTierLabel(S('u', 'direct', 300, null)), '未评测', '未评测线路的徽章文字照旧');
     ok(!vm.availableSources.some(s => ['testing', 'dead', 'failed'].indexOf(s.site_key) >= 0), "'...'/9999/9998 不显示");
     eq(keys(vm.fastSources), 'nb_fast,ads_fast1080,ads_fast720,unk', 'fastSources = <600');
     eq(keys(vm.slowSources), 'kz_moonci,nb_slow,kz_mis,ads_slow1080,hist', 'slowSources = >=600');
@@ -315,6 +322,33 @@ console.log('[6] sourceGroups 分组排序');
     // 可能无法播放组内:档位优先(不看快慢);海外受限但本机直连测通的留在原分组
     const g2 = mk({ sources: [S('s_ads', 'server', 300, 'ads', '', { _srvOnly: true }), S('s_nb', 'server', 2500, 'noburn', '', { _srvOnly: true }), Object.assign(S('geo_ok', 'direct', 800, 'noburn'), { site_profile: { tier: 'noburn', res: '1080p', geo: 1 } })] }).vm.sourceGroups;
     eq(g2.map(x => x.tier + ':' + keys(x.items)).join(' | '), 'clean:geo_ok | unreach:s_nb,s_ads', '国内用户测通的海外受限线路留在原组;不可达组按档位排');
+    // 🌏 放不了的按原因分:仅国内可用 / 仅海外可用 放最后(2027-01-01 用户要的),一个人只会看到其中一种
+    const geo = (k, tt, lat, tier, x) => Object.assign(S(k, tt, lat, tier, '', x), { site_profile: { tier, res: '1080p', geo: 1 } });
+    const down = { _srvOnly: true };
+    const R = () => [S('us_ok', 'direct', 300, 'ads'), geo('cn_ok', 'direct', 500, 'noburn'), geo('ffzy', 'server', 200, 'noburn', down), geo('jisu', 'server', 100, 'ads', down), S('us_bad', 'server', 150, 'ads', '', down)];
+    const show = cn => mk({ sources: R(), cn }).vm.sourceGroups.map(x => x.label + ':' + keys(x.items)).join(' | ');
+    eq(show(false), '无广告:cn_ok | 有水印:us_ok | 可能无法播放:us_bad | 仅国内可用:ffzy,jisu', '人在海外:只放国内的站放不了 → 仅国内可用(本机测通的照旧留在原组)');
+    eq(show(true), '无广告:cn_ok | 有水印:us_ok | 可能无法播放:ffzy,jisu | 仅海外可用:us_bad', '人在国内:不挑国内的站放不了 → 仅海外可用;只放国内的站也放不了 = 不是地区原因');
+    eq(show(undefined), '无广告:cn_ok | 有水印:us_ok | 可能无法播放:us_bad | 仅国内可用:ffzy,jisu', '不知道在哪(没经过 Cloudflare):只放国内的站放不了,多半就是人在海外');
+    {
+        const a = mk({ sources: R(), cn: false }), v = a.vm, by = k => v.currentGroup.sources.find(s => s.site_key === k);
+        eq(['us_ok', 'cn_ok', 'ffzy', 'us_bad'].map(k => v.srcDown(by(k))).join(), 'false,false,true,true', 'srcDown:放不了的不显示延迟(那是服务器测的)');
+        by('us_ok').latency = by('cn_ok').latency = 9998;
+        eq(v._autoPick(v.currentGroup.sources, 3).site_key, 'us_bad', '自动选:地区放不了的不选,说不上原因的还可以试一下');
+        eq(v._failoverNext(v.availableSources, by('us_bad'), '第1集'), null, '出错换线:剩下的都是地区放不了的 → 不一条条试了');
+        eq(v.regionBlock, null, '还有说不上原因的线路可以试 → 不盖说明');
+        by('us_bad').latency = 9998;
+        eq(JSON.stringify(v.regionBlock), '{"cn":true,"n":2}', '只剩地区放不了的 → 播放器里说明(仅国内,2 条)');
+        v.currentUrl = 'x'; eq(v.regionBlock, null, '用户自己点了一条在试 → 不盖'); v.currentUrl = '';
+        v.isTestingSources = true; eq(v.regionBlock, null, '还在测速 → 不盖'); v.isTestingSources = false;
+        const r0 = v.srcRev || 0; v.srcRev = r0; v._netSet(true);
+        eq(v.srcRev - r0 + '|' + v._srcRegion(by('ffzy')), '1|', '开关代理后重新认到在国内 → 重新分组');
+        v._netSet(undefined); v._netSet(null); eq(v._netCN(), true, '认不出来的不改');
+        let asked = 0; const u = mk({ sources: R() }).vm; u._detectCN = () => { asked++; return { then(f) { f(true); } }; };
+        void u.sourceGroups; void u.sourceGroups;
+        eq(asked + '|' + u.sourceGroups.map(x => x.label).join(), '1|无广告,有水印,可能无法播放,仅海外可用', '服务器认不出来(没经过 Cloudflare):有放不了的线路才由浏览器查,一页只查一次,查到了重新分组');
+    }
+    eq([true, false, undefined].map(cn => mk({ cn }).vm._srcGeoOut(geo('x', 'direct', '...', 'noburn'))).join(), 'false,true,true', '只放国内的站:人在国内时照常等它测完、照常排;在海外 / 不知道才靠后');
     const empty = mk({ sources: [] }).vm;
     eq(empty.sourceGroups.length, 0, '无线路 → 无分组');
     eq(empty.availableSources.length, 0, '无线路 → availableSources 空(模板显示"所有采集站均不可用")');

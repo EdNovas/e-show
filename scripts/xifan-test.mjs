@@ -342,7 +342,7 @@ function vmApp(names, extra, ctx) {
 {
     const L = { site_key: 'kz_xifan', _kz: 1, latency: 800, _testType: 'kz' }, A = { site_key: 'a', latency: 100, _testType: 'direct' }, B = { site_key: 'b', latency: 200, _testType: 'direct' };
     const has = /_isFyLine\(s\)/.test(html);
-    const base = { dgAnon: false, _isKzSource: (s) => /^kz_/.test(s.site_key), _isFyLine: (s) => /^kz_fy/.test(s.site_key), srcHdLocked: () => false, srcSiteLocked: () => false, _sourceHasEpisode: () => true, srcProfile: () => ({ tier: 'clean', codec: '' }), _srcHevcOk: () => true };
+    const base = { dgAnon: false, _srcRegion: () => '', _isKzSource: (s) => /^kz_/.test(s.site_key), _isFyLine: (s) => /^kz_fy/.test(s.site_key), srcHdLocked: () => false, srcSiteLocked: () => false, _sourceHasEpisode: () => true, srcProfile: () => ({ tier: 'clean', codec: '' }), _srcHevcOk: () => true };
     const o = vmApp(['srcLazy', '_srcReachClass', '_kzProbe'], base, { fetchT: () => { throw new Error('不该有请求'); } });
     eq([o._srcReachClass(L), o._srcReachClass({ ...L, site_key: 'kz_7sefun' })], [3, 0], '网页:它排在最后一档(别的无广告番剧源在第一档)');
     const s = { ...L, latency: '...', vod_year: '2026' }; o.currentGroup = { sources: [s] };

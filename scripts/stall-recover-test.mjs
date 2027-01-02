@@ -479,7 +479,7 @@ console.log('⑥ 出错换线(handlePlaybackError)');
         const box = { _navSeq: 3, DgStall: W, document: { hidden: !!o.hidden }, console: { log() { } }, performance: { now: () => 1e6 }, setTimeout: (f, ms) => { timers.push([ms, f]); return 1; }, clearTimeout() { }, dp: { video: o.video || { error: { code: 4 }, readyState: 0, buffered: { length: 0 } } }, Date };
         const app = Object.assign(Object.create(vm.runInNewContext('({' + ['_failoverNext', 'handlePlaybackError', '_viaSet'].map(meth).join(',\n') + '})', box)), {
             playbackErrorCount: 0, isAutoRetrying: false, availableSources: list, currentSource: list[0], currentGroup: { name: 'X' }, currentUrl: 'u', episodeList: [{ name: '第4集', url: 'u' }], dgAnon: false, _detailOpenAt: o.fresh ? 1e6 - 60000 : 0, switched: [],
-            _isCasting: () => false, _sourceHasEpisode: () => true, _isFyLine: () => false, srcLazy: () => false, srcHdLocked: () => false, _offMarkBadCache() { }, _srcLenKeep() { }, _midPos: () => 2040, _midRec: () => ({ t: 2040, c: 2020, s: 'a' }),
+            _isCasting: () => false, _sourceHasEpisode: () => true, _isFyLine: () => false, srcLazy: () => false, srcHdLocked: () => false, _srcRegion: s => (s && s.region) || '', _offMarkBadCache() { }, _srcLenKeep() { }, _midPos: () => 2040, _midRec: () => ({ t: 2040, c: 2020, s: 'a' }),
             _firstAlive: async (q) => { asked.push(q.map(s => s.site_key)); return o.alive === undefined ? new Promise(() => { }) : { src: list.find(s => s.site_key === o.alive) || null, via: o.via || null, dead: [], unk: [] }; },
             switchSource(s) { this.switched.push(s.site_key); }, tips: [], _lineTip(t) { this.tips.push(t); }, _dpBusy() { }
         });
@@ -491,6 +491,13 @@ console.log('⑥ 出错换线(handlePlaybackError)');
     let x = await mk({ alive: 'c' });
     eq([x.asked, x.app.switched], [[['b', 'c', 'd']], ['c']], '打开很久了:按顺序问,b 打不开 → 直接换 c');
     eq(x.app._stallResume && [x.app._stallResume.t, x.app._stallResume.c, x.app._stallResume.s, x.app._stallResume.ep], [2040, 2020, 'a', '第4集'], '…接着确切位置(带正片时间)');
+    {   // 🌏 剩下的线路都是地区放不了的:不一条条试(2027-01-01 海外用户看《世纪末丽魔传》黑屏试了 45 秒),直接说原因
+        const reg = r => (l) => { l.slice(1).forEach(s => { s.region = r; }); };
+        x = await mk({ before: reg('cnonly') }); eq([x.app.switched, x.app.tips], [[], ['能试的线路都放不了，剩下的只对国内 IP 开放']], '海外:剩下的仅国内可用 → 不换,说清楚');
+        x = await mk({ before: reg('intlonly') }); eq(x.app.tips, ['能试的线路都放不了，剩下的要用国外 IP 才能看'], '国内:剩下的仅海外可用');
+        x = await mk({ before: l => l.forEach(s => { s.region = 'cnonly'; }) }); eq(x.app.tips, ['「a」只对国内 IP 开放，你现在的网络放不了'], '自己点的那条就是地区放不了的 → 说那条');
+        x = await mk({ alive: 'd', before: l => { l[1].region = l[2].region = 'cnonly'; } }); eq([x.asked, x.app.switched], [[['d']], ['d']], '还有别的线路 → 跳过地区放不了的,直接换能试的');
+    }
     {   // 播到一半出的错:以前放过的地方留着的缓冲不算「还能播」
         const vid = (t, end, rs) => ({ error: null, readyState: rs, currentTime: t, buffered: { length: 1, start: () => 0, end: () => end } });
         x = await mk({ alive: 'c', video: vid(900, 60, 1) }); eq(x.app.switched, ['c'], '拖到没缓冲的地方断了 → 换线(以前看到开头还有缓冲就取消,一直黑着)');

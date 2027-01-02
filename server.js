@@ -3065,6 +3065,8 @@ app.get('/api/config', (req, res) => {
     res.set('Cache-Control', 'private, no-store');   // 按令牌回的不一样(代理地址只给会员):别让任何共享缓存记住
     res.json({
         member,
+        // 🌏 现在这个网络在国内(大陆)还是海外:true / false;不知道(没经过 Cloudflare)= null。放不了的线路按它分成「仅国内可用」「仅海外可用」
+        cn: (c => (/^[A-Z]{2}$/.test(c) && c !== 'XX' ? c === 'CN' : null))(segCountry(req).trim().toUpperCase()),
         // ⏳ 没登录每天免费看几分钟(0 = 不限;会员 / 没账号可登的站 = 0;这台设备有邀请加时的已经加上)
         anon_daily_min: member ? 0 : inv ? inv.min : ANON_DAILY_MIN,
         // 🎁 邀请加时长的现状(带了 ?vid= 的没登录设备才有,见 inviteInfo);null = 没开

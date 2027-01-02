@@ -994,8 +994,8 @@
     // ---------- 线路档位(移植 srcProfile / SRC_GROUPS / _srcReachClass / _pickPreferred / sourceGroups) ----------
     var SRC_TIER_RANK = { clean: 0, noburn: 1, insert: 2, ads: 3, unknown: 4 };
     var SRC_TIER_GROUP = { clean: 'clean', noburn: 'clean', insert: 'insert', unknown: 'unknown', ads: 'ads' };
-    var SRC_GROUP_ORDER = ['clean', 'insert', 'ads', 'unknown', 'unreach'];
-    var GROUP_TAG = { clean: ['无广告', 'ok'], insert: ['有插播', 'warn'], ads: ['有水印', 'warn'], unknown: ['可能无法播放', ''], unreach: ['可能无法播放', ''] };
+    var SRC_GROUP_ORDER = ['clean', 'insert', 'ads', 'unknown', 'unreach', 'cnonly', 'intlonly'];
+    var GROUP_TAG = { clean: ['无广告', 'ok'], insert: ['有插播', 'warn'], ads: ['有水印', 'warn'], unknown: ['未评测', ''], unreach: ['可能无法播放', ''], cnonly: ['仅国内可用', ''], intlonly: ['仅海外可用', ''] };
     var UNKNOWN_PROFILE = { tier: 'unknown', res: '', geo: false, note: '', codec: '', clip: false, downgraded: false };
     P.SRC_TIER_RANK = SRC_TIER_RANK;
 
@@ -1092,7 +1092,7 @@
     function fyShown(it) {
         var k = it && it.site_key;
         if (!isFyKey(k)) return true;
-        if (k === 'kz_fy4k') { if (fyCn === null) fyCnCheck(); return true; }   // 一律显示;不在国内的归「可能无法播放」(见 unreach)
+        if (k === 'kz_fy4k') { if (fyCn === null) fyCnCheck(); return true; }   // 一律显示;不在国内的归「仅国内可用」(见 regionOf)
         if (k === 'kz_fybl') return !!(window.MediaSource || window.WebKitMediaSource);
         return true;
     }
@@ -1245,6 +1245,7 @@
     function autoPickIn(lines, maxClass, maxLatency, env, merge01) {
         var lim = maxLatency || 9000;
         var list = (lines || []).filter(function (s) { return typeof s.latency === 'number' && s.latency < lim; });
+        list = list.filter(function (s) { return !regionOf(s, env); });   // 🌏 地区放不了的不自动选
         var noNa = list.filter(function (s) { return !s.segNa; });   // 视频测不通的先不挑,全是这种才照旧
         if (noNa.length) list = noNa;
         function band(s) { var c = reachClass(s, env); return (merge01 && c === 1) ? 0 : c; }
@@ -1261,11 +1262,30 @@
     P.autoPick = autoPick;
     P.autoPickIn = autoPickIn;
     function unreach(l, env) {
-        // 腾讯4K:在国内 + 本机能放 HEVC 才算能播;海外 / 还没探完 → 归「可能无法播放」(照样显示,用户可以试)
+        // 腾讯4K:在国内 + 本机能放 HEVC 才算能播;海外 / 还没探完 → 算放不了(海外归「仅国内可用」,照样显示,用户可以试)
         if (l && (l.key || l.site_key) === 'kz_fy4k') return fyCn !== true && !fyRelayOk();
         return !!(l && l.srvOnly) && reachClass(l, env) === 2;
     }
-    function groupOf(l, env) { var p = profileOf(l, env); return (unreach(l, env) || p.tier === 'unknown') ? 'unreach' : SRC_TIER_GROUP[p.tier]; }
+    // 🌏 放不了是不是因为地区(和网页版 _srcRegion 同一条):本机真测过不通才看。'cnonly' = 只放国内 IP 的站(档案 geo)、我不在国内(不知道在哪也算);
+    //   'intlonly' = 我在国内、这个站不是只放国内的;'' = 说不上是地区原因。这两种不自动选、出错也不换过去
+    //   国内 / 海外看 /api/config 的 cn(Cloudflare 按访问 IP 认的;没经过 Cloudflare = null)
+    function regionOf(l, env) {
+        if (!unreach(l, env)) return '';
+        var cn = env && typeof env.cn === 'boolean' ? env.cn : cfg.cn;
+        if ((l.key || l.site_key) === 'kz_fy4k' || profileOf(l, env).geo) return cn === true ? '' : 'cnonly';
+        return cn === true ? 'intlonly' : '';
+    }
+    P.regionOf = regionOf;
+    // 只放国内 IP 的站 + 我不在国内:测速排后面、起播不等它;人在国内时和别的线路一样(和网页版 _srcGeoOut 同一条)
+    function geoOut(l, env) { return (env && typeof env.cn === 'boolean' ? env.cn : cfg.cn) !== true && !!profileOf(l, env).geo; }
+    api.regionOf = function (l) { return regionOf(l); };
+    // 都放不了时说原因:剩下的线路里有地区放不了的 → 「剩下的只对国内 IP 开放」;没有 → ''
+    api.regionWhy = function (lines) {
+        var r = '';
+        TV.each(lines || [], function (l) { if (!r) r = regionOf(l); });
+        return r === 'cnonly' ? '只对国内 IP 开放' : r === 'intlonly' ? '要用国外 IP 才能看' : '';
+    };
+    function groupOf(l, env) { return regionOf(l, env) || (unreach(l, env) ? 'unreach' : SRC_TIER_GROUP[profileOf(l, env).tier]); }
     // 档位 / 标签 / 分辨率写回线路(测速、换代理后重算)
     function applyMeta(l) {
         var p = profileOf(l), g = groupOf(l), t = GROUP_TAG[g] || ['', ''];
@@ -1274,6 +1294,7 @@
         l.tagCls = t[1];
         l.res = resLabel(resOf(l, p));
         l.geo = p.geo;
+        l.region = g === 'cnonly' || g === 'intlonly' ? g : '';
         return l;
     }
     // 显示顺序 = 自动换线顺序(移植 sourceGroups + availableSources);测不通的(≥9000)排最后
@@ -1283,17 +1304,16 @@
             if (!(typeof s.latency === 'number' && s.latency < 9000)) { dead.push(s); return; }
             var p = profileOf(s, env);
             meta.set(s, [SRC_TIER_RANK[p.tier], resRankOf(env && env.resOf ? env.resOf(s, p) : resOf(s, p))]);
-            var gid = (unreach(s, env) || p.tier === 'unknown') ? 'unreach' : SRC_TIER_GROUP[p.tier];
+            var gid = groupOf(s, env);
             (by[gid] = by[gid] || []).push(s);
         });
         var out = [];
         TV.each(SRC_GROUP_ORDER, function (gid) {
             if (!by[gid]) return;
-            var isU = gid === 'unreach';
+            var isU = gid === 'unreach' || gid === 'cnonly' || gid === 'intlonly';
             ssort(by[gid], function (a, b) {
                 var ma = meta.get(a), mb = meta.get(b);
                 return ((a.kzMismatch ? 1 : 0) - (b.kzMismatch ? 1 : 0)) ||
-                    (isU ? (unreach(a, env) ? 1 : 0) - (unreach(b, env) ? 1 : 0) : 0) ||
                     ((a.slow ? 1 : 0) - (b.slow ? 1 : 0)) ||
                     (isU ? 0 : ((a.latency >= 600 ? 1 : 0) - (b.latency >= 600 ? 1 : 0))) || (ma[0] - mb[0]) || (mb[1] - ma[1]) || (a.latency - b.latency);
             }).forEach(function (s) { out.push(s); });
@@ -2252,7 +2272,7 @@
             return (l.key === 'kz_fy4k' ? Promise.all([fyCnCheck(), fy4kDevOk() ? fyAutoCheck() : false]).then(function () { return true; }) : Promise.resolve(fyShown({ site_key: l.key }))).then(function (ok) {
                 var fl = fyLatGet(l.key);   // 上次播的时候量到的响应时间(见 noteFyPlay);没播过还是 800
                 l.latency = ok ? (l.kzMismatch ? 8999 : (fl ? Math.min(5000, Math.max(50, fl)) : 800)) : 9999;
-                if (l.key === 'kz_fy4k') applyMeta(l);   // 探完地区再分一次组(国内 → 无广告,海外 → 可能无法播放)
+                if (l.key === 'kz_fy4k') applyMeta(l);   // 探完地区再分一次组(国内 → 无广告,海外 → 仅国内可用)
             });
         }
         if (isLazyKey(l.key)) { l.latency = l.kzMismatch ? 8999 : 800; return Promise.resolve(); }   // 点了才连接:不测
@@ -2705,7 +2725,7 @@
             return (betterThan(a, b, env) ? -1 : betterThan(b, a, env) ? 1 : 0) || (a.latency - b.latency);
         });
         // 标了「海外受限」的不等(和网页版一样:海外用户那边它们多半只测得出服务器档,选不上)
-        var pend = !!find(lines, function (l) { return !!l._pend && !profileOf(l, env).geo && !hdLocked(l) && (room || r.cls > 0 || betterThan(l, best, env)); });
+        var pend = !!find(lines, function (l) { return !!l._pend && !geoOut(l, env) && !hdLocked(l) && (room || r.cls > 0 || betterThan(l, best, env)); });
         return { best: best, todo: (can(best) ? [best] : []).concat(more), pend: pend };
     }
     P.segPlan = segPlan;
@@ -2800,7 +2820,7 @@
         function cb(l, fin) { if (!dead && onUpdate) { try { onUpdate(l, !!fin); } catch (e) { log('onUpdate', e); } } }
         TV.each(lines, function (l) { applySeg(l, l.kz ? null : segGet(l.key)); l._pend = false; });
         var misses = [];
-        var order = ssort(lines.slice(), function (a, b) { return (tierRank(a) - tierRank(b)) || ((profileOf(a).geo ? 1 : 0) - (profileOf(b).geo ? 1 : 0)); });
+        var order = ssort(lines.slice(), function (a, b) { return (tierRank(a) - tierRank(b)) || ((geoOut(a) ? 1 : 0) - (geoOut(b) ? 1 : 0)); });
         TV.each(order, function (l) {
             var c = l.kz ? null : healthGet(l.key);
             if (!c) { misses.push(l); l._pend = true; return; }   // _pend:还在测延迟(segPlan 看它会不会比挑出来的好)

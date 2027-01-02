@@ -224,7 +224,7 @@ console.log('②\'\' 线路上显示的视频速度');
         }
     }
     ok(/\{\{ source\.latency \}\}ms<\/span><template v-if="srcSpeedText\(source\)">/.test(HTML) && /<span :class="srcSpeedClass\(source\)">\{\{ srcSpeedText\(source\) \}\}<\/span>/.test(HTML), '网页:延迟和视频速度合成一段小字,速度按够不够画质上色');
-    ok(/class="latency-dot" :class="srcLazy\(source\) \? 'dot-idle' : getLatencyClass\(source\.latency\)"/.test(HTML), '网页:点的颜色只看延迟(速度自己有颜色)');
+    ok(/class="latency-dot" :class="srcLazy\(source\) \|\| srcDown\(source\) \? 'dot-idle' : getLatencyClass\(source\.latency\)"/.test(HTML), '网页:点的颜色只看延迟(速度自己有颜色)');
     ok(/\.spd-g \{ color: var\(--src-clean\); \}/.test(HTML) && /\.spd-r \{ color: var\(--src-unreach\)/.test(HTML), '网页:速度颜色用主题变量(亮色主题也看得清)');
     {
         const wc = /\n                srcSpeedClass\(s\) \{\n([\s\S]*?)\n                \},/.exec(HTML);
@@ -243,7 +243,7 @@ console.log('②\'\' 线路上显示的视频速度');
         const pill = (/<div v-for="\(source, i\) in g\.items" class="source-pill"[\s\S]*?<\/div>\s*<\/template>/.exec(HTML) || [''])[0];
         ok(!!pill && !/class="src-tag"/.test(pill) && !/海外受限<\/span>/.test(pill), '网页:线路上不再挂分级 / 海外受限角标(三个分组标题已经说明了)');
         ok(/<span v-if="srcLongSec\(source\)" class="src-geo">可能有广告<\/span>/.test(pill) && /class="src-res"/.test(pill) && /class="src-vip"/.test(pill), '网页:可能有广告 / 分辨率 / 会员角标照旧');
-        ok(/parts\.push\('海外受限：部分地区网络可能无法播放'\)/.test(HTML) && /const parts = \[g\.label \+ '：'/.test(HTML), '网页:分级和海外受限说明留在悬停提示里(srcTitle),信息不丢');
+        ok(/parts\.push\('只对国内 IP 开放：换成海外网络就放不了'\)/.test(HTML) && /const parts = \[g\.label \+ '：'/.test(HTML), '网页:分级和「只对国内 IP 开放」留在悬停提示里(srcTitle),信息不丢');
     }
     ok(!/视频慢<\/span>|srcSpeedLabel/.test(HTML), '网页:不再单独挂「视频慢」徽章');
     ok(/视频下载速度 ' \+ sp/.test(HTML), '网页:悬停提示里说明速度是什么、慢了会怎样');
@@ -847,7 +847,7 @@ console.log('⑧ 视频测速实跑(_segProbe 原文在假网络里跑,虚拟时
                 return { pick, cands, cls: 0 };
             };
             Object.assign(self, {
-                _segSet() { }, _isKzSource: () => false, _srcReachClass: () => 0, _srcBetter: (a, b) => !!(a.better && !b.better), dgAnon: false, srcSpeedText: () => '', srcProfile: (x) => ({ geo: !!x.geo }),
+                _segSet() { }, _isKzSource: () => false, _srcReachClass: () => 0, _srcBetter: (a, b) => !!(a.better && !b.better), dgAnon: false, srcSpeedText: () => '', srcProfile: (x) => ({ geo: !!x.geo }), _srcGeoOut: (x) => !!x.geo,
                 _autoPickIn: pickIn, _autoPick: (l) => (pickIn(l) || {}).pick || null, currentGroup: { sources: Object.values(S) }
             });
             return { E, S };

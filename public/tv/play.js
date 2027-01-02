@@ -1637,13 +1637,21 @@
         });
         return out;
     }
+    // 🌏 地区放不了的线路(见 api.regionOf):不自动换过去,一条条试只是白黑屏
+    function regionOf(l) { var a = api(); try { return has(a, 'regionOf') ? a.regionOf(l) : ''; } catch (e) { return ''; } }
+    // 全都放不了时的说法:剩下的是地区放不了的就说清楚
+    function allFailed(S) {
+        var a = api(), own = regionOf(S.lines[S.lineIdx]), why = '';
+        try { why = has(a, 'regionWhy') ? a.regionWhy(own ? [S.lines[S.lineIdx]] : S.lines) : ''; } catch (e) { }
+        return !why ? '所有线路都放不了' : own ? '这条线路' + why + ',你现在的网络放不了' : '能试的线路都放不了,剩下的' + why;
+    }
     // 换线的先后(下标)。这次打开里因为卡住离开的、3 分钟内问过打不开的(firstAlive)排到后面:别的都不行了再回头试
     function lineOrder(S, stall) {
         var t = now();
         function later(i) { return !!S.left[i] || t - (S.deadAt[i] || 0) < ASK.DEAD; }
         var order = failoverOrder(S.lines.length, S.lineIdx, S.failed, rankOf(S)).filter(function (i) {
             var l = S.lines[i];
-            return l && !(l.latency >= 9998) && !l.kzMismatch && !(l.raw && l.raw._kzMismatch) && (!stall || stallOk(l));
+            return l && !(l.latency >= 9998) && !l.kzMismatch && !(l.raw && l.raw._kzMismatch) && (!stall || stallOk(l)) && !regionOf(l);
         });
         order = order.filter(function (i) { return !later(i); }).concat(order.filter(later));
         order = hdLast(S.lines, order);   // 开放访问没登录:2K / 4K 线路排到最后
@@ -1871,6 +1879,7 @@
         if (!stall && (S.epStarted || (S.cur && S.cur.started))) { halt(S, '播放中断了,网络可能不太好'); return; }
         if (stall) S.epStarted = false;   // 换过去的线路起不来时照常往下换,不当成「播过的断了」
         var cur = S.lineIdx, from = S.lines[cur], skipped = why === 'dead';
+        var whyAll = allFailed(S);   // 要在下面把这条记成 9998 之前看(记了就不算「地区放不了」了)
         if (!skipped && !stall) {
             S.failed[cur] = 1;
             if (from) from.latency = 9998;   // 本机这次放不了(网页同样记 9998,排序沉底)
@@ -1887,7 +1896,7 @@
         TV.each(order.slice(0, EPS_PREFETCH), function (i) { if (!isLazy(S.lines[i])) pre[i] = epsP(S.lines[i]); });   // 点了才连接的不先问,真轮到它再问
         (function tryNext(k) {
             if (tok !== S.tok || S.dead) return;
-            if (k >= order.length) { halt(S, '所有线路都放不了'); return; }
+            if (k >= order.length) { halt(S, whyAll); return; }
             var i = order[k], ln = S.lines[i];
             epsWithin(pre[i] || (pre[i] = epsP(ln)), EPS_WAIT).then(function (ready) {
                 if (tok !== S.tok || S.dead) return;
