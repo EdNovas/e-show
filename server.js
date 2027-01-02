@@ -2429,6 +2429,8 @@ app.get('/api/config', (req, res) => {
     res.set('Cache-Control', 'private, no-store');   // 按令牌回的不一样:别让任何共享缓存记住
 
     res.json({
+        // 🌏 现在这个网络在国内(大陆)还是海外:true / false;不知道(没经过 Cloudflare)= null。放不了的线路按它分成「仅国内可用」「仅海外可用」
+        cn: (c => (/^[A-Z]{2}$/.test(c) && c !== 'XX' ? c === 'CN' : null))(segCountry(req).trim().toUpperCase()),
         tmdb_api_key: process.env.TMDB_API_KEY,
         tmdb_proxy_url: process.env['TMDB_PROXY_URL'],
         // 🏠 首页的轮播和榜单用谁的:'tmdb' / 'douban'(douban = 前端改问 /api/home/douban)

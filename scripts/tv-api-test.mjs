@@ -115,6 +115,7 @@ function makeEnv(opt) {
                     if (this.aborted) return;
                     this.readyState = 4; this.status = res.status == null ? 200 : res.status;
                     this.responseText = typeof res.body === 'string' ? res.body : JSON.stringify(res.body == null ? null : res.body);
+                    this.responseURL = res.at || this.url;   // 跟着跳转最后落在哪
                     if (this.onreadystatechange) this.onreadystatechange();
                     if (this.onload) { const c = res.chunks || []; this.onload(pe(c.length ? c[c.length - 1][1] : 0)); }
                 }, res.delay || 0);
@@ -303,21 +304,21 @@ console.log('① 移植的纯函数 ↔ index.html 原文');
     same(VIS.map(v => [P.catalog.visible(v, true), P.catalog.visible(v, false)]), VIS.map(v => [WebCat.visible(v, true), WebCat.visible(v, false)]), 'DgCatalog.visible 与网页版一致');
 
     // 选线 / 线路顺序:网页版的 _pickPreferred / _autoPick / availableSources 装进桩对象,和电视版跑同一批线路
-    const methods = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_srcUnreach', '_kzWorkerOk', '_srcAdBad', 'srcTierRank', '_srcResRankOf', '_resTagOf', '_srcResLieLow', '_srcResMemo', '_srcRealRes', '_srcResOf', '_srcReachClass', 'srcLazy', '_pickPreferred', '_segSp', '_segRaw', '_segFull', '_srcBetter', '_autoPick', '_autoPickIn', '_segPlan', '_isKzSource'];
+    const methods = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_srcUnreach', '_srcRegion', '_srcGeoOut', '_netCN', '_netAsk', '_kzWorkerOk', '_srcAdBad', 'srcTierRank', '_srcResRankOf', '_resTagOf', '_srcResLieLow', '_srcResMemo', '_srcRealRes', '_srcResOf', '_srcReachClass', 'srcLazy', '_pickPreferred', '_segSp', '_segRaw', '_segFull', '_srcBetter', '_autoPick', '_autoPickIn', '_segPlan', '_isKzSource'];
     let objSrc = '{\n' + methods.map(n => { const m = extractMember(n); return '  ' + n + '(' + m.params + ') ' + m.body; }).join(',\n');
     objSrc += ',\n' + ['playableSources', 'sourceGroups', 'availableSources'].map(n => '  get ' + n + '() ' + extractMember(n).body).join(',\n') + '\n}';
     const factory = new Function('stubs', 'window', 'localStorage', 'location', CONSTS + '\nlet _navSeq = 1;\nreturn Object.assign(' + objSrc + ', stubs);');
     const webVm = (o) => factory({
-        siteProfiles: o.profiles, corsProxyUrl: 'https://w.example', currentGroup: { sources: o.sources }, _adProxyBad: () => false, _srcHevcOk: () => o.hevc, _srcLenPub: () => null, srcRev: 0, _isFyLine: () => false, _isFy4k: () => false
+        siteProfiles: o.profiles, corsProxyUrl: 'https://w.example', currentGroup: { sources: o.sources }, _adProxyBad: () => false, _srcHevcOk: () => o.hevc, _srcLenPub: () => null, srcRev: 0, _isFyLine: () => false, _isFy4k: () => false, _netCn: o.cn
     }, { AdFilter: { isEnabled: () => o.filter }, Hls: { isSupported: () => true }, AdClipCore: { probeTs() { } }, adClipSkip: {}, _dgPreferNativeHls: false, fetch: () => null, Uint8Array },
         { getItem: () => null, setItem() { }, removeItem() { } }, { hostname: 'tv.example.com' });
     let pk = 0, ap = 0, od = 0, cases = 0, segCases = 0, planCases = 0;
-    const picked = new Set(), firstOf = new Set(), planBad = [];
+    const picked = new Set(), firstOf = new Set(), planBad = [], regBad = [], regions = {};
     for (let t = 0; t < 300; t++) {
         const n = 1 + Math.floor(rnd() * 12), sources = [], profiles = {};
         for (let i = 0; i < n; i++) {
             const key = (rnd() < 0.15 ? 'kz_' : 's') + i;
-            const prof = pick([null, { tier: 'clean', res: '1080p' }, { tier: 'noburn', res: '4k' }, { tier: 'noburn', clip: 1 }, { tier: 'insert' }, { tier: 'ads', res: '720' }, { tier: 'clean', codec: 'hevc' }, { tier: 'weird' }]);
+            const prof = pick([null, { tier: 'clean', res: '1080p' }, { tier: 'noburn', res: '4k' }, { tier: 'noburn', clip: 1 }, { tier: 'insert' }, { tier: 'ads', res: '720' }, { tier: 'clean', codec: 'hevc' }, { tier: 'weird' }, { tier: 'noburn', res: '1080p', geo: 1 }, { tier: 'ads', geo: 1 }]);
             const viaTable = rnd() < 0.5;
             if (viaTable && prof) profiles[key] = prof;
             sources.push({
@@ -326,9 +327,9 @@ console.log('① 移植的纯函数 ↔ index.html 原文');
                 site_profile: viaTable ? null : prof
             });
         }
-        const o = { sources, profiles, filter: rnd() < 0.7, hevc: rnd() < 0.5 };
+        const o = { sources, profiles, filter: rnd() < 0.7, hevc: rnd() < 0.5, cn: pick([true, false, undefined]) };
         const w = webVm(o);
-        const envT = { profiles, filterOn: (l) => !!l.useProxy || o.filter, clipOn: () => o.filter, hevcOk: () => o.hevc };
+        const envT = { profiles, filterOn: (l) => !!l.useProxy || o.filter, clipOn: () => o.filter, hevcOk: () => o.hevc, cn: o.cn };
         const lines = sources.map(s => P.buildLine(s));
         // 🎞️ 视频速度(1 小时内测过的):一半线路带上,两边同一份(网页 _segKBps / _segNeed / _slow,电视 segKBps / segNeed / slow)
         sources.forEach((s, i) => {
@@ -360,8 +361,10 @@ console.log('① 移植的纯函数 ↔ index.html 原文');
         const ap0 = w._autoPick(sources, 2);
         if (ap0) picked.add(sources.indexOf(ap0) + '/' + n);
         if (w.availableSources[0]) firstOf.add(w.sourceGroups[0].tier);
+        sources.forEach((s, i) => { const a = w._srcRegion(s), b = P.regionOf(lines[i], envT); if (a) regions[a] = (regions[a] || 0) + 1; if (a !== b) regBad.push([s.site_key, a, b]); });
     }
     ok(picked.size > 40 && firstOf.size >= 3, '随机线路的选中结果 / 首组分布足够分散(不是空跑)', { picked: picked.size, groups: [...firstOf] });
+    ok(!regBad.length && regions.cnonly > 10 && regions.intlonly > 10, '🌏 仅国内可用 / 仅海外可用:和网页版 _srcRegion 一致', { regions, bad: regBad.slice(0, 3) });
     ok(pk === 0, '_pickPreferred:' + cases + ' 组随机线路与网页版选中同一条', pk);
     ok(ap === 0, '_autoPick(含历史回放的 3000ms 上限)与网页版一致', ap);
     ok(od === 0, 'availableSources:线路显示顺序 / 自动换线顺序与网页版一致', od);
@@ -855,6 +858,15 @@ await (async () => {
         const e3 = makeEnv({ ls: { donggua_site_health2: e.store.donggua_site_health2 } });
         await e3.api.testLines(e3.P.workFromGroup({ name: 'T', sources: ['a', 'b'].map(mkS) })).done;
         ok(!e3.requests.filter(q => q.url.indexOf('/api/seg-speed') !== 0).length && e3.requests.filter(q => q.url === '/api/seg-speed').length <= 1, '默认不测视频(只有详情页开);只拉一次同地区的视频测速');
+    }
+    // 西瓜:清单会跳到它的 CDN,分片只有那边是齐的 → 按跳转后的地址拉(和网页版 _segProbe 同一条)
+    {
+        const e = makeEnv();
+        e.route('GET', 'https://x/i.m3u8', () => ({ body: '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nhls/m.m3u8\n', at: 'https://cdn/i.m3u8' }));
+        e.route('GET', 'https://cdn/hls/m.m3u8', () => ({ body: '#EXTM3U\n#EXTINF:4,\nx0.ts\n#EXTINF:4,\nx1.ts\n#EXTINF:4,\nx2.ts\n' }));
+        e.route('GET', 'https://cdn/hls/x1.ts', () => ({ chunks: [[5, 40000], [205, 560000]], total: 1000000, delay: 300, body: '' }));
+        const r = await e.P.segProbe({ key: 'x', playUrl: '第1集$https://x/i.m3u8' }, () => true);
+        ok(r && r.kbps > 1000 && e.reqs(/\.ts$/).map(q => q.url).join() === 'https://cdn/hls/x1.ts', '清单被跳走:分片按跳转后的地址测', JSON.stringify(r) + e.reqs(/\.ts$/).map(q => q.url));
     }
     // 量得准:快线路首字节后不满 50ms 不下结论(旧版 128KB 一到就停、按含首字节等待算 → 越快的线路量出来越慢、被记成视频慢);
     //   EXT-X-BYTERANGE(整部一个文件)码率按这一段的长度算,不按整个文件的大小(封顶 1500 → 1MB/s 也算慢)

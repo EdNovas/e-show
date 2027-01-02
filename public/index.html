@@ -4915,6 +4915,7 @@
         /* 🎟️ 分享链接试看:剩余时间 + 登录;时间到了的遮罩要盖过播放器暂停时的大播放键(.desktop-play-overlay z-index 1000)和控制栏 */
         .preview-lock-overlay.trial-end { z-index: 2000; }
         .player-box.trial-ended .desktop-play-overlay { display: none; }
+        .dg-region-block .preview-lock-card > i { font-size: 32px; margin-bottom: 12px; color: #fff; }
         .trial-bar {
             display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px;
             padding: 6px 8px 6px 12px; border-radius: calc(999px * var(--radius-k)); font-size: 13px; color: var(--gold);
@@ -5113,7 +5114,7 @@
         /* 正在用的那条底色是强调色,绿 / 黄 / 红字压在上面看不清:跟着线路自己的字色 */
         .source-pill.active .spd-g, .source-pill.active .spd-y, .source-pill.active .spd-r { color: inherit; }
 
-        /* 🏷️ 线路分组(lib/site-profiles 审计数据,/api/sites 下发):无广告 > 有插播 > 未评测 > 有水印 > 可能无法播放。
+        /* 🏷️ 线路分组(lib/site-profiles 审计数据,/api/sites 下发):无广告 > 有插播 > 有水印 > 未评测 > 可能无法播放 > 仅国内可用 / 仅海外可用。
            旧的 直连/中转/服务 角标已撤(那是测速通道,对用户没意义;_testType 逻辑照旧保留给选源/健康缓存/分诊用)。
            颜色走变量:全站目前只有深色主题,将来加浅色主题时只需在对应作用域重写这几个变量。 */
         :root {
@@ -5147,7 +5148,7 @@
 
         .src-tag.t-clean { color: var(--src-clean); background: var(--src-clean-bg); border-color: var(--src-clean-bg); }
         .src-tag.t-insert { color: var(--src-insert); background: var(--src-insert-bg); border-color: var(--src-insert-bg); }
-        .src-tag.t-unknown { color: var(--src-unknown); background: var(--src-unknown-bg); border-color: var(--src-unknown-bg); }
+        .src-tag.t-unknown, .src-tag.t-cnonly, .src-tag.t-intlonly { color: var(--src-unknown); background: var(--src-unknown-bg); border-color: var(--src-unknown-bg); }
         .src-tag.t-ads { color: var(--src-ads); background: var(--src-ads-bg); border-color: var(--src-ads-bg); }
         .src-tag.t-unreach { color: var(--src-unreach); background: var(--src-unreach-bg); border-color: var(--src-unreach-bg); }
 
@@ -7892,7 +7893,7 @@
             padding: 0 5px; border-radius: 0; background: transparent; border-color: currentColor; color: var(--text-1); font-weight: 700; letter-spacing: 0.04em;
         }
         html[data-style="mono"] .src-tag.t-clean, html[data-style="mono"] .source-pill.active .src-tag.t-clean { background: var(--text-1); border-color: var(--text-1); color: var(--bg); }
-        html[data-style="mono"] .src-tag.t-unknown, html[data-style="mono"] .src-tag.t-unreach,
+        html[data-style="mono"] .src-tag.t-unknown, html[data-style="mono"] .src-tag.t-unreach, html[data-style="mono"] .src-tag.t-cnonly, html[data-style="mono"] .src-tag.t-intlonly,
         html[data-style="mono"] .source-pill.active .src-tag.t-unknown, html[data-style="mono"] .source-pill.active .src-tag.t-unreach { color: var(--text-8); border-style: dashed; }
         html[data-style="mono"] .src-res, html[data-style="mono"] .src-geo,
         html[data-style="mono"] .source-pill.active .src-res, html[data-style="mono"] .source-pill.active .src-geo { border-radius: 0; background: transparent; border-color: var(--mono-hair-2); color: var(--text-6); }
@@ -11885,6 +11886,7 @@
                         <div class="video-meta">
                             <template v-if="previewLocked"><i class="fas fa-lock" style="color:var(--accent);"></i> 登录后即可观看</template>
                             <template v-else-if="currentSource">正在播放: <span class="fw-bold" style="color: var(--text-1);">{{ currentSource.site_name }}</span><span v-if="!currentGroup._isLive && !currentGroup._offlineCtx" class="src-tag" :class="'t-' + srcGroupOf(currentSource)" :title="srcTitle(currentSource)">{{ srcTierLabel(currentSource) }}</span></template>
+                            <template v-else-if="regionBlock">现在没有能放的线路</template>
                             <template v-else><i class="fas fa-spinner fa-spin"></i> 正在加载…</template>
                         </div>
                         <!-- 📣 手机上标题那排放不下「反馈」圆按钮(CSS 藏了),改在这里一行小字;电脑上不显示 -->
@@ -11934,6 +11936,15 @@
                         <div v-else-if="deepLinkLoading" class="player-loading-sub">正在搜索可用线路…</div>
                         <div v-else-if="autoPicking" class="player-loading-sub">{{ fastestPicking ? '正在比较各线路的视频速度，挑最快的…' : '正在测试线路的视频速度…' }}</div>
                         <div v-else class="player-loading-sub">正在测试各线路可用性…</div>
+                    </div>
+                    <!-- 🌏 这部片的线路全是地区放不了的:直接说清楚,不一条条试过去(见 regionBlock) -->
+                    <div v-if="regionBlock && !previewLocked" class="preview-lock-overlay dg-region-block">
+                        <div class="preview-lock-card">
+                            <i class="fas fa-globe" aria-hidden="true"></i>
+                            <div class="preview-lock-title">{{ regionBlock.cn ? '这部片只有国内 IP 能看' : '这部片只有国外 IP 能看' }}</div>
+                            <div class="preview-lock-sub">{{ regionBlock.cn ? '现有 ' + regionBlock.n + ' 条线路都不对海外开放，换成国内网络后再刷新' : '现有 ' + regionBlock.n + ' 条线路国内都连不上，开代理后再刷新' }}</div>
+                            <button class="preview-lock-btn" @click="refreshSources()" :disabled="refreshingSources">刷新线路</button>
+                        </div>
                     </div>
                     <!-- 🔒 未登录深链预览：黑屏播放器锁定遮罩 -->
                     <div v-if="previewLocked" class="preview-lock-overlay">
@@ -12007,8 +12018,8 @@
                             <i class="fas fa-lock"></i> 登录后解锁全部播放线路
                         </div>
 
-                        <!-- 🏷️ 线路分组:无广告 > 有插播 > 未评测 > 有水印 > 可能无法播放(数据:lib/site-profiles,经 /api/sites 与搜索结果下发;
-                             "可能无法播放"= 本机测速只有服务器能通的线路,与档案无关,所以组内每条照样带自己的广告徽章)。
+                        <!-- 🏷️ 线路分组:无广告 > 有插播 > 有水印 > 未评测 > 可能无法播放 > 仅国内可用 / 仅海外可用(数据:lib/site-profiles,经 /api/sites 与搜索结果下发;
+                             后三种 = 本机测速只有服务器能通的线路,按是不是地区原因分开,见 _srcRegion;它们的延迟是服务器测的,不显示)。
                              组内排序:快线(<600ms)在前 → 档位优先 → 分辨率高在前 → 延迟低在前;本集比过时长后,明显更长的线路再挪到替代后面。
                              显示顺序 = 自动换源顺序 = TV"切换线路"顺序(三者都读 availableSources,见 sourceGroups)。
                              旧的 直连/中转/服务 角标与图例已撤:那是测速通道,用户看不懂也不关心;_testType 逻辑原样保留(选源/健康缓存/去广告分诊都靠它)。 -->
@@ -12021,14 +12032,14 @@
                                 </div>
                                 <!-- tabindex 封顶 98:与 TV 全屏控制栏的 99~102/200+/300+ 不撞号;同号时按文档顺序,遥控器遍历顺序不变 -->
                                 <div v-for="(source, i) in g.items" class="source-pill"
-                                    :class="{ active: currentSource && currentSource.site_key === source.site_key, slow: source.latency >= 600 && !srcLazy(source) }"
+                                    :class="{ active: currentSource && currentSource.site_key === source.site_key, slow: srcDown(source) || (source.latency >= 600 && !srcLazy(source)) }"
                                     :tabindex="Math.min(10 + g.offset + i, 98)" :title="srcTitle(source)"
                                     @click="pickSourceManual(source)" @keydown.enter="pickSourceManual(source)">
                                     <span>{{ source.site_name }}</span>
                                     <!-- 🎞️ 延迟和视频速度合成一段小字(546ms · 1.4M/s):点的颜色看延迟,速度自己按够不够这条线路的画质上色(绿 / 黄 / 红),说明在悬停提示里(srcTitle) -->
-                                    <span class="latency-dot" :class="srcLazy(source) ? 'dot-idle' : getLatencyClass(source.latency)"></span>
+                                    <span class="latency-dot" :class="srcLazy(source) || srcDown(source) ? 'dot-idle' : getLatencyClass(source.latency)"></span>
                                     <span v-if="srcLazy(source)" style="font-size:10px;opacity:0.6;">点了再连</span>
-                                    <span v-else style="font-size:10px;"><span style="opacity:0.6;">{{ source.latency }}ms</span><template v-if="srcSpeedText(source)"><span style="opacity:0.6;"> · </span><span :class="srcSpeedClass(source)">{{ srcSpeedText(source) }}</span></template><span v-else-if="source._segNa" style="opacity:0.45;"> · 视频测不通</span></span>
+                                    <span v-else-if="!srcDown(source)" style="font-size:10px;"><span style="opacity:0.6;">{{ source.latency }}ms</span><template v-if="srcSpeedText(source)"><span style="opacity:0.6;"> · </span><span :class="srcSpeedClass(source)">{{ srcSpeedText(source) }}</span></template><span v-else-if="source._segNa" style="opacity:0.45;"> · 视频测不通</span></span>
                                     <span v-if="srcResLabel(source)" class="src-res" :class="{ hd: srcResRank(source) >= 2, uhd: srcResRank(source) >= 3 }">{{ srcResLabel(source) }}</span>
                                     <!-- 🆕 更新到哪(epFresh):各线路不一样新时,落后的标「到12-18上」,有最新一集的都标「最新」(借「无广告」的绿底小标);只有花絮预告的标「没有正片」 -->
                                     <span v-if="srcFresh(source)" class="src-fresh" :class="srcFresh(source).c === 'new' ? 'src-tag t-clean' : 'src-geo'" :title="srcFresh(source).tip">{{ srcFresh(source).t }}</span>
@@ -20791,19 +20802,23 @@
         //     noburn 1 画面干净,但清单里有插播视频片段——靠 CF Worker 去广告 + 播放器分辨率突变跳过来去掉
         //     insert 2 画面干净,但插播视频广告去不掉(运行时由 noburn 降级而来:去广告不在该线路的播放链路里,见 srcProfile)
         //     ads    3 画面里烧录了博彩/网址字幕水印,任何过滤都去不掉
-        //     unknown 4 未评测:没测到(审计时全是海外受限站)或不在表里 —— 排最后(与显示一致:并在"可能无法播放"组里)
+        //     unknown 4 未评测:不在表里(站长自己加的站;自带的站 2027-01-01 起都看过画面了)—— 排在有水印后面
         //   【给用户看的分组 SRC_GROUPS】用户只关心"看的时候有没有广告":noburn 且去广告生效时和 clean 同属"无广告"
-        //     (用户原话:没有水印、夹层广告被我们去掉了的话也应该是干净的);最后一组"可能无法播放"收本机测速没通过的线路
-        //     和所有未评测线路(用户:没必要单独多一个"未评测"分类;未评测的都是审计时测不到的海外受限站)。
-        //     'unknown' 这一项只用于徽章文字,不再单独成组
+        //     (用户原话:没有水印、夹层广告被我们去掉了的话也应该是干净的)。
+        //     🌏 本机真测过放不了的线路按原因分(2027-01-01 用户:「加一类放在最后,国外 IP 就显示仅国内 IP 可用的有哪几个」):
+        //     cnonly 仅国内可用(档案 geo = 只放国内 IP 的站,我不在国内)/ intlonly 仅海外可用(我在国内、那个站不挑国内)放最后,一个人只会看到其中一种;
+        //     说不上是地区原因的(片源失效、网站故障)留在 unreach「可能无法播放」。见 _srcRegion
         const SRC_TIER_RANK = { clean: 0, noburn: 1, insert: 2, ads: 3, unknown: 4 };
         const SRC_GROUPS = [
             { tier: 'clean', label: '无广告', desc: '画面干净，插播的视频广告会被自动去除' },
             { tier: 'insert', label: '有插播', desc: '画面干净，但会播放插播的视频广告' },
             { tier: 'ads', label: '有水印', desc: '请不要相信视频中的任何广告内容' },
-            { tier: 'unknown', label: '未评测', desc: '暂无评测数据', chipOnly: true },
-            { tier: 'unreach', label: '可能无法播放', desc: '未评测，或你的网络下测速未通过（多为海外受限），仅供尝试' }
+            { tier: 'unknown', label: '未评测', desc: '还没看过有没有广告' },
+            { tier: 'unreach', label: '可能无法播放', desc: '刚才没连上，可能是片源失效或网站故障，可以点了试试' },
+            { tier: 'cnonly', label: '仅国内可用', desc: '只对国内 IP 开放，你现在的网络在海外，放不了' },
+            { tier: 'intlonly', label: '仅海外可用', desc: '国内网络连不上，用国外 IP 才能看' }
         ];
+        const SRC_DOWN_GROUPS = ['unreach', 'cnonly', 'intlonly'];   // 本机真测过放不了的三组
         const SRC_GROUP_BY_ID = {};
         SRC_GROUPS.forEach(g => { SRC_GROUP_BY_ID[g.tier] = g; });
         // <dg-src-len-core>
@@ -23525,8 +23540,8 @@
                     return this.currentGroup.sources.filter(s => typeof s.latency === 'number' && s.latency < 9000);
                 },
                 // 🏷️ 分组(SRC_GROUPS 顺序),组内:快线(<600ms)在前 → 档位(无广告 > 插播已去除)→ 分辨率高在前 → 延迟低在前;本集比过时长后,偏长线路再挪到替代后面(_srcLenDem)。
-                //    "可能无法播放"组(最后):本机测速只有服务器能通(可达档 2)的线路 + 所有未评测线路;组内用户端测得通的在前,
-                //    再按档位。按【本机测速结果】而非档案里的"海外受限"分:国内用户测得通的海外受限线路(有档案的)留在原分组。
+                //    最后三组(可能无法播放 / 仅国内可用 / 仅海外可用)只收本机测速只有服务器能通(可达档 2)的线路,组内按档位。
+                //    先看【本机测速结果】再看档案:国内用户测得通的「只放国内」的线路留在原分组(无广告 / 有水印…)。
                 //    offset = 本组第一条在 availableSources 里的下标(模板 tabindex 用)。
                 //    ⚡ 测速期间每写一次 latency 都会重算:每条线路只查一次分级(Map 暂存),比较器里不再重复查。
                 sourceGroups() {
@@ -23535,18 +23550,17 @@
                     this.playableSources.forEach(s => {
                         const p = this.srcProfile(s);
                         metaOf.set(s, [SRC_TIER_RANK[p.tier], this._srcResRankOf(this._srcResOf(s, p))]);
-                        const gid = (this._srcUnreach(s) || p.tier === 'unknown') ? 'unreach' : SRC_TIER_GROUP[p.tier];
+                        const gid = this._srcRegion(s) || (this._srcUnreach(s) ? 'unreach' : SRC_TIER_GROUP[p.tier]);
                         (by[gid] = by[gid] || []).push(s);
                     });
                     let off = 0;
                     const lenPub = this._srcLenPub();
                     return SRC_GROUPS.filter(t => by[t.tier]).map(t => {
-                        const unreach = t.tier === 'unreach';
+                        const unreach = SRC_DOWN_GROUPS.includes(t.tier);
                         const sorted = by[t.tier].slice().sort((a, b) => {
                             const ma = metaOf.get(a), mb = metaOf.get(b);
                             // 年份对不上的 kz(多半是同名的另一部)永远垫底;合并后的"无广告"组里它不能压过插播已去除的线路
                             return ((a._kzMismatch ? 1 : 0) - (b._kzMismatch ? 1 : 0)) ||
-                                (unreach ? (this._srcUnreach(a) ? 1 : 0) - (this._srcUnreach(b) ? 1 : 0) : 0) ||   // 本组里用户端测得通的(未评测)排前
                                 ((a._slow ? 1 : 0) - (b._slow ? 1 : 0)) ||   // 🎞️ 视频慢的(实测分片跟不上码率)同组排后,出错换线也照这个顺序
                                 (unreach ? 0 : ((a.latency >= 600) - (b.latency >= 600))) || (ma[0] - mb[0]) || (mb[1] - ma[1]) || (a.latency - b.latency);
                         });
@@ -23556,6 +23570,15 @@
                         off += items.length;
                         return g;
                     });
+                },
+                // 🌏 这部片现有的线路全是地区放不了的(没有一条可以试)→ 播放器里直接说清楚。以前是一条条试过去,黑着屏四十多秒才说放不了
+                //   → { cn: 仅国内 / 仅海外, n: 几条 } / null
+                regionBlock() {
+                    const g = this.currentGroup;
+                    if (!g || g._isLive || g._offlineCtx || this.currentUrl || this.currentSource || this.isTestingSources || this.srcFilling || this.loadingDetail || this.autoPicking || this.deepLinkLoading) return null;
+                    const gs = this.sourceGroups;
+                    if (!gs.length || gs.some(x => x.tier !== 'cnonly' && x.tier !== 'intlonly')) return null;
+                    return { cn: gs[0].tier === 'cnonly', n: gs.reduce((a, x) => a + x.items.length, 0) };
                 },
                 // 全部可用线路 = 分组展开后的顺序。这同时是【显示顺序】【自动换源顺序】(handlePlaybackError)
                 // 和【TV"切换线路"按钮的轮换顺序】——三处一致,用户看到的下一条就是自动会切的下一条
@@ -23834,6 +23857,7 @@
                     TMDB_API_KEY = config.tmdb_api_key;
                     this.noTmdb = !TMDB_API_KEY;
                     HOME_DB = config.home_source === 'douban';
+                    this._netSet(config.cn);   // 🌏 现在在国内还是海外(Cloudflare 按访问 IP 认的;没经过 Cloudflare = null)
                     if (HOME_DB) for (const k of HOME_ROW_KEYS) if (this.rowConfigs[k]) this.rowConfigs[k].sortMode = '';   // 豆瓣的榜单只有一种排法:不显示「最新 / 热门」切换
 
                     // 保存 CORS 代理 URL（用于资源站 API 中转）。支持多代理:cors_proxy_urls 数组做冗余,
@@ -26443,8 +26467,8 @@
                     const parts = [g.label + '：' + (p.tier === 'clean' ? '无插播、画面无广告' : g.desc)];
                     // 降级成"有插播"时不再附档案备注:备注写的是"插播会被自动去除",与降级的原因正相反
                     if (p.note && !p.downgraded) parts.push(p.note);
-                    if (this._srcUnreach(s)) parts.push(SRC_GROUP_BY_ID.unreach.desc);
-                    else if (p.geo) parts.push('海外受限：部分地区网络可能无法播放');
+                    if (this._srcUnreach(s)) parts.push(SRC_GROUP_BY_ID[this._srcRegion(s) || 'unreach'].desc);
+                    else if (p.geo) parts.push('只对国内 IP 开放：换成海外网络就放不了');
                     if (p.codec === 'hevc' && !this._srcHevcOk()) parts.push('H.265 编码：本机浏览器可能无法解码，不会自动选用');
                     const rr = this._srcRealRes(s);
                     if (rr) parts.push('分辨率 ' + rr.w + '×' + rr.h + (rr.from === 'play' ? '（播放实测）' : '（片源清单）'));
@@ -26574,7 +26598,7 @@
                 //   差不多快时 _pickPreferred 照样直连优先
                 _autoPickIn(sources, maxClass, maxLatency, merge01) {
                     const lim = maxLatency || 9000;
-                    let list = (sources || []).filter(s => typeof s.latency === 'number' && s.latency < lim);
+                    let list = (sources || []).filter(s => typeof s.latency === 'number' && s.latency < lim && !this._srcRegion(s));   // 🌏 地区放不了的不自动选
                     const noNa = list.filter(s => !s._segNa);   // 后台两回都没拉下视频的(视频测不通)先不挑;全是这种才照旧
                     if (noNa.length) list = noNa;
                     const band = s => { const c = this._srcReachClass(s); return (merge01 && c === 1) ? 0 : c; };
@@ -26603,7 +26627,7 @@
                     const base = notSlow.some(s => { const c = this._srcReachClass(s); return c === 0 || c === 1; }) ? notSlow : (sources || []);
                     base.forEach(s => { const c = this._srcReachClass(s); if (c === 0) c0.push(s); else if (c === 1) c1.push(s); });
                     const p0 = c0.length ? this._pickPreferred(c0) : null;
-                    if (p0 && this._segFull(p0) && !(sources || []).some(s => s.latency === '...' && !this.srcProfile(s).geo && this._srcBetter(s, p0)))
+                    if (p0 && this._segFull(p0) && !(sources || []).some(s => s.latency === '...' && !this._srcGeoOut(s) && this._srcBetter(s, p0)))
                         return { src: p0, why: '已测出视频够快的线路' };
                     const fast = s => s.latency < FAST;
                     const good = s => fast(s) && this.srcTierRank(s) <= SRC_TIER_RANK.noburn;
@@ -26611,7 +26635,7 @@
                     // ⏳ 还有【无广告/无硬广】线路没测完 → ②③ 先别急着从含广告/未评测里挑,等它测出来(最多到 3s 兜底定时器,
                     //   那里照样按分级优选)。实测:兰香如故 2 条含广告直连快线(334/349ms)抢在如意(无硬广,1115ms)测完前就被选中。
                     //   标了"海外受限"的不等:海外用户那边它们多半只能测出服务器档(选不上),每次都等满 3s 只会白白拖慢起播。
-                    const pendingBetter = (sources || []).some(s => s.latency === '...' && this.srcTierRank(s) <= SRC_TIER_RANK.noburn && !this.srcProfile(s).geo);
+                    const pendingBetter = (sources || []).some(s => s.latency === '...' && this.srcTierRank(s) <= SRC_TIER_RANK.noburn && !this._srcGeoOut(s));
                     if (!pendingBetter && c0.filter(fast).length >= (needFast || 2)) return { src: this._pickPreferred(c0), why: '已找到多个用户端快速线路' };
                     // 代理档的"干净快线"只在第 0 档一条快线都没有时才能抢先 —— 顺序不能倒:先判它的话,2 条含广告直连快线
                     //   + 1 条无硬广代理快线会选代理,越过了可达性更好的直连(绝不越档)。旧版也是"≥2 直连快线"优先于代理。
@@ -26624,7 +26648,7 @@
                 },
                 _srcTestOrder(list) {
                     return (list || []).slice().sort((a, b) => (this.srcTierRank(a) - this.srcTierRank(b))
-                        || ((this.srcProfile(a).geo ? 1 : 0) - (this.srcProfile(b).geo ? 1 : 0)));
+                        || ((this._srcGeoOut(a) ? 1 : 0) - (this._srcGeoOut(b) ? 1 : 0)));
                 },
                 _srcLogTag(s) {
                     const c = this._srcReachClass(s);
@@ -26640,7 +26664,7 @@
                     let i = all.indexOf(failingSource);
                     if (i < 0 && failingSource) i = all.findIndex(s => s.site_key === failingSource.site_key);
                     const order = i >= 0 ? all.slice(i + 1).concat(all.slice(0, i)) : all.slice();
-                    let cands = order.filter(s => s !== failingSource && s._failNav !== _navSeq && !s._kzMismatch);
+                    let cands = order.filter(s => s !== failingSource && s._failNav !== _navSeq && !s._kzMismatch && !this._srcRegion(s));
                     // 🐢 这次打开里因为卡住刚离开的、3 分钟内问过打不开的(_stallSwitch / _firstAlive)排到后面:别的都不行了再回头试
                     const later = s => s._stallNav === _navSeq || !!(s._deadAt && Date.now() - s._deadAt < 180000);
                     cands = cands.filter(s => !later(s)).concat(cands.filter(later));
@@ -31717,6 +31741,7 @@
                     if (!this.currentGroup || this.isTestingSources) return;
                     this.refreshingSources = true;
                     this.isTestingSources = true;
+                    if (auto !== true) { try { this._segSharedLoad(true); } catch (e) { } }   // 🌏 重新认现在在国内还是海外
                     console.log('[刷新线路] 开始完整重新搜索...');
                     // 🧭 记录发起时的导航上下文
                     const mySeq = _navSeq;
@@ -32524,7 +32549,7 @@
                                 const txt = await testRes.clone().text();   // 中止计时器仍在:正文卡住 5s 照样中止
                                 clearTimeout(timeoutId);
                                 this._srcNoteRes(source, txt);
-                                this._segPlPut(videoUrl, txt);   // 🎞️ 视频测速接着用这份清单
+                                this._segPlPut(videoUrl, txt, testRes.url);   // 🎞️ 视频测速接着用这份清单
                                 tBody = Date.now() - startTime;
                                 bodyOK = await this._m3u8HasFragments(txt, videoUrl);
                                 tAll = Date.now() - startTime;
@@ -32609,9 +32634,44 @@
                         return ok;
                     } catch (e) { return false; }
                 },
-                // "可能无法播放"组:只收用户端真测过、直连(+代理)都不通、只有服务器能连的线路(_srvOnly)。
+                // 本机放不了的:只收用户端真测过、直连(+代理)都不通、只有服务器能连的线路(_srvOnly)。
                 //   从没在用户端测过的(历史快照里补进来的、详情兜底路径的)不知道能不能播,留在原分组
                 _srcUnreach(s) { return !!(s && s._srvOnly) && this._srcReachClass(s) === 2; },
+                srcDown(s) { return this._srcUnreach(s); },   // 模板用(模板读不到 _ 开头的)
+                // 🌏 放不了是不是因为地区:本机真测过不通(_srcUnreach)才看。
+                //   'cnonly' = 档案标了只放国内 IP 的站(geo)、而我不在国内(不知道在哪也算:在国内的话它多半是通的);
+                //   'intlonly' = 我在国内、这个站又不是只放国内的;'' = 说不上是地区原因。
+                //   这两种不自动选、出错也不换过去(一条条试只是白黑屏),用户自己点照样试
+                _srcRegion(s) {
+                    if (!this._srcUnreach(s)) return '';
+                    const cn = this._netCN();
+                    if (cn === null) this._netAsk();
+                    if (this.srcProfile(s).geo) return cn === true ? '' : 'cnonly';
+                    return cn === true ? 'intlonly' : '';
+                },
+                // 这台设备现在是不是国内网络:true / false / null(不知道)。Cloudflare 按访问 IP 认的(/api/config 的 cn,拉同地区测速 / 点「刷新线路」时更新);
+                //   没经过 Cloudflare 的(自己部署)看选 TMDB 线路时查过的结果(_detectCN,24 小时内)
+                _netCN() {
+                    if (typeof this._netCn === 'boolean') return this._netCn;
+                    try {
+                        const g = JSON.parse(localStorage.getItem('donggua_geo_cn') || 'null');
+                        if (g && typeof g.cn === 'boolean' && Date.now() - (g.t || 0) < 24 * 3600 * 1000) return g.cn;
+                    } catch (e) { }
+                    return null;
+                },
+                // 服务器认不出来(没经过 Cloudflare)、又有放不了的线路要分:由浏览器查一次(和选 TMDB 线路同一个办法),查到了重新分组
+                _netAsk() {
+                    if (this._netAsked || typeof this._detectCN !== 'function') return;
+                    this._netAsked = true;
+                    this._detectCN().then(cn => this._netSet(cn), () => { });
+                },
+                // 只放国内 IP 的站 + 我不在国内:测速排后面、起播不等它(多半不通)。人在国内时和别的线路一样
+                _srcGeoOut(s) { return this._netCN() !== true && !!this.srcProfile(s).geo; },
+                _netSet(cn) {
+                    if (typeof cn !== 'boolean' || cn === this._netCn) return;
+                    this._netCn = cn;
+                    this.srcRev++;   // 线路按新的地区重新分组
+                },
                 // Cloudflare Worker 能不能从公网拉到本站(去广告要 worker 去取 /api/kz/m3u8):localhost / 内网 / .local 拉不到
                 _kzWorkerOk() {
                     try {
@@ -32701,12 +32761,14 @@
                 },
                 // 🌏 拉同一国家这一小时的视频测速(GET /api/seg-speed,国家看 Cloudflare 的 cf-ipcountry,不查 IP):页面开着每 10 分钟最多一次。
                 //   第一次来的人打开剧就有各条线路的速度,不用先测 ~2 秒。拿不到(没这个接口 / 断网)不碍事,照常本机测
-                _segSharedLoad() {
+                //   force = 点了「刷新线路」:多半刚开 / 关了代理,要重新认现在在国内还是海外
+                _segSharedLoad(force) {
                     const S = this._segShared;
-                    if (S && (S.loading || Date.now() - (S.at || 0) < 600000)) return;
+                    if (S && (S.loading || (!force && Date.now() - (S.at || 0) < 600000))) return;
                     this._segShared = Object.assign({ sites: {} }, S || {}, { loading: true });
                     const done = (j) => {
                         const ok = !!(j && j.sites && typeof j.sites === 'object');
+                        if (j && /^[A-Z]{2}$/.test(j.country || '') && j.country !== 'XX') this._netSet(j.country === 'CN');
                         this._segShared = ok ? { at: Date.now(), country: String(j.country || ''), sites: j.sites, loading: false } : Object.assign({}, this._segShared, { loading: false, at: Date.now() });
                         // 晚到的:套到这部剧还没有速度的线路上(起播前的选线按速度挑)
                         if (!ok) return;
@@ -32796,16 +32858,17 @@
                         const u = parts.length > 1 ? parts[1] : parts[0];
                         if (!u || !/^https?:/i.test(u) || this._isKzUrl(u) || !alive()) return null;
                         let first = (source._useProxy && source._proxyUrl) ? `${source._proxyUrl}/?nofilter=1&url=${encodeURIComponent(u)}` : u;
-                        const text = async (url) => { const r = await fetchT(url, { cache: 'no-store' }, left()); if (!r.ok) throw new Error('HTTP ' + r.status); const t = await r.text(); if (bg) bg.bytes += t.length; return t; };
+                        let at = '';   // 刚拉的这份清单实际落在哪个地址(跳转以后的),里面的相对地址按它拼
+                        const text = async (url) => { const r = await fetchT(url, { cache: 'no-store' }, left()); if (!r.ok) throw new Error('HTTP ' + r.status); const t = await r.text(); if (bg) bg.bytes += t.length; at = r.url || url; return t; };
                         // 测延迟时刚拉过这份清单(2 分钟内)就直接用,省一次往返
                         const memo = this._segPlGet(source._useProxy && source._proxyUrl
                             ? [`${source._proxyUrl}/?url=${encodeURIComponent(u)}`, `${source._proxyUrl}/?nofilter=1&url=${encodeURIComponent(u)}`] : [u]);
-                        if (memo) first = memo.url;
-                        let pl = memo ? memo.text : await text(first), base = first;
+                        if (memo) { first = memo.url; at = memo.at || first; }
+                        let pl = memo ? memo.text : await text(first), base = at;
                         if (/#EXT-X-STREAM-INF/i.test(pl)) {
-                            base = this._segTopVariant(pl, first);
+                            base = this._segTopVariant(pl, base);
                             if (!base || !alive()) return null;
-                            pl = await text(base);
+                            pl = await text(base); base = at;
                         }
                         const seg = this._segMid(pl, base);
                         if (!seg || !alive()) return null;
@@ -32929,7 +32992,7 @@
                     more.sort((a, b) => (this._srcBetter(a, b) ? -1 : this._srcBetter(b, a) ? 1 : 0) || (a.latency - b.latency));
                     // 还在测延迟的:测出来可能进更好的档(best 不在直连档时),或者速度 / 分级上可能比它好。
                     //   标了「海外受限」的不等(和 _earlyPick 一样:海外用户那边它们多半只测得出服务器档,选不上)
-                    const pend = srcs.some(s => s.latency === '...' && !this.srcProfile(s).geo && (room || r.cls > 0 || this._srcBetter(s, best)));
+                    const pend = srcs.some(s => s.latency === '...' && !this._srcGeoOut(s) && (room || r.cls > 0 || this._srcBetter(s, best)));
                     return { best, todo: todo.concat(more), pend };
                 },
                 // 🎞️ 自动选中的线路起播前按视频速度定下最终播哪条(和电视版 api.js segPick 同一套;规则见 _segPlan、_pickPreferred):
@@ -33356,16 +33419,17 @@
                     if (pin) this.$nextTick(() => { pin.ov.scrollTop += pin.g.getBoundingClientRect().top - t0; });
                 },
                 // 测延迟拉到的清单正文记 10 分钟:视频测速同一份清单不用再拉一次(放起来以后的后台测速也用得上,代理线路少走几趟 worker)
-                _segPlPut(url, text) {
+                //   at = 清单实际是从哪个地址拿到的(跳转以后的):西瓜的清单会跳到它的 CDN,里面的相对地址要按那边拼,按原地址拼出来的分片是 401 / 慢的源服务器
+                _segPlPut(url, text, at) {
                     if (!url || !text || !/#EXTM3U/.test(text)) return;
                     const m = this._segPl || (this._segPl = new Map()), now = Date.now();
-                    m.set(url, { text, ts: now });
+                    m.set(url, { text, ts: now, at: at || url });
                     if (m.size > 60) for (const [k, v] of m) { if (m.size <= 60 && now - v.ts < 600000) break; m.delete(k); }
                 },
                 _segPlGet(urls) {
                     const m = this._segPl;
                     if (!m) return null;
-                    for (const u of urls) { const v = m.get(u); if (v && Date.now() - v.ts < 600000) return { url: u, text: v.text }; }
+                    for (const u of urls) { const v = m.get(u); if (v && Date.now() - v.ts < 600000) return { url: u, text: v.text, at: v.at || u }; }
                     return null;
                 },
                 // 🐢 卡顿换线(规则见 <dg-stall-core>):播起来以后一直卡 → 换一条本机测通、视频不慢、有这一集的线路,接着原位置放。
@@ -35045,17 +35109,21 @@
                                         };
                                         return F;
                                     },
-                                    async _fetchText(u, F) { const r = await ((F && F.playlist) || F)(u); const t = await r.text(); if (!/#EXTM3U/.test(t)) throw new Error('非m3u8内容'); return t; },
+                                    // at(可不给):带回清单实际落在哪个地址(跳转以后的;经代理拿的 = 原地址,里面已经都是绝对地址)
+                                    async _fetchText(u, F, at) { const r = await ((F && F.playlist) || F)(u); const t = await r.text(); if (!/#EXTM3U/.test(t)) throw new Error('非m3u8内容'); if (at) at.url = (r.url && !/[?&]url=/.test(r.url)) ? r.url : u; return t; },
                                     // master → 最低码率 media 清单;返回 { origBase(未代理), text }
                                     async _resolveMedia(origUrl, F) {
-                                        let origBase = origUrl, text = await this._fetchText(origBase, F);
+                                        const at = {};
+                                        let origBase = origUrl, text = await this._fetchText(origBase, F, at);
+                                        origBase = at.url || origBase;
                                         for (let d = 0; d < 4; d++) {
                                             if (!/#EXT-X-STREAM-INF/i.test(text)) break;
                                             const vs = [], re = /#EXT-X-STREAM-INF:([^\n]*)\r?\n\s*([^\n#][^\r\n]*)/gi; let m;
                                             while ((m = re.exec(text))) { const bw = (m[1].match(/BANDWIDTH=(\d+)/) || [])[1]; vs.push({ bw: bw ? +bw : 1e12, uri: m[2].trim() }); }
                                             if (!vs.length) break;
                                             vs.sort((a, b) => a.bw - b.bw);
-                                            origBase = new URL(vs[0].uri, origBase).href; text = await this._fetchText(origBase, F);
+                                            origBase = new URL(vs[0].uri, origBase).href; text = await this._fetchText(origBase, F, at);
+                                            origBase = at.url || origBase;
                                         }
                                         return { origBase, text };
                                     },
@@ -38049,10 +38117,13 @@
                             return;
                         }
                         this._dpBusy(false);
-                        this.autoRetryMessage = '所有线路均无法播放';
+                        // 🌏 剩下的是地区放不了的 → 说原因(自己点的那条就说那条)
+                        const own = this._srcRegion(failingSource), rg = own || (allSources || []).map(s => this._srcRegion(s)).find(Boolean) || '';
+                        const why = { cnonly: '只对国内 IP 开放', intlonly: '要用国外 IP 才能看' }[rg];
+                        this.autoRetryMessage = !why ? '所有线路均无法播放' : own ? `「${failingSource.site_name}」${why}，你现在的网络放不了` : `能试的线路都放不了，剩下的${why}`;
                         setTimeout(() => {
                             this.autoRetryMessage = '';
-                        }, 3000);
+                        }, why ? 8000 : 3000);
                     }
                 },
 
@@ -38500,6 +38571,7 @@
                         try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { }
                         // 1. 拉清单(只入内存，最后才写库)。带重试+校验 #EXTM3U(代理偶发返回空/错误页时不至于误判"无分段")；
                         //    逐层下钻 master(变体仍是 .m3u8 就取第一个继续)，直到拿到含分段的媒体清单。
+                        let base = finalUrl;   // 刚拉的这份清单实际落在哪个地址(跳转以后的),里面的相对地址按它拼
                         const fetchM3u8 = async (u) => {
                             let lastErr;
                             for (let attempt = 0; attempt < 2; attempt++) {
@@ -38508,20 +38580,19 @@
                                     if (!r.ok) { lastErr = new Error('HTTP ' + r.status); continue; }
                                     const t = await r.text();
                                     if (!/#EXTM3U/.test(t)) { lastErr = new Error('代理未返回有效m3u8，内容:「' + t.slice(0, 50).replace(/\s+/g, ' ') + '」'); continue; }
+                                    base = r.url || u;
                                     return t;
                                 } catch (e) { lastErr = e; }
                             }
                             throw lastErr || new Error('清单获取失败');
                         };
-                        let base = finalUrl;
-                        let text = await fetchM3u8(base);
+                        let text = await fetchM3u8(finalUrl);
                         let lines, resolved = false;
                         for (let depth = 0; depth < 4; depth++) {
                             lines = text.split('\n').map(s => s.trim()).filter(s => s && !s.startsWith('#'));
                             if (!lines.length) throw new Error('清单为空，该源可能已失效，换个线路再缓存');
                             if (!/\.m3u8/i.test(lines[0])) { resolved = true; break; }  // 首个非#行不是 .m3u8 = 媒体清单
-                            base = new URL(lines[0], base).href;                          // 否则是 master，下钻一层
-                            text = await fetchM3u8(base);
+                            text = await fetchM3u8(new URL(lines[0], base).href);         // 否则是 master，下钻一层
                         }
                         if (!resolved) throw new Error('清单嵌套过深无法解析，换个线路再缓存');
                         // 2. 收集分段 + AES-128 密钥(#EXT-X-KEY)/fMP4 初始化段(#EXT-X-MAP)的 URI(否则加密剧"已缓存"却离线播不了)

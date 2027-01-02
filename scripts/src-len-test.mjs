@@ -50,7 +50,7 @@ ok(coreM, 'index.html 有 <dg-src-len-core> 段');
 const CORE = new Function(coreM[1] + '\nreturn { SRC_LEN, dgSrcLenNet, dgSrcLenVote, dgSrcLenJudge };')();
 const { SRC_LEN, dgSrcLenNet, dgSrcLenVote, dgSrcLenJudge } = CORE;
 
-const METHODS = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_clipNativeSet', '_srcUnreach', '_kzWorkerOk', 'srcGroupOf', '_srcAdBad', 'srcTierRank', '_srcResRankOf', 'srcResRank', 'srcResLabel', 'srcTierLabel', 'srcTitle', 'srcSpeedText', '_resTagOf', '_srcResMemo', '_srcRealRes', '_srcResOf', '_srcSetRes', '_srcNoteRes',
+const METHODS = ['srcProfile', '_srcFilterOn', '_srcClipOn', '_clipNativeBadMap', '_clipNativeBad', '_clipNativeSet', '_srcUnreach', '_srcRegion', '_srcGeoOut', '_netCN', '_netAsk', '_kzWorkerOk', 'srcGroupOf', '_srcAdBad', 'srcTierRank', '_srcResRankOf', 'srcResRank', 'srcResLabel', 'srcTierLabel', 'srcTitle', 'srcSpeedText', '_resTagOf', '_srcResMemo', '_srcRealRes', '_srcResOf', '_srcSetRes', '_srcNoteRes',
     '_srcReachClass', 'srcLazy', '_pickPreferred', '_segSp', '_segRaw', '_segFull', '_srcBetter', '_autoPick', '_autoPickIn', '_earlyPick', '_srcLogTag', '_failoverNext', '_isKzSource', '_epMatchKey',
     '_srcLenId', '_srcLenPub', 'srcLongSec', 'srcLenNote', '_srcLenArm', '_srcLenUiInit', '_srcLenTick', '_srcLenStable', '_srcLenEpUrl', '_srcLenPlan', '_srcLenFetch', '_srcLenFinish', '_srcLenUiBusy', '_srcLenPin', '_srcLenPublish', '_srcLenDem', '_srcLenKeep'];
 const COMPUTED = ['playableSources', 'sourceGroups', 'availableSources', 'fastSources', 'slowSources'];
@@ -311,7 +311,7 @@ const groupsOf = vm => vm.sourceGroups.map(g => g.tier + ':' + keys(g.items)).jo
     PUB(E.vm, 1, [[ID('long1080'), 128]], [ID('clean1080'), ID('clean720')]);
     let after = groupsOf(E.vm);
     ok(after.includes('ads:clean1080,long1080,clean720'), '有判定:同分辨率内不长的排前,1080P 长线路仍在 720P 之前(不降分辨率)', after);
-    ok(after.includes('clean:fast') && after.includes('unreach:u'), '分组成员不变', after);
+    ok(after.includes('clean:fast') && after.includes('unknown:u'), '分组成员不变', after);
     eq(E.vm.availableSources.length, 5, '线路总数不变');
     // 打乱输入顺序结果相同
     E = mkVm({ sources: list().reverse() }); PUB(E.vm, 1, [[ID('long1080'), 128]], [ID('clean1080'), ID('clean720')]);
@@ -425,7 +425,7 @@ const groupsOf = vm => vm.sourceGroups.map(g => g.tier + ':' + keys(g.items)).jo
     }
     ok(bad.length === 0 && walks > 100, '400 组随机线路:成员、在播下标、组首分辨率、长线路位置、无关线路顺序、在播线路的下一条都成立', bad.slice(0, 3));
     // 可能无法播放组:永远旧比较器
-    E = mkVm({ sources: [Src('a', 'direct', 200, null, '1080p'), Src('b', 'direct', 900, null, '1080p')] });
+    E = mkVm({ sources: [Src('a', 'server', 200, 'noburn', '1080p', { _srvOnly: true }), Src('b', 'server', 900, 'noburn', '1080p', { _srvOnly: true })] });
     b0 = groupsOf(E.vm); PUB(E.vm, 1, [[ID('a'), 128]], [ID('b')]); eq(groupsOf(E.vm), b0, '"可能无法播放"组不动');
     // 随机线路:没有 dem 的分组与旧比较器逐条相同(新键不引入任何差异)
     let seed = 11; const rnd = n => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed % n; };

@@ -182,12 +182,14 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
         if (isM3u8 && response.ok) {
             // 读取 m3u8 内容并重写 URL
             const m3u8Content = await response.text();
+            // 上游可能把清单跳去了别处(302):里面的相对地址按【跳转后】的地址拼,和浏览器直连时一样(见 landedURL)
+            const baseURL = landedURL(response, targetURL);
             // nofilter 模式:代理前缀带上 nofilter=1,让子清单/分段链接也走无过滤通道
             const proxyPrefix = noFilter ? currentOrigin + '/?nofilter=1&url=' : currentOrigin + '/?url=';
             const plan = {};
             let rewrittenContent = noFilter
-                ? rewriteNoFilter(m3u8Content, targetURL, proxyPrefix)
-                : rewriteM3u8(m3u8Content, targetURL, currentOrigin, plan);
+                ? rewriteNoFilter(m3u8Content, baseURL, proxyPrefix)
+                : rewriteM3u8(m3u8Content, baseURL, currentOrigin, plan);
             // 抽片核 PTS 的两件事(核不了 / 超时 / 核不上 → 照今天的规则原样):
             //   ① 拿不准的组(v2.7,plan.verify):规则删掉的组里救回正片、规则留着的组里删掉藏着的插播 —— 带着结论重跑一遍出那个版本;
             //   ② 假断点(v2.5 / 2.6,plan.merge):在①定下的那个版本上,PTS 真连续的标记去掉(①沿正片时钟核过的接缝不再抽片)。
@@ -205,7 +207,7 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
                 // hls.js 当场核:定长切块除外;同时在核的清单太多(MERGE_RUNS_MAX)又没有一遍可挂 → 这次不等
                 const wait = native || (player && !(plan.merge && plan.merge.chunk) && (!!liveMergeRun(key) || liveMergeRuns() < MERGE_RUNS_MAX));
                 if (hit) {
-                    res = applyRefine(m3u8Content, targetURL, currentOrigin, plan, rewrittenContent, hit);
+                    res = applyRefine(m3u8Content, baseURL, currentOrigin, plan, rewrittenContent, hit);
                     how = 'cached';
                 } else if (wait) {
                     const waitMs = native ? MERGE_PROBE_MS : MERGE_PLAYER_MS;
@@ -214,7 +216,7 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
                     //   本 isolate 里已经有一遍在核(hls.js 起的后台 / 另一个原生请求)→ 不再起,等那一遍(轮询它的结果),
                     //   结论 {k, d, s} 套到自己这份清单上(分片地址的签名每次拉都不同,不能直接用别人那份输出)
                     const cur = liveMergeRun(key);
-                    const run = cur || startMergeRun(key, m3u8Content, targetURL, currentOrigin, plan, rewrittenContent, bg);
+                    const run = cur || startMergeRun(key, m3u8Content, baseURL, currentOrigin, plan, rewrittenContent, bg);
                     let r;
                     if (cur) {
                         r = await pollMergeRun(cur, waitMs);
@@ -223,7 +225,7 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
                         r = await Promise.race([run.finish.catch(() => null), new Promise(rs => { waitT = setTimeout(() => rs(null), waitMs); })]);
                         clearTimeout(waitT);
                     }
-                    const mine = v => (cur ? applyRefine(m3u8Content, targetURL, currentOrigin, plan, rewrittenContent, v) : null);
+                    const mine = v => (cur ? applyRefine(m3u8Content, baseURL, currentOrigin, plan, rewrittenContent, v) : null);
                     if (r) {
                         res = mine(r.v) || r;
                         how = (cur ? 'joined run: ' : '') + r.how;
@@ -240,7 +242,7 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
                     //   本 isolate 里已经有一遍在核 → 不再起;同时在核的清单太多(MERGE_RUNS_MAX)→ 这次不起(下一个来拉的再起)
                     const cur = liveMergeRun(key);
                     const busy = !cur && liveMergeRuns() >= MERGE_RUNS_MAX;
-                    if (!cur && !busy) startMergeRun(key, m3u8Content, targetURL, currentOrigin, plan, rewrittenContent, bg, `${targetURL.host}${targetURL.pathname}`);
+                    if (!cur && !busy) startMergeRun(key, m3u8Content, baseURL, currentOrigin, plan, rewrittenContent, bg, `${targetURL.host}${targetURL.pathname}`);
                     console.log(`[AdFilter] PTS: player fetch, nothing cached → ${cur ? 'already verifying' : busy ? `skipped (${MERGE_RUNS_MAX} runs busy)` : 'verifying in background'}; serving today's list`);
                 }
                 if (res) {
@@ -272,6 +274,20 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
             : 'Proxy Error: ' + (err.message || '代理请求失败');
         return errorResponse(errorMsg, 502);
     }
+}
+
+/**
+ * 清单实际是从哪个地址拿到的(fetch 自己跟着跳转走,response.url = 最后落在哪)。
+ *   西瓜:svip.xgplayN.com 的清单一律 302 到它的 CDN(*.dibgrt.com),分片只有那边是齐的。以前按跳转前的地址拼(v2.12 前):
+ *   4 / 13 号服务器每一片都 401、17 号一部分 404(约 18% 的片子),其余能放的也是从它的源服务器拉,比 CDN 慢几倍。
+ *   跳到 http 的不认:https 页面放不了 http 分片,照旧按原地址拼。
+ */
+function landedURL(response, asked) {
+    try {
+        const u = new URL(response.url);
+        if (u.protocol === 'https:' || u.protocol === asked.protocol) return u;
+    } catch (e) { }   // 没有 url(自己造的 Response)
+    return asked;
 }
 
 /**
@@ -320,6 +336,7 @@ async function handleProxyRequest(request, targetUrlParam, currentOrigin, noFilt
  *   - v2.11 hls.js 来拉也当场核,最多等 MERGE_PLAYER_MS(v2.8 是马上交、后台核):每集每个机房头一个看的人整集都带着 70-400 个假断点,
  *     hls.js 每到一个画面就多停 60-75ms(2026-12-21 用户:纯净「一两分钟卡一下」;逐帧实测断点几个停几次,去掉一次不停)。
  *     纯净 / 最大 / 闪电 / OK 这一系只多等 0.3-0.5 秒。定长切块(如意 / 西瓜)要核上百片,照旧不等、后台核。
+ *   - v2.12 上游把清单跳到别的地址时,里面的相对地址按跳转后的拼(landedURL;目前只有西瓜这样)。
  */
 function rewriteM3u8(content, baseUrl, proxyOrigin, plan, decided) {
     const baseOrigin = baseUrl.origin;

@@ -76,7 +76,7 @@
     };
 
     // ---------- 请求(XHR:老内核的 fetch 没有超时,也没有 AbortController) ----------
-    // TV.http(url, { method, body, headers, timeout, raw }) → Promise(JSON 或文本)
+    // TV.http(url, { method, body, headers, timeout, raw, onUrl }) → Promise(JSON 或文本);onUrl(地址) = 跟着跳转最后落在哪
     // 失败 reject 一个 Error,带 .status(0 = 网络错 / 超时)和 .data(服务器回的 JSON,有的话)
     TV.authHeaders = function () { return {}; };   // 由 auth.js 覆盖
     TV.http = function (url, opt) {
@@ -94,6 +94,7 @@
                 done = true; clearTimeout(timer);
                 var txt = x.responseText, data = txt;
                 if (!opt.raw) { try { data = JSON.parse(txt); } catch (e) { data = txt; } }
+                if (opt.onUrl && x.responseURL) opt.onUrl(x.responseURL);   // 实际落在哪个地址(跳转以后的)
                 if (x.status >= 200 && x.status < 300) resolve(data);
                 else { var er = new Error('HTTP ' + x.status); er.status = x.status; er.data = data; reject(er); }
             };
