@@ -328,7 +328,7 @@ ok(/'太卡了'\}，换到「/.test(swFn) && /this\._lineTip\(msg\)/.test(swFn),
 }
 const probeFn = m('async _segProbe'), gateFn = m('async _segPick'), runFn = m('_segRun'), preFn = m('_segPrefetch'), cpFn = m('async _clientProbe');
 ok(/DgStall\.segVerdict\(bl - b1, tl - t1, need\)/.test(probeFn), '视频测速:结论明显了就提前停');
-ok(/this\._segPlGet\(/.test(probeFn) && /this\._segPlPut\(videoUrl, txt\)/.test(cpFn) && /this\._segPlPut\(proxyUrl, ptxt\)/.test(cpFn), '视频测速接着用测延迟拉到的清单(直连 / 代理两份都记)');
+ok(/this\._segPlGet\(/.test(probeFn) && /this\._segPlPut\(videoUrl, txt, testRes\.url\)/.test(cpFn) && /this\._segPlPut\(proxyUrl, ptxt\)/.test(cpFn), '视频测速接着用测延迟拉到的清单(直连 / 代理两份都记)');
 ok(/this\._segRun\(s, alive, true\)/.test(gateFn) && !/this\._segProbe\(/.test(gateFn), '起播前的闸走 _segRun(和测延迟时的预测共用一份,不重复测;want = 分片排队时插到前面)');
 ok(/: now0 \+ 4500, MAX = fastest \? 6 : 4;/.test(gateFn) && /if \(Date\.now\(\) >= end\) return best;/.test(gateFn) && /await this\._segWait\(Promise\.race\(/.test(gateFn), '闸平常最多测 4 条、等 4.5 秒:到点按已经测出来的挑,排着的不等;每测完一条就重新挑一次');
 ok(/P\.map\.has\(k\)\) return P\.map\.get\(k\)/.test(runFn), '_segRun:同一次打开里同一个站只测一份');
@@ -687,7 +687,7 @@ console.log('⑧ 视频测速实跑(_segProbe 原文在假网络里跑,虚拟时
             return fired;
         };
         const step = async () => { runTicks(); st.reading++; await idle(); st.reading--; };
-        const fetchT = async (url) => { const r = net.pl && net.pl[url]; if (!r) return { ok: false, status: 404 }; vt += r.ms || 0; return { ok: true, status: 200, text: async () => r.body }; };
+        const fetchT = async (url) => { const r = net.pl && net.pl[url]; if (!r) return { ok: false, status: 404 }; vt += r.ms || 0; return { ok: true, status: 200, url: r.at || url, text: async () => r.body }; };
         const abortErr = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
         const fetchSeg = async (url, opt) => {
             st.segs.push(url);
@@ -780,6 +780,20 @@ console.log('⑧ 视频测速实跑(_segProbe 原文在假网络里跑,虚拟时
         ok(await E2.probe('q') === null && E2.st.segs.length === 1, '窗口被清单压短、首字节都快到点了:没结论,不记 0K/s');
         const r3 = await mkProbe({ memo: { 'https://q/i.m3u8': media('q', 4) }, seg: { 'https://q/q1.ts': late } }).probe('q');
         ok(r3 && r3.kbps > 50 && r3.kbps < 130, '同一条分片、窗口没被压短:照常量出慢(不是一律不算)', r3);
+    }
+    {
+        // 西瓜:清单会跳到它的 CDN,分片只有那边是齐的(按原地址拼 = 401 / 慢的源服务器)→ 现拉的和测延迟时记下的都按跳转后的地址拼
+        const seg = { 'https://cdn/hls/x1.ts': { total: 2048000, chunks: stream(300, 5000, 65536, 3000) } };
+        const master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nhls/m.m3u8\n', child = { 'https://cdn/hls/m.m3u8': { body: media('x', 4) } };
+        const A = mkProbe({ pl: { 'https://x/i.m3u8': { body: master, at: 'https://cdn/i.m3u8' }, ...child }, seg });
+        ok((await A.probe('x') || {}).need === 500 && A.st.segs.join() === 'https://cdn/hls/x1.ts', '清单被跳走:分片按跳转后的地址拉', A.st.segs);
+        const B = mkProbe({ pl: { 'https://x/i.m3u8': { body: master }, 'https://x/hls/m.m3u8': { body: media('x', 4), at: 'https://cdn/hls/m.m3u8' } }, seg });
+        ok((await B.probe('x') || {}).need === 500 && B.st.segs.join() === 'https://cdn/hls/x1.ts', '只有子清单被跳走:同样', B.st.segs);
+        const K = new Function('Date', 'return {\n' + ['_segPlPut', '_segPlGet'].map(meth).join(',\n') + '\n};')({ now: () => 1e12 });
+        K._segPlPut('https://x/i.m3u8', master, 'https://cdn/i.m3u8');
+        const C = mkProbe({ pl: child, seg });
+        C.self._segPlGet = (u) => K._segPlGet(u);
+        ok((await C.probe('x') || {}).need === 500 && C.st.segs.join() === 'https://cdn/hls/x1.ts', '接着用测延迟时拉到的清单:也记得它跳到了哪', C.st.segs);
     }
     {
         // #11 EXT-X-BYTERANGE:整部一个 600MB 文件、按段取。码率按这一段(500000 字节 / 4 秒 ≈ 122KB/s)算,不按整个文件(封顶 1500)

@@ -115,6 +115,7 @@ function makeEnv(opt) {
                     if (this.aborted) return;
                     this.readyState = 4; this.status = res.status == null ? 200 : res.status;
                     this.responseText = typeof res.body === 'string' ? res.body : JSON.stringify(res.body == null ? null : res.body);
+                    this.responseURL = res.at || this.url;   // 跟着跳转最后落在哪
                     if (this.onreadystatechange) this.onreadystatechange();
                     if (this.onload) { const c = res.chunks || []; this.onload(pe(c.length ? c[c.length - 1][1] : 0)); }
                 }, res.delay || 0);
@@ -858,6 +859,15 @@ await (async () => {
         const e3 = makeEnv({ ls: { donggua_site_health2: e.store.donggua_site_health2 } });
         await e3.api.testLines(e3.P.workFromGroup({ name: 'T', sources: ['a', 'b'].map(mkS) })).done;
         ok(!e3.requests.filter(q => q.url.indexOf('/api/seg-speed') !== 0).length && e3.requests.filter(q => q.url === '/api/seg-speed').length <= 1, '默认不测视频(只有详情页开);只拉一次同地区的视频测速');
+    }
+    // 西瓜:清单会跳到它的 CDN,分片只有那边是齐的 → 按跳转后的地址拉(和网页版 _segProbe 同一条)
+    {
+        const e = makeEnv();
+        e.route('GET', 'https://x/i.m3u8', () => ({ body: '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nhls/m.m3u8\n', at: 'https://cdn/i.m3u8' }));
+        e.route('GET', 'https://cdn/hls/m.m3u8', () => ({ body: '#EXTM3U\n#EXTINF:4,\nx0.ts\n#EXTINF:4,\nx1.ts\n#EXTINF:4,\nx2.ts\n' }));
+        e.route('GET', 'https://cdn/hls/x1.ts', () => ({ chunks: [[5, 40000], [205, 560000]], total: 1000000, delay: 300, body: '' }));
+        const r = await e.P.segProbe({ key: 'x', playUrl: '第1集$https://x/i.m3u8' }, () => true);
+        ok(r && r.kbps > 1000 && e.reqs(/\.ts$/).map(q => q.url).join() === 'https://cdn/hls/x1.ts', '清单被跳走:分片按跳转后的地址测', JSON.stringify(r) + e.reqs(/\.ts$/).map(q => q.url));
     }
     // 量得准:快线路首字节后不满 50ms 不下结论(旧版 128KB 一到就停、按含首字节等待算 → 越快的线路量出来越慢、被记成视频慢);
     //   EXT-X-BYTERANGE(整部一个文件)码率按这一段的长度算,不按整个文件的大小(封顶 1500 → 1MB/s 也算慢)

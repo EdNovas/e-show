@@ -1102,6 +1102,33 @@ if (!COMPARE_ONLY) {
     }
 }
 
+// ============ v2.12 上游把清单跳到别的地址(西瓜:svip.xgplayN.com → *.dibgrt.com)============
+// 里面的相对地址要按【跳转后】的拼:2027-01-01《世纪末丽魔传》西瓜 4 号服务器按原地址拼的分片全是 401,经代理一片都放不了,直连却好好的
+if (!COMPARE_ONLY) {
+    const M3U8 = { headers: { 'content-type': 'application/vnd.apple.mpegurl' } };
+    const landed = (body, url) => Object.defineProperty(new Response(body, M3U8), 'url', { value: url });
+    const MASTER = '#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=800000,RESOLUTION=1080x608\n3000k/hls/mixed.m3u8\n';
+    const MEDIA = '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-TARGETDURATION:8\n#EXT-X-KEY:METHOD=AES-128,URI="k.key"\n' +
+        Array.from({ length: 40 }, (_, k) => `#EXTINF:4,\ns${k}.ts?hash=${k}\n`).join('') + '#EXT-X-ENDLIST\n';
+    const ask = async (list, at, q = '') => {
+        const Wk = loadWorker(fakeConsole, async () => (at ? landed(list, at) : new Response(list, M3U8)));
+        const r = await Wk.handleRequest(new Request('https://w.example/?' + q + 'url=' + encodeURIComponent('https://svip.example/v/3000k/hls/mixed.m3u8')));
+        return r.text();
+    };
+    const CDN = 'https://cdn.other/v/3000k/hls/mixed.m3u8', enc = encodeURIComponent;
+    const urls = t => t.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'));
+    for (const q of ['', 'nofilter=1&']) {
+        const t = await ask(MEDIA, CDN, q), us = urls(t);
+        ok(us.length === 40 && us.every((u, k) => u === `https://cdn.other/v/3000k/hls/s${k}.ts?hash=${k}`), `v2.12 清单被跳走 → 分片按跳转后的地址拼(${q || '去广告'})`, us[0]);
+        ok(t.includes(`URI="https://w.example/?${q}url=${enc('https://cdn.other/v/3000k/hls/k.key')}"`), `v2.12 密钥同样(${q || '去广告'})`);
+        const m = await ask(MASTER, 'https://cdn.other/v/index.m3u8', q);
+        ok(m.includes(`https://w.example/?${q}url=${enc('https://cdn.other/v/3000k/hls/mixed.m3u8')}`) && !m.includes('svip.example'), `v2.12 主清单的子清单同样(${q || '去广告'})`, m);
+    }
+    const old = 'https://svip.example/v/3000k/hls/s0.ts?hash=0';
+    ok(urls(await ask(MEDIA, 'http://cdn.other/v/3000k/hls/mixed.m3u8'))[0] === old, 'v2.12 跳到 http 的不认(https 页面放不了 http 分片)→ 照旧按原地址');
+    ok(urls(await ask(MEDIA, 'https://svip.example/v/3000k/hls/mixed.m3u8'))[0] === old && urls(await ask(MEDIA, ''))[0] === old, 'v2.12 没跳 → 和以前一样');
+}
+
 // ============ 输出 ============
 console.log(`worker: ${path.relative(ROOT, WORKER) || WORKER}`);
 console.log('fixture'.padEnd(26), 'in'.padStart(9), 'segs in→out'.padStart(13), 'removed'.padStart(9), 'expect'.padStart(8), '  ms');

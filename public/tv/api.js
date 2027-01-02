@@ -2534,12 +2534,14 @@
             var first = (l.useProxy && l.proxyUrl) ? l.proxyUrl + '/?nofilter=1&url=' + enc(u) : u, base = first;
             var px = api.proxy(), https = false;
             try { https = location.protocol === 'https:'; } catch (e) { }
-            return TV.http(first, { raw: true, noAuth: true, timeout: 5000 }).then(function (t) {
+            // 清单里的相对地址按它实际落在的地址拼(西瓜的清单会跳到它的 CDN;和网页版 _segProbe 同一条)
+            function pl(x) { base = x; return TV.http(x, { raw: true, noAuth: true, timeout: 5000, onUrl: function (at) { base = at; } }); }
+            return pl(first).then(function (t) {
                 if (bg) bg.bytes += String(t || '').length;
                 if (!alive()) return null;
-                if (!/#EXT-X-STREAM-INF/i.test(t)) return midSeg(t, first);
-                base = topVariant(t, first);
-                return base ? TV.http(base, { raw: true, noAuth: true, timeout: 5000 }).then(function (t2) { if (bg) bg.bytes += String(t2 || '').length; return midSeg(t2, base); }) : null;
+                if (!/#EXT-X-STREAM-INF/i.test(t)) return midSeg(t, base);
+                var sub = topVariant(t, base);
+                return sub ? pl(sub).then(function (t2) { if (bg) bg.bytes += String(t2 || '').length; return midSeg(t2, base); }) : null;
             }).then(function (seg) {
                 if (!seg || !alive()) return null;
                 var su = seg.url;
