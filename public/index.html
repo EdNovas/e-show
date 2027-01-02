@@ -11915,6 +11915,8 @@
                             <i class="fas fa-comment-dots"></i> 反馈
                         </button>
                     </div>
+                    <!-- 🕘 在更的剧:更新到哪、最新一集什么时候更的、下一集大概什么时候更(当地时间);别的片不显示 -->
+                    <dg-upd v-if="!currentGroup._isLive && !currentGroup._offlineCtx && !previewLocked" :title="currentGroup.name"></dg-upd>
                 </div>
 
                 <!-- 2. 中部：超大播放器 -->
@@ -12402,6 +12404,17 @@
         html[data-style="film"] .wmeta-poster { border: 3px solid var(--print); border-bottom-width: 9px; }
         html[data-style="magazine"] .wmeta-title { font-family: var(--mag-serif); }
 
+        /* 🕘 在更的剧:片名下面一行「更新到 第20270101期 · 昨天 21:31 更新   下一期 今天 21:40 左右 · 每周四、五更新」(<dg-upd>);电脑上一行,手机上两行 */
+        .dg-upd { flex: 1 1 100%; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 24px; color: var(--text-7); font-size: 13.5px; line-height: 1.55; }
+        .dg-upd i { width: 1.3em; margin-right: 5px; text-align: center; font-size: 12px; opacity: 0.8; }
+        .dg-upd b { color: var(--text-1); font-weight: 600; }
+        .dg-upd .nx i { color: var(--success); opacity: 1; }
+        .dg-upd .tz { margin-left: -12px; color: var(--text-9); font-size: 12px; }
+        @media (max-width: 760px) { .dg-upd { font-size: 13px; } .dg-upd .tz { margin-left: 0; } }
+        html[data-style="magazine"] .dg-upd { letter-spacing: 0.02em; }
+        html[data-style="film"] .dg-upd { font-family: var(--font-type); font-size: 13px; }
+        html[data-style="neon"] .dg-upd { font-family: var(--neon-mono); font-size: 12.5px; }
+
         /* 📱 站内内置「App 下载」页(<dg-app-page>) */
         .app-pg { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10050; background: var(--bg); color: var(--text-1); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; }
         .app-pg-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 12px 18px; background: var(--bg); border-bottom: 1px solid var(--line-2); }
@@ -12540,6 +12553,13 @@
                     <span class="rel-sub">{{ sub(it) }}</span>
                 </button>
             </div>
+        </div>
+    </script>
+    <script type="text/x-template" id="tpl-dg-upd">
+        <div v-if="v" class="dg-upd" :title="v.tip || null">
+            <span><i class="fas fa-clock" aria-hidden="true"></i>{{ v.a[0] }}<b>{{ v.a[1] }}</b>{{ v.a[2] }}</span>
+            <span v-if="v.b" class="nx"><i class="fas fa-calendar-days" aria-hidden="true"></i>{{ v.b[0] }}<b>{{ v.b[1] }}</b>{{ v.b[2] }}</span>
+            <span v-if="v.local" class="tz">当地时间</span>
         </div>
     </script>
     <script type="text/x-template" id="tpl-dg-work-meta">
@@ -12904,6 +12924,162 @@
                 pic(it) { return this.$root.rowPosterUrl(it.poster); },
                 sub(it) { return [it.year || '', it.sub || ''].filter(Boolean).join(' · '); },
                 open(it) { this.$root.openRelated(it); }
+            }
+        };
+        // <dg-upd-core>
+        // 🕘 在更的剧:更新到哪、最新一集什么时候更的、下一集大概什么时候更 —— 把 /api/calendar/show 的回包写成给人看的字。
+        //   几点、周几、今天 / 昨天都按看的人所在的时区算(服务器只给毫秒时刻):国内周五中午 12:30 更的,在温哥华看就写「周四 21:30」。
+        //   「更新到哪」以页面上线路的集名为准(服务器只盯几个大站,可能比线路慢半小时);跟服务器那边对不上的(同名的另一部)整行不显示。
+        //   网页版 index.html 和电视版 tv/api.js 各有一份,内容必须一字不差(scripts/ep-update-test.mjs 会比)。只写 ES5
+        var DgUpd = (function () {
+            var H = 3600e3, DAY = 24 * H, BJ = 8 * H, WD = '日一二三四五六', PART = ' 上中下';
+            // 集名 → { sc, n, p }:d = 日期(第20270101期)、q = 第 N 期(上 / 中 / 下)、j = 第 N 集;纯享 / 花絮 / 加更这些不是正片 → null
+            function ep(name) {
+                var s = String(name == null ? '' : name).replace(/\s+/g, '').replace(/[(（]?(?:已?完结|大结局|完)[)）]?$/, ''), m;
+                if ((m = /^第?((?:19|20)\d\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))期?(?:第\d{1,3}期)?([上中下]?)$/.exec(s))) return { sc: 'd', n: +m[1], p: PART.indexOf(m[2] || ' ') };
+                if ((m = /^第0*(\d{1,4})期([上中下]?)$/.exec(s))) return { sc: 'q', n: +m[1], p: PART.indexOf(m[2] || ' ') };
+                if ((m = /^第?0*(\d{1,4})[集话話]?$/.exec(s))) return { sc: 'j', n: +m[1], p: 0 };
+                return null;
+            }
+            function ord(e) { return e.n * 4 + e.p; }
+            function nameOf(e) { return '第' + e.n + (e.sc === 'j' ? '集' : '期') + (e.p ? PART.charAt(e.p) : ''); }
+            // 一条线路的集名 → 最新的那集正片(写法有混的按多的那种)
+            function top(names) {
+                var by = {}, best = null, i, e;
+                for (i = 0; names && i < names.length; i++) {
+                    if (!(e = ep(names[i]))) continue;
+                    if (!by[e.sc]) by[e.sc] = { k: 0, e: e };
+                    by[e.sc].k++;
+                    if (ord(e) > ord(by[e.sc].e)) by[e.sc].e = e;
+                }
+                for (i in by) if (!best || by[i].k > best.k) best = by[i];
+                return best ? best.e : null;
+            }
+            function two(n) { return (n < 10 ? '0' : '') + n; }
+            function dayNo(t) { var d = new Date(t); return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY); }   // 当地日历的第几天
+            function clock(t) { var d = new Date(t); return two(d.getHours()) + ':' + two(d.getMinutes()); }
+            function near(t) { return clock(Math.round(t / 6e5) * 6e5) + ' 左右'; }   // 推出来的时刻:取到 10 分钟
+            function dayText(t, now) {
+                var k = dayNo(t) - dayNo(now), d = new Date(t);
+                if (k > -3 && k < 3) return ['前天', '昨天', '今天', '明天', '后天'][k + 2];
+                if (k > 0 && k < 7) return '周' + WD.charAt(d.getDay());
+                return (d.getMonth() + 1) + '月' + d.getDate() + '日' + (k > 0 ? '（周' + WD.charAt(d.getDay()) + '）' : '');
+            }
+            function bjText(t) { var d = new Date(t + BJ); return (d.getUTCMonth() + 1) + '月' + d.getUTCDate() + '日 ' + two(d.getUTCHours()) + ':' + two(d.getUTCMinutes()); }
+            // 平时哪几天更:rule.days 是北京时间的周几(1 = 周一 … 7 = 周日),按平时的更新时刻换成当地的周几(asBj = 不换)
+            function weekText(r, now, asBj) {
+                var has = {}, d0 = Math.floor((now + BJ) / DAY), a = [], out = [], i, j, w;
+                if (r.every) return '每 ' + r.every + ' 天';
+                for (i = 0; i < 7; i++) {
+                    w = ((d0 + i) % 7 + 10) % 7 + 1;
+                    if (r.days.indexOf(w) >= 0) has[asBj ? w : (new Date((d0 + i) * DAY - BJ + r.clock * 6e4).getDay() + 6) % 7 + 1] = 1;
+                }
+                for (i = 1; i < 8; i++) if (has[i]) a.push(i);
+                if (a.length === 7) return '每天';
+                for (i = 0; i < a.length; i = j + 1) {
+                    for (j = i; j + 1 < a.length && a[j + 1] === a[j] + 1;) j++;
+                    if (j - i >= 2) out.push(WD.charAt(a[i] % 7) + '至' + WD.charAt(a[j] % 7));
+                    else { out.push(WD.charAt(a[i] % 7)); if (j > i) out.push(WD.charAt(a[j] % 7)); }
+                }
+                return a.length ? (asBj ? '北京时间' : '') + '每周' + out.join('、') : '';
+            }
+            // o = { info:接口回包, latest:各线路比出来的最新一集的集名(没有给 ''), names:当前线路的集名, year, now }
+            // → { a:[前, 重点, 后], b:同样三段(下一集 / 平时周几更)或 null, local:不是北京时间, tip } 或 null(不显示)
+            function view(o) {
+                var i = o.info, now = o.now, t = 0, ahead = false, b = null, e, L, k, x, nx, r, wk, late, local, one;
+                if (!i || !i.found || !i.last) return null;
+                e = ep(o.latest) || top(o.names);
+                if (!e) return null;
+                L = { sc: i.last[1], n: i.last[2], p: i.last[3] };
+                for (k = 0; k < i.log.length && !t; k++) { x = i.log[k]; if (x[1] === e.sc && x[2] === e.n && (x[3] === e.p || !x[3] || !e.p)) t = x[0]; }
+                if (!t && e.sc === L.sc) {
+                    // 同一种写法、记录里却没有这一集:差得远 = 同名的另一部;比记录新 = 服务器还没记到(最多慢半小时)
+                    x = function (n) { return Date.UTC(Math.floor(n / 1e4), Math.floor(n / 100) % 100 - 1, n % 100) / DAY; };
+                    if (e.sc === 'd' ? Math.abs(x(e.n) - x(L.n)) > 45 : Math.abs(e.n - L.n) > Math.max(12, L.n * 0.4)) return null;
+                    ahead = ord(e) > ord(L);
+                } else if (!t) {
+                    if (o.year && i.year && Math.abs(o.year - i.year) > 1) return null;
+                    t = i.last[0];   // 写法不一样(线路写第 N 期、记录里是日期)→ 用最近一次更新的时刻
+                }
+                local = new Date(now).getTimezoneOffset() !== -480;
+                one = '一' + (e.sc === 'j' ? '集' : '期');
+                if (i.fin) {
+                    if (now - i.finT > 30 * DAY) return null;
+                    x = dayText(i.finT, now) + ' ' + clock(i.finT) + ' 更新最后' + one;
+                    return { a: e.sc === 'j' ? ['已更完，', '共 ' + Math.max(e.n, i.total || 0) + ' 集', ' · ' + x] : ['', '已更完', ' · ' + x], b: null, local: local, tip: local ? '按你所在的时区显示，北京时间 ' + bjText(i.finT) : '' };
+                }
+                nx = i.next;
+                if (nx && ahead && nx.t < now + 12 * H) nx = i.then ? { t: i.then, clock: nx.clock, sure: nx.sure } : null;   // 这一次已经更了
+                if (nx && nx.t < now - 40 * H) nx = null;   // 页面放了一两天没重新问
+                r = i.rule;
+                wk = r ? weekText(r, now, local && !r.sure) : '';   // 几点更没准的,换成当地周几可能差一天 → 照说北京时间
+                if (nx) {
+                    late = nx.clock && now > nx.t + H;
+                    // 有排期 →「下一集 …」;估的 →「预计」;有排期、但几点说不准又不在北京时区(可能差一天)→「大概」
+                    b = ['下' + one + (!nx.sure ? '预计 ' : nx.clock || !local ? ' ' : '大概 '), dayText(nx.t, now) + (nx.clock ? ' ' + near(nx.t) : ''), (late ? '，还没更新' : '') + (wk ? ' · ' + wk + '更新' : '')];
+                } else if (wk) b = ['平时', wk, i.missed && !ahead ? (i.missed > 1 ? '更新，最近没更，可能已更完' : '更新，这次还没更') : (r.sure ? ' ' + near(timeOn(r, now)) : '') + '更新'];
+                return {
+                    a: ['更新到 ', nameOf(e), (i.total > e.n && e.sc === 'j' ? '（共 ' + i.total + ' 集）' : ' ') + (t ? '· ' + dayText(t, now) + ' ' + clock(t) + ' 更新' : '')],
+                    b: b, local: local,
+                    tip: local ? '按你所在的时区显示。北京时间：' + [t ? nameOf(e) + ' ' + bjText(t) + ' 更新' : '', nx && nx.clock ? '下' + one + ' ' + bjText(nx.t) + ' 左右' : ''].join('，').replace(/^，|，$/g, '') : ''
+                };
+            }
+            function timeOn(r, now) { return Math.floor((now + BJ) / DAY) * DAY - BJ + r.clock * 6e4; }
+            return { ep: ep, top: top, view: view, weekText: weekText, dayText: dayText };
+        })();
+        // </dg-upd-core>
+        // 🕘 播放页片名下面那行(独立子组件:几点几分一分钟刷新一次,不带着整页重画)。打开一部片问一次 /api/calendar/show;
+        //   页面一直开着:快到下一集的前后 6 小时每 10 分钟再问一次,平时一小时一次(看不见的标签页不问,切回来再说);点「刷新集数」也重新问。
+        //   服务器没开日历(没 sqlite / Vercel 版)→ 整次打开不再问
+        window.DgUpdLine = {
+            template: '#tpl-dg-upd',
+            props: { title: String },
+            data() { return { info: null, now: Date.now() }; },
+            beforeCreate() { this.seq = 0; this.at = 0; },   // 要在 title 的 immediate watch 之前
+            watch: {
+                title: { immediate: true, handler() { this.start(); } },
+                '$root.refreshingEpisodes'(on) { if (!on) this.load(this.seq, false); }
+            },
+            mounted() {
+                this._tick = setInterval(() => this.tick(), 60e3);
+                this._vis = () => this.tick();
+                document.addEventListener('visibilitychange', this._vis);
+            },
+            beforeUnmount() { this.seq++; clearTimeout(this._t); clearInterval(this._tick); document.removeEventListener('visibilitychange', this._vis); },
+            computed: {
+                v() {
+                    if (!this.info) return null;
+                    const r = this.$root, f = r.epFresh;
+                    return DgUpd.view({ info: this.info, latest: f && f.r.latest ? f.r.latest.name : '', names: (r.episodeList || []).map(e => e.name), year: +this.hint('y') || 0, now: this.now });
+                }
+            },
+            methods: {
+                hint(k) { return (new RegExp('\\|' + k + ':([^|]+)').exec(this.$root._danmakuHints()) || [])[1] || ''; },   // k = 类型、y = 年份(见 _danmakuHints)
+                start() {
+                    clearTimeout(this._t);
+                    this.info = null; this.at = 0;
+                    const my = ++this.seq;
+                    if (this.title) this._t = setTimeout(() => this.load(my, false), 400);   // 让起播的清单先走
+                },
+                async load(my, again) {
+                    if (DgUpd.off || my !== this.seq || /^(a?movie|short)$/.test(this.hint('k'))) return;
+                    this.at = Date.now();
+                    try {
+                        const r = await fetch('/api/calendar/show?nocache=1&name=' + encodeURIComponent(this.title) + '&year=' + this.hint('y'));
+                        const d = r.ok ? await r.json() : null;
+                        if (r.status === 404 || (d && d.enabled === false)) { DgUpd.off = true; return; }
+                        if (my !== this.seq || !d) return;
+                        this.now = Date.now();
+                        this.info = d.found ? Object.freeze(d) : null;
+                        if (d.pending && !again) this._t = setTimeout(() => this.load(my, true), 4000);   // 服务器还在问 TMDB 排期
+                    } catch (e) { }
+                },
+                tick() {
+                    if (document.hidden || !this.info) return;
+                    this.now = Date.now();
+                    const n = this.info.next, soon = n && Math.abs(this.now - n.t) < 6 * 3600e3;
+                    if (this.now - this.at > (soon ? 10 : 60) * 60e3) this.load(this.seq, false);
+                }
             }
         };
         // 📖 播放页作品详情卡(独立子组件:不碰首页大模板;首帧先聚当前所有线路里的最长简介与元数据,后台 /api/meta 补齐完整资料)
@@ -38732,7 +38908,7 @@
                     }
                 }
             }
-        }).component('dg-comments', window.DgComments).component('dg-related', window.DgRelated).component('dg-work-meta', window.DgWorkMeta).component('dg-app-page', window.DgAppPage).component('dg-rate', window.DgRate).component('dg-shorts', window.DgShorts).component('dg-shorts-lib', window.DgShortsLib).component('dg-hero-dots', DgHeroDots).mount('#app');   // 💬 评论区组件(定义在 #app 后面那段 <script>);🎠 轮播指示条组件在 createApp 前面
+        }).component('dg-comments', window.DgComments).component('dg-related', window.DgRelated).component('dg-work-meta', window.DgWorkMeta).component('dg-upd', window.DgUpdLine).component('dg-app-page', window.DgAppPage).component('dg-rate', window.DgRate).component('dg-shorts', window.DgShorts).component('dg-shorts-lib', window.DgShortsLib).component('dg-hero-dots', DgHeroDots).mount('#app');   // 💬 评论区组件(定义在 #app 后面那段 <script>);🎠 轮播指示条组件在 createApp 前面
     </script>
 
     <!-- Register Service Worker with Auto-Update -->

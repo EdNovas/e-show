@@ -1434,6 +1434,15 @@ app.get('/api/calendar/list', (req, res) => {
     res.json(Object.assign({ enabled: true }, r));
 });
 
+// 播放页片名下面那行:这部更新到哪、最新一集什么时候更的、下一集大概什么时候更(见 lib/update-calendar/when.js)。回的都是毫秒时刻,几点 / 周几由页面按看的人当地时间换算
+app.get('/api/calendar/show', async (req, res) => {
+    let r = null;
+    try { r = updateCalendar && await updateCalendar.show(String(req.query.name || ''), { year: req.query.year }); } catch (e) { console.warn('[Calendar] 查一部剧的更新时间失败:', e.message); }
+    if (!r) return res.json({ enabled: false });
+    res.set('Cache-Control', r.pending ? 'no-store' : 'public, max-age=60');
+    res.json(Object.assign({ enabled: true }, r));
+});
+
 // ========== ☁️ Cloudflare Workers AI(语音搜索 / AI 找片 / 以后评论审核共用,见 lib/cf-ai) ==========
 //    CF_AI_ACCOUNT_ID + CF_AI_TOKEN 都配了才开;CF_AI_DAILY_LIMIT 每天最多调用几次(默认 3000,防刷);VOICE_DISABLE=1 只关语音
 //    用哪个模型由站长后台「AI 模型」页管(见 lib/ai-models):每天同步 Cloudflare 模型目录、手动排顺序、快速测评;下架的自动跳过

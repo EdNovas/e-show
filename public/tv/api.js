@@ -1472,6 +1472,114 @@
     // </dg-title-core>
     P.DgTitle = DgTitle;
 
+    // <dg-upd-core>
+    // 🕘 在更的剧:更新到哪、最新一集什么时候更的、下一集大概什么时候更 —— 把 /api/calendar/show 的回包写成给人看的字。
+    //   几点、周几、今天 / 昨天都按看的人所在的时区算(服务器只给毫秒时刻):国内周五中午 12:30 更的,在温哥华看就写「周四 21:30」。
+    //   「更新到哪」以页面上线路的集名为准(服务器只盯几个大站,可能比线路慢半小时);跟服务器那边对不上的(同名的另一部)整行不显示。
+    //   网页版 index.html 和电视版 tv/api.js 各有一份,内容必须一字不差(scripts/ep-update-test.mjs 会比)。只写 ES5
+    var DgUpd = (function () {
+        var H = 3600e3, DAY = 24 * H, BJ = 8 * H, WD = '日一二三四五六', PART = ' 上中下';
+        // 集名 → { sc, n, p }:d = 日期(第20270101期)、q = 第 N 期(上 / 中 / 下)、j = 第 N 集;纯享 / 花絮 / 加更这些不是正片 → null
+        function ep(name) {
+            var s = String(name == null ? '' : name).replace(/\s+/g, '').replace(/[(（]?(?:已?完结|大结局|完)[)）]?$/, ''), m;
+            if ((m = /^第?((?:19|20)\d\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))期?(?:第\d{1,3}期)?([上中下]?)$/.exec(s))) return { sc: 'd', n: +m[1], p: PART.indexOf(m[2] || ' ') };
+            if ((m = /^第0*(\d{1,4})期([上中下]?)$/.exec(s))) return { sc: 'q', n: +m[1], p: PART.indexOf(m[2] || ' ') };
+            if ((m = /^第?0*(\d{1,4})[集话話]?$/.exec(s))) return { sc: 'j', n: +m[1], p: 0 };
+            return null;
+        }
+        function ord(e) { return e.n * 4 + e.p; }
+        function nameOf(e) { return '第' + e.n + (e.sc === 'j' ? '集' : '期') + (e.p ? PART.charAt(e.p) : ''); }
+        // 一条线路的集名 → 最新的那集正片(写法有混的按多的那种)
+        function top(names) {
+            var by = {}, best = null, i, e;
+            for (i = 0; names && i < names.length; i++) {
+                if (!(e = ep(names[i]))) continue;
+                if (!by[e.sc]) by[e.sc] = { k: 0, e: e };
+                by[e.sc].k++;
+                if (ord(e) > ord(by[e.sc].e)) by[e.sc].e = e;
+            }
+            for (i in by) if (!best || by[i].k > best.k) best = by[i];
+            return best ? best.e : null;
+        }
+        function two(n) { return (n < 10 ? '0' : '') + n; }
+        function dayNo(t) { var d = new Date(t); return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY); }   // 当地日历的第几天
+        function clock(t) { var d = new Date(t); return two(d.getHours()) + ':' + two(d.getMinutes()); }
+        function near(t) { return clock(Math.round(t / 6e5) * 6e5) + ' 左右'; }   // 推出来的时刻:取到 10 分钟
+        function dayText(t, now) {
+            var k = dayNo(t) - dayNo(now), d = new Date(t);
+            if (k > -3 && k < 3) return ['前天', '昨天', '今天', '明天', '后天'][k + 2];
+            if (k > 0 && k < 7) return '周' + WD.charAt(d.getDay());
+            return (d.getMonth() + 1) + '月' + d.getDate() + '日' + (k > 0 ? '（周' + WD.charAt(d.getDay()) + '）' : '');
+        }
+        function bjText(t) { var d = new Date(t + BJ); return (d.getUTCMonth() + 1) + '月' + d.getUTCDate() + '日 ' + two(d.getUTCHours()) + ':' + two(d.getUTCMinutes()); }
+        // 平时哪几天更:rule.days 是北京时间的周几(1 = 周一 … 7 = 周日),按平时的更新时刻换成当地的周几(asBj = 不换)
+        function weekText(r, now, asBj) {
+            var has = {}, d0 = Math.floor((now + BJ) / DAY), a = [], out = [], i, j, w;
+            if (r.every) return '每 ' + r.every + ' 天';
+            for (i = 0; i < 7; i++) {
+                w = ((d0 + i) % 7 + 10) % 7 + 1;
+                if (r.days.indexOf(w) >= 0) has[asBj ? w : (new Date((d0 + i) * DAY - BJ + r.clock * 6e4).getDay() + 6) % 7 + 1] = 1;
+            }
+            for (i = 1; i < 8; i++) if (has[i]) a.push(i);
+            if (a.length === 7) return '每天';
+            for (i = 0; i < a.length; i = j + 1) {
+                for (j = i; j + 1 < a.length && a[j + 1] === a[j] + 1;) j++;
+                if (j - i >= 2) out.push(WD.charAt(a[i] % 7) + '至' + WD.charAt(a[j] % 7));
+                else { out.push(WD.charAt(a[i] % 7)); if (j > i) out.push(WD.charAt(a[j] % 7)); }
+            }
+            return a.length ? (asBj ? '北京时间' : '') + '每周' + out.join('、') : '';
+        }
+        // o = { info:接口回包, latest:各线路比出来的最新一集的集名(没有给 ''), names:当前线路的集名, year, now }
+        // → { a:[前, 重点, 后], b:同样三段(下一集 / 平时周几更)或 null, local:不是北京时间, tip } 或 null(不显示)
+        function view(o) {
+            var i = o.info, now = o.now, t = 0, ahead = false, b = null, e, L, k, x, nx, r, wk, late, local, one;
+            if (!i || !i.found || !i.last) return null;
+            e = ep(o.latest) || top(o.names);
+            if (!e) return null;
+            L = { sc: i.last[1], n: i.last[2], p: i.last[3] };
+            for (k = 0; k < i.log.length && !t; k++) { x = i.log[k]; if (x[1] === e.sc && x[2] === e.n && (x[3] === e.p || !x[3] || !e.p)) t = x[0]; }
+            if (!t && e.sc === L.sc) {
+                // 同一种写法、记录里却没有这一集:差得远 = 同名的另一部;比记录新 = 服务器还没记到(最多慢半小时)
+                x = function (n) { return Date.UTC(Math.floor(n / 1e4), Math.floor(n / 100) % 100 - 1, n % 100) / DAY; };
+                if (e.sc === 'd' ? Math.abs(x(e.n) - x(L.n)) > 45 : Math.abs(e.n - L.n) > Math.max(12, L.n * 0.4)) return null;
+                ahead = ord(e) > ord(L);
+            } else if (!t) {
+                if (o.year && i.year && Math.abs(o.year - i.year) > 1) return null;
+                t = i.last[0];   // 写法不一样(线路写第 N 期、记录里是日期)→ 用最近一次更新的时刻
+            }
+            local = new Date(now).getTimezoneOffset() !== -480;
+            one = '一' + (e.sc === 'j' ? '集' : '期');
+            if (i.fin) {
+                if (now - i.finT > 30 * DAY) return null;
+                x = dayText(i.finT, now) + ' ' + clock(i.finT) + ' 更新最后' + one;
+                return { a: e.sc === 'j' ? ['已更完，', '共 ' + Math.max(e.n, i.total || 0) + ' 集', ' · ' + x] : ['', '已更完', ' · ' + x], b: null, local: local, tip: local ? '按你所在的时区显示，北京时间 ' + bjText(i.finT) : '' };
+            }
+            nx = i.next;
+            if (nx && ahead && nx.t < now + 12 * H) nx = i.then ? { t: i.then, clock: nx.clock, sure: nx.sure } : null;   // 这一次已经更了
+            if (nx && nx.t < now - 40 * H) nx = null;   // 页面放了一两天没重新问
+            r = i.rule;
+            wk = r ? weekText(r, now, local && !r.sure) : '';   // 几点更没准的,换成当地周几可能差一天 → 照说北京时间
+            if (nx) {
+                late = nx.clock && now > nx.t + H;
+                // 有排期 →「下一集 …」;估的 →「预计」;有排期、但几点说不准又不在北京时区(可能差一天)→「大概」
+                b = ['下' + one + (!nx.sure ? '预计 ' : nx.clock || !local ? ' ' : '大概 '), dayText(nx.t, now) + (nx.clock ? ' ' + near(nx.t) : ''), (late ? '，还没更新' : '') + (wk ? ' · ' + wk + '更新' : '')];
+            } else if (wk) b = ['平时', wk, i.missed && !ahead ? (i.missed > 1 ? '更新，最近没更，可能已更完' : '更新，这次还没更') : (r.sure ? ' ' + near(timeOn(r, now)) : '') + '更新'];
+            return {
+                a: ['更新到 ', nameOf(e), (i.total > e.n && e.sc === 'j' ? '（共 ' + i.total + ' 集）' : ' ') + (t ? '· ' + dayText(t, now) + ' ' + clock(t) + ' 更新' : '')],
+                b: b, local: local,
+                tip: local ? '按你所在的时区显示。北京时间：' + [t ? nameOf(e) + ' ' + bjText(t) + ' 更新' : '', nx && nx.clock ? '下' + one + ' ' + bjText(nx.t) + ' 左右' : ''].join('，').replace(/^，|，$/g, '') : ''
+            };
+        }
+        function timeOn(r, now) { return Math.floor((now + BJ) / DAY) * DAY - BJ + r.clock * 6e4; }
+        return { ep: ep, top: top, view: view, weekText: weekText, dayText: dayText };
+    })();
+    // </dg-upd-core>
+    P.DgUpd = api.DgUpd = DgUpd;
+    // 这部更新到哪、下一集什么时候(服务器没开日历 / 没有这个接口 → null)
+    api.updInfo = function (w) {
+        return TV.http('/api/calendar/show?nocache=1&name=' + enc(w.title) + '&year=' + enc(String(w.year || '')), { noAuth: true, timeout: 12000 }).then(function (d) { return d && d.found ? d : null; });
+    };
+
     // ---------- 搜索结果 → 作品(移植 splitSameNameWorks + groupedList) ----------
     function splitSameNameWorks(items) {
         var list = (items || []).filter(Boolean);
